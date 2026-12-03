@@ -107,7 +107,8 @@ export class CarEnv {
     if (disc) this.sunDisc.value.set(0, 0, 0);
     r.autoClear = true; sm.autoUpdate = false; sm.needsUpdate = false;
     // (the traced light's atlas and the reflections' copy are the main camera's screen: not for this one)
-    GI_TRACED.giAtlas.value.x = 0; REFLECT.reflInfo.value.x = 0;
+    // (the traced light read where each point was on last frame's screen: the estimate lit a wood half again too bright)
+    GI_TRACED.giAtlas.value.x = giX > 0.5 ? 2 : 0; REFLECT.reflInfo.value.x = 0;
     this.cam.position.copy(this.pos);
     this.cam.updateMatrixWorld(true);
     const cams = this.cam.children;
