@@ -4,7 +4,7 @@ For agents: the player reads neither the notes nor the code. Every line here cos
 
 ## Rules
 
-- **No comments in the code**, of any kind (the player's rule). What the code can't say goes in `notes/` as one line: the trap or the decision, why, where it lives.
+- **No comments in the code**, of any kind (the player's rule). What the code can't say goes in `notes/` as one line: the trap or the decision, why, where it lives. `tools/nocomments/` removes comments (`notes/testing.md`).
 - Notes hold lasting facts only: no history, no dates, no "before / after" numbers, no account of how the code works. Name where a value lives instead of copying it.
 - Earlier agents wrote the notes: treat every claim as a hint, check it, and fix the note when it is wrong.
 - What a note calls the player's (picked, tuned by eye or ear, rejected) is not changed unasked.
