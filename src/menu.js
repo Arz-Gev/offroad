@@ -65,6 +65,7 @@ export const SECTIONS = [
     range('fov', 'Field of view', { min: 45, max: 110, step: 1, scale: 1, unit: '°', info: 'The camera\'s vertical angle. Wider shows more and feels faster; narrower looks flatter and closer. Default 62°.' }),
     seg('dof', 'Depth of field', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong'], ['miniature', 'Miniature']], { info: 'Softens the distance like a camera lens. Miniature focuses on the truck and blurs everything nearer and farther: from high up with a narrow view the world looks like a toy. Not on Low and Mobile graphics.' }),
     seg('miniBlur', 'Miniature blur', [[1, 'Light'], [2, 'Medium'], [3, 'Strong'], [4, 'Extreme']], { enable: api => api.get('dof') === 'miniature', info: 'How strongly Miniature blurs everything nearer and farther than the truck. Pick Miniature in Depth of field to use it.' }),
+    seg('motionBlur', 'Motion blur', [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], { info: 'Smears what moves fast across the view, as a camera shutter does: the ground rushing past, the scenery when the view turns. The truck you follow stays sharp.' }),
     range('brightness', 'Brightness', { min: 60, max: 200, step: 5, scale: 100, unit: '%', info: 'Lifts or deepens the mid-tones; black stays black and white stays white. Default 100%.' }),
   ] },
   { id: 'world', title: 'World', icon: 'world', rows: [

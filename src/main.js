@@ -292,6 +292,9 @@ async function main() {
   // miniature strength levels: [largest blur, how fast it grows away from the truck]
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
   const DOF_AMOUNT = { off: 0, soft: 0.6, strong: 1.2, miniature: 2.0 };
+  // motion blur: the shutter's share of each frame's motion (off in the gunner's sight)
+  const MOTION_BLUR = { off: 0, light: 0.4, strong: 0.8 };
+  const applyMotionBlur = () => { pipeline.params.motionBlur = rig.mode === 'gunner' ? 0 : MOTION_BLUR[settings.get('motionBlur')] ?? 0; };
   const applyDof = () => { pipeline.params.dof = rig.mode === 'gunner' ? 0 : DOF_AMOUNT[settings.get('dof')] ?? 1; pipeline.params.dofMini = settings.get('dof') === 'miniature';
     if (pipeline.params.dofMini) { const L = MINI_LEVELS[settings.get('miniBlur')] ?? MINI_LEVELS[2]; pipeline.params.dof = rig.mode === 'gunner' ? 0 : L[0]; pipeline.params.dofMiniSlope = L[1]; } game.redraw = 3; };
   const APPLY = {
@@ -316,7 +319,7 @@ async function main() {
       rig.setMode(v);
       pipeline.resetExposure = true;   // a cut, as a new place is (afterPlace)
       if (pipeline.gi) pipeline.gi.screen.cut = true;
-      applyDof();
+      applyDof(); applyMotionBlur();
       if (v !== 'gunner' && document.pointerLockElement) document.exitPointerLock?.();
       if (!o.silent) say('camera', v === 'gunner' && input.device !== 'touch' && input.device !== 'pad' ? `${CAM_NAMES[v]} · click in it to aim with the mouse` : CAM_NAMES[v]);
     },
@@ -330,6 +333,7 @@ async function main() {
     // 100% is a gamma of 0.75 on the graded picture: the player found the grade a little light and picked that
     brightness(v) { pipeline.params.gamma = v * 0.75; game.redraw = 3; },
     miniBlur(v, o) { applyDof(); if (!o.silent) say('miniBlur', 'Miniature blur: ' + ['', 'light', 'medium', 'strong', 'extreme'][v]); },
+    motionBlur(v, o) { applyMotionBlur(); if (!o.silent) say('motionBlur', { off: 'Motion blur off', light: 'Motion blur: light', strong: 'Motion blur: strong' }[v]); },
     dof(v, o) { applyDof(); if (!o.silent) say('dof', { off: 'Depth of field off', soft: 'Depth of field: soft', strong: 'Depth of field: strong', miniature: 'Depth of field: miniature (focus on the truck)' }[v]); },
     fog(v, o) { env.setFogAmount(v); game.redraw = 3; if (!o.silent) say('fog', { off: 'No fog', light: 'Light fog', normal: 'Fog: normal', thick: 'Thick fog' }[v]); },
     weather(v, o) { weather.setMode(v); if (!o.silent) say('weather', { fair: 'Fair weather', changing: 'Changing weather: a summer shower now and then', rain: 'Rain' }[v]); },

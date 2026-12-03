@@ -16,18 +16,50 @@ const CARS = 2;
 const VERT = /* glsl */`
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+// Where each pixel's point was on last frame's screen, for the TAA's resolve and the motion blur (motionBlur.js):
+// shared uniform objects, filled once a frame (TAA.track)
+export const MOTION = {
+  uInvVP: { value: new THREE.Matrix4() },    // this frame's view-projection as drawn (with the jitter), inverted
+  uCurVP: { value: new THREE.Matrix4() },    // this frame's, without the jitter
+  uPrevVP: { value: new THREE.Matrix4() },   // last frame's, without the jitter
+  uCam: { value: new THREE.Vector3() },
+  uCarNow: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) },    // world to each truck's own frame (centred on its box across)
+  uCarPrev: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) },   // and from there to where it was in the world last frame
+  uCarBody: { value: Array.from({ length: CARS }, () => new THREE.Vector4(0, 0, 0, -1)) },   // its box: half width, half length, bottom, top in that frame (w <= z: none)
+};
+// motion(uv, depth): how far the point drawn at uv (a texel's centre) has moved on the screen since last frame, in uv
+// units, both ends without the jitter (a still camera reads the kept image in place)
+export const MOTION_GLSL = /* glsl */`
+#define CARS ${CARS}
+uniform mat4 uInvVP, uCurVP, uPrevVP;
+uniform vec3 uCam;
+uniform mat4 uCarNow[CARS];
+uniform mat4 uCarPrev[CARS];
+uniform vec4 uCarBody[CARS];
+vec2 motion(vec2 uv, float d) {
+  vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  vec3 P = w.xyz / w.w;
+  // the sky: a direction (only the camera's turn moves it)
+  if (d >= 0.999999) P = uCam + normalize(P - uCam) * 1e5;
+  vec4 cn = uCurVP * vec4(P, 1.0);
+  for (int i = 0; i < CARS; i++) {
+    vec4 bb = uCarBody[i];
+    if (bb.w <= bb.z) continue;
+    vec3 l = (uCarNow[i] * vec4(P, 1.0)).xyz;
+    if (abs(l.x) < bb.x && abs(l.z) < bb.y && l.y > bb.z && l.y < bb.w) { P = (uCarPrev[i] * vec4(l, 1.0)).xyz; break; }
+  }
+  vec4 c = uPrevVP * vec4(P, 1.0);
+  return c.w > 0.0 && cn.w > 0.0 ? (c.xy / c.w - cn.xy / cn.w) * 0.5 : vec2(-9.0);
+}`;
+
 const RESOLVE_FRAG = /* glsl */`
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D tCur, tHist;
 uniform highp sampler2D tDepth;
-uniform mat4 uInvVP, uCurVP, uPrevVP;   // this frame's jittered, inverted; this frame's and last frame's without the jitter
-uniform vec3 uCam;
 uniform vec2 uRes;
 uniform float uBlend, uReset;
-uniform mat4 uCarNow[CARS];    // world to each truck's own frame (centred on its box across)
-uniform mat4 uCarPrev[CARS];   // and from there to where it was in the world last frame
-uniform vec4 uCarBody[CARS];   // its box: half width, half length, bottom, top in that frame (w <= z: none)
+${MOTION_GLSL}
 float maxc(vec3 c) { return max(c.r, max(c.g, c.b)); }
 // colours compressed by their brightness, and back (Karis): blending and clipping in this space keeps a bright
 // speck from ringing
@@ -47,24 +79,6 @@ vec3 history(vec2 uv) {
          + texture2D(tHist, vec2(t12.x, t3.y)).rgb * (w12.x * w3.y);
   return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec3(0.0));
 }
-// how far a texel's point has moved on the screen since last frame (uv units), both ends without the jitter: a still
-// camera reads the kept image in place
-vec2 motion(ivec2 q, float d) {
-  vec2 uv = (vec2(q) + 0.5) / uRes;
-  vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-  vec3 P = w.xyz / w.w;
-  // the sky: a direction (only the camera's turn moves it)
-  if (d >= 0.999999) P = uCam + normalize(P - uCam) * 1e5;
-  vec4 cn = uCurVP * vec4(P, 1.0);
-  for (int i = 0; i < CARS; i++) {
-    vec4 bb = uCarBody[i];
-    if (bb.w <= bb.z) continue;
-    vec3 l = (uCarNow[i] * vec4(P, 1.0)).xyz;
-    if (abs(l.x) < bb.x && abs(l.z) < bb.y && l.y > bb.z && l.y < bb.w) { P = (uCarPrev[i] * vec4(l, 1.0)).xyz; break; }
-  }
-  vec4 c = uPrevVP * vec4(P, 1.0);
-  return c.w > 0.0 && cn.w > 0.0 ? (c.xy / c.w - cn.xy / cn.w) * 0.5 : vec2(-9.0);
-}
 void main() {
   ivec2 ip = ivec2(gl_FragCoord.xy);
   vec4 c0 = texelFetch(tCur, ip, 0);
@@ -82,7 +96,7 @@ void main() {
     if (d < dn) { dn = d; qn = q; }
   }
   vec2 uv = (vec2(ip) + 0.5) / uRes;
-  vec2 pq = uv + motion(qn, dn);
+  vec2 pq = uv + motion((vec2(qn) + 0.5) / uRes, dn);
   if (uReset > 0.5 || pq.x <= 0.0 || pq.y <= 0.0 || pq.x >= 1.0 || pq.y >= 1.0) { gl_FragColor = vec4(max(c0.rgb, vec3(0.0)), c0.a); return; }
   vec3 mu = m1 / 9.0, sd = sqrt(abs(m2 / 9.0 - mu * mu));
   // (the motion in pixels: in motion less of the kept image, and a tighter box)
@@ -120,18 +134,15 @@ export class TAA {
     this.vp = new THREE.Matrix4();
     this.jittered = false;
     this.cars = [];
-    this.carNow = Array.from({ length: CARS }, () => new THREE.Matrix4());
-    this.carPrev = Array.from({ length: CARS }, () => new THREE.Matrix4());
-    this.carBody = Array.from({ length: CARS }, () => new THREE.Vector4(0, 0, 0, -1));
     this.carLast = Array.from({ length: CARS }, () => new THREE.Matrix4());   // each truck's frame to the world last frame
     this.carWas = Array.from({ length: CARS }, () => false);
+    this.moved = true;              // the motion is a cut this frame (no last frame to come from)
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: RESOLVE_FRAG, depthTest: false, depthWrite: false, defines: { CARS },
+      vertexShader: VERT, fragmentShader: RESOLVE_FRAG, depthTest: false, depthWrite: false,
       uniforms: {
         tCur: { value: null }, tHist: { value: null }, tDepth: { value: null },
-        uInvVP: { value: new THREE.Matrix4() }, uCurVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
         uRes: { value: new THREE.Vector2(1, 1) }, uBlend: { value: 0.1 }, uReset: { value: 1 },
-        uCarNow: { value: this.carNow }, uCarPrev: { value: this.carPrev }, uCarBody: { value: this.carBody },
+        ...MOTION,
       },
     });
     this.quad = new FullScreenQuad(this.mat);
@@ -151,7 +162,7 @@ export class TAA {
     this.reset = true;
   }
 
-  cut() { this.reset = true; }
+  cut() { this.reset = true; this.moved = true; }
 
   // the world moved (origin.js), m: from where things are now to where they were
   shift(m) {
@@ -178,38 +189,44 @@ export class TAA {
     this.jittered = false;
   }
 
-  // the scene's light (before exposure) and its depth, drawn with the jittered camera; returns the steady picture
-  resolve(scene, depth, camera) {
-    const u = this.mat.uniforms, r = this.renderer;
+  // once a frame, after the scene is drawn (whether the TAA is on or not: the motion blur reads it too): where the
+  // camera and the trucks are now and were last frame (MOTION)
+  track(camera) {
+    const M = MOTION, clean = this.jittered ? this.clean : camera.projectionMatrix;
     camera.updateMatrixWorld();
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    u.uInvVP.value.copy(_m).invert();
-    this.vp.multiplyMatrices(this.clean, camera.matrixWorldInverse);
-    u.uCurVP.value.copy(this.vp);
-    u.uPrevVP.value.copy(this.reset ? this.vp : this.prevVP);
-    u.uCam.value.copy(camera.position);
-    u.uRes.value.set(this.width, this.height);
-    u.uBlend.value = this.blend;
-    u.uReset.value = this.reset ? 1 : 0;
-    // the trucks: where each is now, and where it was last frame
+    M.uInvVP.value.copy(_m).invert();
+    this.vp.multiplyMatrices(clean, camera.matrixWorldInverse);
+    M.uCurVP.value.copy(this.vp);
+    M.uPrevVP.value.copy(this.moved ? this.vp : this.prevVP);
+    M.uCam.value.copy(camera.position);
     for (let i = 0; i < CARS; i++) {
-      const c = this.cars[i], bb = this.carBody[i];
+      const c = this.cars[i], bb = M.uCarBody.value[i];
       if (!c || !c.root.visible) { bb.set(0, 0, 0, -1); this.carWas[i] = false; continue; }
       c.root.updateWorldMatrix(true, false);
       // (the box's centre is not the root's origin: folded into the matrices)
       _t.makeTranslation(c.c.x, 0, c.c.z);
-      this.carNow[i].copy(c.root.matrixWorld).multiply(_t).invert();
-      this.carPrev[i].copy(this.carWas[i] ? this.carLast[i] : c.root.matrixWorld).multiply(_t);
+      M.uCarNow.value[i].copy(c.root.matrixWorld).multiply(_t).invert();
+      M.uCarPrev.value[i].copy(this.carWas[i] && !this.moved ? this.carLast[i] : c.root.matrixWorld).multiply(_t);
       bb.set(c.half.x + 0.15, c.half.z + 0.2, c.c.y - c.half.y - 0.1, c.c.y + c.half.y + 0.3);
       this.carLast[i].copy(c.root.matrixWorld);
       this.carWas[i] = true;
     }
+    this.prevVP.copy(this.vp);
+    this.moved = false;
+  }
+
+  // the scene's light (before exposure) and its depth, drawn with the jittered camera; returns the steady picture
+  resolve(scene, depth) {
+    const u = this.mat.uniforms, r = this.renderer;
+    u.uRes.value.set(this.width, this.height);
+    u.uBlend.value = this.blend;
+    u.uReset.value = this.reset ? 1 : 0;
     u.tCur.value = scene; u.tDepth.value = depth;
     u.tHist.value = this.rts[this.idx].texture;
     this.idx = 1 - this.idx;
     r.setRenderTarget(this.rts[this.idx]);
     this.quad.render(r);
-    this.prevVP.copy(this.vp);
     this.reset = false;
     return this.rts[this.idx].texture;
   }

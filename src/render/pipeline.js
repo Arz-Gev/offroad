@@ -5,6 +5,7 @@ import { FOG_APPLY_GLSL } from './volumetricFog.js';
 import { GI, GI_TRACED } from './gi.js';
 import { ScreenReflect } from './reflect.js';
 import { TAA } from './taa.js';
+import { MotionBlur } from './motionBlur.js';
 
 // HDR render pipeline: scene (half-float, optional MSAA, depth texture) -> optional TAA -> SSAO -> bloom -> eye
 // adaptation (GPU log-average luminance, no read-back) -> composite -> optional FXAA. Every pass is a full-screen triangle; bloom and luminance run at half resolution and below.
@@ -519,6 +520,7 @@ export class RenderPipeline {
       // colour, the light that reaches into it (environment.js), its density (1/m)
       night: 0,   // 0 day .. 1 night (environment.js darkness): the eye's night vision (COMPOSITE_FRAG)
       taaSharp: 0.6,   // the sharpening after the temporal anti-aliasing (COMPOSITE_FRAG)
+      motionBlur: 0,   // the motion blur's shutter: the share of the last frame's motion it smears over (0: off)
       underwater: 0, waterCol: new THREE.Color(0.02, 0.072, 0.076), waterLight: new THREE.Vector3(1, 1, 1), waterDensity: 0.3,
     };
     this.time = 0;
@@ -591,6 +593,7 @@ export class RenderPipeline {
     this.gpuTimer = null;
     this.reflect = new ScreenReflect(renderer);   // last frame's copy for the reflections (reflect.js)
     this.taa = new TAA(renderer);                 // temporal anti-aliasing (taa.js)
+    this.motionBlur = new MotionBlur(renderer);   // (motionBlur.js)
   }
 
   configure({ msaa, fxaa, taa, ssao, dofTaps }) {
@@ -625,6 +628,7 @@ export class RenderPipeline {
     this.clouds?.setSize(w, h);
     this.reflect.setSize(w, h);
     this.taa.setSize(w, h);
+    this.motionBlur.setSize(w, h);
     this.fxaaMat.uniforms.resolution.value.set(1 / w, 1 / h);
     this.compMat.uniforms.uRes.value.set(w, h);
   }
@@ -698,8 +702,12 @@ export class RenderPipeline {
     this.shaftMaskMat.uniforms.uCloudsOn.value = cloudsOn ? 1 : 0;
     // ---- the frame with its clouds, copied for the next frame's reflections
     this.reflect.capture(this.hdr.texture, this.hdr.depthTexture, this.camera);
-    // ---- temporal anti-aliasing: the frame blended into the steady picture, which the passes below work on
-    const scene = taaOn ? this.taa.resolve(this.hdr.texture, this.hdr.depthTexture, this.camera) : this.hdr.texture;
+    // ---- temporal anti-aliasing: the frame blended into the steady picture, which the passes below work on; then the
+    // motion blur (both by where each pixel's point was last frame)
+    this.taa.track(this.camera);
+    let scene = taaOn ? this.taa.resolve(this.hdr.texture, this.hdr.depthTexture) : this.hdr.texture;
+    this.motionBlur.shutter = P.motionBlur;
+    if (this.motionBlur.enabled) scene = this.motionBlur.render(scene, this.hdr.depthTexture, this.camera);
 
     // ---- volumetric fog (low resolution), laid over the scene in the composite
     const fogOn = !!(this.fog && this.fog.active);

@@ -21,6 +21,7 @@ export const DEFAULTS = {
   fog: 'normal',            // the volumetric fog's amount: 'off' | 'light' | 'normal' | 'thick' (environment.js FOG_AMOUNT)
   miniBlur: 2,              // the Miniature depth of field's strength, 1..4 (main.js MINI_LEVELS)
   dof: 'soft',              // depth of field, the far land softening: 'off' | 'soft' | 'strong' (main.js DOF_AMOUNT)
+  motionBlur: 'light',      // the shutter's blur along each pixel's motion: 'off' | 'light' | 'strong' (render/motionBlur.js)
   brightness: 1,            // the picture's gamma (main.js: 1 = gamma 0.75 on the grade), 0.6..2
   timeFlow: 'normal',       // the day goes by: 'off' | 'slow' (a day in 48 min) | 'normal' (24 min) | 'fast' (8 min)
   muted: false,
@@ -81,6 +82,7 @@ const CHOICES = {
   weather: ['fair', 'changing', 'rain'],
   fog: ['off', 'light', 'normal', 'thick'],
   dof: ['off', 'soft', 'strong', 'miniature'],
+  motionBlur: ['off', 'light', 'strong'],
   miniBlur: [1, 2, 3, 4],
   quality: ['auto', 'mobile', 'low', 'medium', 'high', 'ultra', 'custom'],
   gAA: ['off', 'fxaa', 'msaa2', 'msaa4', 'taa'],
