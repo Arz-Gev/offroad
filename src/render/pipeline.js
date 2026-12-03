@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { FOG_APPLY_GLSL } from './volumetricFog.js';
 import { GI, GI_TRACED } from './gi.js';
-import { ScreenReflect } from './reflect.js';
+import { ScreenReflect, REFLECT } from './reflect.js';
 import { TAA } from './taa.js';
 import { MotionBlur } from './motionBlur.js';
 
@@ -653,6 +653,8 @@ export class RenderPipeline {
     // temporal anti-aliasing: everything this frame is drawn with the camera moved by a fraction of a pixel
     const taaOn = this.taa.enabled;
     if (taaOn) this.taa.jitter(this.camera);
+    // (the reflections' march moves its jitter with the frame while the TAA averages it: no fixed dither)
+    REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
     if (giOn) {
       // the hour was set or is sweeping: the probes follow at once (every one of them every frame)
       if (gi.env.lightJump || gi.env.anim) { gi.world.hurry = Math.max(gi.world.hurry, 10); gi.env.lightJump = false; }

@@ -15,41 +15,43 @@ export const SKY_Z = 3e4;   // the sky's depth in the copy (a half float stays f
 export const REFLECT = {
   tRefl: { value: null },
   reflVP: { value: new THREE.Matrix4() },               // the camera the copy was taken from (projection x view)
-  reflInfo: { value: new THREE.Vector4(0, 0, 1, 1) },   // x: 1 while the copy holds a frame, y: unused, zw: 1 / its size
+  reflInfo: { value: new THREE.Vector4(0, 0, 1, 1) },   // x: 1 while the copy holds a frame, y: the frame its march's jitter moves with (0: still), zw: 1 / its size
 };
 
 // The march, for a material that declares SSR_STEPS: from world point P along world direction R. rgb: the light,
 // a: how sure (0 where nothing on last frame's screen was hit and the sky there was not seen either). lod: the mip of
-// the copy the light is read at.
+// the copy the light is read at. ssrMarch: at most n steps (n <= SSR_STEPS), each `grow` times the last (a rough
+// surface's blurred reflection does with fewer, longer ones).
 export const SSR_GLSL = /* glsl */`
 uniform sampler2D tRefl;
 uniform mat4 reflVP;
 uniform vec4 reflInfo;
 vec2 ssrUv(vec4 c) { return c.xy / c.w * 0.5 + 0.5; }
 float ssrEdge(vec2 uv) { vec2 e = smoothstep(0.0, 0.07, uv) * smoothstep(0.0, 0.07, 1.0 - uv); return e.x * e.y; }
-vec4 ssrTrace(vec3 P, vec3 R, float jit, float lod) {
+vec4 ssrMarch(vec3 P, vec3 R, float jit, float lod, int n, float grow, float dlod) {
   if (reflInfo.x < 0.5) return vec4(0.0);
   float t = 0.2 + 0.3 * jit, dt = 0.3, tPrev = 0.0;
   for (int i = 0; i < SSR_STEPS; i++) {
+    if (i >= n) break;
     vec4 c = reflVP * vec4(P + R * t, 1.0);
     if (c.w <= 0.05) break;
     vec2 uv = ssrUv(c);
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
-    float s = textureLod(tRefl, uv, 0.0).a, d = c.w - s;
+    float s = textureLod(tRefl, uv, dlod).a, d = c.w - s;
     // behind what was drawn there, and not by more than that thing is thick: a hit
     if (d > 0.0 && d < 0.6 + 0.06 * t + 1.5 * dt) {
       float lo = tPrev, hi = t;
       for (int k = 0; k < 5; k++) {
         float m = 0.5 * (lo + hi);
         vec4 cm = reflVP * vec4(P + R * m, 1.0);
-        if (cm.w > textureLod(tRefl, ssrUv(cm), 0.0).a) hi = m; else lo = m;
+        if (cm.w > textureLod(tRefl, ssrUv(cm), dlod).a) hi = m; else lo = m;
       }
       vec2 uh = ssrUv(reflVP * vec4(P + R * hi, 1.0));
       // (the sky is not a hit: what lies beyond it is looked up as sky below)
       if (textureLod(tRefl, uh, 0.0).a > ${(SKY_Z * 0.5).toFixed(1)}) break;
       return vec4(textureLod(tRefl, uh, lod).rgb, ssrEdge(uh));
     }
-    tPrev = t; t += dt; dt *= 1.28;
+    tPrev = t; t += dt; dt *= grow;
   }
   // the sky in that direction, as drawn last frame (a direction projects as a point at infinity)
   vec4 cs = reflVP * vec4(R, 0.0);
@@ -62,6 +64,7 @@ vec4 ssrTrace(vec3 P, vec3 R, float jit, float lod) {
   }
   return vec4(0.0);
 }
+vec4 ssrTrace(vec3 P, vec3 R, float jit, float lod) { return ssrMarch(P, R, jit, lod, SSR_STEPS, 1.28, 0.0); }
 `;
 
 const VERT = /* glsl */`

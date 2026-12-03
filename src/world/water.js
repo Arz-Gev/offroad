@@ -174,7 +174,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
   if (gl_FrontFacing && reflInfo.x > 0.5) {
     vec3 Rw = reflect(normalize(vWPos - cameraPosition), nW);
     Rw.y = abs(Rw.y);   // (a ripple tilted past the view still mirrors what is above the water)
-    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
     vec4 hit = ssrTrace(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0);
     if (hit.a > 0.0) spec += (hit.rgb - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness) * hit.a;
   }

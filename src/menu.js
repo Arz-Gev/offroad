@@ -87,7 +87,7 @@ export const SECTIONS = [
     group('Detail'),
     seg('gShadows', 'Shadows', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']]),
     seg('gGI', 'Indirect light', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { info: 'The light of the sky and what bounces off the land, traced: the shade under trees and in hollows, the dark under and beside things, the colour the ground throws up. Off: an estimate without any of that.' }),
-    seg('gReflect', 'Reflections', [['off', 'Off'], ['low', 'Low'], ['high', 'High'], ['ultra', 'Ultra']], { info: 'Water mirrors the shore, the trees and the clouds; the paint and glass of the truck mirror the world round it. Off: both mirror only the sky.' }),
+    seg('gReflect', 'Reflections', [['off', 'Off'], ['low', 'Low'], ['high', 'High'], ['ultra', 'Ultra']], { info: 'Water, puddles and wet ground mirror the shore, the trees and the clouds; the paint and glass of the truck mirror the world round it. Off: they mirror only the sky.' }),
     seg('gSSAO', 'Ambient occlusion', [['off', 'Off'], ['low', 'Low'], ['high', 'High']], { info: 'Soft contact shadows in corners, under rocks and under the truck. Only without the traced indirect light, which has them in it.' }),
     seg('gAA', 'Anti-aliasing', [['off', 'Off'], ['fxaa', 'FXAA'], ['msaa2', '2×'], ['msaa4', '4×'], ['taa', 'TAA']], { info: 'Smooths jagged edges. TAA blends each frame with the last ones: the smoothest, and grass and leaves stop shimmering, a little soft in fast motion. FXAA is cheap and a little soft; MSAA 2× and 4× smooth the edges of things only.' }),
     seg('gVeg', 'Grass and bushes', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']]),

@@ -25,7 +25,7 @@ export function createGraphics(ctx) {
       const g = presetToGfx(q);
       for (const k of GFX_KEYS) settings.set(k, g[k], { silent: true, sync: true });
     }
-    q = { ...q, vegetation: settings.get('gVeg') !== 'off' };
+    q = { ...q, vegetation: settings.get('gVeg') !== 'off', ssr: !!REFLECT_LEVELS[q.reflect]?.ssr };
     gfx.q = q;
     pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: !!q.taa, ssao: q.ssao, dofTaps: DOF[q.clouds] ?? 0 });
     pipeline.params.bloom = q.bloom !== false;
