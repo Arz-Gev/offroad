@@ -7,140 +7,188 @@ import { storage } from './settings.js';
 import { icon } from './icons.js';
 import { installTooltips, hideTip } from './tooltip.js';
 
-// The side panel (Esc): every setting, the places, multiplayer, the controls list and the tuning (Tab), in
-// sections picked from an icon rail. The game pauses behind it (setting menuPause; off: it keeps running). Mouse and
-// touch use it directly; the keyboard keeps driving (after a click the focus goes back to the game); a
-// gamepad's d-pad, A, B, LB and RB move through it while the sticks and triggers keep driving.
+// The side panel (Esc): the truck's switches, the world, every setting, multiplayer, the controls list and the
+// tuning (Tab). Its sections are picked from a rail in three groups, by what the player is after:
+//   Vehicle   this truck now: which one, its switches, its setup
+//   World     where and when you drive, and with whom
+//   Settings  how the game looks, sounds and is driven
+// A setting goes where its name would be looked for, the most used first; a heading only where a section holds more
+// than one kind of thing. The magnifier searches every section at once.
+// The game pauses behind the panel (setting menuPause; off: it keeps running). Mouse and touch use it directly; the
+// keyboard keeps driving (after a click the focus goes back to the game); a gamepad's d-pad, A, B, LB and RB move
+// through it while the sticks and triggers keep driving.
 // It holds no game state: it reads and writes through `api` (main.js).
 
-const LAST_KEY = 'offroad.panel.v1';
+const LAST_KEY = 'offroad.panel.v1', FOLD_KEY = 'offroad.panel.folds.v1';
+const OLD_IDS = { places: 'map', view: 'camera', world: 'weather', general: 'game' };   // section names saved before the regrouping
+const NARROW = '(max-width: 1200px), (max-height: 600px)';   // the rail is icons only (the same query as in ui.css)
 const MODEL_CREDITS = CAR_LIST.filter(c => c.look.author).map(c => `${c.label} by ${c.look.author}`).join(', ');
 const fmtClock = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-// row builders. extra: { info, hot (binding ids for the key caps), show(api), enable(api) }
+// row builders. extra: { info, hot (binding ids for the key caps), show(api), enable(api), find (more words the
+// search finds it by) }
 // A row's description (info) opens in a tooltip from its (i) (tooltip.js), over the rows: nothing moves.
 // Rows that come and go with another setting (enable) stay in place, greyed out, so the rows under them don't jump.
 const seg = (key, label, options, extra) => ({ type: 'seg', key, label, options, ...extra });
 const sw = (key, label, extra) => ({ type: 'switch', key, label, ...extra });
 const range = (key, label, extra) => ({ type: 'range', key, label, ...extra });
-const group = title => ({ type: 'group', title });
+const group = (title, find = title) => ({ type: 'group', title, find });   // find: what the search knows its rows by
+// a group that folds away under its heading (it remembers whether it was open): rows hardly anyone needs
+const fold = (id, title, rows) => ({ type: 'fold', id, title, rows });
 // an option's face: text, or an icon with the text as its tooltip
 const ic = (name, text) => ({ icon: name, text });
+const pct = (min, max, step, extra) => ({ min, max, step, scale: 100, unit: '%', ...extra });
 
 // the box as it works now: 'auto', 'manual', or 'autoshift' (a manual-only car shifting itself)
 const boxIs = m => api => api.get('boxMode') === m;
+// the touch screen's rows: only where there is one (or its settings were changed)
+const touchy = api => navigator.maxTouchPoints > 0 || api.device() === 'touch' || api.get('touchControls') !== 'auto' || api.get('touchSteer') !== 'stick';
 
 export const SECTIONS = [
-  { id: 'car', title: 'Car', icon: 'car', rows: [
-    { type: 'pick', key: 'car', label: 'Vehicle', items: () => CAR_LIST.map(c => ({ id: c.id, label: c.label, note: ENGINES[c.physics.engine.preset]?.label || '' })),
+  { cap: 'Vehicle' },
+  { id: 'car', title: 'Car', icon: 'car', find: 'vehicle truck engine lights lamps', rows: [
+    { type: 'pick', key: 'car', label: 'Vehicle', find: 'car truck change pick', items: () => CAR_LIST.map(c => ({ id: c.id, label: c.label, note: ENGINES[c.physics.engine.preset]?.label || '' })),
       now: l => `Driving the ${l}`, restart: l => `Restart with the ${l}`,
       info: `Each car has its own engine, weight, gearbox, tyres and suspension, and its own setups in Tuning. Picking another car restarts the game. Models from Sketchfab (CC BY 4.0): ${MODEL_CREDITS}.` },
-    sw('engine', 'Engine', { hot: ['engineStart', 'engineStop'] }),
-    { type: 'stepper', key: 'pressure', label: 'Tyre pressure', hot: ['pressureDown', 'pressureUp'], info: 'Lower pressure makes a bigger footprint: more grip on loose ground and rocks, a softer ride, slower on the road. The two keys change both axles.' },
+    sw('engine', 'Engine', { hot: ['engineStart', 'engineStop'], find: 'start stop ignition' }),
     group('Lights'),
-    seg('headlights', 'Headlights', [[0, ic('beamOff', 'Off')], [1, ic('lowBeam', 'Low beam')], [2, ic('highBeam', 'High beam')]], { hot: ['headlights'], info: 'They switch on by themselves at dusk.' }),
-    sw('auxLights', 'Extra lamps', { hot: ['auxLights'], info: 'This car\'s roof light bar, driving lamps or searchlights.', show: () => hasControl('auxLights') }),
-    sw('hazards', 'Hazard lights', { hot: ['hazards'] }),
+    seg('headlights', 'Headlights', [[0, ic('beamOff', 'Off')], [1, ic('lowBeam', 'Low beam')], [2, ic('highBeam', 'High beam')]], { hot: ['headlights'], find: 'lamps low beam high beam', info: 'They switch on by themselves at dusk.' }),
+    sw('auxLights', 'Extra lamps', { hot: ['auxLights'], find: 'lights light bar driving lamps searchlights', info: 'This car\'s roof light bar, driving lamps or searchlights.', show: () => hasControl('auxLights') }),
+    sw('hazards', 'Hazard lights', { hot: ['hazards'], find: 'lamps blinkers flashers' }),
   ] },
-  { id: 'driving', title: 'Driving', icon: 'wheel', rows: [
+  { id: 'driving', title: 'Driving', icon: 'wheel', find: 'gearbox 4x4 tyres tires assists', rows: [
     group('Gearbox'),
-    seg('gearbox', 'Gearbox', [['auto', 'Automatic'], ['manual', 'Manual']], { hot: ['gearbox'], info: 'Manual: shift with E and Q. A car with only a manual box (the BTR-80) shifts it for you in Automatic.' }),
+    seg('gearbox', 'Gearbox', [['auto', 'Automatic'], ['manual', 'Manual']], { hot: ['gearbox'], find: 'automatic manual transmission shift', info: 'Manual: shift with E and Q. A car with only a manual box (the BTR-80) shifts it for you in Automatic.' }),
     sw('arcadeAuto', 'Arcade reverse', { hot: ['autoClutch'], show: boxIs('auto'), info: 'On: hold the brake at a stop and the truck backs up, like in an arcade game. Off: select R with Q like a real automatic; W is always the gas, S the brake.' }),
     sw('autoClutch', 'Auto-clutch', { hot: ['autoClutch'], show: boxIs('manual'), info: 'Off: you work the clutch yourself with Shift. Shifting without it grinds, and stopping in gear stalls the engine.' }),
-    group('4×4'),
-    seg('range', 'Range', [['high', 'High'], ['low', 'Low']], { hot: ['range'], show: () => hasControl('range'), info: 'Low range gears everything down: slow crawling, steep climbs and strong engine braking. Stop the truck to change it.' }),
-    seg('drive', 'Drive', [['4wd', '4WD'], ['2wd', '2WD']], { hot: ['rwd'], show: () => hasControl('rwd'), info: '2WD drives the rear wheels only: lighter on the road, much less grip off it. High range only, below 30 km/h.' }),
-    { type: 'locks', key: 'locks', label: 'Diff locks', hot: ['centreLock', 'lockers'], show: () => hasControl('centreLock') || hasControl('lockers'), info: 'Click a diff in the drawing to lock it. Centre: front and rear turn together, so one slipping axle can\'t take all the power. Front or rear: both wheels of that axle turn together, so a lifted or spinning wheel doesn\'t stop the truck. Locked diffs fight you in turns: unlock them on grippy ground. Half-filled ones lock by themselves.' },
+    // what gets a stuck truck out, in the order to try it
+    group('4×4 and tyres', '4x4'),
+    seg('range', 'Range', [['high', 'High'], ['low', 'Low']], { hot: ['range'], find: 'low range high transfer case crawl', show: () => hasControl('range'), info: 'Low range gears everything down: slow crawling, steep climbs and strong engine braking. Stop the truck to change it.' }),
+    seg('drive', 'Drive', [['4wd', '4WD'], ['2wd', '2WD']], { hot: ['rwd'], find: '4wd 2wd awd rwd four wheel drive', show: () => hasControl('rwd'), info: '2WD drives the rear wheels only: lighter on the road, much less grip off it. High range only, below 30 km/h.' }),
+    { type: 'locks', key: 'locks', label: 'Diff locks', hot: ['centreLock', 'lockers'], find: 'differential lockers centre center axle', show: () => hasControl('centreLock') || hasControl('lockers'), info: 'Click a diff in the drawing to lock it. Centre: front and rear turn together, so one slipping axle can\'t take all the power. Front or rear: both wheels of that axle turn together, so a lifted or spinning wheel doesn\'t stop the truck. Locked diffs fight you in turns: unlock them on grippy ground. Half-filled ones lock by themselves.' },
+    { type: 'stepper', key: 'pressure', label: 'Tyre pressure', hot: ['pressureDown', 'pressureUp'], find: 'tire tires air down', info: 'Lower pressure makes a bigger footprint: more grip on loose ground and rocks, a softer ride, slower on the road. The two keys change both axles.' },
     group('Assists'),
-    seg('steerAssist', 'Steering assist', [['strong', 'Strong'], ['light', 'Light'], ['off', 'Off']], { info: 'Keyboard steering. A held key at speed turns the wheels only as far as the grip under the truck allows. Strong: just past the limit. Light: well past it, dose it by tapping. Off: full lock at any speed. A gamepad or touch steers with its own speed curve.' }),
-    sw('traction', 'Traction control', { hot: ['traction'], info: 'Brakes a spinning wheel so the power goes to the wheels that grip. Off: open diffs spin the lightest wheel.' }),
-    sw('abs', 'ABS', { hot: ['abs'], info: 'Stops the wheels locking under hard braking, so you can still steer. Off: they lock and slide.' }),
-    seg('handbrake', 'Handbrake key', [['hold', 'Hold'], ['toggle', 'Toggle'], ['auto', 'Auto']], { hot: ['handbrake'], info: 'Hold: on while the key is down. Toggle: press on, press off. Auto: a tap toggles, a long press holds.' }),
+    seg('steerAssist', 'Steering assist', [['strong', 'Strong'], ['light', 'Light'], ['off', 'Off']], { find: 'keyboard steering', info: 'Keyboard steering. A held key at speed turns the wheels only as far as the grip under the truck allows. Strong: just past the limit. Light: well past it, dose it by tapping. Off: full lock at any speed. A gamepad or touch steers with its own speed curve.' }),
+    sw('traction', 'Traction control', { hot: ['traction'], find: 'tc tcs wheel spin', info: 'Brakes a spinning wheel so the power goes to the wheels that grip. Off: open diffs spin the lightest wheel.' }),
+    sw('abs', 'ABS', { hot: ['abs'], find: 'anti-lock brakes braking', info: 'Stops the wheels locking under hard braking, so you can still steer. Off: they lock and slide.' }),
   ] },
-  { id: 'tuning', title: 'Tuning', icon: 'wrench', hot: 'tuning', rows: [{ type: 'tuning' }] },
-  { sep: true },
-  { id: 'places', title: 'Places', icon: 'pin', hot: 'locations', rows: [{ type: 'places' }] },
-  { id: 'view', title: 'View', icon: 'camera', rows: [
-    seg('camera', 'Camera', [['chase', 'Chase'], ['cockpit', 'Cockpit'], ['hood', 'Hood'], ['wheel', 'Wheel'], ['orbit', 'Orbit']], { hot: ['camera'] }),
-    range('fov', 'Field of view', { min: 45, max: 110, step: 1, scale: 1, unit: '°', info: 'The camera\'s vertical angle. Wider shows more and feels faster; narrower looks flatter and closer. Default 62°.' }),
-    seg('dof', 'Depth of field', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong'], ['miniature', 'Miniature']], { info: 'Softens the distance like a camera lens. Miniature focuses on the truck and blurs everything nearer and farther: from high up with a narrow view the world looks like a toy. Not on Low and Mobile graphics.' }),
-    seg('miniBlur', 'Miniature blur', [[1, 'Light'], [2, 'Medium'], [3, 'Strong'], [4, 'Extreme']], { enable: api => api.get('dof') === 'miniature', info: 'How strongly Miniature blurs everything nearer and farther than the truck. Pick Miniature in Depth of field to use it.' }),
-    range('brightness', 'Brightness', { min: 60, max: 200, step: 5, scale: 100, unit: '%', info: 'Lifts or deepens the mid-tones; black stays black and white stays white. Default 100%.' }),
-  ] },
-  { id: 'world', title: 'World', icon: 'world', rows: [
-    { type: 'pick', key: 'map', label: 'Map', items: () => MAPS.map(m => ({ id: m.id, label: m.label, note: m.note })),
+  { id: 'tuning', title: 'Tuning', icon: 'wrench', hot: 'tuning', find: 'setup engine gearing gear ratios suspension springs brakes mass steering colliders dyno', rows: [{ type: 'tuning' }] },
+
+  { cap: 'World' },
+  { id: 'map', title: 'Map', icon: 'pin', hot: 'locations', find: 'places teleport travel world', rows: [
+    { type: 'pick', key: 'map', label: 'Map', find: 'world classic endless', items: () => MAPS.map(m => ({ id: m.id, label: m.label, note: m.note })),
       now: l => `On the ${l} map`, restart: l => `Restart on the ${l} map`,
       info: `${MAPS.map(m => m.info).join(' ')} Picking another map restarts the game.` },
-    range('time', 'Time of day', { hot: ['time'], min: 0, max: 1435, step: 5, scale: 60, fmt: fmtClock }),
-    seg('timeQuick', '', [['day', ic('sun', 'Day')], ['dusk', ic('dusk', 'Dusk')], ['night', ic('moon', 'Night')]], { quick: true }),
-    seg('timeFlow', 'Time passes', [['off', 'Off'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], { info: 'How fast the day goes by: a whole day in 48, 24 or 8 minutes. Off keeps the hour you set.' }),
-    seg('weather', 'Weather', [['fair', ic('sun', 'Fair')], ['changing', ic('changing', 'Changing')], ['rain', ic('rain', 'Rain')]], { info: 'Fair, changing (fine weather with a summer shower now and then, and a rainbow when it clears), or rain.' }),
-    seg('fog', 'Fog', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['thick', 'Thick']], { info: 'The haze that catches the sun: light shafts in the forest, morning mist. Not on Low and Mobile graphics.' }),
+    group('Places'),
+    { type: 'places' },
   ] },
-  { sep: true },
-  { id: 'graphics', title: 'Graphics', icon: 'image', rows: [
-    seg('quality', 'Quality', [['auto', 'Auto'], ['mobile', 'Mobile'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra'], ['custom', 'Custom']], { info: ' ', infoKey: 'qualityNote' }),
-    range('renderScale', 'Resolution', { min: 50, max: 100, step: 5, scale: 100, unit: '%', info: 'Draws fewer pixels and scales the picture up: faster, softer.' }),
-    range('gDpr', 'Sharpness', { min: 100, max: 200, step: 25, scale: 100, unit: '%', show: () => (window.devicePixelRatio || 1) > 1.01, info: 'Pixel density on a high-density (Retina) screen. Higher is sharper and slower.' }),
-    sw('fullscreen', 'Fullscreen'),
-    group('Detail'),
+  { id: 'weather', title: 'Time and weather', label: 'Weather', icon: 'world', find: 'day night sky fog rain', rows: [
+    range('time', 'Time of day', { hot: ['time'], find: 'hour clock day dusk night sun', min: 0, max: 1435, step: 5, scale: 60, fmt: fmtClock }),
+    seg('timeQuick', '', [['day', ic('sun', 'Day')], ['dusk', ic('dusk', 'Dusk')], ['night', ic('moon', 'Night')]], { quick: true, with: 'time' }),
+    seg('timeFlow', 'Time passes', [['off', 'Off'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], { find: 'day length cycle speed', info: 'How fast the day goes by: a whole day in 48, 24 or 8 minutes. Off keeps the hour you set.' }),
+    seg('weather', 'Weather', [['fair', ic('sun', 'Fair')], ['changing', ic('changing', 'Changing')], ['rain', ic('rain', 'Rain')]], { find: 'rain fair showers changing', info: 'Fair, changing (fine weather with a summer shower now and then, and a rainbow when it clears), or rain.' }),
+    seg('fog', 'Fog', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['thick', 'Thick']], { find: 'mist haze light shafts', info: 'The haze that catches the sun: light shafts in the forest, morning mist. Not on Low and Mobile graphics.' }),
+  ] },
+  { id: 'friends', title: 'Friends', icon: 'people', find: 'multiplayer online invite room', rows: [
+    { type: 'buttons', key: 'mpRoom', label: 'Room', find: 'multiplayer invite link join leave', buttons: [['mpInvite', 'Invite'], ['mpGoto', 'Go to friend'], ['mpLeave', 'Leave']], status: 'mpNote', info: 'Invite copies a link. Whoever opens it drives next to you, peer to peer, no server.' },
+    { type: 'buttons', key: 'mpName', label: 'Your name', find: 'multiplayer nickname', buttons: [['mpName', 'Change']], status: 'name' },
+    sw('solidTrucks', 'Solid trucks', { find: 'multiplayer ghosts collisions', info: 'Off: friends\' trucks are ghosts you drive through. On: they are solid and as heavy as real trucks, so a bump shoves both of you. Each game works out the hit on its own side, so the two views can differ a little.' }),
+  ] },
+
+  { cap: 'Settings' },
+  // Quality first, then what no preset touches (Display), then what a preset sets, by kind
+  { id: 'graphics', title: 'Graphics', icon: 'image', find: 'video quality performance display', rows: [
+    seg('quality', 'Quality', [['auto', 'Auto'], ['mobile', 'Mobile'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra'], ['custom', 'Custom']], { find: 'preset performance', info: ' ', infoKey: 'qualityNote' }),
+    group('Display'),
+    sw('fullscreen', 'Fullscreen', { find: 'full screen window' }),
+    range('brightness', 'Brightness', pct(60, 200, 5, { find: 'gamma dark', info: 'Lifts or deepens the mid-tones; black stays black and white stays white. Default 100%.' })),
+    range('renderScale', 'Resolution', pct(50, 100, 5, { find: 'render scale pixels performance', info: 'Draws fewer pixels and scales the picture up: faster, softer.' })),
+    range('gDpr', 'Sharpness', pct(100, 200, 25, { find: 'pixel density retina hidpi', show: () => (window.devicePixelRatio || 1) > 1.01, info: 'Pixel density on a high-density (Retina) screen. Higher is sharper and slower.' })),
+    seg('gAA', 'Anti-aliasing', [['off', 'Off'], ['fxaa', 'FXAA'], ['msaa2', '2×'], ['msaa4', '4×']], { find: 'aa fxaa msaa jagged edges', info: 'Smooths jagged edges. FXAA is cheap and a little soft; MSAA 2× and 4× are cleaner and cost more.' }),
+    group('Lighting'),
     seg('gShadows', 'Shadows', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']]),
-    seg('gGI', 'Indirect light', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { info: 'The light of the sky and what bounces off the land, traced: the shade under trees and in hollows, the dark under and beside things, the colour the ground throws up. Off: an estimate without any of that.' }),
-    seg('gSSAO', 'Ambient occlusion', [['off', 'Off'], ['low', 'Low'], ['high', 'High']], { info: 'Soft contact shadows in corners, under rocks and under the truck. Only without the traced indirect light, which has them in it.' }),
-    seg('gAA', 'Anti-aliasing', [['off', 'Off'], ['fxaa', 'FXAA'], ['msaa2', '2×'], ['msaa4', '4×']], { info: 'Smooths jagged edges. FXAA is cheap and a little soft; MSAA 2× and 4× are cleaner and cost more.' }),
-    seg('gVeg', 'Grass and bushes', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']]),
-    seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { info: 'How finely the ground\'s textures and lighting are drawn.' }),
-    range('gViewDist', 'Terrain distance', { min: 60, max: 150, step: 5, scale: 100, unit: '%', info: 'How far the ground keeps its full shape before it gets simpler.' }),
-    group('Ground textures'),
-    range('groundGrass', 'Grass ground size', { min: 100, max: 800, step: 10, scale: 100, unit: '%', info: 'The ground under the grass, times its real size. Default 370%.' }),
-    range('groundRoad', 'Road size', { min: 100, max: 800, step: 10, scale: 100, unit: '%', info: 'The track and its verges, times their real size. Default 410%.' }),
-    range('groundGravel', 'Gravel size', { min: 100, max: 800, step: 10, scale: 100, unit: '%', info: 'Gravel and scree, times their real size. Default 320%.' }),
-    range('groundSoft', 'Edge softness', { min: 0, max: 100, step: 5, scale: 100, unit: '%', info: 'How gently one kind of ground fades into the next. Default 45%.' }),
-    range('groundWander', 'Edge wander', { min: 0, max: 100, step: 5, scale: 100, unit: '%', info: 'How far the edges between kinds of ground wander, so they do not run in straight lines. Default 100%.' }),
-    group('Rock lines'),
-    range('rockJoints', 'Slab joints', { min: 0, max: 100, step: 5, scale: 100, unit: '%', info: 'The wavy joints between big slabs on rock seen from above, with the tilt and tone of each slab. They wind about like snakes. Default 35%.' }),
-    range('rockCracks', 'Fine cracks', { min: 0, max: 100, step: 5, scale: 100, unit: '%', info: 'Thin straight cracks on rock seen from above. Default 100%.' }),
-    range('rockBeds', 'Layers on slopes', { min: 0, max: 100, step: 5, scale: 100, unit: '%', info: 'How far the layers and ledges of the rock reach down gentler slopes. At 0% only near-vertical walls have them; more draws them on rounder rock too, where they curve like contour lines. Default 60%.' }),
-    sw('gBloom', 'Bloom', { info: 'A glow around the sun and bright lights.' }),
     sw('gTreeShadows', 'Far tree shadows', { info: 'Distant trees cast shadows too.' }),
-    sw('dust', 'Dust and splashes', { info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
+    seg('gGI', 'Indirect light', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'gi global illumination traced bounce', info: 'The light of the sky and what bounces off the land, traced: the shade under trees and in hollows, the dark under and beside things, the colour the ground throws up. Off: an estimate without any of that.' }),
+    seg('gSSAO', 'Ambient occlusion', [['off', 'Off'], ['low', 'Low'], ['high', 'High']], { find: 'ao ssao contact shadows', info: 'Soft contact shadows in corners, under rocks and under the truck. Only without the traced indirect light, which has them in it.' }),
+    sw('gBloom', 'Bloom', { find: 'glow', info: 'A glow around the sun and bright lights.' }),
+    group('Detail'),
+    seg('gVeg', 'Grass and bushes', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'vegetation plants foliage' }),
+    seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { find: 'terrain textures', info: 'How finely the ground\'s textures and lighting are drawn.' }),
+    range('gViewDist', 'Terrain distance', pct(60, 150, 5, { find: 'view draw distance', info: 'How far the ground keeps its full shape before it gets simpler.' })),
+    sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
+    // the look of the ground, picked once with these sliders: folded away
+    fold('ground', 'Ground textures', [
+      range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
+      range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 410%.' })),
+      range('groundGravel', 'Gravel size', pct(100, 800, 10, { info: 'Gravel and scree, times their real size. Default 320%.' })),
+      range('groundSoft', 'Edge softness', pct(0, 100, 5, { info: 'How gently one kind of ground fades into the next. Default 45%.' })),
+      range('groundWander', 'Edge wander', pct(0, 100, 5, { info: 'How far the edges between kinds of ground wander, so they do not run in straight lines. Default 100%.' })),
+    ]),
+    fold('rock', 'Rock lines', [
+      range('rockJoints', 'Slab joints', pct(0, 100, 5, { info: 'The wavy joints between big slabs on rock seen from above, with the tilt and tone of each slab. They wind about like snakes. Default 35%.' })),
+      range('rockCracks', 'Fine cracks', pct(0, 100, 5, { info: 'Thin straight cracks on rock seen from above. Default 100%.' })),
+      range('rockBeds', 'Layers on slopes', pct(0, 100, 5, { info: 'How far the layers and ledges of the rock reach down gentler slopes. At 0% only near-vertical walls have them; more draws them on rounder rock too, where they curve like contour lines. Default 60%.' })),
+    ]),
   ] },
-  { id: 'hud', title: 'HUD', text: 'HUD', rows: [   // no icon says HUD better than the word
-    seg('cluster', 'Instruments', [['auto', 'Auto'], ['full', 'Full'], ['compact', 'Compact']], { info: 'Auto: compact in the cockpit view, on touch screens and in small windows.' }),
-    range('hudScale', 'HUD size', { min: 70, max: 150, step: 5, scale: 100, unit: '%' }),
+  { id: 'camera', title: 'Camera', icon: 'camera', find: 'view fov', rows: [
+    seg('camera', 'Camera', [['chase', 'Chase'], ['cockpit', 'Cockpit'], ['hood', 'Hood'], ['wheel', 'Wheel'], ['orbit', 'Orbit']], { hot: ['camera'], find: 'view chase cockpit hood wheel orbit' }),
+    range('fov', 'Field of view', { find: 'fov angle', min: 45, max: 110, step: 1, scale: 1, unit: '°', info: 'The camera\'s vertical angle. Wider shows more and feels faster; narrower looks flatter and closer. Default 62°.' }),
+    seg('dof', 'Depth of field', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong'], ['miniature', 'Miniature']], { find: 'dof blur lens miniature tilt shift', info: 'Softens the distance like a camera lens. Miniature focuses on the truck and blurs everything nearer and farther: from high up with a narrow view the world looks like a toy. Not on Low and Mobile graphics.' }),
+    seg('miniBlur', 'Miniature blur', [[1, 'Light'], [2, 'Medium'], [3, 'Strong'], [4, 'Extreme']], { find: 'depth of field tilt shift', enable: api => api.get('dof') === 'miniature', info: 'How strongly Miniature blurs everything nearer and farther than the truck. Pick Miniature in Depth of field to use it.' }),
+  ] },
+  { id: 'sound', title: 'Sound', icon: 'sound', find: 'audio volume mute', rows: [
+    sw('sound', 'Sound', { hot: ['mute'], find: 'audio mute' }),
+    range('volume', 'Volume', pct(0, 100, 5, { find: 'audio sound loudness' })),
+  ] },
+  { id: 'hud', title: 'HUD', icon: 'gauge', text: 'HUD', find: 'interface instruments units icons legend', rows: [   // on the icon rail no icon says HUD better than the word
+    seg('cluster', 'Instruments', [['auto', 'Auto'], ['full', 'Full'], ['compact', 'Compact']], { find: 'cluster gauges dashboard speedometer', info: 'Auto: compact in the cockpit view, on touch screens and in small windows.' }),
+    range('hudScale', 'HUD size', pct(70, 150, 5, { find: 'scale interface' })),
+    group('Show'),
     sw('hints', 'Key hints', { info: 'The key icons next to the menu button.' }),
-    sw('suspension', 'Chassis panel', { hot: ['suspension'], info: 'Wheel loads, suspension travel, tyre squash and slip, axle twist, and how far the truck leans.' }),
-    sw('telemetry', 'Telemetry', { hot: ['telemetry'], info: 'Raw numbers from the engine, the drivetrain and each wheel, for tuning.' }),
-    sw('fps', 'Frame rate'),
-  ] },
-  { id: 'general', title: 'General', icon: 'sliders', rows: [
-    sw('sound', 'Sound', { hot: ['mute'] }),
-    range('volume', 'Volume', { min: 0, max: 100, step: 5, scale: 100, unit: '%' }),
+    sw('fps', 'Frame rate', { find: 'fps counter' }),
+    sw('suspension', 'Chassis panel', { hot: ['suspension'], find: 'suspension wheel loads travel', info: 'Wheel loads, suspension travel, tyre squash and slip, axle twist, and how far the truck leans.' }),
+    sw('telemetry', 'Telemetry', { hot: ['telemetry'], find: 'debug numbers', info: 'Raw numbers from the engine, the drivetrain and each wheel, for tuning.' }),
     group('Units'),
-    seg('speedUnit', 'Speed', [['kmh', 'km/h'], ['mph', 'mph']]),
-    seg('pressureUnit', 'Tyre pressure', [['psi', 'psi'], ['bar', 'bar']]),
-    group('Game'),
-    sw('menuPause', 'Pause in the menu', { info: 'The game stops while this menu is open and goes on when you close it. Off: the truck keeps driving behind the menu.' }),
-    sw('autoPause', 'Pause in the background', { info: 'The game stops when you switch to another window or tab, and goes on when you come back and click or press a key.' }),
-    { type: 'buttons', key: '_reset', label: 'All settings', buttons: [['resetSettings', 'Reset']], info: 'Every setting back to its default. Your car, map, name and tuning setups are kept.' },
-  ] },
-  { sep: true },
-  { id: 'friends', title: 'Friends', icon: 'people', rows: [
-    { type: 'buttons', key: 'mpRoom', label: 'Room', buttons: [['mpInvite', 'Invite'], ['mpGoto', 'Go to friend'], ['mpLeave', 'Leave']], status: 'mpNote', info: 'Invite copies a link. Whoever opens it drives next to you, peer to peer, no server.' },
-    { type: 'buttons', key: 'mpName', label: 'Your name', buttons: [['mpName', 'Change']], status: 'name' },
-    sw('solidTrucks', 'Solid trucks', { info: 'Off: friends\' trucks are ghosts you drive through. On: they are solid and as heavy as real trucks, so a bump shoves both of you. Each game works out the hit on its own side, so the two views can differ a little.' }),
-  ] },
-  { id: 'controls', title: 'Controls', icon: 'keyboard', hot: 'controls', rows: [
-    group('Touch screen'),
-    seg('touchControls', 'On-screen controls', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], { info: 'Auto: shown while you use the touch screen, hidden when you press a key or use a gamepad.' }),
-    seg('touchSteer', 'Touch steering', [['stick', 'Thumb'], ['tilt', 'Tilt']], { info: 'Thumb: touch the lower left and slide sideways. Tilt: turn the phone or tablet like a steering wheel.' }),
+    seg('speedUnit', 'Speed', [['kmh', 'km/h'], ['mph', 'mph']], { find: 'kmh km/h mph' }),
+    seg('pressureUnit', 'Tyre pressure', [['psi', 'psi'], ['bar', 'bar']], { find: 'psi bar tire' }),
     { type: 'legend' },
+  ] },
+  { id: 'controls', title: 'Controls', icon: 'keyboard', hot: 'controls', find: 'keys keyboard gamepad controller touch bindings', rows: [
+    seg('handbrake', 'Handbrake', [['hold', 'Hold'], ['toggle', 'Toggle'], ['auto', 'Auto']], { hot: ['handbrake'], find: 'key button hold toggle', info: 'How its key or button works. Hold: on while it is down. Toggle: press on, press off. Auto: a tap toggles, a long press holds.' }),
+    group('Touch screen'),
+    seg('touchControls', 'On-screen controls', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], { show: touchy, find: 'phone tablet buttons', info: 'Auto: shown while you use the touch screen, hidden when you press a key or use a gamepad.' }),
+    seg('touchSteer', 'Touch steering', [['stick', 'Thumb'], ['tilt', 'Tilt']], { show: touchy, find: 'phone tablet thumb tilt', info: 'Thumb: touch the lower left and slide sideways. Tilt: turn the phone or tablet like a steering wheel.' }),
     { type: 'bindings' },
   ] },
+  { id: 'game', title: 'Game', icon: 'sliders', find: 'pause reset defaults general', rows: [
+    sw('menuPause', 'Pause in the menu', { info: 'The game stops while this menu is open and goes on when you close it. Off: the truck keeps driving behind the menu.' }),
+    sw('autoPause', 'Pause in the background', { info: 'The game stops when you switch to another window or tab, and goes on when you come back and click or press a key.' }),
+    { type: 'buttons', key: '_reset', label: 'All settings', find: 'reset defaults restore', buttons: [['resetSettings', 'Reset']], info: 'Every setting back to its default. Your car, map, name and tuning setups are kept.' },
+  ] },
 ];
-const SECS = SECTIONS.filter(s => !s.sep);
-const ROWS = Object.fromEntries(SECS.flatMap(s => s.rows.filter(r => r.key).map(r => [r.key, r])));
+const SECS = SECTIONS.filter(s => s.id);
+const flat = rows => rows.flatMap(r => r.type === 'fold' ? flat(r.rows) : [r]);
+const ROWS = Object.fromEntries(SECS.flatMap(s => flat(s.rows).filter(r => r.key).map(r => [r.key, r])));
 const multi = r => r.options.length > 3;   // more than three choices: the buttons get a line of their own
+
+// What the search looks in: a row's name, the heading it stands under and its `find` words (not its description:
+// that finds too much); a section's name and its `find` words. Each word typed has to start a word there ("lock"
+// finds Diff locks and not the clock); × reads as x, so "4x4" finds 4×4.
+const words = t => String(t).toLowerCase().replace(/×/g, 'x').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const HAY = {};
+for (const s of SECS) {
+  s.hay = words(`${s.title} ${s.label || ''} ${s.find || ''}`);
+  let g = '';
+  const walk = (rows, under) => {
+    for (const r of rows) {
+      if (r.type === 'group') g = r.find;
+      else if (r.type === 'fold') walk(r.rows, r.title);
+      else if (r.key && r.label) HAY[r.key] = words(`${r.label} ${under || g} ${r.find || ''}`);
+    }
+  };
+  walk(s.rows);
+  for (const r of flat(s.rows)) if (r.with) HAY[r.key] = HAY[r.with];   // a row that belongs to the one above it
+}
 
 // stuck tips, with only this car's controls
 function stuckSteps(k) {
@@ -187,7 +235,7 @@ function paintLocks(row, L, st) {
   }
 }
 
-// what each HUD icon means (Controls section)
+// what each HUD icon means (HUD section)
 const LEGEND = [
   ['engine', 'Engine', 'red: off or stalled'],
   ['handbrake', 'Handbrake', 'red: on'],
@@ -208,7 +256,12 @@ export class Menu {
     this.isOpen = false;
     this.pending = {};             // a car or map picked, waiting for its restart button
     this.sec = storage.get(LAST_KEY) || 'car';
+    this.sec = OLD_IDS[this.sec] || this.sec;
     if (!SECS.some(s => s.id === this.sec)) this.sec = 'car';
+    this.folds = {};               // folding groups that are open
+    try { Object.assign(this.folds, JSON.parse(storage.get(FOLD_KEY) || '{}')); } catch { /* corrupt entry: all folded */ }
+    this.finding = false;          // the header is the search field
+    this.query = '';               // what it holds: not empty = the results show instead of a section
     this.refreshT = 0;
     this.build();
   }
@@ -220,31 +273,58 @@ export class Menu {
     el.id = 'panel';
     el.hidden = true;
     el.setAttribute('aria-label', 'Menu');
+    // the rail: each group under its name, each section an icon and its name (a small window shows the icons only,
+    // the name in a tooltip; .pn-tx is what stands for a section there when no icon says it)
     el.innerHTML = `
-      <nav class="pn-rail" role="tablist" aria-orientation="vertical">${SECTIONS.map(s => s.sep ? '<i class="pn-sep"></i>'
-        : `<button type="button" role="tab" class="pn-tab" data-sec="${s.id}"${s.text ? '' : ` data-tip="${s.title}" data-tip-pos="right"`} aria-label="${s.title}">${s.text ? `<span class="pn-tx">${s.text}</span>` : icon(s.icon)}</button>`).join('')}</nav>
+      <nav class="pn-rail" role="tablist" aria-orientation="vertical">${SECTIONS.map(s => s.cap ? `<span class="pn-cap">${s.cap}</span>`
+        : `<button type="button" role="tab" class="pn-tab" data-sec="${s.id}" aria-label="${s.title}">${icon(s.icon)}${s.text ? `<span class="pn-tx">${s.text}</span>` : ''}<span class="pn-tl">${s.label || s.title}</span></button>`).join('')}</nav>
       <div class="pn-main">
         <header class="pn-head">
           <h2><span class="pn-title"></span><span class="kc pn-hot"></span></h2>
+          <div class="pn-find">${icon('search')}<input type="text" placeholder="Search" aria-label="Search the menu" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+            <button type="button" class="pn-fx" data-act="find" data-tip="Close the search" aria-label="Close the search">${icon('close')}</button></div>
           <div class="pn-acts">
+            <button type="button" class="pn-ib pn-fb" data-act="find" data-tip="Search" aria-label="Search">${icon('search')}</button>
             <button type="button" class="pn-ib" data-act="pause" data-tip="Pause" aria-label="Pause"></button>
             <button type="button" class="pn-ib" data-act="recover" data-tip="Recover: back on the wheels" aria-label="Recover">${icon('recover')}</button>
             <button type="button" class="pn-ib" data-act="close" data-tip="Close" aria-label="Close">${icon('close')}</button>
           </div>
         </header>
-        ${SECS.map(s => `<section class="pn-body${s.id === 'tuning' ? ' pn-tuning' : ''}" role="tabpanel" data-pane="${s.id}" hidden></section>`).join('')}
+        <div class="pn-panes">
+          <div class="pn-jump" hidden></div>
+          <div class="pn-none" hidden>Nothing by that name</div>
+          ${SECS.map(s => `<section class="pn-body${s.id === 'tuning' ? ' pn-tuning' : ''}" role="tabpanel" data-pane="${s.id}" hidden></section>`).join('')}
+        </div>
       </div>`;
     document.body.appendChild(el);
     this.el = el;
     this.panes = Object.fromEntries([...el.querySelectorAll('[data-pane]')].map(p => [p.dataset.pane, p]));
-    for (const s of SECS) if (s.id !== 'tuning') this.panes[s.id].innerHTML = s.rows.map(r => this.rowHTML(r)).join('');
+    // .pn-sc: the section's name over its rows in the search results (a click goes to the section)
+    for (const s of SECS) if (s.id !== 'tuning') this.panes[s.id].innerHTML = `<button type="button" class="pn-sc" data-sec="${s.id}">${s.title}${icon('chevron')}</button>` + s.rows.map(r => this.rowHTML(r)).join('');
+    this.panesEl = el.querySelector('.pn-panes');
+    this.jump = el.querySelector('.pn-jump');
+    this.none = el.querySelector('.pn-none');
+    this.findIn = el.querySelector('.pn-find input');
     this.locCount = this.api.locations.length;
     this.api.tuning.attach(this.panes.tuning);
+    this.applyFolds();
     this.renderDevice();
+    // the rail's names as tooltips, only where the rail shows icons alone
+    const narrow = window.matchMedia(NARROW);
+    const railTips = () => { for (const b of el.querySelectorAll('.pn-tab')) { if (narrow.matches) { b.dataset.tip = b.getAttribute('aria-label'); b.dataset.tipPos = 'right'; } else delete b.dataset.tip; } };
+    narrow.addEventListener('change', railTips);
+    railTips();
 
     el.addEventListener('click', e => this.onClick(e));
+    // in the search field: Esc ends the search; Enter goes to the section named when that is all it found, and
+    // otherwise only puts a phone's keyboard away
+    this.findIn.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); this.find(false); }
+      else if (e.key === 'Enter') { const b = this.hits ? null : this.jump.querySelector('button'); if (b) b.click(); else this.findIn.blur(); }
+    });
     el.addEventListener('input', e => {
       const t = e.target;
+      if (t === this.findIn) { this.setQuery(t.value); return; }
       if (t.type !== 'range' || !t.closest('[data-key]')) return;
       const r = ROWS[t.closest('[data-key]').dataset.key];
       if (r) this.setValue(r.key, +t.value / r.scale);
@@ -266,6 +346,7 @@ export class Menu {
     const note = r.info ? `<div class="pr-n">${r.info.trim()}</div>` : '';
     switch (r.type) {
       case 'group': return `<h3 class="pr-g">${r.title}</h3>`;
+      case 'fold': return `<div class="pr-fold" data-fold="${r.id}"><button type="button" class="pr-fh" data-fold-t aria-expanded="false">${icon('chevron')}${r.title}</button><div class="pr-fb" hidden>${r.rows.map(x => this.rowHTML(x)).join('')}</div></div>`;
       case 'seg': {
         const opts = r.options.map(([v, o]) => {
           const face = typeof o === 'string' ? o : icon(o.icon);
@@ -280,10 +361,11 @@ export class Menu {
       case 'range': return `<div class="pr rng" data-key="${r.key}"><div class="pr-l"><span class="pr-t">${r.label}</span>${caps}${info}<output></output></div><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" aria-label="${escapeHTML(r.label)}">${note}</div>`;
       case 'stepper': return `<div class="pr" data-key="${r.key}">${head}<div class="stepper"><button type="button" data-action="pressureDown" aria-label="Lower">${icon('minus')}</button><output></output><button type="button" data-action="pressureUp" aria-label="Raise">${icon('plus')}</button></div>${note}</div>`;
       case 'buttons': return `<div class="pr" data-key="${r.key}">${head}<div class="btns">${r.buttons.map(([a, l]) => `<button type="button" class="btn" data-action="${a}">${l}</button>`).join('')}</div>${r.status ? '<div class="pr-st"></div>' : ''}${note}</div>`;
-      // a choice that restarts the game (car, map): picking one only selects it, its button below restarts
-      case 'pick': return `<div class="pr wide pick" data-key="${r.key}"><div class="pr-l"><span class="pr-t">${r.label}</span>${info}</div>
+      // a choice that restarts the game (car, map): picking one only selects it, its button below restarts. No
+      // name over it: its section has that name, and the tiles say what they are
+      case 'pick': return `<div class="pr wide pick" data-key="${r.key}">
         <div class="pick-grid" role="radiogroup" aria-label="${escapeHTML(r.label)}">${r.items().map(c => `<button type="button" role="radio" class="pick-t" data-seg="${c.id}"><b>${escapeHTML(c.label)}</b><small>${escapeHTML(c.note)}</small></button>`).join('')}</div>
-        <button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${note}</div>`;
+        <div class="pick-foot"><button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${info}</div>${note}</div>`;
       case 'places': return `<div class="pl-list">${this.api.locations.map((l, i) => `
         <div class="pr pl" data-place="${i}"><button type="button" class="pl-go" data-loc="${i}"><span class="pl-n">${i + 1}</span><span class="pl-b"><b>${escapeHTML(l.title)}</b><small>${escapeHTML(l.tag)}</small></span><span class="pl-here" aria-label="You are here">${icon('here')}</span></button>
         <button type="button" class="pr-i" data-info aria-label="About this place">${icon('info')}</button><div class="pr-n">${escapeHTML(l.desc)}</div></div>`).join('')}</div>`;
@@ -334,18 +416,24 @@ export class Menu {
   // only what changed is written; also runs 5 times a second while open (keys change the car meanwhile)
   refresh() {
     if (!this.isOpen) return;
-    const api = this.api, pane = this.panes[this.sec];
     this.renderPause();
-    if (this.sec === 'places') {
-      const here = api.get('here');
+    if (this.query) { for (const p of Object.values(this.panes)) if (!p.hidden) this.refreshPane(p); return; }
+    const pane = this.panes[this.sec];
+    if (this.sec === 'map') {
+      const here = this.api.get('here');
       pane.querySelectorAll('.pl').forEach((el, i) => el.classList.toggle('here', i === here));
-      return;
     }
+    this.refreshPane(pane);
+  }
+
+  refreshPane(pane) {
+    const api = this.api;
+    let moved = !pane._tidy;
     for (const rowEl of pane.querySelectorAll('[data-key]')) {
       const key = rowEl.dataset.key, def = ROWS[key];
       if (!def) continue;
       const hide = def.show ? !def.show(api) : false;
-      if (rowEl.hidden !== hide) rowEl.hidden = hide;
+      if (rowEl.hidden !== hide) { rowEl.hidden = hide; moved = true; }
       if (hide) continue;
       if (def.enable) {
         const off = !def.enable(api);
@@ -392,6 +480,73 @@ export class Menu {
         if (n.textContent !== t) n.textContent = t;
       }
     }
+    // a heading with no row left under it goes too (a car without 4×4 switches, the touch rows on a desktop)
+    if (moved) {
+      pane._tidy = true;
+      for (const h of pane.querySelectorAll(':scope > .pr-g')) {
+        let rows = 0, shown = 0;
+        for (let n = h.nextElementSibling; n?.matches('.pr'); n = n.nextElementSibling) { rows++; if (!n.hidden) shown++; }
+        h.hidden = rows > 0 && !shown;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ folding groups, search
+  applyFolds() {
+    for (const f of this.el.querySelectorAll('[data-fold]')) {
+      const open = !!this.folds[f.dataset.fold] || !!this.query;      // the search looks into the folded ones too
+      f.firstElementChild.setAttribute('aria-expanded', open);
+      f.lastElementChild.hidden = !open;
+    }
+  }
+
+  // The magnifier turns the header into a search field. While it holds text the sections give way to the results:
+  // every section with a matching row, one under the other, with only those rows. They are the rows themselves,
+  // not copies, so they work right there. Section names that match come first, as buttons that go there.
+  find(on) {
+    if (on === this.finding) return;
+    this.finding = on;
+    hideTip();
+    this.el.querySelector('.pn-head').classList.toggle('finding', on);
+    this.findIn.value = '';
+    if (on) this.findIn.focus(); else { this.findIn.blur(); this.setQuery(''); }
+  }
+
+  setQuery(text) {
+    let typed = words(text);
+    const q = typed.join(' ') || text.trim();                          // (only signs typed: nothing has that name)
+    if (q === this.query) return;
+    this.query = q;
+    const hit = hay => !!hay && typed.length > 0 && typed.every(w => hay.some(h => h.startsWith(w)));
+    const mark = () => {
+      let rows = 0;
+      for (const [id, pane] of Object.entries(this.panes)) {
+        let n = 0;
+        for (const rowEl of pane.querySelectorAll('[data-key]')) {
+          const def = ROWS[rowEl.dataset.key];
+          const ok = !q || (hit(HAY[rowEl.dataset.key]) && (!def?.show || def.show(this.api)));
+          rowEl.classList.toggle('nf', !ok);
+          if (ok) n++;
+        }
+        pane.hidden = q ? !n : id !== this.sec;
+        rows += n;
+      }
+      return rows;
+    };
+    let rows = mark();
+    // nothing for a plural ("tyres", "gears"): once more without the s
+    if (q && !rows && typed.some(w => w.length > 3 && w.endsWith('s'))) { typed = typed.map(w => w.length > 3 ? w.replace(/s$/, '') : w); rows = mark(); }
+    const secs = q ? SECS.filter(s => hit(s.hay)) : [];
+    this.jump.innerHTML = secs.map(s => `<button type="button" class="btn" data-sec="${s.id}">${icon(s.icon)}${s.title}</button>`).join('');
+    this.jump.hidden = !secs.length;
+    this.none.hidden = !q || rows > 0 || secs.length > 0;
+    this.hits = rows;
+    this.el.classList.toggle('found', !!q);
+    this.panesEl.scrollTop = 0;
+    this.applyFolds();
+    this.api.tuning.setOpen(this.isOpen && !q && this.sec === 'tuning');
+    this.invalidate();
+    this.refresh();
   }
 
   setValue(key, v) {
@@ -406,7 +561,7 @@ export class Menu {
   runAction(a) {
     if (a === 'fullscreen') {
       // Keyboard Lock (Chromium) keeps a short Esc press for the menu; holding Esc still leaves fullscreen
-      const d = document, done = () => { const r = this.panes.graphics.querySelector('[data-key="fullscreen"]'); if (r) r._v = undefined; this.refresh(); };
+      const d = document, done = () => { const r = this.el.querySelector('[data-key="fullscreen"]'); if (r) r._v = undefined; this.refresh(); };
       if (d.fullscreenElement) Promise.resolve(d.exitFullscreen?.()).catch(() => {}).then(done);
       else Promise.resolve(d.documentElement.requestFullscreen?.({ navigationUI: 'hide' }))
         .then(() => this.api.device() === 'touch' ? screen.orientation?.lock?.('landscape') : navigator.keyboard?.lock?.(['Escape']))
@@ -427,6 +582,14 @@ export class Menu {
     const d = t.dataset;
     if (d.sec) return this.show(d.sec);
     if (d.act === 'close') return this.close();
+    if (d.act === 'find') return this.find(!this.finding);
+    if (d.foldT !== undefined) {
+      const id = t.closest('[data-fold]').dataset.fold;
+      this.folds[id] = !this.folds[id];
+      storage.set(FOLD_KEY, JSON.stringify(this.folds));
+      this.applyFolds();
+      return;
+    }
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
     if (d.act === 'recover') return this.api.recover();
     if (d.info !== undefined) return;                     // tooltip.js
@@ -449,7 +612,7 @@ export class Menu {
     // places found since (the endless world adds them as you drive near)
     if (this.api.locations.length !== this.locCount) {
       this.locCount = this.api.locations.length;
-      this.panes.places.innerHTML = SECS.find(s => s.id === 'places').rows.map(r => this.rowHTML(r)).join('');
+      this.panes.map.querySelector('.pl-list').outerHTML = this.rowHTML({ type: 'places' });
     }
     if (sec) this.show(sec, false);
     if (this.isOpen) return;
@@ -463,6 +626,7 @@ export class Menu {
   close() {
     if (!this.isOpen) return;
     hideTip();
+    this.find(false);
     this.isOpen = false;
     this.el.hidden = true;
     this.pending = {};
@@ -484,18 +648,21 @@ export class Menu {
     hideTip();
     this.sec = id;
     storage.set(LAST_KEY, id);
+    this.find(false);                                     // a section picked: the search is over
     for (const b of this.el.querySelectorAll('.pn-tab')) {
       const on = b.dataset.sec === id;
       b.setAttribute('aria-selected', on);
       b.tabIndex = on ? 0 : -1;
     }
     for (const [k, p] of Object.entries(this.panes)) p.hidden = k !== id;
-    this.panes[id].scrollTop = 0;
     this.api.tuning.setOpen(this.isOpen && id === 'tuning');
     this.invalidate();
     this.renderHead();
     this.refresh();
-    if (focus) this.el.querySelector(`.pn-tab[data-sec="${id}"]`).focus();
+    this.panes[id].scrollTop = 0;                         // after the rows are set: a layout before it slid every switch on
+    const tab = this.el.querySelector(`.pn-tab[data-sec="${id}"]`);
+    tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });   // a small window's rail scrolls
+    if (focus) tab.focus();
   }
 
   cycle(dir) {
@@ -512,7 +679,7 @@ export class Menu {
 
   // ------------------------------------------------------------------ gamepad (Input.uiHandler)
   focusables() {
-    return [...this.el.querySelectorAll('.pn-tab[aria-selected="true"], .pn-acts button, [data-pane]:not([hidden]) button, [data-pane]:not([hidden]) input, [data-pane]:not([hidden]) select')]
+    return [...this.el.querySelectorAll('.pn-tab[aria-selected="true"], .pn-acts button, .pn-jump button, [data-pane]:not([hidden]) button, [data-pane]:not([hidden]) input, [data-pane]:not([hidden]) select')]
       .filter(el => el.tabIndex >= 0 && !el.disabled && !el.closest('[hidden]') && el.offsetParent !== null);
   }
 
@@ -553,7 +720,7 @@ export class Menu {
     if (first != null && first * 10 + digit <= n) { go(first * 10 + digit); return; }
     if (digit >= 1 && digit * 10 <= n) {
       this.placeDigit = digit;
-      this.placeTimer = setTimeout(() => { this.placeDigit = null; if (this.isOpen && this.sec === 'places') go(digit); }, 600);
+      this.placeTimer = setTimeout(() => { this.placeDigit = null; if (this.isOpen && this.sec === 'map') go(digit); }, 600);
     } else go(digit);
   }
 
@@ -561,9 +728,9 @@ export class Menu {
   handle(ev) {
     if (!this.isOpen) return false;
     if (ev.type === 'key') {
-      // number keys pick a place while Places is showing; every other key drives as usual
+      // number keys pick a place while the Map section is showing; every other key drives as usual
       const dg = /^(?:Digit|Numpad)([0-9])$/.exec(ev.e.code);
-      if (dg && this.sec === 'places') { this.typePlace(+dg[1]); return true; }
+      if (dg && this.sec === 'map' && !this.query) { this.typePlace(+dg[1]); return true; }
       return false;
     }
     const btn = ev.btn, el = document.activeElement;
