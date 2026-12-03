@@ -1,9 +1,7 @@
 import { escapeHTML } from './hud.js';
 
-// The loading screen (#loading in index.html): progress text and bar, and the error box if the start fails.
-
 const loading = document.getElementById('loading');
-export const loadLog = [];   // [stage, ms since navigation]
+export const loadLog = [];
 
 export function setLoading(text, p) {
   loadLog.push([text, Math.round(performance.now())]);
@@ -11,7 +9,6 @@ export function setLoading(text, p) {
   if (p !== undefined) loading.style.setProperty('--p', p);
 }
 
-// Yield so the loading text can paint; the timeout keeps loading going in a hidden tab (rAF throttled)
 export const frame = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; r(); } };

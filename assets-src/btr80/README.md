@@ -2,7 +2,7 @@
 
 Not in the repo: download the GLB from the Sketchfab link below into a scratch dir. Prepare it into `public/models/` with `tools/prepcar.mjs` (generalised to 8 wheels) and gltf-transform.
 
-- **Model**: "BTR 80" by Goga.Danelia, CC BY 4.0, https://sketchfab.com/3d-models/2980ab7cbc4d41b7893e3233e9dcc1ce (3ds Max + Substance Painter, 274k faces on Sketchfab, GLB 14.7 MB, 6 textures). Needs a credit in README and the car's `CARS` entry.
+- **Model**: "BTR 80" by Goga.Danelia, CC BY 4.0, https://sketchfab.com/3d-models/2980ab7cbc4d41b7893e3233e9dcc1ce (3ds Max + Substance Painter, 274k faces on Sketchfab, GLB 14.7 MB, 6 textures). Needs a credit in CREDITS.md and the car's `CARS` entry.
 - **Why this one**: the owner asked for https://sketchfab.com/3d-models/e0b704b5953645ee89c00c03a7d63e4c (BTR-82A with a 30 mm turret), but it is not downloadable (the API returns 403). This was the best downloadable BTR-80/82 among ~100 searched: textured, separate tyres and rims, a turret hierarchy. Others were untextured, SketchUp-style merged exports, or rips from games (War Thunder, Squad, WARNO, Armored Warfare).
 - **Frame**: units are about 1.19 × metres (length 9.08 vs the real 7.65 m; check against the real track 2.41 m and the 13.00-18 tyre). It faces **+z** (flip it). The wheel centres are slightly asymmetric left/right: measure each wheel.
 - **Nodes** (`node` + gltf-transform inspect):

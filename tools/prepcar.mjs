@@ -1,25 +1,3 @@
-// Prepare a downloaded car (Sketchfab GLB) for the model builder (vehicle/model/): bake the vehicle frame into it (+x right,
-// -z forward, hub centre at y 0, mid-wheelbase at z 0, metres) and split the wheels off the body into
-// nodes the game mounts on its own axles: wheel_<corner> (tyre, rim, disc: spins) and hub_<corner>
-// (parts off the hub centre, e.g. calipers: steers, doesn't spin). Prints the body outline per 10 cm of
-// length (for the collision boxes) and the wheel numbers for the car's file (src/cars/<id>.js: physics and look).
-// Steps: src/cars/README.md.
-//   needs (in a scratch dir, not this repo): npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions gl-matrix
-//   node prepcar.mjs in.glb out.glb '{"scale":1,"flip":true,"hubY":0.3955,"R":0.4015,"wheels":[[x0,x1,zc],...]}'
-//   source units: scale turns them into metres. flip: the source faces +z. wheels: x range and z centre of
-//   each tyre (any number of wheels, two per axle), hubY its centre height, R its radius (source units).
-//   Every part whose bounding box fits inside a wheel's box goes with that wheel.
-// Corners: 4 wheels are FL FR RL RR; more wheels are named by axle from the front and side: 1L 1R 2L ...
-// Each wheel group node sits at its own measured hub centre (holder translation) with the parts offset
-// under it, so a model whose wheels are slightly off (the BTR-80's are 5.6 cm to one side) is re-centred
-// by mounting the node on the physics hub. The world matrices of the parts are unchanged by this.
-// Optional:
-//   "wheelHubs": [[x, y, z], ...]  measured hub centre of each wheel (source units; default: box centre, hubY)
-//   "tireMaterial": "name"        parts with this material go to tire_<corner> (deforms) instead of wheel_<corner>
-//   "parts": [{ "name": "lowerArm", "x": [a, b], "y": [a, b], "dz": [a, b] }, ...]
-//       suspension parts merged into the body mesh: a connected component whose box fits |x| in x, y in y and
-//       z - wheel zc in dz (source units, both sides) goes to <name>_<corner> of the nearest wheel. Checked
-//       before the wheel boxes (a knuckle can sit inside a wheel's box).
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, dedup, compactPrimitive } from '@gltf-transform/functions';
@@ -32,12 +10,10 @@ const midZ = (Math.max(...zs) + Math.min(...zs)) / 2;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(src);
 const root = doc.getRoot();
-// source -> vehicle frame (metres)
 const BAKE = mat4.create();
 mat4.scale(BAKE, BAKE, cfg.flip ? [-s, s, -s] : [s, s, s]);
 mat4.translate(BAKE, BAKE, [0, -cfg.hubY, -midZ]);
 const tf = p => vec3.transformMat4([0, 0, 0], p, BAKE);
-// axle index of each wheel from the front (vehicle -z) and its corner name
 const hubSrc = cfg.wheels.map((w, i) => cfg.wheelHubs?.[i] || [(w[0] + w[1]) / 2, cfg.hubY, w[2]]);
 const hubs = hubSrc.map(tf);
 const axleZ = [...new Set(hubs.map(h => Math.round(h[2] * 100)))].sort((a, b) => a - b);
@@ -50,14 +26,14 @@ const cornerOf = i => {
 const corners = cfg.wheels.map((_, i) => cornerOf(i));
 const parts = cfg.parts || [];
 const prof = new Map();
-const groups = new Map();   // `${kind}_${corner}` -> [{matrix, prim}]
-const holderAt = new Map(); // group -> holder translation (source units)
+const groups = new Map();
+const holderAt = new Map();
 let wheelTris = 0, bodyTris = 0, partTris = 0;
 for (const node of root.listNodes()) {
   const mesh = node.getMesh(); if (!mesh) continue;
   const M = node.getWorldMatrix();
   for (const prim of mesh.listPrimitives()) {
-    if (prim.getMode() !== 4) { mesh.removePrimitive(prim); continue; }   // lines / points
+    if (prim.getMode() !== 4) { mesh.removePrimitive(prim); continue; }
     const pos = prim.getAttribute('POSITION'), idxA = prim.getIndices(), n = pos.getCount();
     const isTire = cfg.tireMaterial && prim.getMaterial()?.getName() === cfg.tireMaterial;
     const P = new Float32Array(n * 3), v = [0, 0, 0];
@@ -77,12 +53,10 @@ for (const node of root.listNodes()) {
     const tol = 0.01 / s;
     const where = new Map();
     for (const [r, b] of bb) {
-      // suspension parts first (they can sit inside a wheel's box)
       let found = null;
       const cx = (b.min[0] + b.max[0]) / 2, ax0 = Math.min(Math.abs(b.min[0]), Math.abs(b.max[0])), ax1 = Math.max(Math.abs(b.min[0]), Math.abs(b.max[0]));
       if (Math.sign(b.min[0]) === Math.sign(b.max[0])) for (const pr of parts) {
         if (ax0 < pr.x[0] - tol || ax1 > pr.x[1] + tol || b.min[1] < pr.y[0] - tol || b.max[1] > pr.y[1] + tol) continue;
-        // nearest wheel on this side whose dz window holds the part
         let best = -1, bd = Infinity;
         cfg.wheels.forEach((w, wi) => {
           if (Math.sign((w[0] + w[1]) / 2) !== Math.sign(cx)) return;
@@ -116,16 +90,15 @@ for (const node of root.listNodes()) {
     }
     for (const [g, idx] of split) {
       const np = prim.clone().setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(idx)).setBuffer(idxA.getBuffer()));
-      compactPrimitive(np);   // only its own vertices: a small part of a merged mesh keeps a small bounding box
+      compactPrimitive(np);
       if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push({ matrix: [...node.getWorldMatrix()], prim: np });   // source world, before the bake node exists
+      groups.get(g).push({ matrix: [...node.getWorldMatrix()], prim: np });
       const ci = corners.indexOf(g.slice(g.indexOf('_') + 1));
       if (/^(wheel|tire|hub)_/.test(g) && ci >= 0) holderAt.set(g, hubSrc[ci]);
     }
     if (keep.length) { idxA.setArray(new Uint32Array(keep)); if (split.size) compactPrimitive(prim); } else mesh.removePrimitive(prim);
   }
 }
-// one node per group, under the bake node (source frame): wheel groups sit at their hub, the parts are offset
 const scene = root.listScenes()[0];
 const top = doc.createNode('car').setMatrix([...BAKE]);
 for (const c of scene.listChildren()) { scene.removeChild(c); top.addChild(c); }

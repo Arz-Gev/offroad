@@ -1,12 +1,3 @@
-// Cut parts out of a prepared car model (public/models/<id>.glb, the frame prepcar baked: +x right, -z
-// forward, metres, y 0 at the hub) into nodes of their own, so the game can move them: the steering wheel,
-// the gear lever (the car's look.cockpit names them). A part is every connected piece of mesh (vertices
-// welded by position) whose bounding box lies inside the part's box; a part with `material` takes only the pieces
-// of that material (the Lancia's driving lamp inserts, not the glass in front of them).
-//   needs (in a scratch dir, not this repo): npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer
-//   node cutparts.mjs in.glb out.glb '{"parts":[{"name":"steering_wheel","box":[[x0,x1],[y0,y1],[z0,z1]]}]}'
-//   LIST='[cx,cy,cz,r]' node cutparts.mjs in.glb   lists the pieces whose box centre is within r of c (to find the box)
-// The output keeps the input's compression (meshopt) and textures.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, dedup, compactPrimitive } from '@gltf-transform/functions';
@@ -22,7 +13,7 @@ const list = process.env.LIST ? JSON.parse(process.env.LIST) : null;
 const parts = list ? [] : JSON.parse(cfgJson).parts;
 const inside = (b, box) => [0, 1, 2].every(a => b.min[a] >= box[a][0] && b.max[a] <= box[a][1]);
 const found = [];
-const groups = new Map();   // part name -> [{ matrix, prim }]
+const groups = new Map();
 
 for (const node of root.listNodes()) {
   const mesh = node.getMesh(); if (!mesh) continue;

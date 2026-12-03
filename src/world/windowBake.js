@@ -5,16 +5,9 @@ import { MAP_SIZE, CELL, N, SURF, FAR_SIZE, LIGHT_N } from './terrain.js';
 import { makeSimplex2D, mulberry32, fbm, smoothstep } from './noise.js';
 import { rngAt, hash3 } from './worldgen.js';
 
-// Everything about a window of the world that is worked out on the CPU from its terrain, off the main thread
-// (windowWorker.js; tools run it directly): the surface splat, the ground and land data maps, the culling pyramid
-// for the terrain's patches, the trees (and what they do to the ground under them), fallen logs and the boulders.
-// Every random choice is seeded from absolute coordinates (a grid cell of the world), never from a running
-// sequence, so two windows place the same tree at the same spot.
-
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
 const sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// separable box blur with running sums (O(1) per texel whatever the radius), in place over n x n x c
 function boxBlur(src, n, ch, r) {
   const tmp = new Float32Array(src.length);
   for (let pass = 0; pass < 2; pass++) {
@@ -33,7 +26,6 @@ function boxBlur(src, n, ch, r) {
   return src;
 }
 
-// the same box blur on 8-bit data, in place, all channels per texel (cache-friendly), integer running sums
 function blurU8(data, n, ch, r) {
   const tmp = new Uint8Array(data.length);
   const w = 2 * r + 1, line = new Int32Array((n + 2 * r + 1) * ch);
@@ -59,8 +51,6 @@ function blurU8(data, n, ch, r) {
   return data;
 }
 
-// ---------------------------------------------------------------- splat, ground data
-// splat (dirt, mud, rock, sand), blurred; texel (ix, iz) natural orientation
 export function makeSplat(terrain) {
   const splat = new Uint8Array(NN * NN * 4);
   for (let ix = 0; ix < NN; ix++) for (let iz = 0; iz < NN; iz++) {
@@ -73,13 +63,10 @@ export function makeSplat(terrain) {
   return splat;
 }
 
-// ground data at 1 m: r = ambient occlusion under the canopy (the trees; the terrain's own is the normal map's sky
-// visibility), g = forest floor, b = wetness, a = grass density. hgt: the heights at 1 m (texel x, z at z * DN + x)
 export function makeGroundData(terrain, splat, hgt) {
   const groundData = new Uint8Array(DN * DN * 4);
   const ox = terrain.ox, oz = terrain.oz;
   for (let i = 0; i < DN * DN; i++) groundData[i * 4] = 255;
-  // grass density: grass surfaces only (from the blurred splat), thinning on slopes, natural clearings
   const clr = makeSimplex2D(4711);
   for (let x = 0; x < DN; x++) for (let z = 0; z < DN; z++) {
     const ix = Math.min(N, x * 2), iz = Math.min(N, z * 2);
@@ -89,17 +76,14 @@ export function makeGroundData(terrain, splat, hgt) {
     const slope = Math.hypot(h(x + 1, z) - h(x - 1, z), h(x, z + 1) - h(x, z - 1)) / 2;
     const wx = -HALF + x + ox, wz = -HALF + z + oz;
     const c = fbm(clr, wx * 0.035, wz * 0.035, 3) + 0.5 * fbm(clr, wx * 0.11 + 7, wz * 0.11, 2);
-    // ragged edges where the grass meets bare ground (tufts out into it, bites into the grass), not a clean line
     const rag = fbm(clr, wx * 0.45 + 11, wz * 0.45, 2);
     let d = Math.max(0, Math.min(1, 1 - (other + rag * 0.45) * 2.5));
-    // a strip of grass between the wheel ruts, broken where the trail is busier
     const td = terrain.trailDist[ix * NN + iz];
     if (td < 0.5) d = Math.max(d, (1 - td / 0.5) * 0.75 * Math.max(0, Math.min(1, (fbm(clr, wx * 0.07 + 3, wz * 0.07, 2) + 0.2) / 0.3)));
     d *= 1 - Math.max(0, Math.min(1, (slope - 0.35) / 0.25));
     d *= Math.max(0, Math.min(1, (c + 0.45) / 0.35));
     groundData[(z * DN + x) * 4 + 3] = Math.round(255 * d);
   }
-  // wetness next to water (only around the water bodies; waterLevelAt is too slow for 1 M texels)
   const wetAt = (x, z, wl) => {
     if (x < 0 || z < 0 || x >= DN || z >= DN) return;
     const o = (z * DN + x) * 4 + 2, h = hgt[z * DN + x];
@@ -119,21 +103,10 @@ export function makeGroundData(terrain, splat, hgt) {
   return groundData;
 }
 
-// Land data at 1 m, from the shape of the ground (texel x, z at z * DN + x):
-//   r lushness: 0 dry, golden (ridges, sunny slopes, high ground) .. 1 deep green (drainage lines, hollows, by water)
-//   g scree: debris rolled down from the rock faces, fanning out below them and coming to rest where the slope eases
-//   b litter under the trees (written by the trees below): 0 needles, 0.5 leaves
-//   a rock kind: 0 limestone, 1/3 granite, 2/3 sandstone, 1 slate
-// The flow is worked out inside the window only, so the upstream area of a long valley is cut off at the window's
-// edge; it only feeds a smooth "drainage line" term that saturates (sst 5.5..11 of log2 cells) well inside a window.
-// land (a map's own, maps.js): dry: the heights (m) over which the land dries out; slate: patches of slate by noise;
-// regions: rock kinds by place ({ x, z, r0, r1, k }, local), else from the sites (quarries, lookouts)
 export function bakeLand(terrain, hgt, wet, land = {}) {
   const dry = land.dry || [60, 160], slate = land.slate ?? true;
   const M = (DN - 1) / 2 + 1;
   const ox = terrain.ox, oz = terrain.oz;
-  // ---- flow on a 2 m grid: multiple flow directions (each cell sheds to all its lower neighbours by slope), cells
-  // taken highest first; the debris rides the same flow
   const h2 = new Float32Array(M * M), sl2 = new Float32Array(M * M), rock2 = new Float32Array(M * M);
   for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) h2[z * M + x] = hgt[2 * z * DN + 2 * x];
   for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) {
@@ -175,11 +148,8 @@ export function bakeLand(terrain, hgt, wet, land = {}) {
   for (let i = 0; i < acc.length; i++) { acc[i] = Math.log2(acc[i]); scree[i] *= 1 - rock2[i] * 0.7; }
   boxBlur(acc, M, 1, 1);
   boxBlur(scree, M, 1, 1);
-  // ---- hollows and ridges (height against its surroundings at two scales), water nearby
   const b1 = boxBlur(Float32Array.from(hgt), DN, 1, 5), b2 = boxBlur(Float32Array.from(hgt), DN, 1, 22);
   const near = boxBlur(Float32Array.from(wet), DN, 1, 9);
-  // ---- rock kinds: limestone or granite by large patches, slate in places, sandstone in the quarries, granite on
-  // the lookouts
   const kn = makeSimplex2D(9137);
   const regions = land.regions ? [...land.regions] : [];
   if (!land.regions) for (const s of terrain.sites) {
@@ -191,7 +161,6 @@ export function bakeLand(terrain, hgt, wet, land = {}) {
     const i = z * DN + x, lx = -HALF + x, lz = -HALF + z, wx = lx + ox, wz = lz + oz, h = hgt[i];
     const H = (a, b) => hgt[Math.max(0, Math.min(DN - 1, b)) * DN + Math.max(0, Math.min(DN - 1, a))];
     const gx = (H(x + 1, z) - H(x - 1, z)) / 2, gz = (H(x, z + 1) - H(x, z - 1)) / 2, slope = Math.hypot(gx, gz);
-    // the side facing the midday sun (south: azimuth 155.7 deg from +z towards +x) dries out
     const sunny = Math.max(-1, Math.min(1, (-gx * 0.41 + gz * 0.91) * 2.2));
     const drain = sst(5.5, 11, at2(acc, x / 2, z / 2));
     const hollow = Math.max(-1, Math.min(1, (b1[i] - h) * 0.7 + (b2[i] - h) * 0.12));
@@ -212,9 +181,6 @@ export function bakeLand(terrain, hgt, wet, land = {}) {
   return out;
 }
 
-// ---------------------------------------------------------------- the terrain's culling pyramid
-// min / max height per 16 m cell over the vista (8 km) and whether a cell has rock within reach; then the coarser
-// levels (2x2 merged), as terrainView's quadtree walks them
 export const PYR_LEVELS = 10;
 export function makePyramid(terrain) {
   const FAR_HALF = FAR_SIZE / 2, L0 = FAR_SIZE / 16, H = terrain.heights;
@@ -234,7 +200,6 @@ export function makePyramid(terrain) {
     mn[cz * L0 + cx] = lo; mx[cz * L0 + cx] = hi;
   }
   mins.push(mn); maxs.push(mx);
-  // rock within the cell (or 2 m around it): steep ground or a rock surface; the vista may have rock anywhere
   const rk = new Uint8Array(L0 * L0).fill(1);
   for (let cx = 0; cx < L0; cx++) for (let cz = 0; cz < L0; cz++) {
     const x0 = -FAR_HALF + cx * 16, z0 = -FAR_HALF + cz * 16;
@@ -266,8 +231,6 @@ export function makePyramid(terrain) {
   return { mins, maxs, rocks };
 }
 
-// ---------------------------------------------------------------- trees
-// zones by noise: dense forests, open country, a tree line on the heights
 const nForest = makeSimplex2D(5), nKind = makeSimplex2D(9), nZone = makeSimplex2D(19), nZone2 = makeSimplex2D(29);
 export function forestDens(X, Z, h) {
   let dens = fbm(nForest, X * 0.0065, Z * 0.0065, 4) * 1.6 + 0.05;
@@ -276,7 +239,6 @@ export function forestDens(X, Z, h) {
   dens -= sst(140, 230, h) * 0.9;
   return dens;
 }
-// sites keep a clearing round them
 function siteClear(sites, x, z, m) {
   for (const s of sites) {
     if (s.type === 'hut' && Math.hypot(x - s.x, z - s.z) < 16 + m) return false;
@@ -287,12 +249,8 @@ function siteClear(sites, x, z, m) {
 }
 const inLakes = (terrain, x, z, k, m) => terrain.lakes.some(l => Math.hypot((x - l.x) / (l.rx * k + m), (z - l.z) / (l.rz * k + m)) < 1.05);
 
-// The far share of the trees: beyond SUB_FADE metres (trees.js) only the trees of this share are drawn, in the window
-// and in the ring of far trees round it alike, so nothing pops when the window moves (and the far ring is cheap)
 export const SUB_SHARE = 0.45;
-const G = 3.4;   // m: forest grid
-// one cell of the forest grid: its tree or null, by the same rule in the window and the far ring. ctx gives the
-// ground: h(x, z), flat(x, z) (not too steep), blocked(x, z) (roads, sites, water...), lakes (local)
+const G = 3.4;
 function forestCell(gi, gj, ox, oz, ctx) {
   const rnd = rngAt(gi, gj, 3301);
   const X = gi * G + (rnd() - 0.5) * G * 0.9, Z = gj * G + (rnd() - 0.5) * G * 0.9;
@@ -301,7 +259,6 @@ function forestCell(gi, gj, ox, oz, ctx) {
   const dens = forestDens(X, Z, y);
   const p = sst(0.28, 0.8, dens) * 0.72 + 0.008;
   if (rnd() > p || ctx.blocked(x, z) || !ctx.flat(x, z)) return null;
-  // species: birches near water and in birch country, pines on high or dry ground, a few snags
   let wet = 0;
   for (const l of ctx.lakes) wet = Math.max(wet, 1 - Math.hypot((x - l.x) / (l.rx + 70), (z - l.z) / (l.rz + 70)));
   const k = nKind(X * 0.01, Z * 0.01), kb = fbm(nKind, X * 0.0013 + 40, Z * 0.0013, 2);
@@ -314,7 +271,6 @@ function forestCell(gi, gj, ox, oz, ctx) {
   const s = 0.75 + rnd() * 0.5;
   return { x, y, z, s, yaw: rnd() * Math.PI * 2, v: vi, h: rnd(), sub: hash3(gi, gj, 3311) < SUB_SHARE ? 1 : 0 };
 }
-// one 36 m meadow cell's lone tree or group (oaks, apple trees), all in the far share
 function meadowCell(ci, cj, ox, oz, ok, h) {
   const C = 36, rnd = rngAt(ci, cj, 3407), out = [];
   if (rnd() > 0.3) return out;
@@ -333,8 +289,6 @@ function meadowCell(ci, cj, ox, oz, ok, h) {
   return out;
 }
 
-// dims: per variant { kind, crownR, trunkR }. Returns trees (x, y, z, s, yaw, v, sub per tree, local) and logs
-// (x, y, z, yaw, pitch, r, k), and writes the forest floor into the ground and land data
 function placeTrees(terrain, dims, gd, ld) {
   const ox = terrain.ox, oz = terrain.oz;
   const trees = [];
@@ -357,8 +311,6 @@ function placeTrees(terrain, dims, gd, ld) {
   }
   const nForestTrees = trees.length;
 
-  // lone trees out in the open meadows: big oaks on their own, apple trees alone or in little groups (one
-  // chance per 36 m cell; away from the forest, trails, water and sites)
   {
     const OCC = 8, ON = Math.ceil(MAP_SIZE / OCC), occ = new Uint8Array(ON * ON);
     const cellOf = (x, z) => Math.min(ON - 1, Math.max(0, Math.floor((x + HALF) / OCC))) * ON + Math.min(ON - 1, Math.max(0, Math.floor((z + HALF) / OCC)));
@@ -381,7 +333,6 @@ function placeTrees(terrain, dims, gd, ld) {
     }
   }
 
-  // ---- fallen logs on the forest floor, near some of the forest trees (not birches, not the meadow trees)
   const LOG_LEN = [4.2, 6.5, 9.0];
   const logs = [];
   for (let i = 0; i < nForestTrees; i++) {
@@ -407,8 +358,6 @@ function placeTrees(terrain, dims, gd, ld) {
   return { trees: T, logs: Float32Array.from(logs) };
 }
 
-// the ground data under the trees (trees: { x, z, s, v } local): forest floor under the crowns, less grass, a little
-// darker; the litter (needles or leaves) into the land data
 export function forestFloor(trees, dims, gd, ld) {
   for (const t of trees) {
     const v = dims[t.v];
@@ -432,11 +381,6 @@ export function forestFloor(trees, dims, gd, ld) {
   }
 }
 
-// ---------------------------------------------------------------- the far ring of trees
-// Round the window out to FAR_TREES (local square), the far share of the trees (the rest are hidden that far away
-// anyway, trees.js), on the vista's heights. No window data out there: roads from the world (a 4 m raster), its lakes
-// and sites; slopes from the vista. Shared rule (forestCell, meadowCell), so where the window comes the same trees are
-// there.
 export const FAR_TREES = 1024;
 function placeFarTrees(terrain) {
   const W = terrain.world, ox = terrain.ox, oz = terrain.oz, R = FAR_TREES;
@@ -467,7 +411,7 @@ function placeFarTrees(terrain) {
   for (let gi = Math.ceil((ox - R) / G); gi <= Math.floor((ox + R) / G); gi++) for (let gj = Math.ceil((oz - R) / G); gj <= Math.floor((oz + R) / G); gj++) {
     if (hash3(gi, gj, 3311) >= SUB_SHARE) continue;
     const gx = gi * G - ox, gz = gj * G - oz;
-    if (Math.abs(gx) < HALF - 12 && Math.abs(gz) < HALF - 12) continue;   // the window's own (with a margin for the jitter)
+    if (Math.abs(gx) < HALF - 12 && Math.abs(gz) < HALF - 12) continue;
     const t = forestCell(gi, gj, ox, oz, ctx);
     if (t && !inWindow(t.x, t.z)) out.push(t.x, t.y, t.z, t.s, t.yaw, t.v);
   }
@@ -486,10 +430,6 @@ function placeFarTrees(terrain) {
   return Float32Array.from(out);
 }
 
-// ---------------------------------------------------------------- the vista's land
-// The vista (beyond the window, 16 m grid) is drawn from this: per cell r height, g lushness, b forest floor, a rock
-// kind, worked out like the window's land data and trees but from its coarse heights (no flow: hollows and the
-// height instead), so the land looks the same before and after the window comes over it.
 function makeFarLand(terrain) {
   const f = terrain.far, n = f.n, H = f.heights, ox = terrain.ox, oz = terrain.oz, half = f.size / 2;
   const out = new Float32Array(n * n * 4);
@@ -524,12 +464,6 @@ function makeFarLand(terrain) {
   return out;
 }
 
-// How a fallen log lies: a straight stick on the land, held by the two high points either side of its middle (the
-// upper hull of the ground under it; on a hump, tipped over to the gentler side). The mean of the ends' heights hung
-// an end up to a metre in the air wherever the ground under it was humped. It lies only where the land carries it
-// along its length (LOG_GAP: no bridges over gullies, no end out over a drop): else the next shorter one of the
-// lengths, else none there.
-// x, z: its middle; yaw: which way it lies; lens: the lengths, li: the one drawn for it; r: its radius.
 const LOG_GAP = 0.4;
 export function logRest(terrain, x, z, yaw, lens, li, r) {
   const n = 12, G = new Float64Array(n + 1), sy = Math.sin(yaw), cy = Math.cos(yaw);
@@ -559,10 +493,6 @@ export function logRest(terrain, x, z, yaw, lens, li, r) {
   return null;
 }
 
-// ---------------------------------------------------------------- boulders
-// A rock's shape: an icosphere cut by random planes (chunky broken-rock faces), then noise-displaced; the mesh pushed
-// out onto its convex hull (the collider), so tyres don't float over dents (tools/groundmatch.mjs). Built round its
-// own centre, cached by the rock's id across windows.
 const rockNoise = makeSimplex2D(99);
 const _v = new THREE.Vector3();
 function rockShape(rnd, r, flat) {
@@ -611,14 +541,11 @@ function rockShape(rnd, r, flat) {
   g.computeVertexNormals();
   return { pos: new Float32Array(pos.array), nrm: new Float32Array(g.attributes.normal.array), col: colors, idx: new Uint32Array(g.index.array), sx, sy, sz };
 }
-const shapeCache = new Map();   // rock id -> shape (kept across windows: the worker builds each rock once)
+const shapeCache = new Map();
 
-// boulders (one chance per 16 m cell, more on rocky ground; small ones round some) and outcrops (big slabs half
-// buried in steeper hillsides, one chance per 48 m cell). Returns one merged mesh (local coordinates) and per rock
-// its hull points (round its centre) and centre, for the colliders
 function placeRocks(terrain) {
   const ox = terrain.ox, oz = terrain.oz;
-  const rocks = [];   // { id, x, z, r, flat, sink, rnd }
+  const rocks = [];
   const clear = (x, z, m) => Math.abs(x) < HALF - 4 && Math.abs(z) < HALF - 4 && !terrain.isTrail(x, z, m) && siteClear(terrain.sites, x, z, m - 4) && terrain.waterLevelAt(x, z) < -1e8 && !inLakes(terrain, x, z, 1, 4);
   const slopeAt = (x, z) => Math.hypot(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z), terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1)) / 2;
   const C = 16;
@@ -647,7 +574,6 @@ function placeRocks(terrain) {
     if (sl < 0.3 || sl > 0.9) continue;
     rocks.push({ id: `o${ci}_${cj}`, seed: (rnd() * 4294967296) >>> 0, x, z, r: 2.4 + rnd() * 2.2, flat: 0.55 + rnd() * 0.2, sink: 0.5 });
   }
-  // geometry
   let nv = 0, ni = 0;
   const shapes = rocks.map(rk => {
     let s = shapeCache.get(rk.id);
@@ -678,7 +604,6 @@ function placeRocks(terrain) {
   return { pos, nrm, col, idx, hulls };
 }
 
-// the grass density's max over 2^l x 2^l m blocks (grass.js skips tiles with none)
 export function grassPyramid(groundData) {
   const grassDens = [];
   let w = DN, cur = new Uint8Array(DN * DN);
@@ -696,10 +621,6 @@ export function grassPyramid(groundData) {
   return grassDens;
 }
 
-// a window as plain data (terrain: its terrain.js, b: its bake)
-// The light map at 4 m (render/gi.js: the indirect light at a place): rgb the colour of the ground around, which the
-// light bounced off it takes (square-root encoded: the colours are dark); a how open the sky is under the trees (the
-// ground data's canopy shade). Both a little blurred: light gathers from a few metres round.
 const LIGHT_COL = {
   grass: [0.085, 0.15, 0.045], dry: [0.22, 0.22, 0.09], soil: [0.17, 0.12, 0.075], forest: [0.07, 0.062, 0.035],
   rock: [0.2, 0.19, 0.17], sand: [0.25, 0.22, 0.18], dirt: [0.21, 0.13, 0.075], mud: [0.1, 0.07, 0.045], water: [0.03, 0.07, 0.09],
@@ -709,7 +630,7 @@ export function makeLightMap(splat, gd, ld) {
   const to = (col, k) => { c[0] += (col[0] - c[0]) * k; c[1] += (col[1] - c[1]) * k; c[2] += (col[2] - c[2]) * k; };
   for (let gz = 0; gz < G; gz++) for (let gx = 0; gx < G; gx++) {
     const o4 = (gz * G + gx) * 4;
-    for (let j = 1; j < 4; j += 2) for (let i = 1; i < 4; i += 2) {   // four of the cell's one-metre texels
+    for (let j = 1; j < 4; j += 2) for (let i = 1; i < 4; i += 2) {
       const x = gx * 4 + i, z = gz * 4 + j, o = (z * DN + x) * 4, so = (Math.min(N, z * 2) * NN + Math.min(N, x * 2)) * 4;
       const dryK = Math.max(0, Math.min(1, (0.5 - ld[o] / 255) / 0.38)) * 0.7;
       for (let k = 0; k < 3; k++) c[k] = C.soil[k] + (C.grass[k] + (C.dry[k] - C.grass[k]) * dryK - C.soil[k]) * (gd[o + 3] / 255);
@@ -729,7 +650,6 @@ export function makeLightMap(splat, gd, ld) {
 }
 
 export function windowData(t, b) {
-  // trail distance 0..6 m in 8 bits (the terrain's normal bake reads it)
   const trailByte = new Uint8Array(t.trailDist.length);
   for (let i = 0; i < trailByte.length; i++) trailByte[i] = Math.round(255 * Math.min(1, t.trailDist[i] / 6));
   return {
@@ -743,8 +663,6 @@ export function windowData(t, b) {
   };
 }
 
-// ---------------------------------------------------------------- the whole bake
-// dims: tree variant dims (treeKinds.js). Returns plain arrays (transferable)
 export function bakeWindow(terrain, dims) {
   const t0 = performance.now(), times = {};
   let tt = t0;

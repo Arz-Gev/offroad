@@ -7,27 +7,16 @@ import { storage } from './settings.js';
 import { icon } from './icons.js';
 import { installTooltips, hideTip } from './tooltip.js';
 
-// The side panel (Esc): every setting, the places, multiplayer, the controls list and the tuning (Tab), in
-// sections picked from an icon rail. The game pauses behind it (setting menuPause; off: it keeps running). Mouse and
-// touch use it directly; the keyboard keeps driving (after a click the focus goes back to the game); a
-// gamepad's d-pad, A, B, LB and RB move through it while the sticks and triggers keep driving.
-// It holds no game state: it reads and writes through `api` (main.js).
-
 const LAST_KEY = 'offroad.panel.v1';
 const MODEL_CREDITS = CAR_LIST.filter(c => c.look.author).map(c => `${c.label} by ${c.look.author}`).join(', ');
 const fmtClock = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-// row builders. extra: { info, hot (binding ids for the key caps), show(api), enable(api) }
-// A row's description (info) opens in a tooltip from its (i) (tooltip.js), over the rows: nothing moves.
-// Rows that come and go with another setting (enable) stay in place, greyed out, so the rows under them don't jump.
 const seg = (key, label, options, extra) => ({ type: 'seg', key, label, options, ...extra });
 const sw = (key, label, extra) => ({ type: 'switch', key, label, ...extra });
 const range = (key, label, extra) => ({ type: 'range', key, label, ...extra });
 const group = title => ({ type: 'group', title });
-// an option's face: text, or an icon with the text as its tooltip
 const ic = (name, text) => ({ icon: name, text });
 
-// the box as it works now: 'auto', 'manual', or 'autoshift' (a manual-only car shifting itself)
 const boxIs = m => api => api.get('boxMode') === m;
 
 export const SECTIONS = [
@@ -105,7 +94,7 @@ export const SECTIONS = [
     sw('gTreeShadows', 'Far tree shadows', { info: 'Distant trees cast shadows too.' }),
     sw('dust', 'Dust and splashes', { info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
   ] },
-  { id: 'hud', title: 'HUD', text: 'HUD', rows: [   // no icon says HUD better than the word
+  { id: 'hud', title: 'HUD', text: 'HUD', rows: [
     seg('cluster', 'Instruments', [['auto', 'Auto'], ['full', 'Full'], ['compact', 'Compact']], { info: 'Auto: compact in the cockpit view, on touch screens and in small windows.' }),
     range('hudScale', 'HUD size', { min: 70, max: 150, step: 5, scale: 100, unit: '%' }),
     sw('hints', 'Key hints', { info: 'The key icons next to the menu button.' }),
@@ -140,9 +129,8 @@ export const SECTIONS = [
 ];
 const SECS = SECTIONS.filter(s => !s.sep);
 const ROWS = Object.fromEntries(SECS.flatMap(s => s.rows.filter(r => r.key).map(r => [r.key, r])));
-const multi = r => r.options.length > 3;   // more than three choices: the buttons get a line of their own
+const multi = r => r.options.length > 3;
 
-// stuck tips, with only this car's controls
 function stuckSteps(k) {
   const s = [];
   if (hasControl('range')) s.push(`low range ${k('range')}`);
@@ -152,9 +140,6 @@ function stuckSteps(k) {
   return s.join(' · ');
 }
 
-// Diff locks: the drivetrain from above, front axle at the top (like the HUD's diagram); each diff a button.
-// L: { nA, axles: [{ driven, lsd, lockable }], centre: 'open' | 'viscous' | 'locked' | 'none' }
-// More than two axles: a taller drawing, the centre diff beside the shaft between the middle axles.
 const DL_W = 92, DL_X = 46;
 function dlGeometry(nA) {
   const ys = nA === 2 ? [20, 80] : Array.from({ length: nA }, (_, a) => 14 + a * 34);
@@ -166,7 +151,6 @@ function locksHTML(L) {
   let svg = '';
   for (const y of ys) svg += `<rect class="w" x="3" y="${y - wh / 2}" width="12" height="${wh}" rx="2.5"/><rect class="w" x="77" y="${y - wh / 2}" width="12" height="${wh}" rx="2.5"/><path class="sh" d="M15 ${y}H77"/>`;
   svg += `<path class="sh" d="M${DL_X} ${ys[0]}V${ys[L.nA - 1]}${cx !== DL_X ? `M${DL_X} ${mid}H${cx}` : ''}"/>`;
-  // a diff you can switch is a bigger button than one that locks by itself or has no locker
   const btn = (k, x, y, big) => { const r = big ? 12 : 9; return `<button type="button" class="dlb${big ? '' : ' sm'}" data-lock="${k}" style="left:${x - r}px;top:${y - r}px">${icon('lock')}</button>`; };
   return `<div class="dl" style="height:${h}px"><svg viewBox="0 0 ${DL_W} ${h}" width="${DL_W}" height="${h}" aria-hidden="true">${svg}</svg>`
     + ys.map((y, a) => btn(a, DL_X, y, L.axles[a].lockable)).join('') + (L.centre !== 'none' ? btn('c', cx, mid, L.centre === 'open') : '') + '</div>';
@@ -187,7 +171,6 @@ function paintLocks(row, L, st) {
   }
 }
 
-// what each HUD icon means (Controls section)
 const LEGEND = [
   ['engine', 'Engine', 'red: off or stalled'],
   ['handbrake', 'Handbrake', 'red: on'],
@@ -206,14 +189,13 @@ export class Menu {
   constructor(api) {
     this.api = api;
     this.isOpen = false;
-    this.pending = {};             // a car or map picked, waiting for its restart button
+    this.pending = {};
     this.sec = storage.get(LAST_KEY) || 'car';
     if (!SECS.some(s => s.id === this.sec)) this.sec = 'car';
     this.refreshT = 0;
     this.build();
   }
 
-  // ------------------------------------------------------------------ build
   build() {
     const el = document.createElement('aside');
     el.className = 'pn';
@@ -249,7 +231,6 @@ export class Menu {
       const r = ROWS[t.closest('[data-key]').dataset.key];
       if (r) this.setValue(r.key, +t.value / r.scale);
     });
-    // after a mouse or touch use the focus goes back to the game, so the driving keys keep working
     el.addEventListener('pointerdown', () => el.classList.remove('kbnav'));
     el.addEventListener('pointerup', () => setTimeout(() => {
       const a = document.activeElement;
@@ -280,7 +261,6 @@ export class Menu {
       case 'range': return `<div class="pr rng" data-key="${r.key}"><div class="pr-l"><span class="pr-t">${r.label}</span>${caps}${info}<output></output></div><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" aria-label="${escapeHTML(r.label)}">${note}</div>`;
       case 'stepper': return `<div class="pr" data-key="${r.key}">${head}<div class="stepper"><button type="button" data-action="pressureDown" aria-label="Lower">${icon('minus')}</button><output></output><button type="button" data-action="pressureUp" aria-label="Raise">${icon('plus')}</button></div>${note}</div>`;
       case 'buttons': return `<div class="pr" data-key="${r.key}">${head}<div class="btns">${r.buttons.map(([a, l]) => `<button type="button" class="btn" data-action="${a}">${l}</button>`).join('')}</div>${r.status ? '<div class="pr-st"></div>' : ''}${note}</div>`;
-      // a choice that restarts the game (car, map): picking one only selects it, its button below restarts
       case 'pick': return `<div class="pr wide pick" data-key="${r.key}"><div class="pr-l"><span class="pr-t">${r.label}</span>${info}</div>
         <div class="pick-grid" role="radiogroup" aria-label="${escapeHTML(r.label)}">${r.items().map(c => `<button type="button" role="radio" class="pick-t" data-seg="${c.id}"><b>${escapeHTML(c.label)}</b><small>${escapeHTML(c.note)}</small></button>`).join('')}</div>
         <button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${note}</div>`;
@@ -294,7 +274,6 @@ export class Menu {
     }
   }
 
-  // the key list follows the device: keyboard and gamepad, or keyboard and touch
   buildBindings(touch) {
     this.ctlTouch = touch;
     const bindings = carBindings();
@@ -330,8 +309,6 @@ export class Menu {
     b.classList.toggle('on', p);
   }
 
-  // ------------------------------------------------------------------ state
-  // only what changed is written; also runs 5 times a second while open (keys change the car meanwhile)
   refresh() {
     if (!this.isOpen) return;
     const api = this.api, pane = this.panes[this.sec];
@@ -364,7 +341,7 @@ export class Menu {
         for (const b of bs) {
           const on = b.dataset.seg === cur;
           b.setAttribute('aria-checked', on);
-          b.tabIndex = on || (!any && b === bs[0]) ? 0 : -1;       // a group with nothing selected stays reachable
+          b.tabIndex = on || (!any && b === bs[0]) ? 0 : -1;
         }
       } else if (def.type === 'switch') {
         const on = String(key === 'fullscreen' ? !!document.fullscreenElement : !!api.get(key));
@@ -398,14 +375,13 @@ export class Menu {
     if (key === 'fullscreen') { this.runAction('fullscreen'); return; }
     const def = ROWS[key];
     if (def?.type === 'seg' && typeof def.options[0][0] === 'number') v = +v;
-    if (def?.type === 'pick') { this.pending[key] = v; this.refresh(); return; }      // applied by its button
+    if (def?.type === 'pick') { this.pending[key] = v; this.refresh(); return; }
     this.api.set(key, v);
     this.refresh();
   }
 
   runAction(a) {
     if (a === 'fullscreen') {
-      // Keyboard Lock (Chromium) keeps a short Esc press for the menu; holding Esc still leaves fullscreen
       const d = document, done = () => { const r = this.panes.graphics.querySelector('[data-key="fullscreen"]'); if (r) r._v = undefined; this.refresh(); };
       if (d.fullscreenElement) Promise.resolve(d.exitFullscreen?.()).catch(() => {}).then(done);
       else Promise.resolve(d.documentElement.requestFullscreen?.({ navigationUI: 'hide' }))
@@ -429,24 +405,22 @@ export class Menu {
     if (d.act === 'close') return this.close();
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
     if (d.act === 'recover') return this.api.recover();
-    if (d.info !== undefined) return;                     // tooltip.js
+    if (d.info !== undefined) return;
     if (d.loc !== undefined) { this.api.teleport(+d.loc); this.refresh(); return; }
     if (d.seg !== undefined) return this.setValue(t.closest('[data-key]').dataset.key, d.seg);
     if (d.lock !== undefined) { if (t.getAttribute('aria-disabled') !== 'true') { this.api.set('lock', d.lock); this.refresh(); } return; }
     if (t.classList.contains('switch')) {
       const row = t.closest('[data-key]');
-      if (!row) return;                                   // the tuning panel's own switches (tuningPanel.js)
+      if (!row) return;
       const k = row.dataset.key;
       return this.setValue(k, k === 'fullscreen' || !this.api.get(k));
     }
     if (d.action) this.runAction(d.action === 'pickApply' ? 'pickApply:' + t.closest('[data-key]').dataset.key : d.action);
   }
 
-  // ------------------------------------------------------------------ open / close
   get section() { return this.sec; }
 
   open(sec) {
-    // places found since (the endless world adds them as you drive near)
     if (this.api.locations.length !== this.locCount) {
       this.locCount = this.api.locations.length;
       this.panes.places.innerHTML = SECS.find(s => s.id === 'places').rows.map(r => this.rowHTML(r)).join('');
@@ -473,7 +447,6 @@ export class Menu {
     this.api.onOpen?.(false);
   }
 
-  // a key opens its section, or closes the panel when that section is already showing
   toggle(sec) {
     if (this.isOpen && (!sec || sec === this.sec)) this.close();
     else this.open(sec);
@@ -510,7 +483,6 @@ export class Menu {
     this.refresh();
   }
 
-  // ------------------------------------------------------------------ gamepad (Input.uiHandler)
   focusables() {
     return [...this.el.querySelectorAll('.pn-tab[aria-selected="true"], .pn-acts button, [data-pane]:not([hidden]) button, [data-pane]:not([hidden]) input, [data-pane]:not([hidden]) select')]
       .filter(el => el.tabIndex >= 0 && !el.disabled && !el.closest('[hidden]') && el.offsetParent !== null);
@@ -544,8 +516,6 @@ export class Menu {
     this.moveFocus(dir);
   }
 
-  // A place's number typed on the keys: one digit, or two in quick succession for the tenth place and on. A digit
-  // that could start a longer number waits a moment for the second one.
   typePlace(digit) {
     const n = this.api.locations.length, first = this.placeDigit;
     const go = k => { if (k >= 1 && k <= n) { this.api.teleport(k - 1); this.refresh(); } };
@@ -557,11 +527,9 @@ export class Menu {
     } else go(digit);
   }
 
-  // ev: { type: 'key', e } | { type: 'pad', btn }. Returns true when the event was used.
   handle(ev) {
     if (!this.isOpen) return false;
     if (ev.type === 'key') {
-      // number keys pick a place while Places is showing; every other key drives as usual
       const dg = /^(?:Digit|Numpad)([0-9])$/.exec(ev.e.code);
       if (dg && this.sec === 'places') { this.typePlace(+dg[1]); return true; }
       return false;

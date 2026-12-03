@@ -5,31 +5,20 @@ import { icon } from './icons.js';
 
 const FULL_SEEN_KEY = 'offroad.fullscreenUsed.v1';
 
-// In-game HUD. Cost rules: no layout reads per frame; DOM is written only when a value changes; bars
-// move with transforms; the rpm dial redraws per 20 rpm over a cached static layer; the chassis panel
-// redraws at 20 Hz and telemetry at 10 Hz, only while shown.
-//
-// The instrument cluster shows everything that changes how the truck drives. Its warning lights are always
-// there: dim when idle, lit when on, struck through when switched off, flashing amber while an assist works
-// (traction control, ABS, steering assist, arcade reverse). Colour only where a dashboard uses it: amber
-// caution, red warning, green lamps on, blue high beam.
-
 const SPEED_UNITS = { kmh: { k: 3.6, label: 'km/h' }, mph: { k: 2.236936, label: 'mph' } };
 export const fmtPressure = (psi, unit) => unit === 'bar' ? `${(psi * 0.0689476).toFixed(2)} bar` : `${psi.toFixed(0)} psi`;
 const fmtPressureNum = (psi, unit) => unit === 'bar' ? (psi * 0.0689476).toFixed(2) : psi.toFixed(0);
 export const speedUnit = u => SPEED_UNITS[u] || SPEED_UNITS.kmh;
 
 const AUTO_STRIP = ['P', 'R', 'N', 'D'];
-const DIAL = 148;          // css px at scale 1
-const SUSP_W = 240, SUSP_H = 284;   // chassis panel canvas, logical px
+const DIAL = 148;
+const SUSP_W = 240, SUSP_H = 284;
 const DEG = 180 / Math.PI;
-// rpm scale: the limiter rounded up to a whole thousand
 const dialMax = E => Math.max(3000, Math.ceil(E.limiterRpm / 1000) * 1000);
 const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const RED = '#ff4d3d', AMBER = '#ffb020';
 
-// Drivetrain diagram in a fixed 64 x 72 box; more than two axles get smaller wheels down the same box.
 function diffSvg(nA) {
   if (nA === 2) return `<path class="shaft" d="M14 13H50M14 59H50M32 13V59"/>
                 <rect class="w" x="3" y="4" width="11" height="18" rx="2.5"/>
@@ -47,7 +36,6 @@ function diffSvg(nA) {
     wheels += `<rect class="w" x="3" y="${(y - h / 2).toFixed(1)}" width="11" height="${h.toFixed(1)}" rx="2"/><rect class="w" x="50" y="${(y - h / 2).toFixed(1)}" width="11" height="${h.toFixed(1)}" rx="2"/>`;
     diffs += `<circle class="df" cx="32" cy="${y}" r="${r.toFixed(1)}"/>`;
   }
-  // centre diff on the shaft between the middle axles, drawn to the side so it doesn't hide an axle diff
   const yc = ((y0 + y1) / 2).toFixed(1);
   path += `M32 ${y0}V${y1}M32 ${yc}H40`;
   diffs += `<circle class="df" cx="42" cy="${yc}" r="${r.toFixed(1)}"/>`;
@@ -142,7 +130,7 @@ export class HUD {
     this.dctx = this.e.dial.getContext('2d');
     Object.assign(this.e, { sight: $('h-sight'), gun: $('h-gun'), gunRot: $('h-gunrot'), gunRows: $('h-gunrows'), gunElev: $('h-gunelev') });
     this.sctx = $('h-suspcv').getContext('2d');
-    this.c = {};                       // last written values
+    this.c = {};
     this.opts = { speedUnit: 'kmh', pressureUnit: 'psi', cluster: 'auto', hudScale: 1, hints: true, suspension: false, telemetry: false, fps: false };
     this.device = 'kb';
     this.touchUI = false;
@@ -154,7 +142,7 @@ export class HUD {
     this.onFullscreen = null;
     this.onResume = null;
     this.onPause = null;
-    for (const b of [this.e.menuBtn, this.e.fullBtn, this.e.pauseBtn]) b.addEventListener('mousedown', e => e.preventDefault());   // no keyboard focus
+    for (const b of [this.e.menuBtn, this.e.fullBtn, this.e.pauseBtn]) b.addEventListener('mousedown', e => e.preventDefault());
     this.e.menuBtn.addEventListener('click', () => this.onMenu && this.onMenu());
     this.e.pauseBtn.addEventListener('click', () => this.e.pauseBtn.classList.contains('on') ? this.onResume?.() : this.onPause?.());
     this.e.fullBtn.addEventListener('click', () => {
@@ -171,7 +159,6 @@ export class HUD {
     this.resize();
   }
 
-  // ------------------------------------------------------------------ config
   configure(opts) {
     Object.assign(this.opts, opts);
     const o = this.opts;
@@ -188,7 +175,6 @@ export class HUD {
 
   resize() {
     const W = window.innerWidth || 1440, H = window.innerHeight || 900;
-    // square root: shrinks slower than the window, so text stays readable
     const s = clamp(Math.sqrt(Math.min(W / 1600, H / 1000)), 0.8, 1.4) * (this.opts.hudScale || 1);
     if (s === this.scale && W === this.W && H === this.H) return;
     this.scale = s; this.W = W; this.H = H;
@@ -219,7 +205,6 @@ export class HUD {
     this.setSound(this.soundState, true);
   }
 
-  // always shown (where pages can't go fullscreen, e.g. iPhone Safari, it says how instead)
   refreshFullscreen() {
     const on = !!document.fullscreenElement, b = this.e.fullBtn;
     b.innerHTML = icon(on ? 'fullscreenExit' : 'fullscreen');
@@ -233,7 +218,6 @@ export class HUD {
     this.setDevice(this.device, true);
   }
 
-  // 'locked' (waiting for a gesture), 'on', 'muted', 'error'
   setSound(state, force) {
     if (state === this.soundState && !force) return;
     this.soundState = state;
@@ -246,7 +230,6 @@ export class HUD {
     if (!mute.hidden) mute.innerHTML = icon('muted') + (state === 'muted' && this.device !== 'touch' ? capsHTML('mute', 'kb') : '');
   }
 
-  // the button next to fullscreen: always there, white while paused
   setPaused(p) {
     const b = this.e.pauseBtn;
     b.innerHTML = icon(p ? 'play' : 'pause');
@@ -255,8 +238,6 @@ export class HUD {
     b.classList.toggle('on', p);
   }
 
-  // ------------------------------------------------------------------ toasts
-  // kind: '' | 'good' | 'warn'. key: a toast with the same key is updated in place. At most 3 on screen.
   toast(html, { t = 2.4, kind = '', key = html } = {}) {
     const same = this.toastList.find(x => x.key === key && !x.leaving);
     if (same) {
@@ -276,7 +257,6 @@ export class HUD {
   }
   message(text, t = 2.4, kind = '', key) { this.toast(escapeHTML(text), { t, kind, key }); }
 
-  // The drivetrain's messages bake in keyboard keys ("press I"): rewrite the known ones with the device's key caps.
   drivetrainToast(text) {
     const k = id => capsHTML(id, this.device);
     for (const [re, f, kind, key] of DT_MESSAGES) {
@@ -285,7 +265,6 @@ export class HUD {
     }
     this.toast(escapeHTML(text));
   }
-  // a toast that goes folds away (height and the gap after it), so the ones below slide up instead of jumping
   dropToast(x) {
     if (x.leaving) return;
     x.leaving = true;
@@ -309,8 +288,6 @@ export class HUD {
     if (key) this.e.tip.innerHTML = html;
   }
 
-  // ------------------------------------------------------------------ per frame
-  // ctx: { cam, paused, raw, gun, mp: { n, solid } | null, telemetry: () => string }
   update(dt, v, view, ctx = {}) {
     const d = v.drivetrain, e = this.e, c = this.c, o = this.opts;
     this.tickToasts(dt);
@@ -322,12 +299,10 @@ export class HUD {
 
     this.updateTells(v, view, ctx);
 
-    // gearbox: A or M, the gate, the gear
     const manual = d.mode === 'manual';
     const modeKey = manual ? (d.autoShift ? 'as' : 'm') : 'a';
     if (modeKey !== c.mode) {
       c.mode = modeKey; c.stripIdx = undefined;
-      // a manual-only car (BTR-80) in "automatic": its box picks the gears itself
       e.mode.textContent = manual && !d.autoShift ? 'M' : 'A';
       e.mode.title = manual ? (d.autoShift ? `Manual ${v.P.manual.ratios.length}-speed, shifts itself` : `Manual ${v.P.manual.ratios.length}-speed`) : `Automatic ${v.P.auto.ratios.length}-speed`;
       const strip = manual ? ['R', 'N', ...v.P.manual.ratios.map((r, i) => String(i + 1))] : AUTO_STRIP;
@@ -346,8 +321,7 @@ export class HUD {
     const shifting = !!d.shift || d.grind > 0;
     if (shifting !== c.shifting) { c.shifting = shifting; e.gear.classList.toggle('shifting', shifting); }
 
-    // 4x4: range, 2WD / 4WD, the diagram
-    const low = !!v.P.transfer?.low;   // no HI / LO without low range
+    const low = !!v.P.transfer?.low;
     if (low !== c.low) { c.low = low; e.range.hidden = !low; }
     if (d.range !== c.range) { c.range = d.range; e.range.textContent = d.range === 'low' ? 'LO' : 'HI'; e.range.classList.toggle('on', d.range === 'low'); }
     const canRwd = d.layout.rwd.length > 0;
@@ -366,14 +340,12 @@ export class HUD {
     this.bar(e.brk, 'brk', Math.max(v.ctl.brake, v.ctl.handbrake));
     this.bar(e.clu, 'clu', manual ? clamp(d.clutchPedal / 0.8, 0, 1) : 0);
 
-    // tyres and ground
     const pf = v.pressures[0], pr = v.pressures[1], u = o.pressureUnit;
     const psi = Math.abs(pf - pr) < 0.5 ? fmtPressureNum((pf + pr) / 2, u) : `${fmtPressureNum(pf, u)}·${fmtPressureNum(pr, u)}`;
     if (psi !== c.psi || u !== c.psiUnit) { c.psi = psi; c.psiUnit = u; e.psi.textContent = psi; e.psiU.textContent = u; }
     let surf = 'Air', contact = false;
     for (const w of v.wheels) if (w.contact) { surf = w.surf?.name || 'Ground'; contact = true; break; }
     if (surf !== c.surf) { c.surf = surf; e.surf.textContent = surf; }
-    // grip: the tyres' friction on the ground under them now (Vehicle.gripG = 0.8 x mean mu), in five steps
     const mu = (v.gripG || 0) / 0.8, g = !contact ? 0 : mu >= 0.9 ? 5 : mu >= 0.75 ? 4 : mu >= 0.6 ? 3 : mu >= 0.48 ? 2 : 1;
     if (g !== c.grip) {
       c.grip = g;
@@ -390,7 +362,6 @@ export class HUD {
     if (this.fpsAcc > 0.5) { if (o.fps) e.fps.textContent = (this.fpsN / this.fpsAcc).toFixed(0) + ' fps'; this.fpsAcc = 0; this.fpsN = 0; }
   }
 
-  // one warning light: state class '' (idle) | on | off | act | warn | alert | green | blue | haz | na
   tell(el, k, st) { if (this.c[k] !== st) { this.c[k] = st; el.className = 'tt' + (st ? ' ' + st : '') + (el.classList.contains('lvl') ? ' lvl' : ''); } }
   tellIcon(el, k, name) { if (this.c[k] !== name) { this.c[k] = name; el.querySelector('svg').outerHTML = icon(name); } }
 
@@ -399,7 +370,6 @@ export class HUD {
     this.tell(e.tEng, 'tEng', d.running ? '' : d.cranking ? 'warn' : 'alert');
     e.tEng.title = d.running ? 'Engine running' : d.cranking ? 'Engine starting' : d.stalled ? 'Engine stalled' : 'Engine off';
     this.tell(e.tHb, 'tHb', v.ctl.handbrake > 0.5 ? 'alert' : '');
-    // the gearbox's assist: arcade reverse (automatic) or the auto-clutch (manual)
     if (d.mode === 'auto') {
       this.tellIcon(e.tGbx, 'gbxIcon', 'arcade');
       this.tell(e.tGbx, 'tGbx', !v.arcadeAuto ? 'off' : v.revTimer > 0 ? 'act' : 'on');
@@ -409,7 +379,6 @@ export class HUD {
       this.tell(e.tGbx, 'tGbx', d.clutchAssist || d.autoShift ? 'on' : 'off');
       e.tGbx.title = d.clutchAssist || d.autoShift ? 'Auto-clutch' : 'Auto-clutch off: the clutch is yours';
     }
-    // steering assist: keyboard only (a pad or touch steers with its own curve)
     const sa = v.steerAssist, analog = this.device === 'pad' || this.device === 'touch';
     this.tell(e.tSteer, 'tSteer', analog ? 'na' : sa === 'off' ? 'off' : v.steerLimited > 0 ? 'act' : 'on');
     const lvl = sa === 'strong' ? 2 : sa === 'light' ? 1 : 0;
@@ -423,7 +392,6 @@ export class HUD {
     if (hasAux !== c.hasAux) { c.hasAux = hasAux; e.tAux.hidden = !hasAux; }
     this.tell(e.tAux, 'tAux', view.lights.aux ? 'green' : '');
     this.tell(e.tHaz, 'tHaz', view.lights.hazard ? 'haz' : '');
-    // friends: only in a room; a ghost while trucks pass through each other
     const mp = ctx.mp, mpKey = mp ? `${mp.solid ? 's' : 'g'}${mp.n}` : '';
     if (mpKey !== c.mp) {
       c.mp = mpKey;
@@ -442,7 +410,6 @@ export class HUD {
       e.diffs = [...svg.querySelectorAll('.df')];
       e.wheels = [...svg.querySelectorAll('.w')];
       for (let i = 0; i < e.wheels.length; i++) c['w' + i] = undefined;
-      // diff order: 2 axles = front, centre, rear; more = the axles, then the centre
       e.axleDf = a => nA === 2 ? e.diffs[a === 0 ? 0 : 2] : e.diffs[a];
       e.centreDf = e.diffs[nA === 2 ? 1 : nA];
       d.layout.axles.forEach((ax, a) => e.axleDf(a).classList.toggle('lsd', ax.diff === 'lsd'));
@@ -481,7 +448,6 @@ export class HUD {
     if (zone !== this.c.rpmZone) { this.c.rpmZone = zone; this.e.rpmBar.className = zone; }
   }
 
-  // ------------------------------------------------------------------ tips
   updateTips(dt, v, raw) {
     const d = v.drivetrain, ts = this.tipState, k = id => capsHTML(id, this.device);
     const sp = Math.abs(v.speed);
@@ -505,12 +471,11 @@ export class HUD {
       key = 'stuck:' + s.length;
       html = `Stuck? ${s.length ? s.join(' · ') + ' · or' : 'Another line, or'} ${k('recover')} recover`;
     }
-    if (!key && ts.key) { if ((ts.clear += dt) < 0.75) return; }   // hysteresis: don't flicker
+    if (!key && ts.key) { if ((ts.clear += dt) < 0.75) return; }
     ts.clear = 0;
     this.setTip(key, html);
   }
 
-  // ------------------------------------------------------------------ rpm dial
   drawDial(rpm, E) {
     const max = dialMax(E), scale = `${max} ${E.redlineRpm}`;
     if (scale !== this.dialScale) { this.dialScale = scale; this.dialStatic = null; this.c.rpmQ = undefined; }
@@ -556,8 +521,6 @@ export class HUD {
     g.beginPath(); g.arc(cx, cy, r, A0, ang(rpm)); g.stroke();
   }
 
-  // ------------------------------------------------------------------ turret: gun panel + gunner's sight
-  // g: { gunnery, sight (gunner's view), fov (deg), locked (pointer locked) } or null
   updateGun(v, g) {
     const e = this.e, c = this.c, T = v.turret;
     const show = !!(T && g);
@@ -590,8 +553,6 @@ export class HUD {
     if (key !== c.sightKey) { c.sightKey = key; this.drawSight(W, H, dpr, g.fov, g.gunnery.marks[T.weapon], S.weapons[T.weapon]); }
   }
 
-  // PP-61AM style reticle: chevron on the bore line, mil ticks for leads, range marks below (where the
-  // round lands at each range, from the gun's ballistics)
   drawSight(W, H, dpr, fovDeg, marks, w) {
     const cv = this.e.sight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -600,7 +561,7 @@ export class HUD {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     const cx = W / 2, cy = H / 2, tanH = Math.tan(fovDeg * Math.PI / 360);
-    const px = a => Math.tan(a) / tanH * (H / 2);   // rad -> px from the centre
+    const px = a => Math.tan(a) / tanH * (H / 2);
     const r = Math.min(W, H) * 0.47;
     g.fillStyle = 'rgba(4, 6, 8, 0.82)';
     g.beginPath(); g.rect(0, 0, W, H); g.arc(cx, cy, r, 0, Math.PI * 2, true); g.fill();
@@ -613,7 +574,6 @@ export class HUD {
       g.strokeStyle = 'rgba(10,12,14,0.95)'; g.lineWidth = lw; g.beginPath(); draw(); g.stroke();
     };
     const mil = 0.001, k5 = px(5 * mil);
-    // chevron tip on the bore line (boresighted at 600 m)
     stroke(() => { g.moveTo(cx - 9, cy + 9); g.lineTo(cx, cy); g.lineTo(cx + 9, cy + 9); }, 2);
     const half = r * 0.82;
     stroke(() => {
@@ -621,7 +581,6 @@ export class HUD {
       for (let i = 1; i * k5 < half; i++) for (const sgn of [-1, 1]) { const x = cx + sgn * i * k5, t = i % 2 ? 4 : 8; if (i < 3) continue; g.moveTo(x, cy - t); g.lineTo(x, cy + t); }
     });
     g.font = '600 11px ui-sans-serif, system-ui, sans-serif'; g.textBaseline = 'middle';
-    // ticks >= 4 px apart, labels >= 11 px (a flat-shooting gun packs them: then only full and half km get a number)
     let lastTick = cy + 9, lastLabel = cy + 9;
     for (const m of marks) {
       const y = cy + px(m.a);
@@ -640,16 +599,10 @@ export class HUD {
     g.fillText(`${w.name} · ${Math.round(fovDeg)}° · range × 100 m`, cx - r * 0.6, cy + r * 0.82);
   }
 
-  // ------------------------------------------------------------------ chassis panel
-  // Top-down: each tyre filled by its load and outlined by its slip (amber near the limit, red sliding,
-  // dashed in the air), the suspension travel beside it (red at the bump stop or full droop), load in kg
-  // and tyre squash in cm. Below: axle twist, and the lean (roll, pitch) as a truck from behind and the side.
   drawSuspension(v) {
-    // quantised to what the panel shows (kg, mm, % travel, slip colour, steer, load shade, twist, lean)
     const nW = v.wheels.length, nA = v.axles.length, nq = nW * 6 + nA + 2;
     if (!this.suspKey || this.suspKey.length !== nq) { this.suspKey = new Int32Array(nq); this.suspPrev = new Int32Array(nq).fill(-1); }
     const q = this.suspKey, prev = this.suspPrev;
-    // beam axle: heave and roll at the spring; independent: the corner's own
     const compOf = w => w.axle.ind ? w.c : w.axle.c + w.side * (w.axle.p.springTrack / 2) * Math.sin(w.axle.phi);
     for (let i = 0; i < nW; i++) {
       const w = v.wheels[i], ax = w.axle;
@@ -701,7 +654,6 @@ export class HUD {
       g.beginPath(); g.roundRect(-10, -20, 20, 40, 4); g.stroke();
       g.setLineDash([]);
       g.restore();
-      // travel: 0 = full droop, 1 = bump stop
       const bx = x + (w.side < 0 ? -25 : 20) * sc, bh = 40 * sc;
       g.fillStyle = 'rgba(255,255,255,0.12)';
       g.fillRect(bx, y - bh / 2, 5 * sc, bh);
@@ -725,7 +677,6 @@ export class HUD {
       const t = [tw(0) && `F ${tw(0)}`, tw(1) && `R ${tw(1)}`].filter(Boolean).join('   ');
       if (t) g.fillText(`twist  ${t}`, 120, 115);
     } else g.fillText('kg · cm', 120, 10);
-    // lean: the truck from behind (roll) and from the side (pitch); amber from 25°, red from 35°
     g.strokeStyle = 'rgba(255,255,255,0.1)'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(16, 224); g.lineTo(224, 224); g.stroke();
     const lean = (cx, deg, drawBody, label) => {
@@ -743,28 +694,23 @@ export class HUD {
       g.fillText(label, cx + 2, 270);
       g.textAlign = 'center';
     };
-    // from behind: body, wheels; positive roll = right side up
     lean(70, roll, () => {
       g.rect(-12, -22, 24, 13); g.moveTo(-15, -9); g.lineTo(15, -9);
       g.rect(-15, -7, 5, 7); g.rect(10, -7, 5, 7);
     }, 'roll');
-    // from the side, nose to the right: positive pitch = nose up
     lean(178, -pitch, () => {
       g.moveTo(-20, -6); g.lineTo(-20, -19); g.lineTo(6, -19); g.lineTo(11, -12); g.lineTo(20, -12); g.lineTo(20, -6); g.closePath();
       g.moveTo(-9.5, -3); g.arc(-12.5, -3, 3, 0, Math.PI * 2); g.moveTo(15.5, -3); g.arc(12.5, -3, 3, 0, Math.PI * 2);
     }, 'pitch');
   }
 
-  // ------------------------------------------------------------------ telemetry
-  // A fixed grid, built once per car layout: every value has a column of fixed width (ch), right-aligned, so
-  // the panel never changes size as numbers change length. Cells are written only when their text changes.
   updateTelemetry(v, extra) {
     const d = v.drivetrain, nA = v.axles.length, nW = v.wheels.length;
     if (this.teleN !== nW) {
       this.teleN = nW;
       const kv = keys => keys.map(k => `<i>${k}</i><span></span>`).join('');
       const vals = n => '<span></span>'.repeat(n);
-      const propW = nA * 5 + nA - 1;   // "-1234/-1234…"
+      const propW = nA * 5 + nA - 1;
       this.e.tele.innerHTML = `
         <div class="tl-g eng" style="grid-template-columns: calc(54 * var(--u)) repeat(4, auto 7ch)"><b>Engine</b>${kv(['rpm', 'thr', 'T Nm', 'load', 'clutch', 'slip', 'lockup', 'ratio'])}</div>
         <div class="tl-g drv" style="grid-template-columns: calc(54 * var(--u)) auto ${propW}ch auto 7ch auto 5ch auto 4ch"><b>Drive</b>${kv(['prop Nm', 'km/h', 'range', 'drive'])}</div>
@@ -794,7 +740,6 @@ export class HUD {
   }
 }
 
-// [pattern, html(k, match), kind, key]. Anything not listed is shown as plain text.
 const DT_MESSAGES = [
   [/^Engine is already running/, k => `Engine is already running · ${k('engineStop')} switches it off`, '', 'engine'],
   [/^In gear: hold the clutch/, k => `In gear: hold the clutch ${k('clutch')} or select neutral, then ${k('engineStart')}`, 'warn', 'engine'],

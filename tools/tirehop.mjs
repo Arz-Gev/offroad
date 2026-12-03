@@ -1,9 +1,3 @@
-// Wheel hop: how the tyre itself damps a hit. A car drives straight on flat dirt over a short sharp bump
-// (a half-buried log across the road, 6 cm x tyre size) or a washboard stretch (ridges 4 cm every
-// 0.7 m), at a set speed and pressure. Reports for the front left wheel: peak load, time in the air, how
-// many times its load swings past ±25 % of static after the hit (wheel hop that the tyre doesn't damp),
-// the time to settle within ±10 %, and the body's vertical acceleration (rms over the run, peak).
-//   node tools/tirehop.mjs [bump|wash] [kmh] [psi]      CAR=btr80 for another car
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -19,8 +13,6 @@ world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, new Float32Array(N * 
 const P = carParams();
 const size = P.tire.radius / 0.42;
 const zObs = -40;
-// a log across the whole road (the truck drifts a little without steering): cylinder axis along x, radius r,
-// centre so that it sticks out `top`
 const log = (z, r, top) => world.createCollider(RAPIER.ColliderDesc.cylinder(3, r)
   .setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }).setTranslation(0, top - r, z).setFriction(0.9));
 if (kind === 'bump') log(zObs, 0.08 * size, 0.06 * size);
@@ -42,7 +34,7 @@ for (let i = 0; i < 60 / H; i++) {
   t += H;
   const acc = (v.vel.y - lastVy) / H; lastVy = v.vel.y;
   const z = w.hub.z;
-  if (z > zObs + 3) { if (z < zObs + 8) { Fs += w.FnAvg; nFs++; } continue; }   // static load on the run-in
+  if (z > zObs + 3) { if (z < zObs + 8) { Fs += w.FnAvg; nFs++; } continue; }
   const F0 = Fs / Math.max(1, nFs);
   if (tHit < 0 && z < zObs + 0.6) tHit = t;
   if (tHit < 0) continue;
@@ -50,7 +42,6 @@ for (let i = 0; i < 60 / H; i++) {
   peak = Math.max(peak, w.FnAvg);
   if (w.FnAvg <= 0) air += H;
   if (z < zEnd) {
-    // after the obstacle: count the swings of the load and when it stays within ±10 %
     const d = (w.FnAvg - F0) / F0, side = d > 0.25 ? 1 : d < -0.25 ? -1 : 0;
     if (side && side !== lastSide) { swings++; lastSide = side; }
     if (Math.abs(d) > 0.1) settle = t - tHit;

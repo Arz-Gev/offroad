@@ -1,5 +1,3 @@
-// Engine start from cold stop: crank, catch, flare, settle. Prints rpm, throttle, combustion torque.
-//   node tools/starttest.mjs [auto|manual] [N|P|D]
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';

@@ -1,23 +1,16 @@
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
-// Mercedes-Benz G 500 (W463A, 2018+): 4.0 V8 biturbo, 422 PS, 610 Nm; ~2,450 kg. Format: src/cars/README.md.
 export default {
   id: 'gclass',
   label: 'G-Class',
-  suspensionV: 3,           // older saved setups (before the independent front, v3) take the stock suspension
+  suspensionV: 3,
 
   physics: {
     name: 'G-Class G 500',
     engine: { preset: 'g500', choices: ROAD_ENGINES },
     bodyMass: 2105, bodyInertia: [4100, 5300, 1300], com: [0, 0.86, -0.03], aero: { cdA: 1.65 },
     wheelbase: 2.907, track: 1.635,
-    archTop: 0.86,   // the lowest body over the tyres (tools/rigview.html measureArches)
-    // character: heavy, torquey, flat, quicker modern steering. Trail travel and 20 psi (the real road setup
-    // bounces off the bump stops above 60); the static ride uses ~40 % of the travel.
-    // As the real W463A: double wishbones in front, a five-link beam behind (its roll inertia and roll steer are
-    // copied from the Defender's rear axle). The front springs at the wheel track give ~72 kN·m/rad of roll
-    // stiffness alone: no front bar, a stiff rear one keeps the inner front wheel down in a fast slalom.
-    // Front unsprung mass is an estimate (the diff is in the body)
+    archTop: 0.86,
     axles: [
       { type: 'independent', linkage: 'wishbones', rcHeight: 0.10, camberGain: -0.3, steered: true, mass: 150,
         k: 54000, bump: 4400, rebound: 7000, arb: 0, travel: 0.24 },
@@ -31,19 +24,16 @@ export default {
     manual: { ratios: [4.20, 2.50, 1.60, 1.15, 0.85], reverse: 3.9 },
     transfer: { high: 1.0, low: 2.93 },
     finalDrive: 3.70,
-    // permanent 4MATIC: the centre diff splits 40 : 60 front / rear (the W463 before 2018: 50 : 50); three
-    // lockers (centre, rear, front); no 2WD switch: the real car can't disconnect the front axle
     drive: { centreSplit: 0.4, rwd: [] },
-    colliders: [   // [cx, cy, cz, hx, hy, hz, rounding], body frame at static ride (ground y 0), measured off the shell
-      ['Cabin and rear body', [0, 1.30, 0.825, 0.90, 0.68, 1.325, 0.06]],      // sill 0.62 to roof 1.98, windscreen top to rear face 2.15
-      ['Bonnet and wings', [0, 0.96, -1.325, 0.90, 0.34, 0.825, 0.06]],        // 0.62 to bonnet 1.30, bumper back to the windscreen
-      ['Front bumper', [0, 0.70, -2.24, 0.80, 0.25, 0.14, 0.03]],             // 0.45-0.95, face at -2.38
-      ['Rear bumper', [0, 0.585, 2.175, 0.85, 0.165, 0.125, 0.03]],           // 0.42-0.75, face 2.30
-      ['Chassis rails', [0, 0.52, 0.05, 0.45, 0.10, 2.05, 0.03]],             // 0.42-0.62
-      ['Spare wheel', [0, 1.19, 2.375, 0.42, 0.39, 0.175, 0.06]],             // on the rear door, to 2.55
-      ['Belly', [0, 0.51, -0.625, 0.30, 0.09, 1.125, 0.04]],                  // sump, gearbox, transfer case (lowest 0.42)
+    colliders: [
+      ['Cabin and rear body', [0, 1.30, 0.825, 0.90, 0.68, 1.325, 0.06]],
+      ['Bonnet and wings', [0, 0.96, -1.325, 0.90, 0.34, 0.825, 0.06]],
+      ['Front bumper', [0, 0.70, -2.24, 0.80, 0.25, 0.14, 0.03]],
+      ['Rear bumper', [0, 0.585, 2.175, 0.85, 0.165, 0.125, 0.03]],
+      ['Chassis rails', [0, 0.52, 0.05, 0.45, 0.10, 2.05, 0.03]],
+      ['Spare wheel', [0, 1.19, 2.375, 0.42, 0.39, 0.175, 0.06]],
+      ['Belly', [0, 0.51, -0.625, 0.30, 0.09, 1.125, 0.04]],
     ],
-    // load bay floor behind the rear seats (~0.85 m), and on the roof (top 1.98); from the collision boxes
     load: { cargo: [0, 0.95, 1.35], roof: [0, 2.10, 0.75] },
   },
 
@@ -51,18 +41,15 @@ export default {
     url: 'models/gclass2021.glb',
     author: 'ItsDiyor',
     credit: 'Mercedes-Benz G-Class 2021 by ItsDiyor, CC BY 4.0, https://sketchfab.com/3d-models/1768618c049b49fcb0d09a86d6f67c8d',
-    wheel: { R: 0.4015, width: 0.285 },   // its own tyre (the wheel nodes scale from this to the tuned size)
-    eye: [-0.40, 1.62, 0.10],             // left-hand drive
+    wheel: { R: 0.4015, width: 0.285 },
+    eye: [-0.40, 1.62, 0.10],
     hoodEye: [0, 1.68, -1.05],
-    // beams; the lamps' glass and inserts were cut out of the model (tools/cutparts.mjs, model frame, both sides
-    // mirrored): lens_head x [0.52, 0.76] y [0.43, 0.67] z [-2.13, -2.02], lens_tail x [0.55, 0.84] y [0.34, 0.47] z [2.14, 2.24]
     lamps: { head: [0, 0.95, -2.42], rear: [0, 0.80, 2.62],
       lenses: { head: '^lens_head', tail: '^lens_tail', brake: '^lens_tail' } },
-    // the steering wheel was cut out of the cabin mesh (tools/cutparts.mjs, box [[-0.56, -0.26], [0.82, 1.07], [-0.41, -0.25]], model frame)
     cockpit: { steeringWheel: 'steering_wheel' },
   },
 
   tests: {
-    t100: [4.7, 6],   // real G 500: 0-100 in 5.4 s
+    t100: [4.7, 6],
   },
 };

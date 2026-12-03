@@ -3,8 +3,6 @@ import { bakeClassic } from './bake.js';
 import { buildProvingGround } from './provingGround.js';
 import { TREE_KINDS } from '../../treeKinds.js';
 
-// The classic map: one fixed 1 km map (trail loops, the proving ground, lake, ford, hut, quarry, lookout), walled at
-// its edge, built on the main thread at load. See maps/index.js for what a map provides.
 export const classic = {
   id: 'classic',
   async open() {
@@ -14,7 +12,6 @@ export const classic = {
     return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
   },
   extras: ({ RAPIER, world, terrain, colliderSurface }) => buildProvingGround(RAPIER, world, terrain, colliderSurface),
-  // the menu's places (x, z local; also used by tools/browser-snippets.js). trailSpot(x, z, back): on the nearest trail
   places: (terrain, trailSpot) => [
     { name: 'Spawn', tag: 'Trail', title: 'Spawn', desc: 'Start of the trail loop: ruts, a mud hole and a branch towards the hills.', x: SPAWN.x, z: SPAWN.z, yaw: 0 },
     { name: 'Axle twister', tag: 'Proving ground · lane A', title: 'Axle twister and whoops', desc: 'Offset humps that lift one wheel at a time. Watch the axle articulation.', x: LANES.A, z: 47, yaw: 0 },
