@@ -159,6 +159,7 @@ async function main() {
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
   carEnv.setCar(model.root, carBox.c);
   carEnv.sunDisc = env.sky.uniforms.uSunDisc;
+  env.fog.setLamp(model.lights.head);   // its beam in the mist at night (render/volumetricFog.js)
   const colliderView = new ColliderView(scene, model, vehicle);
   const d = vehicle.drivetrain;
 
