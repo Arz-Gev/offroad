@@ -83,6 +83,7 @@ async function main() {
   // (an invite link names its map: played for this session, the saved choice stays)
   const map = mapById(MAPS.some(m => m.id === mapFromURL()) ? mapFromURL() : settings.get('map'));
   const hooks = {};
+  const extrasPhotos = map.preload?.(import.meta.env.BASE_URL);   // (a map's own textures, fetched meanwhile)
   const { terrain, win: win0, spawn: spawnW, streamer, farLand, fallY } = await map.open({ hooks });
   if (win0.times) console.info('first window', win0.times);
   setOrigin(win0.ox, win0.oz);
@@ -105,8 +106,9 @@ async function main() {
   const colliderSurface = new Map();
   const props = buildProps(RAPIER, world, terrain, colliderSurface, makeRockMaterial(terrainView.layers, { vertexColors: true }), win0);
   scene.add(props.group);
-  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface });
-  if (extras) scene.add(extras);
+  // a map's own built things (the classic map's proving ground): { group, stream, step(h, vehicle), update() }
+  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface, renderer, env, photos: await extrasPhotos }) || null;
+  if (extras) { scene.add(extras.group); scenery.parts.push(extras); }
   setLoading('Growing the forest…', 0.58); await frame();
   const trees = buildTrees(RAPIER, world, colliderSurface, renderer, grass.shared.uWind, win0, await leafPhoto);
   // the traced indirect light: probes through a model of the land and the trees, then per pixel (render/giWorld.js)
@@ -130,6 +132,7 @@ async function main() {
   scenery.parts.push(weather);
   trees.updatePhysics(SPAWN.x, SPAWN.z);
   props.stream.update(SPAWN.x, SPAWN.z);
+  extras?.stream?.update(SPAWN.x, SPAWN.z);
 
   setLoading('Building the truck…', 0.68); await frame();
   const car = settings.get('car');
@@ -189,10 +192,10 @@ async function main() {
     game.redraw = 3;
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle } = createPlacement({
-    RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
+    RAPIER, world, terrain, vehicle, trees, props, extras, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); say('place', 'Recovered', 'good'); };
 
-  const game = { map, hooks, gunnery, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { map, hooks, extras, gunnery, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -613,11 +616,13 @@ async function main() {
           gunnery.step(H, !!raw.fire);
         }
         vehicle.step(H, raw);
+        extras?.step?.(H, vehicle);
         world.step();
         const t = vehicle.body.translation(), q = vehicle.body.rotation();
         curPos.set(t.x, t.y, t.z); curQ.set(q.x, q.y, q.z, q.w);
         trees.updatePhysics(t.x, t.z);
         props.stream.update(t.x, t.z);
+        extras?.stream?.update(t.x, t.z);
         tracks.stamp(vehicle, H);
         acc -= H;
         steps++;

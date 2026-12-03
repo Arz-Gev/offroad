@@ -31,7 +31,7 @@ const url = (process.env.URL || 'http://localhost:5181/') + '?t=' + Date.now() +
 
 // view: teleport name (game.teleports), hour, camera mode, optional camera yaw offset (orbit, rad)
 const VIEWS = {
-  meadow: { tp: 'Spawn', hour: 13 },
+  meadow: { tp: 'Trail start', hour: 13 },
   forest: { tp: 'Pine forest', hour: 13 },
   forestCockpit: { tp: 'Pine forest', hour: 13, cam: 'cockpit' },
   lake: { tp: 'Lake shore', hour: 13 },

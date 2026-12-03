@@ -6,8 +6,8 @@ import { rideRaise } from './vehicle/tuning.js';
 // Putting the vehicle somewhere: the menu's locations, teleports and Recover (R). A map with fixed places
 // (maps/index.js places()) lists those; an endless one lists the start and the places found while driving, and
 // teleports to far ones once the window round them is built (streamer.js).
-// ctx: { RAPIER, world, terrain, vehicle, trees, props, streamer (endless maps), map, spawn (world coordinates),
-// onPlaced(), say() }.
+// ctx: { RAPIER, world, terrain, vehicle, trees, props, extras (a map's built things), streamer (endless maps), map,
+// spawn (world coordinates), onPlaced(), say() }.
 
 const NAMES = {
   hut: { tag: 'Ruin', title: 'Ruined hut', desc: 'An old stone hut by the road. Walls to nose up to, rubble round it.' },
@@ -17,7 +17,7 @@ const NAMES = {
 };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
-export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn, onPlaced, say }) {
+export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, extras, streamer, map, spawn, onPlaced, say }) {
   const FOUND_KEY = `offroad.found.${map.id}.v1`;
   // the nearest point on a road to (x, z) (local), facing along it; back: metres back along the road
   function trailSpot(x, z, back = 0, maxD = Infinity) {
@@ -101,6 +101,7 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
   const streamAround = (x, z) => {
     trees.updatePhysics(x, z);
     props.stream.update(x, z);
+    extras?.stream?.update(x, z);
     world.step();   // queries see streamed colliders only after a step
   };
   const placeVehicle = (x, z, yaw, lift = 0.5) => {
