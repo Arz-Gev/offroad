@@ -4,11 +4,13 @@ import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF, FAR_N } from '../../terrain.js';
 import { makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData } from '../../windowBake.js';
-import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
+import { PAD, CLEARING, POI, HILL, STREAM } from './terrain.js';
+import { PARK, hillHeight } from './park.js';
 
 // The classic map's window data (the same shape as a window of the endless world, windowBake.js), made on the main
 // thread at load: its own trees, logs and boulders, placed as they always were (one random sequence each, so the
-// forest and the rocks stand where they stood), and its rock kinds by place.
+// forest and the rocks stand where they stood), and its rock kinds by place. The proving ground (park.js) has its
+// own trees and rock garden, from sequences of their own, added after the rest.
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
 
@@ -92,7 +94,7 @@ function placeTrees(terrain, dims) {
     if (rnd() > p) continue;
     if (terrain.isTrail(x, z, 7.5)) continue;
     if (x > PAD.x0 - 10 && x < PAD.x1 + 10 && z > PAD.z0 - 10 && z < PAD.z1 + 10) continue;
-    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 30) continue;
+    if (Math.hypot(x - CLEARING.x, z - CLEARING.z) < 30) continue;
     if (Math.hypot((x - lake.x) / (lake.rx + 6), (z - lake.z) / (lake.rz + 6)) < 1.05) continue;
     if (Math.hypot((x - q.x) / (q.rx + 4), (z - q.z) / (q.rz + 4)) < 1) continue;
     if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 16) continue;
@@ -126,7 +128,7 @@ function placeTrees(terrain, dims) {
       if (Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) return false;
       if (forestDens(x, z) > 0.22 || terrain.isTrail(x, z, clear + 2)) return false;
       if (x > PAD.x0 - 14 && x < PAD.x1 + 14 && z > PAD.z0 - 14 && z < PAD.z1 + 14) return false;
-      if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 28) return false;
+      if (Math.hypot(x - CLEARING.x, z - CLEARING.z) < 28) return false;
       if (Math.hypot((x - lake.x) / (lake.rx + 10), (z - lake.z) / (lake.rz + 10)) < 1.05) return false;
       if (Math.hypot((x - q.x) / (q.rx + 6), (z - q.z) / (q.rz + 6)) < 1) return false;
       if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 18) return false;
@@ -176,11 +178,26 @@ function placeTrees(terrain, dims) {
     if (rest) logs.push(x, rest.y, z, yaw, rest.pitch, r, rest.len);
   }
   const standing = trees.filter(t => t.fit);
+  standing.push(...parkTrees(terrain));
 
   // every tree is in the far share (trees.js SUB_FADE): the map ends at its edge, its forest is seen whole
   const T = new Float32Array(standing.length * 7);
   standing.forEach((t, i) => { T.set([t.x, t.y, t.z, t.s, t.yaw, t.v, 1], i * 7); });
   return { list: standing, trees: T, logs: Float32Array.from(logs) };
+}
+
+// the proving ground's trees (park.js): a big oak by the apron, birches and pines behind the far straight, apple
+// trees and a pair of oaks round the yard (their own sequence: the map's are untouched)
+function parkTrees(terrain) {
+  const rnd = rng(4242), out = [];
+  const add = (x, z, v, s) => out.push({ x, y: terrain.surfaceHeight(x, z), z, s: s ?? 0.85 + rnd() * 0.3, yaw: rnd() * Math.PI * 2, v, fit: true });
+  add(-8.5, 57, 8, 1.12);                              // the apron's shade oak
+  add(-31, 58.5, 6); add(-36, 60, 7); add(-26, 61, 7);  // apples past the near straight
+  for (const [x, z, v] of [[-30, -44.5, 4], [-36.5, -46, 4], [-42, -43.5, 2], [-50, -45.5, 4], [-56.5, -44, 3], [-63, -46.5, 4], [-70, -44.5, 2], [-77, -46, 4]])
+    add(x + (rnd() - 0.5) * 2, z + (rnd() - 0.5) * 2, v);
+  for (const [x, z, v] of [[-86, 4, 4], [-87.5, -9, 2], [-86.5, 40, 8], [-84, 50, 4]]) add(x, z, v);   // the west side
+  add(-73.5, 49.5, 7, 0.9); add(-28.5, 4, 6, 0.85);     // past the gravel corner's tyre wall, by the hill
+  return out;
 }
 
 // ---------------------------------------------------------------- boulders
@@ -195,7 +212,7 @@ function placeRocks(terrain) {
   const was = asPlaced(PLACED_ROCKS);
   const dry = (x, z) => terrain.waterLevelAt(x, z) < -1e8;
   // stands: false: drawn for the sequences' sake, not put on the land
-  const addRock = (x, z, r, flat = 0.75, sink = 0.3, stands = true) => {
+  const rockAdder = (rnd, rnd2) => (x, z, r, flat = 0.75, sink = 0.3, stands = true) => {
     let g = new THREE.IcosahedronGeometry(1, r > 0.9 ? 3 : 2);
     g.deleteAttribute('normal'); g.deleteAttribute('uv');
     g = mergeVertices(g);
@@ -246,14 +263,16 @@ function placeRocks(terrain) {
     g.translate(x, cy, z);
     geos.push(g);
   };
+  const addRock = rockAdder(rnd, rnd2);
   const clear = (x, z, m) => !terrain.isTrail(x, z, m) && !(x > PAD.x0 - m && x < PAD.x1 + m && z > PAD.z0 - m && z < PAD.z1 + m)
-    && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 25 && Math.hypot(x - POI.hut.x, z - POI.hut.z) > 14 && was(x, z, dry(x, z));
+    && Math.hypot(x - CLEARING.x, z - CLEARING.z) > 25 && Math.hypot(x - POI.hut.x, z - POI.hut.z) > 14 && was(x, z, dry(x, z));
   const slopeAt = (x, z) => Math.hypot(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z), terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1)) / 2;
 
-  // rock garden in lane C
+  // the old proving ground's rock garden (lane C): drawn for the sequences' sake, not put on the land (the park's
+  // rock garden is below)
   for (let k = 0; k < 46; k++) {
-    const z = 40 - rnd() * 62, x = LANES.C + (rnd() - 0.5) * 6.4;
-    addRock(x, z, 0.28 + rnd() * rnd() * 0.62, 0.66, 0.38);
+    const z = 40 - rnd() * 62, x = -44 + (rnd() - 0.5) * 6.4;
+    addRock(x, z, 0.28 + rnd() * rnd() * 0.62, 0.66, 0.38, false);
   }
   // scattered boulders across the map (off the trails and the pad), more on rocky slopes
   let placed = 0;
@@ -280,6 +299,7 @@ function placeRocks(terrain) {
     addRock(x, z, 2.4 + rnd() * 2.2, 0.55 + rnd() * 0.2, 0.5, !reshaped(x, z) || dry(x, z));
     placed++;
   }
+  parkRocks(terrain, rockAdder(rng(5151), rng(5252)));
   // one buffer, as the window bake hands it over
   let nv = 0, ni = 0;
   for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
@@ -294,6 +314,36 @@ function placeRocks(terrain) {
     g.dispose();
   }
   return { rocks: { pos, nrm, col, idx, hulls }, hutSeed: rnd2.a };
+}
+
+// the proving ground's rock garden (park.js PARK.rocks): a bed of boulders with a line through it, bigger ones on
+// its edges, a few low flat ones to step up on; and stones round the foot of the hill's rock face
+function parkRocks(terrain, add) {
+  const R = PARK.rocks, rnd = rng(5353);
+  const len = R.z0 - R.z1;
+  // the line wanders across the bed; rocks are kept a little off it (a car still has to climb some)
+  const lineX = (z) => R.x + Math.sin((z - R.z1) / len * Math.PI * 2.2 + 0.6) * 1.4;
+  for (let z = R.z1 + 1.2; z < R.z0 - 0.6; z += 1.45) {
+    for (let x = R.x - R.w / 2 + 0.6; x < R.x + R.w / 2; x += 1.35) {
+      const px = x + (rnd() - 0.5) * 0.9, pz = z + (rnd() - 0.5) * 0.9;
+      const off = Math.abs(px - lineX(pz)), edge = Math.abs(px - R.x) / (R.w / 2), onLine = off < 1.9;
+      if (rnd() > (onLine ? 0.4 : 0.78)) continue;
+      // on the line low rocks a tyre climbs (15 to 35 cm), off it boulders, the bigger ones at the bed's edges
+      if (onLine) { add(px, pz, 0.18 + rnd() * 0.15, 0.5, 0.4); continue; }
+      const r = 0.3 + rnd() * 0.38 + edge * edge * 0.45 * rnd();
+      add(px, pz, r, rnd() < 0.2 ? 0.45 : 0.62 + rnd() * 0.15, 0.34);
+    }
+  }
+  // two big step boulders at the entry and the exit
+  add(R.x - 1.6, R.z0 - 2.2, 0.95, 0.42, 0.45);
+  add(R.x + 1.8, R.z1 + 2.6, 1.05, 0.4, 0.45);
+  // stones at the foot of the hill's rock face and in the rocky corner (park.js rockyNW)
+  const H = PARK.hill;
+  for (let k = 0; k < 22; k++) {
+    const z = H.z - H.half - 5 + rnd() * (2 * H.half + 10), x = H.x + H.half + 7.4 / Math.tan(H.e * Math.PI / 180) * (0.7 + rnd() * 0.45);
+    if (hillHeight(x, z) > 1.2 || hillHeight(x, z) < 0.05) continue;
+    add(x, z, 0.25 + rnd() * rnd() * 0.45, 0.6, 0.4);
+  }
 }
 
 // ---------------------------------------------------------------- the whole bake

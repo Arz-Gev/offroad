@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp } from '../../noise.js';
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
+import { PAD, CLEARING, PARK_SPAWN, shapePark } from './park.js';
 
 // The classic map (maps/index.js): one fixed 1 km window, never streamed; terrain.js's Terrain gives the queries.
 // Procedural map, 1 km square, 0.5 m physics grid. Core 400 m: hills, big hill, trail loop + branch with ruts and a
-// mud hole, proving ground with five test lanes. Outside: outer trail loop (lake shore with ford, meadows, ruined hut,
+// mud hole, the proving ground (park.js) where the game starts. Outside: outer trail loop (lake shore with ford, meadows, ruined hut,
 // quarry, lookout peak with spur trail, conifer forest) and edge mountains continuing into a render-only vista
 // (8 km, 16 m grid, see `far`).
 // Heights = coarse 2 m field (bilinear) + per-vertex detail, so 4.2 M heights generate in well under a second.
 
-export const SPAWN = { x: 0, z: 46, yaw: 0 };
-export const PAD = { x0: -80, x1: -12, z0: -38, z1: 52 };
-export const LANES = { A: -22, B: -33, C: -44, D: -55, E: -66 };
+// the start: on the proving ground's apron, facing its start gate (park.js)
+export const SPAWN = PARK_SPAWN;
+export { PAD, CLEARING };
 export const HILL = { x: 72, z: -30, r: 52, h: 24 };
 
 // points of interest (teleports in main.js)
@@ -226,23 +227,23 @@ export class ClassicTerrain extends Terrain {
       this.stampEllipse(hu.x, hu.z, 11, 11, (x, z, i, e) => { H[i] = lerp(H[i], hh, smoothstep(1.45, 0.8, e)); });
     }
 
-    // ---- proving ground pad + spawn clearing (flattened)
+    // ---- the proving ground's level pad (park.js shapes the park on it) + the clearing round the old spawn on the
+    // trail (flattened)
     const coreH = (x, z) => this.coarse(x, z) + this.mid(x, z) + this.fine(x, z);
     const padH = coreH((PAD.x0 + PAD.x1) / 2, (PAD.z0 + PAD.z1) / 2);
     this.padH = padH;
-    const spawnH = coreH(SPAWN.x, SPAWN.z);
+    const spawnH = coreH(CLEARING.x, CLEARING.z);
     this.stampRect(PAD.x0 - 16, PAD.x1 + 16, PAD.z0 - 16, PAD.z1 + 16, (x, z, i) => {
       const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1);
       const dPad = Math.hypot(dx, dz);
       const wPad = smoothstep(14, 0, dPad);
       const small = fbm(this.n3, x * 0.22, z * 0.22, 2) * 0.05;
       H[i] = lerp(H[i], padH + small, wPad);
-      if (dPad === 0) this.surface[i] = SURF.dirt;
     });
-    this.stampEllipse(SPAWN.x, SPAWN.z, 22, 22, (x, z, i) => {
+    this.stampEllipse(CLEARING.x, CLEARING.z, 22, 22, (x, z, i) => {
       const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1);
       const wPad = smoothstep(14, 0, Math.hypot(dx, dz));
-      H[i] = lerp(H[i], spawnH, smoothstep(22, 8, Math.hypot(x - SPAWN.x, z - SPAWN.z)) * (1 - wPad));
+      H[i] = lerp(H[i], spawnH, smoothstep(22, 8, Math.hypot(x - CLEARING.x, z - CLEARING.z)) * (1 - wPad));
     });
 
     // ---- trails
@@ -251,9 +252,9 @@ export class ClassicTerrain extends Terrain {
     // ---- stream (after the trails: the ford dips the outer trail into the bed)
     this.carveStream();
 
-    // ---- mud hole on the main trail (at the bottom of a dip) + mud lane on the pad
+    // ---- mud hole on the main trail (at the bottom of a dip; the park's own is park.js')
     const mp = this.trailCurves[0].getPointAt(0.085);
-    const muds = [{ x: mp.x, z: mp.z, rx: 7, rz: 11, depth: 0.32 }, { x: LANES.E, z: 28, rx: 5, rz: 9, depth: 0.55 }];
+    const muds = [{ x: mp.x, z: mp.z, rx: 7, rz: 11, depth: 0.32 }];
     this.muds = muds;
     for (const m of muds) this.stampEllipse(m.x, m.z, m.rx, m.rz, (x, z, i, e) => {
       const w = smoothstep(1.3, 0.6, e);
@@ -272,7 +273,7 @@ export class ClassicTerrain extends Terrain {
       if (level > lo + 0.03) this.water.push({ type: 'pool', x: m.x, z: m.z, rx: m.rx * 0.95, rz: m.rz * 0.95, level, muddy: true });
     }
 
-    this.buildLanes();
+    shapePark(this, padH);
 
     // ---- surfaces: rock on steep slopes and mountain tops, quarry floor gravel, sand along the lake
     const q = POI.quarry;
@@ -542,45 +543,6 @@ export class ClassicTerrain extends Terrain {
       out[k] = sd > 1e-3 ? sn / sd : H[i];
     }
     for (let k = 0; k < list.length; k++) { const i = list[k]; H[i] = lerp(H[i], out[k], weight[k]) + detail[k]; }
-  }
-
-  buildLanes() {
-    const H = this.heights;
-    // A: axle twister (alternating mounds under one wheel then the other), then whoops
-    for (let k = 0; k < 8; k++) {
-      const z = 36 - k * 3.6;
-      const side = k % 2 === 0 ? -1 : 1;
-      this.stampEllipse(LANES.A + side * 0.8, z, 2.4, 2.4, (x, zz, i) => {
-        const r2 = ((x - (LANES.A + side * 0.8)) ** 2 + (zz - z) ** 2);
-        H[i] += 0.5 * Math.exp(-r2 / (2 * 0.85 * 0.85));
-      });
-    }
-    this.stampRect(LANES.A - 3.5, LANES.A + 3.5, -22, 4, (x, z, i) => {
-      const edge = smoothstep(3.5, 2.5, Math.abs(x - LANES.A)) * smoothstep(-22, -19, z) * smoothstep(4, 1, z);
-      H[i] += edge * 0.22 * (1 - Math.cos((z + 22) / 4.2 * Math.PI * 2)) * 0.5;
-    });
-    // D: ramps (20 deg up, plateau, 30 deg down; then a 35 deg climb)
-    this.stampRect(LANES.D - 5, LANES.D + 5, -30, 42, (x, z, i) => {
-      const lat = smoothstep(4.2, 3.0, Math.abs(x - LANES.D));
-      const t20 = Math.tan(20 * Math.PI / 180), t30 = Math.tan(30 * Math.PI / 180), t35 = Math.tan(35 * Math.PI / 180);
-      let r = 0;
-      if (z <= 36 && z > 28) r = (36 - z) * t20;
-      else if (z <= 28 && z > 21) r = 8 * t20;
-      else if (z <= 21 && z > 21 - 8 * t20 / t30) r = 8 * t20 - (21 - z) * t30;
-      const climbTop = 3.4;
-      const z0 = 6;
-      if (z <= z0 && z > z0 - climbTop / t35) r = Math.max(r, (z0 - z) * t35);
-      else if (z <= z0 - climbTop / t35 && z > -14) r = Math.max(r, climbTop);
-      else if (z <= -14 && z > -14 - climbTop / 0.25) r = Math.max(r, climbTop - (-14 - z) * 0.25);
-      H[i] += r * lat;
-    });
-    // E: off-camber section after the mud
-    this.stampRect(LANES.E - 6, LANES.E + 6, -24, 14, (x, z, i) => {
-      const along = smoothstep(14, 9, z) * smoothstep(-24, -19, z);
-      const lat = smoothstep(5.5, 3.5, Math.abs(x - LANES.E));
-      const t = Math.tan(19 * Math.PI / 180);
-      H[i] += along * lat * (x - (LANES.E - 4)) * t * 0.9;
-    });
   }
 
   // the heightfield (terrain.js) and invisible walls at the map edge (the vista beyond has no physics)

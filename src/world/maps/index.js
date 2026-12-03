@@ -9,7 +9,10 @@ import { endless } from './endless.js';
 //     this the truck is put back at the start) }
 //   places(terrain, trailSpot) (optional): a fixed list of the menu's places (local x, z, yaw); without it the menu
 //     lists the start and the places found while driving (placement.js)
-//   extras(ctx) (optional): more of the map's own scenery with colliders, an Object3D
+//   preload(base) (optional): starts fetching the map's own textures while the land is made (-> ctx.photos)
+//   extras(ctx) (optional): the map's own built things with colliders (ctx: RAPIER, world, terrain, colliderSurface,
+//     renderer, env, photos) -> { group, stream (a ColliderStream round the truck), step(h, vehicle) (every physics
+//     step, after the truck's and before the world's), update() (every frame) }
 export const MAPS = [
   { ...classic, label: 'Classic', note: '1 km · proving ground', info: 'Classic: the hand-made 1 km map with trail loops, the proving ground, a lake, a ford, a hut, a quarry and a lookout.' },
   { ...endless, label: 'Endless', note: 'Procedural · no edge', info: 'Endless: a world with no edge, made as you drive. Roads, lakes, huts, quarries and lookouts; places you find are added to Places. Takes longer to load.' },
