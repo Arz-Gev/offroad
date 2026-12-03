@@ -498,4 +498,27 @@ export function makeBarkTexture(kind = 'conifer') {
   });
 }
 
+// A log's end (the cylinder's cap: the disc fills the square): growth rings, weathered grey-brown and checked with
+// radial cracks, inside a rim of bark
+export function makeEndGrainTexture() {
+  return canvasTex(256, (d, size) => {
+    const n = tileFbm(4, 6, 17), n2 = tileFbm(3, 24, 19);
+    fill(d, size, (u, v) => {
+      const x = u - 0.5, y = v - 0.5, r = Math.hypot(x, y) * 2, a = Math.atan2(y, x);
+      const wob = (n(u, v) - 0.5) * 0.08;
+      if (r > 0.9 + wob * 0.5) { const g = 52 + n2(u, v) * 40; return [cl(g + 10), cl(g), cl(g - 8)]; }
+      const ring = Math.pow(0.5 + 0.5 * Math.cos((Math.pow(r, 0.85) + wob) * 30 * Math.PI), 3);
+      let crack = 0;
+      for (const [ca, cw] of [[0.6, 0.05], [2.4, 0.035], [4.3, 0.045]]) {
+        let da = Math.abs(a + Math.PI - ca + wob * 3) % (Math.PI * 2);
+        if (da > Math.PI) da = Math.PI * 2 - da;
+        crack = Math.max(crack, (1 - Math.min(1, da * r / cw)) * Math.min(1, r * 2.5));
+      }
+      const heart = Math.max(0, 1 - r * 3) * 18;   // the heart a little darker
+      const g = 118 + (n2(u, v) - 0.5) * 30 - ring * 34 - heart - crack * 80 - (r > 0.78 ? 14 : 0);
+      return [cl(g + 12), cl(g + 2), cl(g - 12)];
+    });
+  });
+}
+
 export { tileFbm };

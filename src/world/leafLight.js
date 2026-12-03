@@ -19,6 +19,7 @@ export const LEAF_SKY = 1.5;
 export const LEAF_PARS = /* glsl */`
 float leafSelf = 1.0;   // the sunlight the plant itself lets through to here
 float leafK = 1.0;      // 1: leaves, 0: wood (the plain matte light)
+float woodShade = 1.0;  // the sunlight the wood gets under its own crown (an impostor's trunk: its card has no shade of its own)
 float leafThrough = 1.0;   // how much of the light a leaf lets through (broad leaves 1; needles are thick and waxy)
 void leafSun( IncidentLight directLight, vec3 N, vec3 V, vec3 albedo, inout ReflectedLight reflectedLight ) {
 	vec3 L = directLight.direction;
@@ -31,7 +32,7 @@ void leafSun( IncidentLight directLight, vec3 N, vec3 V, vec3 albedo, inout Refl
 	// (deep in, some still arrives, scattered leaf to leaf: it falls off at a third of the rate)
 	float self0 = max( leafSelf, 0.0 );   // (with MSAA a varying runs past its ends at a card's edge: pow of less than 0 is NaN)
 	float self = 0.8 * self0 + 0.2 * pow( self0, 0.3 );
-	reflectedLight.directDiffuse += directLight.color * ( mix( 1.0, self, leafK ) * RECIPROCAL_PI ) * albedo * ( macro * ( 1.0 - 0.5 * ft ) + through );
+	reflectedLight.directDiffuse += directLight.color * ( mix( woodShade, self, leafK ) * RECIPROCAL_PI ) * albedo * ( macro * ( 1.0 - 0.5 * ft ) + through );
 }
 `;
 
