@@ -25,6 +25,7 @@ function patch(mat, opts) {
   const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, dirtTint = [0.13, 0.095, 0.065] } = opts;
   const key = `tk-${dirt}-${env}-${ao}-${glass}-${grain}`;
   mat.customProgramCacheKey = () => key;
+  mat.userData.cabin = !!ao;   // the cabin's trim keeps the sky probe (render/carEnv.js)
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uEnvSpec = shared.uEnvSpec;
     sh.uniforms.uDirt = shared.uDirt;
@@ -85,11 +86,14 @@ float tkDirt;
   }
 }`);
     }
-    // scale reflections / occlusion after the environment has been sampled
+    // scale reflections / occlusion after the environment has been sampled (the sky probe is dim on purpose; the cube
+    // drawn round the truck, ENV_LOCAL (render/carEnv.js), is the world's own light)
     let post = '';
-    if (env) post += `radiance *= uEnvSpec * ${(+env).toFixed(3)};
+    if (env) post += `#ifndef ENV_LOCAL
+radiance *= uEnvSpec * ${(+env).toFixed(3)};
 #ifdef USE_CLEARCOAT
   clearcoatRadiance *= uEnvSpec * ${(+env).toFixed(3)};
+#endif
 #endif
 `;
     // (the cabin's light is the sky's, the land's and the bonnet's mixed through the glass: mostly white. In the sky's
@@ -129,9 +133,10 @@ const phys = (o, p = {}) => patch(new THREE.MeshPhysicalMaterial(o), p);
 
 export function createMaterials() {
   const m = {
-    // red with a clear coat; dirt on the lower panels. Low, sharp base specular (specularIntensity):
-    // a broad satin lobe washed the flat bonnet pink in the sun (hood view)
-    paint: phys({ color: 0x9e150e, roughness: 0.3, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.25, clearcoatRoughness: 0.12 }, { dirt: 0.75, env: 0.5 }),
+    // red with a clear coat; dirt on the lower panels. Low base specular (specularIntensity): a broad satin lobe
+    // washed the flat bonnet pink in the sun (hood view). A glossy coat over it: with the cube drawn round the truck
+    // (render/carEnv.js) the bonnet mirrors the trees and the sky ahead, as a real one does
+    paint: phys({ color: 0x9e150e, roughness: 0.4, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.04 }, { dirt: 0.75, env: 0.5 }),
     // textured black plastic (flares, grille, trims, mirrors)
     black: std({ color: 0x161719, roughness: 0.7, metalness: 0.0 }, { dirt: 0.4, env: 1.0, grain: 0.5 }),
     // black powder-coated steel (bumpers, rack, sliders)

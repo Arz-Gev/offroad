@@ -900,9 +900,9 @@ reflectedLight.indirectSpecular *= gAO;
 
   // ---- per-frame selection
   const ranges = new Float32Array(LEVELS);
-  let lodScale = 1;
+  let lodScale = 1, lodK = 1;   // lodK: coarser while another camera's patches are drawn (captureLod)
   const setRanges = () => {
-    for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * Math.pow(2, k);
+    for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * lodK * Math.pow(2, k);
     for (let k = 0; k < LEVELS; k++) {
       const end = ranges[k], prev = k > 0 ? ranges[k - 1] : 0;
       const start = prev + (end - prev) * 0.62;
@@ -988,6 +988,10 @@ reflectedLight.indirectSpecular *= gAO;
         L.attr.needsUpdate = true;
       });
     },
+    // Another camera draws the land for a while (the truck's reflection cube, render/carEnv.js): k < 1 picks coarser
+    // patches until captureLod(1); update(0, camera) selects that camera's patches. The caller then selects the view
+    // camera's patches again with update().
+    captureLod(k) { if (k !== lodK) { lodK = k; setRanges(); } },
     groundDataChanged() { const d = view.groundTex.image.data; d.set(view.groundData, 0); d.set(view.landData, d.length / 2); view.groundTex.needsUpdate = true; },
     // the photos' size (times their real size: grass, road (track and soil), gravel) and the edges between layers
     // (soft, wander 0..1); each tile snapped to divide the pattern period (origin.js)

@@ -237,11 +237,12 @@ export function installGI() {
     console.warn('gi: lights_fragment_maps layout changed, the indirect light is the plain probe');
     return;
   }
+  // (ENV_LOCAL: the material mirrors a cube drawn where it is, render/carEnv.js, which has the canopy in it already)
   C.lights_fragment_maps = C.lights_fragment_maps.replace(line, GI_DIFFUSE)
     // under the trees the sky's reflection goes with the sky
-    .replace(rad, 'radiance += iblRadiance * giOpen;')
+    .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += iblRadiance * giOpen;\n\t#endif')
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
-      'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;');
+      '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
   for (const k in THREE.ShaderLib) {
     const u = THREE.ShaderLib[k].uniforms;

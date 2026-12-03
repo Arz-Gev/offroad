@@ -40,6 +40,7 @@ import { GI, airLight, giSticky } from './render/gi.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
+import { CarEnv } from './render/carEnv.js';
 import { cloudShadowAt } from './world/clouds.js';
 import { createPlacement } from './placement.js';
 import { Menu } from './menu.js';
@@ -148,11 +149,16 @@ async function main() {
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
   // (its floor shades the ground under it in the traced light: about a wheel's radius and a third above the tyres' bottoms)
   pipeline.gi.screen.setCars([{ root: model.root, c: carBox.c, half: carBox.half, clear: 1.3 * vehicle.P.tire.radius }]);
+  pipeline.taa.setCars([{ root: model.root, c: carBox.c, half: carBox.half }]);   // (its pixels move with it)
   env.sun.shadow.setCar?.(model.root, camera);   // the car gets its own sharp sun shadow, the world a soft one
   giSticky(model.root);
   model.batch = batchByMaterial(model.root);   // one draw per material (after setCar: the batches take its layer)
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   const view = new VehicleView(model, vehicle);
+  // the truck's reflections: a cube of the world round it (render/carEnv.js; the Reflections level turns it on)
+  const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
+  carEnv.setCar(model.root, carBox.c);
+  carEnv.sunDisc = env.sky.uniforms.uSunDisc;
   const colliderView = new ColliderView(scene, model, vehicle);
   const d = vehicle.drivetrain;
 
@@ -169,6 +175,11 @@ async function main() {
   hud.setDevice(input.device);
   const audio = new GameAudio();
   const dust = new Dust(scene);
+  // (left out of the truck's reflection cube: the costliest to draw, a blur of colour in a reflection)
+  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
+  // (the land's patches are picked per camera, by its view and its distance: each face picks its own, coarser)
+  carEnv.onFace = cam => { terrainView.captureLod(0.3); terrainView.update(0, cam); };
+  carEnv.onDone = () => { terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;   // wet ground raises no dust
   dust.waterAt = (x, z) => terrain.waterLevelAt(x, z);
   const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio }) : null;
@@ -186,13 +197,14 @@ async function main() {
     rig.first = true;
     pipeline.resetExposure = true;   // a cut to another place: the eye is adapted to it at once (also while paused)
     pipeline.gi.screen.cut = true;
+    carEnv.cut();
     game.redraw = 3;
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle } = createPlacement({
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); say('place', 'Recovered', 'good'); };
 
-  const game = { map, hooks, gunnery, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { map, hooks, gunnery, carEnv, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -230,6 +242,8 @@ async function main() {
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
+    pipeline.reflect.shift(_shiftM);
+    pipeline.taa.shift(_shiftM);
     env.sun.shadow.shift?.(dx, dz);
     setOrigin(w.ox, w.oz);
     Object.assign(terrain, t);   // every system holds this one object: it now reads the new window
@@ -683,7 +697,10 @@ async function main() {
     tuning.update(dt, vehicle, raw);
     menu.update(dt);
     mark('hud');
-    if (draw && render) pipeline.render(paused ? 1 / 60 : dt);
+    if (draw && render) {
+      carEnv.update(`${Math.round(env.hour * 50)}|${weather.s.toFixed(2)}|${view.lights.head}|${view.lights.aux}`);   // (the light, in steps of 1.2 game minutes)
+      pipeline.render(paused ? 1 / 60 : dt);
+    }
     mark('render');
     gfx.updateDynamicResolution(dt, paused);
     input.endFrame();
