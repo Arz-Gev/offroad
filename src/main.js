@@ -41,6 +41,7 @@ import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
 import { CarEnv } from './render/carEnv.js';
+import { Grime } from './vehicle/grime.js';
 import { cloudShadowAt } from './world/clouds.js';
 import { createPlacement } from './placement.js';
 import { Menu } from './menu.js';
@@ -176,6 +177,7 @@ async function main() {
   hud.setDevice(input.device);
   const audio = new GameAudio();
   const dust = new Dust(scene);
+  const grime = new Grime();   // the mud on the truck: builds up in mud, washes off in water and rain
   // (left out of the truck's reflection cube: the costliest to draw, a blur of colour in a reflection)
   carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
   // (the land's patches are picked per camera, by its view and its distance: each face picks its own, coarser)
@@ -205,7 +207,7 @@ async function main() {
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); say('place', 'Recovered', 'good'); };
 
-  const game = { map, hooks, gunnery, carEnv, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -675,6 +677,7 @@ async function main() {
       scenery.update(dt, camera, rPos);
     }
     mark('view');
+    if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused && dust.enabled) {
       dust.spawnFromVehicle(vehicle, dt);
       // the light on the dust: the place's sky light and, where the sun reaches a puff, the sun (a cloud of dust
