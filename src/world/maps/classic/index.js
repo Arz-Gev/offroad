@@ -13,7 +13,7 @@ export const classic = {
     const win = bakeClassic(terrain, dims);
     return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
   },
-  extras: ({ RAPIER, world, terrain, colliderSurface }) => buildProvingGround(RAPIER, world, terrain, colliderSurface),
+  extras: ({ RAPIER, world, terrain, colliderSurface, bark }) => buildProvingGround(RAPIER, world, terrain, colliderSurface, bark),
   // the menu's places (x, z local; also used by tools/browser-snippets.js). trailSpot(x, z, back): on the nearest trail
   places: (terrain, trailSpot) => [
     { name: 'Spawn', tag: 'Trail', title: 'Spawn', desc: 'Start of the trail loop: ruts, a mud hole and a branch towards the hills.', x: SPAWN.x, z: SPAWN.z, yaw: 0 },

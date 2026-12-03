@@ -7,8 +7,7 @@ import { PAT_GLSL, PAT, PAT_PERIOD } from './origin.js';
 
 // m from the camera: past these only the far share of the trees is drawn (windowBake.js SUB_SHARE)
 export const SUB_FADE = [220, 260];
-import { makeBarkMaps, woodOf, woodMaterial, patchBark, BARK_BAKE_VERT, BARK_BAKE_FRAG } from './bark.js';
-import { makeEndGrainTexture } from './textures.js';
+import { makeBarkMaps, woodOf, woodMaterial, patchBark, plainWoodMaterial, endGrainMaterial, woodLength, BARK_BAKE_VERT, BARK_BAKE_FRAG } from './bark.js';
 import { ColliderStream } from './colliderStream.js';
 import { SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { CLOUD } from './clouds.js';
@@ -239,10 +238,10 @@ function bakeImpostors(renderer, variants) {
 
 // ---------------------------------------------------------------- the forest
 // win: the first window's data (windowBake.js: tree placements, logs). Each new window: prepareWindow / applyWindow
-export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform, win, leafPhoto = null, barkPhotos = null) {
+// bark: the wood's textures (bark.js makeBarkMaps; without them the procedural stand-ins)
+export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform, win, leafPhoto = null, bark = makeBarkMaps(null)) {
   const group = new THREE.Group(); group.name = 'trees';
   const atlas = makeFoliageAtlas(leafPhoto);
-  const bark = makeBarkMaps(barkPhotos);
   const variants = TREE_KINDS.map(k => ({ kind: k.kind, geo: k.build(), wood: woodOf(k.kind, bark) }));
   for (const v of variants) { v.atlas = atlas; v.impW = impostorWidth(v); }
 
@@ -444,24 +443,9 @@ vec3 nonPerturbedNormal = normal;`)
   // ---- fallen logs (instanced, three lengths), with streamed colliders: spruce bark, mossy along the top and soiled
   // underneath (bark.js), the sawn or broken ends showing their rings
   const LOG_LEN = [4.2, 6.5, 9.0];
-  const logWood = woodOf('log', bark);
-  const logMat = woodMaterial(logWood);
-  logMat.onBeforeCompile = (sh) => patchBark(sh, logWood);
-  logMat.customProgramCacheKey = () => 'log-w' + logWood.key;
-  const logMats = [logMat, ...Array(2).fill(new THREE.MeshStandardMaterial({ map: makeEndGrainTexture(), roughness: 0.9, metalness: 0, color: 0xc8c0b8 }))];
-  const logGeos = LOG_LEN.map((L) => {
-    // along +z, unit radius (the instance scales it by the log's); bark uv: u around, v along in the bark's metres
-    const g = new THREE.CylinderGeometry(1, 1.06, L, 16, 1, false).rotateX(Math.PI / 2);
-    const uv = g.attributes.uv, N = g.attributes.normal, look = new Float32Array(uv.count * 3);
-    for (let j = 0; j < 17 * 2; j++) {   // the side's vertices come first (16 + 1 round, 2 rings)
-      uv.setY(j, (uv.getY(j) - 0.5) * L / BARK.spruce[1]);
-      const ny = N.getY(j);
-      look[j * 3 + 1] = Math.min(1, Math.max(0, 0.15 + ny * 0.85));   // moss along the top
-      look[j * 3 + 2] = Math.min(1, Math.max(0, -ny * 1.2 - 0.1));    // soil underneath
-    }
-    g.setAttribute('aBark', new THREE.BufferAttribute(look, 3));
-    return g;
-  });
+  const logMats = [plainWoodMaterial('log', bark), endGrainMaterial(), endGrainMaterial()];
+  // along +z, unit radius (the instance scales it by the log's)
+  const logGeos = LOG_LEN.map((L) => woodLength(new THREE.CylinderGeometry(1, 1.06, L, 16, 1, false).rotateX(Math.PI / 2), BARK.spruce, new THREE.Vector3(0, 1, 0)));
   const logStream = new ColliderStream(RAPIER, world, colliderSurface);
   const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 

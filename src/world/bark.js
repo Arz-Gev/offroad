@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BARK } from './foliage.js';
-import { makeBarkTexture } from './textures.js';
+import { makeBarkTexture, makeEndGrainTexture } from './textures.js';
 
 // The wood of the trees, the fallen logs and the like. Bark photos (public/bark/, tools/bark-textures.py: the colour
 // with the height in alpha in one AVIF, the normal map in another), each covering BARK's metres of a trunk (the
@@ -55,6 +55,7 @@ const WOOD = {
   apple: { bark: 'oak', tint: lin(1.3, 1.25, 1.2), rough: 0.92, relief: 1.1 },
   oak: { bark: 'oak', tint: lin(1.45, 1.4, 1.35), rough: 0.92, relief: 1.3 },
   log: { bark: 'spruce', tint: lin(0.85, 0.82, 0.8), rough: 0.94, relief: 1.2 },
+  beam: { bark: 'wood', tint: lin(1.6, 1.6, 1.66), rough: 0.9, relief: 1.3 },   // hewn timber, weathered silver-grey
 };
 
 // a kind's wood: the textures, defines and uniforms its materials take (the near trunks', the impostor bake's)
@@ -150,6 +151,38 @@ export function woodMaterial(wood, extra = {}) {
   if (wood.normalMap) m.normalScale.setScalar(wood.relief);
   m.defines = { ...(m.defines || {}), ...wood.defines };
   return m;
+}
+
+// a kind's wood on its own (a log, a beam: no wind, no fade)
+export function plainWoodMaterial(kind, maps) {
+  const w = woodOf(kind, maps), m = woodMaterial(w);
+  m.onBeforeCompile = (sh) => patchBark(sh, w);
+  m.customProgramCacheKey = () => 'wood-' + w.key;
+  return m;
+}
+
+let endMat = null;
+// the sawn or broken end of a log or a beam: its rings (three's CylinderGeometry caps, groups 1 and 2)
+export function endGrainMaterial() {
+  return endMat ??= new THREE.MeshStandardMaterial({ map: makeEndGrainTexture(), roughness: 0.9, metalness: 0, color: 0xc8c0b8 });
+}
+
+const _up = new THREE.Vector3();
+// A length of wood along its y (three's CylinderGeometry: the side's vertices come first, then the caps'): the side's
+// uv in the bark's metres (once round, v along), and aBark by which way the side faces once laid down (up: the world's
+// up in the geometry's own frame): moss along the top, soil underneath
+export function woodLength(g, tile, up, moss = 1, soil = 1) {
+  const p = g.parameters, side = (p.radialSegments + 1) * (p.heightSegments + 1);
+  const uv = g.attributes.uv, N = g.attributes.normal, look = new Float32Array(uv.count * 3);
+  _up.copy(up).normalize();
+  for (let j = 0; j < side; j++) {
+    uv.setY(j, (uv.getY(j) - 0.5) * p.height / tile[1]);
+    const ny = N.getX(j) * _up.x + N.getY(j) * _up.y + N.getZ(j) * _up.z;
+    look[j * 3 + 1] = moss * Math.min(1, Math.max(0, 0.15 + ny * 0.85));
+    look[j * 3 + 2] = soil * Math.min(1, Math.max(0, -ny * 1.2 - 0.1));
+  }
+  g.setAttribute('aBark', new THREE.BufferAttribute(look, 3));
+  return g;
 }
 
 // the impostor bake's wood (trees.js bakeImpostors): the same colour, the plain normals
