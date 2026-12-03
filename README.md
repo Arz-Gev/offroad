@@ -11,7 +11,7 @@ npm run simtest    # headless physics checks (settle, accel, brake, slope, climb
 See **DEVNOTES.md** for conventions, baselines, known traps and testing, **TASKS.md** for the open work list.
 
 ## Controls
-**Esc** (gamepad **Menu**) opens the side panel and pauses the game (General > Pause in the menu turns that off). Its sections: **Car** (pick a car, engine, tyre pressure, lights), **Driving** (gearbox, 4×4, assists), **Tuning** (Tab), **Places** (P, teleport), **View**, **World** (map, time, weather, fog), **Graphics**, **HUD**, **General** (sound, units), **Friends** (multiplayer: Invite copies a link, and whoever opens it drives next to you, peer to peer, no server) and **Controls** (H, with what each HUD icon means). The ⓘ next to a setting explains it. Its pause button pauses; so does switching to another window. Settings are saved in the browser.
+**Esc** (gamepad **Menu**) opens the side panel and pauses the game (General > Pause turns that off). It holds the car, the driving aids, tuning (Tab), places (P), the view, the world (map, time, weather), graphics, the HUD, sound and units, **Friends** (Invite copies a link, and whoever opens it drives next to you, peer to peer, no server) and the controls list (H, with what each HUD icon means). The ⓘ next to a setting explains it. Settings are saved in the browser.
 
 | Keyboard | Gamepad | Touch | Action |
 |---|---|---|---|
@@ -45,7 +45,7 @@ See **DEVNOTES.md** for conventions, baselines, known traps and testing, **TASKS
 
 Browser shortcuts (Cmd/Ctrl/Alt combinations, F5, F11, F12) are never captured.
 
-**Phones and tablets**: on-screen controls appear as soon as you touch the screen (Menu → Controls → Touch screen: auto / on / off, thumb or tilt steering). Left thumb steers, right thumb works the pedals (analog: higher up the pedal is more), ▲ ▼ shift, the **Vehicle** button next to the menu holds range, diff locks, 2WD / 4WD, engine, lights, tyres and tuning. Drag the view to look around, pinch to zoom. Phones and tablets get the **Mobile** graphics preset: no anti-aliasing, shadows, ambient occlusion or grass, medium ground shading, and a pixel density that sets itself between 100 and 150 % to hold 45–60 fps. Best in landscape. The fullscreen button next to Menu (it pulses until you first use it) goes full screen on Android, tablets and desktop; on iPhone it explains Share → Add to Home Screen, which then starts full screen.
+**Phones and tablets**: the on-screen controls in the Touch column appear as soon as you touch the screen (Menu → Controls → Touch screen: auto / on / off, thumb or tilt steering); the pedals are analog (higher up is more). They get the lighter **Mobile** graphics preset, which sets its own pixel density to hold 45–60 fps. Best in landscape. The fullscreen button is next to Menu; on iPhone it explains Share → Add to Home Screen, which then starts full screen.
 
 ## What is simulated
 - **Chassis**: Rapier rigid body. **Solid beam axles** (front + rear) with heave + roll DOF, own mass and inertia, coil springs, digressive dampers, bump stops, droop limits, anti-roll bars → real articulation and wheel hop.
@@ -55,7 +55,7 @@ Browser shortcuts (Cmd/Ctrl/Alt combinations, F5, F11, F12) are never captured.
 
 ## Maps
 World > Map picks one (the game restarts on it). **Endless**: a world with no edge, made as you drive, with roads, lakes, huts, quarries and lookouts; places you find are added to Places. **Classic** (the default):
-1 km procedural terrain inside mountain ranges that run on to the horizon. The original core: trail loop + branch with ruts and a mud hole, a big hill, and a proving ground: A axle twister + whoops, B steps 15–45 cm + logs, C rock garden, D ramps 20°/30°/35°, E mud + off-camber. Around it: a 2.5 km outer trail loop past a lake, a stream with a ford, meadows with a ruined hut, an old quarry, a pine forest, and a spiral track up a lookout peak. P opens Places. Graphics quality (Auto/Low/Medium/High/Ultra) and resolution scale are in the Graphics section.
+1 km procedural terrain inside mountain ranges that run on to the horizon. The original core: trail loop + branch with ruts and a mud hole, a big hill, and a proving ground: A axle twister + whoops, B steps 15–45 cm + logs, C rock garden, D ramps 20°/30°/35°, E mud + off-camber. Around it: a 2.5 km outer trail loop past a lake, a stream with a ford, meadows with a ruined hut, an old quarry, a pine forest, and a spiral track up a lookout peak.
 
 ## Credits
 - Multiplayer: [Trystero](https://github.com/dmotz/trystero) (MIT).
