@@ -28,8 +28,13 @@ const RIM_GIVE_BACK = 0.15;   // share of the rim strike's force on the way back
 export const GROUP_GROUND = (GROUND_BIT << 16) | 0xffff;
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
-// Keyboard steering assist: a held key asks for k x the grip limit + c x the front peak slip angle ('off' = full lock).
-export const STEER_ASSIST = { strong: { k: 1.2, c: 0.5 }, light: { k: 1.6, c: 0.6 } };
+export const STEER_ASSIST = {
+  strong: { k: 1.2, c: 0.5, up: 1.8, back: 3.2, shape: 1.8, slip: 0.75, follow: [0.5, 1.0], damp: 0.7, drift: [1.0, 2.0], hold: 0.3, roll: 0.72 },
+  light: { k: 1.6, c: 0.6, up: 2.0, back: 3.2, shape: 1, slip: 0, follow: null, roll: 0 },
+};
+const HANDS_OFF = { up: 2.0, back: 3.2 };
+
+export const STABILITY = { cut: [0.8, 1.35], brake: 1.0, gain: 1.4, cap: 0.6, roll: [0.84, 0.97], from: [5, 10] };
 
 export class Vehicle {
   constructor(RAPIER, world, P, opts = {}) {
@@ -105,12 +110,21 @@ export class Vehicle {
     });
     this.makeWheelColliders();
 
-    this.ctl = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0 };
+    this.ctl = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, cut: 1, lat: 0 };
     this.steerAngle = 0;
     this.steerComp = 0;      // compliance steer of the front wheels (aligning moment against the steering)
     this.revTimer = 0;
-    this.gripG = 0.63; this.gripSlip = 0.16;  // grip estimate for the keyboard steering limit (dirt)
-    this.steerAssist = 'strong'; // keyboard steering limit at speed: 'strong' | 'light' | 'off' (Settings)
+    this.gripG = 0.63; this.gripSlip = 0.16; this.gripSlipR = 0.16;
+    this.steerAssist = 'strong';
+    this.steerU = 0;
+    this.travelF = 0; this.travelR = 0;
+    this.loadSide = 0;
+    this.steerAxle = this.axles.find(a => a.p.steered) || this.axles[0];
+    this.latG = 0;
+    this.esc = true;
+    this.escActive = 0;
+    this.escCut = 1;
+    this.escT = new Float64Array(2 * P.axles.length);
     this.arcadeAuto = false; // automatic gearbox: pedals pick R / D by themselves (Settings: Arcade automatic)
     this.speed = 0;          // forward speed m/s
     this.tireT = new Float64Array(this.nW);
@@ -261,39 +275,127 @@ export class Vehicle {
     c.brake = brake;
     c.clutch = raw.clutch;
     c.handbrake = this.handbrakeLogic(raw, h);
-    // steering: speed sensitive limit (an input filter; the physics is the same in every mode). A held key can't
-    // be dosed, so at speed it asks for the STEER_ASSIST angle for the grip under the truck right now (strong:
-    // just past the limit, light: well past it, tap and release to dose).
-    const v = Math.abs(this.speed), maxA = this.P.steer.maxAngle;
-    this.updateGripEstimate(h);
-    let lim = 1;
-    if (raw.analogSteer) lim = 1 / (1 + Math.max(0, v - 8) / 30);
-    else {
-      const a = STEER_ASSIST[this.steerAssist];
-      if (a) lim = Math.min(1, (Math.atan(this.steerL * a.k * this.gripG * G / Math.max(v * v, 1e-3)) + a.c * this.gripSlip) / maxA);
-    }
-    const target = raw.steer * maxA * lim;
-    this.steerLimited = !raw.analogSteer && lim < 0.995 && Math.abs(raw.steer) > lim + 0.02 ? 0.25 : Math.max(0, this.steerLimited - h);
-    // rad/s at the road wheel (hydraulic rack; stock 17:1), or the car's own (a heavy truck's power steering)
-    const rate = this.P.steer.rate ?? 1.35 * 17 / this.P.steer.ratio;
-    this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
+    this.senseMotion(h);
+    this.applySteer(raw, h);
     c.steer = this.steerAngle;
+    this.stability(h);
+    c.cut = this.escCut;
+    this.latG += (Math.abs(this.accel.dot(this.right)) / G - this.latG) * Math.min(1, h / 0.3);
+    c.lat = this.latG;
+  }
+
+  senseMotion(h) {
+    this.updateGripEstimate(h);
+    const fa = this.steerAxle, ra = this.axles[this.nA - 1];
+    this.pointVel(fa.A, _v); const tf = Math.atan2(_v.dot(this.right), Math.max(_v.dot(this.fwd), 2));
+    this.pointVel(ra.A, _v); const tr = Math.atan2(_v.dot(this.right), Math.max(_v.dot(this.fwd), 2));
+    const kf = Math.min(1, h / 0.05);
+    this.travelF += (tf - this.travelF) * kf; this.travelR += (tr - this.travelR) * kf;
+    let fl = 0, fr = 0;
+    for (const w of this.wheels) { if (w.side < 0) fl += w.FnAvg; else fr += w.FnAvg; }
+    if (fl + fr > 0.3 * this.totalMass * G) this.loadSide += ((fl - fr) / (fl + fr) - this.loadSide) * Math.min(1, h / 0.1);
+  }
+
+  steerSpan(v, a = STEER_ASSIST[this.steerAssist]) {
+    const maxA = this.P.steer.maxAngle;
+    if (!a) return maxA;
+    return Math.min(maxA, Math.atan(this.steerL * a.k * this.gripG * G / Math.max(v * v, 1e-3)) + a.c * this.gripSlip);
+  }
+
+  keyHands(key, fast, h, a) {
+    const u = this.steerU, away = key !== 0 && (u === 0 || Math.sign(key) === Math.sign(u)) && Math.abs(key) > Math.abs(u);
+    const quick = Math.max(0.75, Math.min(1.45, 17 / this.P.steer.ratio));
+    const rate = away ? 2.2 + (a.up * quick - 2.2) * fast : a.back + 0.2 * (1 - fast);
+    return u + Math.max(-rate * h, Math.min(rate * h, key - u));
+  }
+
+  applySteer(raw, h) {
+    const P = this.P, maxA = P.steer.maxAngle, vx = this.speed, v = Math.abs(vx);
+    const a = STEER_ASSIST[this.steerAssist];
+    const analog = !!raw.analogSteer;
+    const fast = Math.max(0, Math.min(1, (v - 4) / 10));
+    const u = this.steerU = analog ? Math.max(-1, Math.min(1, raw.steer)) : this.keyHands(raw.steer, fast, h, a || HANDS_OFF);
+    const span = a ? this.steerSpan(v, a) : analog ? maxA / (1 + Math.max(0, v - 8) / 30) : maxA;
+    const shape = a && !analog ? 1 + (a.shape - 1) * fast : 1;
+    const us = Math.sign(u) * Math.pow(Math.abs(u), shape);
+    let target = us * span;
+    let working = !analog && a && span < 0.995 * maxA && Math.abs(u) > 0.98;
+    const on = Math.max(0, Math.min(1, (vx - 4) / 6));
+    if (a && on > 0) {
+      let ease = 1, tip = 0;
+      if (a.roll && Math.abs(this.loadSide) > a.roll) {
+        tip = Math.sign(this.loadSide);
+        ease = 1 - on * 0.8 * Math.min(1, (Math.abs(this.loadSide) - a.roll) / (1 - a.roll));
+        if (target * tip > 0) { target *= ease; working = true; }
+      }
+      const lim = a.slip * this.gripSlip;
+      if (a.follow) {
+        const sr = Math.abs(this.travelR) / this.gripSlipR;
+        let f = Math.max(0, Math.min(1, (sr - a.follow[0]) / (a.follow[1] - a.follow[0])));
+        f = on * f * f * (3 - 2 * f);
+        if (f > 0) {
+          const with_ = us * this.travelR > 0;
+          const say = with_ ? a.hold : Math.max(0, Math.min(1, (a.drift[1] - sr) / (a.drift[1] - a.drift[0])));
+          const slide = this.travelF + a.damp * (this.travelR - this.travelF) + us * say * lim;
+          target += f * (slide - target);
+          if (f > 0.3) working = true;
+        }
+      }
+      if (a.slip) {
+        const l = lim + (1 - on) * maxA, lo = this.travelF - (tip < 0 ? l * ease : l), hi = this.travelF + (tip > 0 ? l * ease : l);
+        if (target > hi) { target = hi; working = working || Math.abs(u) > 0.9; } else if (target < lo) { target = lo; working = working || Math.abs(u) > 0.9; }
+      }
+    }
+    target = Math.max(-maxA, Math.min(maxA, target));
+    this.steerLimited = working ? 0.25 : Math.max(0, this.steerLimited - h);
+    // rad/s at the road wheel (hydraulic rack; stock 17:1), or the car's own (a heavy truck's power steering)
+    const rate = P.steer.rate ?? 1.35 * 17 / P.steer.ratio;
+    this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
+  }
+
+  stability(h) {
+    const S = STABILITY, T = this.escT, vx = this.speed;
+    const on = this.esc && this.drivetrain.running ? Math.max(0, Math.min(1, (vx - S.from[0]) / (S.from[1] - S.from[0]))) : 0;
+    let cut = 1, tq = 0, side = 0;
+    if (on > 0) {
+      const sr = Math.abs(this.travelR) / this.gripSlipR;
+      const sf = Math.abs(this.steerAngle + this.steerComp - this.travelF) / this.gripSlip;
+      const cap = S.cap * this.P.brakes.front;
+      const s = Math.max(sr, 0.75 * sf);
+      cut = 1 - on * Math.max(0, Math.min(1, (s - S.cut[0]) / (S.cut[1] - S.cut[0])));
+      if (sr > S.brake) { tq = Math.min(cap, S.gain * this.totalMass * (sr - S.brake)); side = this.travelR < 0 ? -1 : 1; }
+      const ls = Math.abs(this.loadSide), r = Math.max(0, Math.min(1, (ls - S.roll[0]) / (S.roll[1] - S.roll[0])));
+      if (r > 0) {
+        cut = Math.min(cut, 1 - on * r);
+        const tr = cap * r;
+        if (tr > tq) { tq = tr; side = this.loadSide > 0 ? -1 : 1; }
+      }
+      tq *= on;
+    }
+    const k = Math.min(1, h / 0.04);
+    for (const w of this.wheels) {
+      const want = tq > 0 && w.axle.p.steered && w.side === side ? Math.min(tq, 0.6 * (w.co.mu || 0.7) * w.FnAvg * w.Re) : 0;
+      T[w.i] += (want - T[w.i]) * k;
+    }
+    this.escCut += (cut - this.escCut) * Math.min(1, h / (cut < this.escCut ? 0.05 : 0.25));
+    if (this.escCut < 0.9 || tq > 50) this.escActive = 0.3; else this.escActive = Math.max(0, this.escActive - h);
   }
 
   // What the truck can corner at right now, from the tyres in contact (last step's coefficients): lateral limit
   // in g (0.80 x mean mu: load transfer and load sensitivity, measured with tools/handling.mjs) and the front
   // tyres' peak slip angle. Smoothed over ~0.3 s.
   updateGripEstimate(h) {
-    let mu = 0, n = 0, ap = 0, nf = 0;
+    let mu = 0, n = 0, ap = 0, nf = 0, ar = 0, nr = 0;
     for (const w of this.wheels) {
       if (!w.contact || !(w.Fn > 0) || !w.co.mu) continue;
       mu += w.co.mu; n++;
-      if (w.axle.p.steered) { ap += w.aPk || w.surf.aPeak; nf++; }
+      if (w.axle.p.steered) { ap += w.aPk || w.surf.aPeak; nf++; } else { ar += w.aPk || w.surf.aPeak; nr++; }
     }
     if (!n) return;
     const k = Math.min(1, h / 0.3);
     this.gripG += (0.80 * mu / n - this.gripG) * k;
     if (nf) this.gripSlip += (ap / nf - this.gripSlip) * k;
+    if (nr) this.gripSlipR += (ar / nr - this.gripSlipR) * k;
   }
 
   // ------------------------------------------------------------------ geometry
@@ -651,7 +753,7 @@ export class Vehicle {
         else T = Math.max(0, T - h * (excess < thr * 0.5 ? 9000 : 3000));
       } else T = Math.max(0, T - h * 8000);
       this.tcT[i] = T;
-      this.brakeT[i] = Math.max(this.brakeT[i], T);
+      this.brakeT[i] = Math.max(this.brakeT[i], T, this.escT[i]);
     }
     this.tcActive = Math.max(0, this.tcActive - h);
     const tp = this._tp;

@@ -52,7 +52,7 @@ const yaw0 = Math.atan2(-(nxt.x - start.x), -(nxt.z - start.z));
 const P = carParams();
 const v = new Vehicle(RAPIER, world, P, { position: { x: start.x, y: terrain.heightAt(start.x, start.z) + 0.15, z: start.z }, yaw: yaw0, surfaceAt });
 
-let best = 40, key = 0, kSteer = 0;
+let best = 40, key = 0;
 function nearest() {
   let bi = best, bd = 1e9;
   for (let k = -60; k <= 200; k++) {
@@ -77,12 +77,8 @@ function driver() {
   const ang = Math.atan2(dx * v.right.x + dz * v.right.z, dx * v.fwd.x + dz * v.fwd.z);
   let steer = Math.max(-1, Math.min(1, ang * 2.0));
   if (digital) {
-    // keyboard player: press when the heading error is clear, release near the line,
-    // with the same key ramp as src/input.js
     if (Math.abs(ang) > 0.07) key = Math.sign(ang); else if (Math.abs(ang) < 0.025 || Math.sign(ang) !== key) key = 0;
-    const rate = key === 0 ? 3.2 : (Math.sign(key) !== Math.sign(kSteer) && kSteer !== 0 ? 4.5 : 2.0);
-    kSteer += Math.max(-rate * H, Math.min(rate * H, key - kSteer));
-    steer = kSteer;
+    steer = key;
   }
   const sp = v.speed * 3.6;
   return { off, inp: { throttle: sp < target ? 0.8 : 0, brake: sp > target + 6 ? 0.6 : 0, steer, clutch: 0, handbrake: 0, analogSteer: !digital } };

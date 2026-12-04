@@ -27,6 +27,7 @@ const n = 200, N = n + 1;
 world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, new Float32Array(N * N), { x: 3000, y: 1, z: 3000 }));
 world.step();
 const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.12, z: 1300 }, surfaceAt: () => SURFACES[surf] });
+v.steerAssist = 'off'; v.esc = false;
 const L = P.wheelbase;
 const d = deg / 57.3;
 let lastPrint = -1;

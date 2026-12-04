@@ -158,7 +158,7 @@ export class Input {
   reset() {
     this.keys.clear();
     this.pressed.clear();
-    this._thr = this._brk = this._steer = 0;
+    this._thr = this._brk = 0;
     this.mouse.down = false; this.mouse.fire = false;
     for (const k in this.touch) this.touch[k] = 0;
   }
@@ -179,11 +179,7 @@ export class Input {
     let thr = ramp(this._thr || 0, up, 2.2, 5);
     let brk = ramp(this._brk || 0, dn, 3.5, 6);
     this._thr = thr; this._brk = brk;
-    let steer = this._steer || 0;
-    const target = (rt ? 1 : 0) - (lt ? 1 : 0);
-    const rate = target === 0 ? 3.2 : (Math.sign(target) !== Math.sign(steer) && steer !== 0 ? 4.5 : 2.0);
-    steer += Math.max(-rate * dt, Math.min(rate * dt, target - steer));
-    this._steer = steer;
+    let steer = (rt ? 1 : 0) - (lt ? 1 : 0);
     let clutch = this.down('ShiftLeft', 'ShiftRight') ? 1 : 0;
     let hb = this.down('Space') ? 1 : 0;
     r.analogSteer = false;
