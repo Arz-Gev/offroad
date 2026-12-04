@@ -69,13 +69,14 @@ export default {
     colliders: [
       ['Cabin / rear body', [0, 1.33, 0.745, 0.89, 0.67, 1.585, 0.06]],    // sill 0.66 to roof 2.0, bulkhead to rear face 2.33
       ['Engine bay', [0, 1.00, -1.36, 0.87, 0.38, 0.64, 0.06]],            // 0.62 to the raised bonnet centre 1.38, wing face -2.0
-      ['Front bumper', [0, 0.6775, -2.0875, 0.985, 0.1225, 0.1375, 0.03]], // winch bumper plate 0.555-0.80, face at -2.225 (D-ring shackles hang below: soft)
+      ['Front bumper', [0, 0.6925, -2.0875, 0.985, 0.1375, 0.1375, 0.03]],
       ['Rear bumper', [0, 0.63, 2.4025, 0.955, 0.095, 0.0925, 0.03]],      // 0.535-0.725, face 2.495
-      ['Chassis rails', [0, 0.54, 0.205, 0.48, 0.08, 2.145, 0.03]],        // rails + crossmembers 0.46-0.62, -1.94 to 2.35
+      ['Chassis rails', [0, 0.54, -0.02, 0.48, 0.08, 0.90, 0.03]],
+      ['Rear frame', [0, 0.66, 1.605, 0.40, 0.08, 0.725, 0.03]],
       ['Roof rack', [0, 2.20, 0.70, 0.84, 0.13, 1.58, 0.03]],              // top 2.33
       ['Spare wheel', [0, 1.18, 2.62, 0.36, 0.38, 0.15, 0.06]],
       ['Belly', [0, 0.51, -0.625, 0.30, 0.09, 1.125, 0.04]],               // sump, gearbox, transfer case (lowest, 0.42)
-      ['Fuel tank', [0.58, 0.56, 1.91, 0.22, 0.08, 0.29, 0.03]],           // right of the rear rails
+      ['Fuel tank', [0.52, 0.593, 2.0, 0.12, 0.127, 0.20, 0.03]],
     ],
     load: { cargo: [0, 0.98, 1.45], roof: [0, 2.45, 0.75] },   // load bay floor behind the rear seats; on the rack
   },
