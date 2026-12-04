@@ -409,7 +409,6 @@ export class HUD {
       this.tell(e.tGbx, 'tGbx', d.clutchAssist || d.autoShift ? 'on' : 'off');
       e.tGbx.title = d.clutchAssist || d.autoShift ? 'Auto-clutch' : 'Auto-clutch off: the clutch is yours';
     }
-    // steering assist (keys and sticks alike)
     const sa = v.steerAssist;
     this.tell(e.tSteer, 'tSteer', sa === 'off' ? 'off' : v.steerLimited > 0 ? 'act' : 'on');
     const lvl = sa === 'strong' ? 2 : sa === 'light' ? 1 : 0;

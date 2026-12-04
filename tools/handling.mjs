@@ -1,6 +1,5 @@
-// Flat-ground handling with keyboard steering.
-//   node tools/handling.mjs [surface]   a held key at 30/40/50/60 km/h, then a slalom at 40-70 km/h
-//   ASSIST=strong|light|off (steering assist, default strong)   ESC=0 (stability control off)
+// Flat-ground handling with keyboard-style steering.
+//   node tools/handling.mjs            steady full lock at 30/40/50/60 km/h, then a slalom at 50 and 60 km/h
 // Reports steady lateral g, yaw rate, roll, the lightest wheel load, and rollovers.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
@@ -31,7 +30,7 @@ function run(kmh, mode) {
     let key = 0;
     const phase = t - 12; // reach speed in a straight line first
     if (phase > 0) key = mode === 'circle' ? 1 : (Math.floor(phase / 1.25) % 2 ? -1 : 1);
-    const steer = key;   // a held key: the vehicle's own hands ramp it (Vehicle.keyHands)
+    const steer = key;
     const thr = Math.max(0, Math.min(1, (kmh - sp) * 0.3 + 0.2));
     v.step(H, { throttle: thr, brake: 0, steer, clutch: 0, handbrake: 0, analogSteer: false });
     world.step();

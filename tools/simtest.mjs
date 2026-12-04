@@ -172,7 +172,6 @@ if (want('turn')) {
     const yawRate = veh.angVel.dot(veh.up);
     if (Math.abs(t - 19.5) < H / 2) latAt.part = Math.abs(veh.speed * yawRate / 9.81);
     if (Math.abs(t - 29.5) < H / 2) latAt.full = Math.abs(veh.speed * yawRate / 9.81);
-    // 35 % of a stick, then a held key
     return raw({ throttle: veh.speed < 40 / 3.6 ? 0.6 : 0.15, steer: t > 8 ? (t > 20 ? 1 : 0.35) : 0, analogSteer: t <= 20 });
   }, 2, (t, veh) => {
     status(t, veh);

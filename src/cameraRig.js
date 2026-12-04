@@ -6,14 +6,6 @@ export const CAM_NAMES = { chase: 'Chase camera', cockpit: 'Cockpit (first perso
 export const camModesFor = model => (model.turret ? CAM_MODES : CAM_MODES.filter(m => m !== 'gunner'));
 const DEG = Math.PI / 180;
 
-// How the camera moves with the driving (setting camMotion scales all of it: 0 is the fixed camera, 1 these
-// numbers). A camera bolted to the truck shows speed and effort only on the speedometer.
-//   fov      degrees the view widens between `from` and `to` m/s (the cockpit and hood cameras take half)
-//   pull     the chase camera drops back by this share of its distance over the same range
-//   surge    m the truck pulls away from the chase camera per m/s² it gains (and comes closer by under braking),
-//            at most surgeMax: the camera is a beat late, as a chase car's driver would be
-//   lead     s: the chase camera looks this far along where the truck is going, at most leadMax m, so in a
-//            slide the view turns towards where it slides
 export const MOTION = { fov: 9, from: 8, to: 36, pull: 0.06, surge: 0.085, surgeMax: 0.75, lead: 0.11, leadMax: 2.6 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -35,10 +27,10 @@ export class CameraRig {
     this.smoothPos = new THREE.Vector3();
     this.first = true;
     this.fov = 62;
-    this.motion = 1;       // setting camMotion (MOTION)
-    this.speedK = 0;       // 0..1 over MOTION.from .. to, smoothed
-    this.surge = 0;        // m the truck is ahead of the chase camera's place (acceleration), smoothed
-    this.lead = new THREE.Vector3();   // the chase camera's look-ahead, smoothed
+    this.motion = 1;
+    this.speedK = 0;
+    this.surge = 0;
+    this.lead = new THREE.Vector3();
     this.gunnerFov = 23;   // the PP-61AM's 2.6x, 23° field; the wheel zooms out to 50°
   }
 
@@ -75,7 +67,6 @@ export class CameraRig {
     const fwd = _v.set(0, 0, -1).applyQuaternion(quat);
     const vehYaw = Math.atan2(-fwd.x, -fwd.z);
     let near = 0.1, fov = this.fov;
-    // the driving, as the camera feels it (MOTION): how fast, and how hard it gains or loses speed
     const mo = this.motion, sp = Math.abs(vehicle.speed);
     if (this.first) { this.speedK = smooth(MOTION.from, MOTION.to, sp); this.surge = 0; this.lead.set(0, 0, 0); }
     this.speedK += (smooth(MOTION.from, MOTION.to, sp) - this.speedK) * (1 - Math.exp(-dt * 2.5));
@@ -104,7 +95,6 @@ export class CameraRig {
       this.smoothPos.z += (desired.z - this.smoothPos.z) * kh;
       this.smoothPos.y += (desired.y - this.smoothPos.y) * ky;
       cam.position.copy(this.smoothPos);
-      // look a little along the way the truck is going (forwards only: backing up, the view stays on the truck)
       const vx = vehicle.vel.x, vz = vehicle.vel.z, vh = Math.hypot(vx, vz);
       const ahead = vehicle.speed > 3 && vh > 1 ? Math.min(MOTION.leadMax, MOTION.lead * vh) * mo * smooth(3, 10, vehicle.speed) / vh : 0;
       const kl = 1 - Math.exp(-dt * 5);

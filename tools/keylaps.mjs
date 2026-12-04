@@ -1,12 +1,3 @@
-// Several keyboard laps at once (tools/keylap.mjs), summed: one lap is one sample of a chaotic thing (a mistake in
-// one corner changes every corner after it), so compare the steering only over a handful of them.
-//   node tools/keylaps.mjs "NAME: ENV=1 ENV2=2" "NAME2: ..."
-//   e.g. node tools/keylaps.mjs "now: A=1" "no assists: MODE=off ESC=0" "quicker hands: SA_up=2.5"
-//   PACE="60 0.35 90" (keylap's arguments)   CAR=   JOBS=6 (laps run side by side)
-//   VARS="0.15:0,0.2:300,..." (reaction time : start along the trail in m, one lap each; default eight)
-// Each name is a set of environment variables for keylap.mjs (MODE, ESC, SA_<key>, ESC_<key>, PAD, LOOK).
-// Prints per name: mean speed, trail departures per km (and their count), share of the time on the trail's
-// edge, hits, rollovers, spins, and how it felt (roll rate, yaw acceleration, sideways jerk, steering taps).
 import { spawn } from 'node:child_process';
 const configs = process.argv.slice(2).map(s => { const i = s.indexOf(':'); const name = s.slice(0, i).trim(); const env = Object.fromEntries(s.slice(i + 1).trim().split(/\s+/).filter(Boolean).map(kv => kv.split('='))); return { name, env }; });
 const pace = (process.env.PACE || '60 0.35 90').split(' ');

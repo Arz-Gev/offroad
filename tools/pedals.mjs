@@ -1,11 +1,3 @@
-// Straight-line feel with the keys (pedals on or off, with the keys' own ramps): what the truck does, a few
-// lines a second.
-//   node tools/pedals.mjs [surface=dirt] [what=launch,kick,lift,brake]      CAR=
-//   launch  W held from a standstill
-//   kick    W held from a steady 60 km/h: how long the automatic takes to find its gear, and the jolt
-//   lift    off the throttle at 80 km/h: the gear it holds, how much it slows
-//   brake   S held from 80 km/h: the downshifts on the way, the stopping distance
-// Prints time, speed, acceleration (g), gear, rpm, pedals, converter lock-up, pitch, TC / ABS.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -24,7 +16,6 @@ function make() {
   const v = new Vehicle(RAPIER, world, carParams(), { position: { x: 0, y: 0.12, z: 3500 }, surfaceAt: () => SURFACES[surf] });
   return { world, v };
 }
-// keys(t, v) -> { w, s }
 function sim(secs, keys, every = 0.25, label = '') {
   const { world, v } = make();
   let thr = 0, brk = 0;

@@ -1,17 +1,3 @@
-// The steering assist and the stability control on flat ground: keyboard moves at speed, per surface and mode.
-//   node tools/steerassist.mjs [surfaces=dirt] [modes=strong] [speeds=60,100] [moves=tap,hold,flick,slalom,gas,lift,brake]
-//   e.g. node tools/steerassist.mjs dirt,concrete strong,light,off 60,80
-//   CAR=gclass|lancia|btr80   ESC=0 (stability control off)   TRACE=1 (ten lines a second)
-//   SA_<key>= / ESC_<key>= (JSON): one of STEER_ASSIST.strong's / STABILITY's numbers for this run
-// The keys are on or off, as in the game; the truck first reaches the speed in a straight line. Moves:
-//   tap    a 0.15 s and a 0.3 s touch of the key (what a correction on a straight costs)
-//   hold   the key held for 4 s: the turn it settles at, then the release
-//   flick  1 s right, 1 s left (the keyboard correction that used to spin the truck)
-//   slalom right / left every second for 8 s
-//   gas    the key held, then the throttle floored as well
-//   lift   the key held, then off the throttle;  brake: then the brake held for 1.5 s
-// Prints: heading change, peak yaw rate, peak sideways g, peak roll, peak body slip angle, time with a wheel in
-// the air, how long the truck took to settle after the last key, and ROLLED / SPUN.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle, STEER_ASSIST, STABILITY } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -23,7 +9,6 @@ for (const k of Object.keys(STABILITY)) if (process.env['ESC_' + k]) STABILITY[k
 const H = 1 / 240;
 const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 
-// a move: ph (s since the speed was reached) -> { key: -1 | 0 | 1, w / s: throttle / brake key (null: hold the speed) }
 const MOVES = {
   tap15: ph => ({ key: ph < 0.15 ? 1 : 0 }),
   tap30: ph => ({ key: ph < 0.30 ? 1 : 0 }),
@@ -54,7 +39,6 @@ function run(move, kmh, surf, mode) {
     const c = ph < 0 ? { key: 0 } : MOVES[move](ph);
     const key = c.key || 0;
     if (key) lastKey = ph;
-    // the pedals: held at the speed until the move takes them (the keys' own ramps, src/input.js)
     if (c.w == null) thr = Math.max(0, Math.min(1, (kmh - sp) * 0.3 + 0.2)); else thr = c.w ? Math.min(1, thr + 2.2 * H) : Math.max(0, thr - 5 * H);
     brk = c.s ? Math.min(1, brk + 3.5 * H) : Math.max(0, brk - 6 * H);
     v.step(H, { throttle: thr, brake: brk, steer: key, clutch: 0, handbrake: 0, analogSteer: false });

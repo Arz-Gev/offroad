@@ -28,44 +28,12 @@ const RIM_GIVE_BACK = 0.15;   // share of the rim strike's force on the way back
 export const GROUP_GROUND = (GROUND_BIT << 16) | 0xffff;
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
-// Steering assist (Settings; Vehicle.applySteer): what stands between the player's keys or stick and the road
-// wheels. An input filter only: the physics is the same in every mode. 'off' is not listed: keys go to full lock
-// at any speed, a stick keeps the old fixed speed curve.
-//   k, c     full input turns the wheels to k x the angle that corners at the grip limit + c x the front tyres'
-//            peak slip angle (the limit depends on the speed and the ground under the truck)
-//   up, back a held key as hands on the wheel: share of that angle per second at speed, and coming back
-//   shape    input -> angle exponent for keys: > 1 leaves the start of a key's travel for small corrections
-//   slip     the front wheels never point further than slip x their peak slip angle from where they are going:
-//            the tyres stay on the rising side of their curve (0.75 is ~98 % of the side force), where the truck
-//            still answers the wheel and a released key ends the turn at once; beyond the peak they only scrub.
-//            0.6 cost every car 3-7 % of its cornering for slides a degree smaller
-//   follow   in a slide the hands take over, fully once the rear slips sideways by follow[1] x its tyres' peak
-//            slip angle, not at all below follow[0]. They let the wheel run to where the front of the truck is
-//            going (a wheel does that by itself, on its caster) and from there:
-//   damp     turn it against the spin (share of wheelbase x yaw rate / speed: 1 points the wheels where the
-//            rear axle is going),
-//   drift    and still turn in for a key held into the corner: all of `slip` up to drift[0] x the peak, none
-//            from drift[1], so a held key holds a slide of about that angle and does not spin the truck,
-//   hold     but only this share of it for a key held the way the slide goes: the hands are steering that
-//            way already, and a key on top of them flicked the truck round the other way
-//   roll     a turn is eased off as the inner wheels go light (share of the weight moved to one side), before
-//            a wheel lifts
 export const STEER_ASSIST = {
   strong: { k: 1.2, c: 0.5, up: 1.8, back: 3.2, shape: 1.8, slip: 0.75, follow: [0.5, 1.0], damp: 0.7, drift: [1.0, 2.0], hold: 0.3, roll: 0.72 },
   light: { k: 1.6, c: 0.6, up: 2.0, back: 3.2, shape: 1, slip: 0, follow: null, roll: 0 },
 };
 const HANDS_OFF = { up: 2.0, back: 3.2 };
 
-// Stability control (Vehicle.stability; the player's switch, on by default). With the keys the throttle is all
-// or nothing: this is what keeps a held W from pushing the truck into a slide. It reads how far the rear tyres
-// slip sideways as a share of their peak slip angle (front: the same, for a plough), and the weight on one side.
-//   cut      the engine's power fades out between these two slips
-//   brake    beyond this slip the outer front wheel is braked: `gain` Nm per kg of truck per unit of slip, at
-//            most `cap` x the front brakes and what that tyre can take without locking. It turns the nose back
-//            out and takes speed off
-//   roll     from this share of the weight on one side the outer front wheel is braked and the power cut:
-//            less side force, less speed, before the inner wheels lift
-//   from     m/s: nothing below from[0], everything from from[1] (crawling and climbing are left alone)
 export const STABILITY = { cut: [0.8, 1.35], brake: 1.0, gain: 1.4, cap: 0.6, roll: [0.84, 0.97], from: [5, 10] };
 
 export class Vehicle {
@@ -146,17 +114,17 @@ export class Vehicle {
     this.steerAngle = 0;
     this.steerComp = 0;      // compliance steer of the front wheels (aligning moment against the steering)
     this.revTimer = 0;
-    this.gripG = 0.63; this.gripSlip = 0.16; this.gripSlipR = 0.16;  // grip estimate for the steering assist (dirt)
-    this.steerAssist = 'strong'; // steering assist: 'strong' | 'light' | 'off' (Settings, STEER_ASSIST)
-    this.steerU = 0;             // the hands: -1..1 of what the assist allows at this speed (keys: ramped)
-    this.travelF = 0; this.travelR = 0;   // where the front and rear axles are going, seen from the body (rad)
-    this.loadSide = 0;           // share of the weight moved to the left wheels, -1..1
+    this.gripG = 0.63; this.gripSlip = 0.16; this.gripSlipR = 0.16;
+    this.steerAssist = 'strong';
+    this.steerU = 0;
+    this.travelF = 0; this.travelR = 0;
+    this.loadSide = 0;
     this.steerAxle = this.axles.find(a => a.p.steered) || this.axles[0];
-    this.latG = 0;               // sideways acceleration, g, smoothed (the automatic's gear hold)
-    this.esc = true;             // stability control (STABILITY)
-    this.escActive = 0;          // > 0 while it cuts the power or brakes a wheel (HUD)
-    this.escCut = 1;             // share of the driver's throttle it lets through
-    this.escT = new Float64Array(2 * P.axles.length);   // its brake torque per wheel
+    this.latG = 0;
+    this.esc = true;
+    this.escActive = 0;
+    this.escCut = 1;
+    this.escT = new Float64Array(2 * P.axles.length);
     this.arcadeAuto = false; // automatic gearbox: pedals pick R / D by themselves (Settings: Arcade automatic)
     this.speed = 0;          // forward speed m/s
     this.tireT = new Float64Array(this.nW);
@@ -312,14 +280,10 @@ export class Vehicle {
     c.steer = this.steerAngle;
     this.stability(h);
     c.cut = this.escCut;
-    // sideways g, over ~0.3 s: the automatic holds its gear through a corner
     this.latG += (Math.abs(this.accel.dot(this.right)) / G - this.latG) * Math.min(1, h / 0.3);
     c.lat = this.latG;
   }
 
-  // What the assists go by: where the front and the rear of the truck are going, seen from the body (rad, + =
-  // to the right; meaningful going forwards), and the share of the weight moved to one side (-1..1, + = the
-  // left wheels carry it: a right turn). Smoothed a little: bumps.
   senseMotion(h) {
     this.updateGripEstimate(h);
     const fa = this.steerAxle, ra = this.axles[this.nA - 1];
@@ -332,17 +296,12 @@ export class Vehicle {
     if (fl + fr > 0.3 * this.totalMass * G) this.loadSide += ((fl - fr) / (fl + fr) - this.loadSide) * Math.min(1, h / 0.1);
   }
 
-  // The road-wheel angle full input asks for at speed v (m/s) with the assist's k and c: the angle that corners
-  // at k x the grip under the truck + c x the front tyres' peak slip angle, at most full lock.
   steerSpan(v, a = STEER_ASSIST[this.steerAssist]) {
     const maxA = this.P.steer.maxAngle;
     if (!a) return maxA;
     return Math.min(maxA, Math.atan(this.steerL * a.k * this.gripG * G / Math.max(v * v, 1e-3)) + a.c * this.gripSlip);
   }
 
-  // A held key as hands on the wheel (u, -1..1). A key can't be dosed, so the time it is held is the dose:
-  // half a second to full lock when parking; at speed the assist's `up` share of its angle per second (a quick
-  // rack is quick hands), and back faster than they went.
   keyHands(key, fast, h, a) {
     const u = this.steerU, away = key !== 0 && (u === 0 || Math.sign(key) === Math.sign(u)) && Math.abs(key) > Math.abs(u);
     const quick = Math.max(0.75, Math.min(1.45, 17 / this.P.steer.ratio));
@@ -350,37 +309,31 @@ export class Vehicle {
     return u + Math.max(-rate * h, Math.min(rate * h, key - u));
   }
 
-  // Steering: the player's input through the assist (STEER_ASSIST) to the road wheels.
   applySteer(raw, h) {
     const P = this.P, maxA = P.steer.maxAngle, vx = this.speed, v = Math.abs(vx);
     const a = STEER_ASSIST[this.steerAssist];
     const analog = !!raw.analogSteer;
-    const fast = Math.max(0, Math.min(1, (v - 4) / 10)); // 0 at walking pace .. 1 from 50 km/h
+    const fast = Math.max(0, Math.min(1, (v - 4) / 10));
     const u = this.steerU = analog ? Math.max(-1, Math.min(1, raw.steer)) : this.keyHands(raw.steer, fast, h, a || HANDS_OFF);
-    // full input: full lock when crawling, the assist's angle for the grip at speed (a stick with the assist
-    // off keeps a fixed speed curve: full lock at 100 km/h is of no use to a thumb)
     const span = a ? this.steerSpan(v, a) : analog ? maxA / (1 + Math.max(0, v - 8) / 30) : maxA;
     const shape = a && !analog ? 1 + (a.shape - 1) * fast : 1;
     const us = Math.sign(u) * Math.pow(Math.abs(u), shape);
     let target = us * span;
     let working = !analog && a && span < 0.995 * maxA && Math.abs(u) > 0.98;
-    const on = Math.max(0, Math.min(1, (vx - 4) / 6));   // the assist's feedback fades in from 15 to 35 km/h, forwards
+    const on = Math.max(0, Math.min(1, (vx - 4) / 6));
     if (a && on > 0) {
-      // easing a turn that is tipping the truck: from `roll` of the weight on one side, down to a fifth of the
-      // turn (and of the slip the front tyres are allowed that way) with all of it there
       let ease = 1, tip = 0;
       if (a.roll && Math.abs(this.loadSide) > a.roll) {
-        tip = Math.sign(this.loadSide);   // the turn that tips it: + = to the right
+        tip = Math.sign(this.loadSide);
         ease = 1 - on * 0.8 * Math.min(1, (Math.abs(this.loadSide) - a.roll) / (1 - a.roll));
         if (target * tip > 0) { target *= ease; working = true; }
       }
       const lim = a.slip * this.gripSlip;
       if (a.follow) {
-        const sr = Math.abs(this.travelR) / this.gripSlipR;   // the rear's sideways slip as a share of its tyres' peak
+        const sr = Math.abs(this.travelR) / this.gripSlipR;
         let f = Math.max(0, Math.min(1, (sr - a.follow[0]) / (a.follow[1] - a.follow[0])));
         f = on * f * f * (3 - 2 * f);
         if (f > 0) {
-          // the key's say: against the slide (into the corner) until the slide is too deep, little with it
           const with_ = us * this.travelR > 0;
           const say = with_ ? a.hold : Math.max(0, Math.min(1, (a.drift[1] - sr) / (a.drift[1] - a.drift[0])));
           const slide = this.travelF + a.damp * (this.travelR - this.travelF) + us * say * lim;
@@ -400,8 +353,6 @@ export class Vehicle {
     this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
   }
 
-  // Stability control (STABILITY): the share of the throttle it lets through (escCut) and its brake torques
-  // (escT, joined to the brakes in step()).
   stability(h) {
     const S = STABILITY, T = this.escT, vx = this.speed;
     const on = this.esc && this.drivetrain.running ? Math.max(0, Math.min(1, (vx - S.from[0]) / (S.from[1] - S.from[0]))) : 0;
@@ -410,11 +361,9 @@ export class Vehicle {
       const sr = Math.abs(this.travelR) / this.gripSlipR;
       const sf = Math.abs(this.steerAngle + this.steerComp - this.travelF) / this.gripSlip;
       const cap = S.cap * this.P.brakes.front;
-      // sliding: the rear, or the front ploughing straight on under power
       const s = Math.max(sr, 0.75 * sf);
       cut = 1 - on * Math.max(0, Math.min(1, (s - S.cut[0]) / (S.cut[1] - S.cut[0])));
       if (sr > S.brake) { tq = Math.min(cap, S.gain * this.totalMass * (sr - S.brake)); side = this.travelR < 0 ? -1 : 1; }
-      // tipping
       const ls = Math.abs(this.loadSide), r = Math.max(0, Math.min(1, (ls - S.roll[0]) / (S.roll[1] - S.roll[0])));
       if (r > 0) {
         cut = Math.min(cut, 1 - on * r);
@@ -423,10 +372,8 @@ export class Vehicle {
       }
       tq *= on;
     }
-    // the outer front wheel(s): the steered axles' wheels on that side
     const k = Math.min(1, h / 0.04);
     for (const w of this.wheels) {
-      // (no more than 60 % of what the tyre holds: a locked wheel steers nothing)
       const want = tq > 0 && w.axle.p.steered && w.side === side ? Math.min(tq, 0.6 * (w.co.mu || 0.7) * w.FnAvg * w.Re) : 0;
       T[w.i] += (want - T[w.i]) * k;
     }
@@ -436,7 +383,7 @@ export class Vehicle {
 
   // What the truck can corner at right now, from the tyres in contact (last step's coefficients): lateral limit
   // in g (0.80 x mean mu: load transfer and load sensitivity, measured with tools/handling.mjs) and the front
-  // and rear tyres' peak slip angles. Smoothed over ~0.3 s.
+  // tyres' peak slip angle. Smoothed over ~0.3 s.
   updateGripEstimate(h) {
     let mu = 0, n = 0, ap = 0, nf = 0, ar = 0, nr = 0;
     for (const w of this.wheels) {

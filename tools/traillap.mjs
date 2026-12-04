@@ -2,8 +2,7 @@
 // trail loop, or the longest road of an endless window, with a pure-pursuit driver and reports bounce, wheel lift,
 // roll and rollovers (ends at the road's end).
 //   node tools/traillap.mjs [kmh=60] [cornerG=0.45] [secs=90] [steer=analog|digital]
-// "digital" steers with a key that is on or off (pressed on the heading error, no reaction time). For how the
-// trail drives for a keyboard player (reaction time, taps, pedals on or off too) use tools/keylap.mjs.
+// "digital" mimics keyboard steering (full lock with the game's speed-sensitive limit, on/off).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -78,7 +77,6 @@ function driver() {
   const ang = Math.atan2(dx * v.right.x + dz * v.right.z, dx * v.fwd.x + dz * v.fwd.z);
   let steer = Math.max(-1, Math.min(1, ang * 2.0));
   if (digital) {
-    // a key: pressed when the heading error is clear, released near the line (the vehicle ramps it: Vehicle.keyHands)
     if (Math.abs(ang) > 0.07) key = Math.sign(ang); else if (Math.abs(ang) < 0.025 || Math.sign(ang) !== key) key = 0;
     steer = key;
   }

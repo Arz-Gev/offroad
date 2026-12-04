@@ -1,5 +1,4 @@
-// Keyboard + gamepad + touch input. The pedal keys are ramped like real pedals so you can feather the throttle;
-// the steering keys are ramped by the vehicle (its steering assist knows the speed).
+// Keyboard + gamepad + touch input. Digital keys are ramped like real pedals so you can feather the throttle.
 // BINDINGS is the single source of truth: main.js dispatches the actions; the HUD hints and the menu's
 // controls page are generated from it. A car without some controls (vehicle/controls.js) sets them aside
 // with setCarControls: they don't run and aren't shown.
@@ -180,7 +179,6 @@ export class Input {
     let thr = ramp(this._thr || 0, up, 2.2, 5);
     let brk = ramp(this._brk || 0, dn, 3.5, 6);
     this._thr = thr; this._brk = brk;
-    // steering keys go out as they are (-1, 0, 1): the vehicle's own hands turn the wheel (Vehicle.keyHands)
     let steer = (rt ? 1 : 0) - (lt ? 1 : 0);
     let clutch = this.down('ShiftLeft', 'ShiftRight') ? 1 : 0;
     let hb = this.down('Space') ? 1 : 0;
