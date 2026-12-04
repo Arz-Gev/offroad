@@ -18,7 +18,6 @@ import { lightBar, searchlight } from './accessories.js';
 // steps for every car, each part chosen by data.
 //   body      look.body 'defender' (procedural) or look.url (a downloaded shell)
 //   wheels    the shell's own (look.wheel, wheels.js) or our steel wheels
-//   running   per axle by physics type: beamAxle.js; independent corners from the model's own wishbones
 //   gear      (look.suspension, wishbones.js), else drawn by us (independent.js)
 //   lamps     beams at look.lamps (or the body's lamp places), lens glow by role (lamps.js); extra lamps
 //             (aux, the J key): look.lamps.aux, look.lightBar, look.searchlights (accessories.js)
@@ -71,7 +70,7 @@ export async function buildModel(car) {
     if (ap.type === 'independent') {
       // the wheels hang on the body frame at their static hubs; VehicleView moves them with the corners
       for (const w of ws) { w.steer.position.set(w.side * P.track / 2, ride[ai].hubY, ap.z); root.add(w.steer); }
-    } else model.kits.push(beamAxle(root, mats, P, ai, ws, look.runningGear));
+    } else model.kits.push((src?.axle || beamAxle)(root, mats, P, ai, ws, look.runningGear));
   }
   const own = look.suspension?.parts === 'wishbones' && shell ? wishboneCorners(root, shell, P, wheels, look.suspension, take, hubY) : null;
   if (own) model.kits.push(own);

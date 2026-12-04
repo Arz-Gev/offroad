@@ -257,15 +257,18 @@ export function buildInterior(mats, body) {
   seat(DX, 0.0);
   seat(-DX, 0.0);
   add(rbox(0.3, 0.2, 0.42, 0.04, mats.dashSoft, 0, 1.08, 0.18));   // centre cubby / armrest
-  // rear bench (second row) on its box, rear wheel arch boxes, cargo floor
-  add(span(-0.8, 0.8, FLOOR, 0.98, 0.62, 1.15, mats.cabinPaint, 0.01));
-  add(span(-0.76, 0.76, 0.98, 1.11, 0.64, 1.14, mats.seat, 0.05));
+  add(span(-0.56, 0.56, FLOOR, 0.98, 0.62, 1.15, mats.cabinPaint, 0.01));
+  add(span(-0.555, 0.555, 0.98, 1.11, 0.64, 1.14, mats.seat, 0.05));
+  for (const s of sides) {
+    add(span(s * 0.55, s * 0.8, FLOOR, 0.98, 0.62, 0.88, mats.cabinPaint, 0.01));
+    add(span(s * 0.545, s * 0.76, 0.98, 1.11, 0.64, 0.92, mats.seat, 0.05));
+  }
   const rb = add(rbox(1.5, 0.6, 0.13, 0.05, mats.seat, 0, 1.41, 1.22));
   rb.rotation.x = 0.17;
   for (const x of [-0.5, 0, 0.5]) add(rbox(0.25, 0.15, 0.08, 0.035, mats.seat, x, 1.79, 1.3));
   for (const s of sides) {
     add(span(s * 0.555, s * 0.86, 1.03, 1.1, 0.8, 2.0, mats.cabinPaint, 0.02));     // wheel arch housing
-    add(span(s * 0.555, s * 0.575, FLOOR, 1.1, 0.8, 2.0, mats.cabinPaint, 0.005));
+    add(span(s * 0.535, s * 0.553, FLOOR, 1.1, 0.8, 2.0, mats.cabinPaint, 0.005));
     add(span(s * 0.6, s * 0.84, 1.1, 1.16, 1.3, 2.2, mats.seat, 0.03));             // folded side bench
   }
 

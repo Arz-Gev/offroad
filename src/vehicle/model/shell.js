@@ -41,11 +41,15 @@ const REAL_BLACK = `#include <metalnessmap_fragment>
 // the outside, so what is within arm's reach of the eye counts as the cabin: lit through the glass on every side
 // (render/gi.js giCabin), mostly white, and three times the outside's (the eye is used to the cabin: at the
 // outside's level black trim stays under the grade's toe). Without it the dash and wheel were a black cut-out.
-const CABIN_BEGIN = `giCabin = uInside * (1.0 - smoothstep(0.9, 1.5, length(vViewPosition)));
+const CABIN_BEGIN = `#ifdef GI_PARS
+giCabin = uInside * (1.0 - smoothstep(0.9, 1.5, length(vViewPosition)));
+#endif
 #include <lights_fragment_begin>`;
 const CABIN_MAPS = `#include <lights_fragment_maps>
+#ifdef GI_PARS
 iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7 * giCabin) * (1.0 + 2.2 * giCabin);
-radiance *= 1.0 + 0.6 * giCabin;`;
+radiance *= 1.0 + 0.6 * giCabin;
+#endif`;
 function realBlack(m) {
   if (!m.isMeshStandardMaterial) return;
   if (m.aoMap) m.aoMapIntensity = BAKED_AO;

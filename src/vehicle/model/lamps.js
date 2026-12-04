@@ -83,14 +83,13 @@ installLampShoulder();
 // Defender's tail red is also the transfer lever's knob, its brake red the centre stop lamp), so only the lens
 // parts at the spot's end of the car and away from the middle count. A beam without lenses (the BTR's tail glow)
 // gets lamps at its spot, 3/4 of the way out to the car's sides. The extra lamps pair only when they are one spot
-// on the body (driving lamps, a roof bar); a searchlight's spot is at its lamp.
 const PAIR_ROLES = { head: ['head'], rear: ['tail', 'brake', 'reverse'], aux: ['aux'] };
 export function lampPairs(root, rig, lenses) {
   root.updateMatrixWorld(true);
   const toRoot = root.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
   const halfW = new THREE.Box3().setFromObject(root).getSize(v).x / 2;
   const sides = (light, roles) => {
-    const mats = new Set(roles.flatMap(r => lenses[r] || []));
+    const mats = new Set(roles.flatMap(r => lenses[r] || []).filter(mt => !mt.userData.noPair));
     const box = [new THREE.Box3(), new THREE.Box3()];
     root.traverse(o => {
       if (!o.isMesh || !mats.has(o.material)) return;
