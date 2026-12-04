@@ -18,7 +18,7 @@ A finished task is deleted, not kept: the PR says what was done. Technical notes
 | 📋 Body bounces off when the roof or a side hits something | Medium | Rapier contacts on the body are too stiff / springy: zero restitution, softer contact. |
 | 📋 Suspension and wheel arches: model + animation | Large | Axles, springs and shocks are drawn and follow the physics, and they stretch with the lift and tyre size from the tuning panel; the wheel arches and the links are still the stock model. Ask the player what's still missing before starting. |
 | 📋 Engine sound per engine | Medium | Every engine and every car uses the V8 sound; diesels need their own. |
-| 📋 Endless map: load time and swap hitch | Medium | World > Map > Endless (`DEVNOTES` → Maps). It loads in ~7-10 s (Classic ~5.5 s) and each window swap costs one 20-30 ms frame about every 10 s at speed. Its fps has only been measured headless, not in a visible window. Rock walls on cliffs can change pattern about every 2 km. |
+| 📋 Endless map: load time and swap hitch | Medium | Menu > Map > Endless (`DEVNOTES` → Maps). It loads in ~7-10 s (Classic ~5.5 s) and each window swap costs one 20-30 ms frame about every 10 s at speed. Its fps has only been measured headless, not in a visible window. Rock walls on cliffs can change pattern about every 2 km. |
 
 ## Known gaps (not asked for yet)
 

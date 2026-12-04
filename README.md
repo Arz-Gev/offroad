@@ -11,7 +11,7 @@ npm run simtest    # headless physics checks (settle, accel, brake, slope, climb
 See **DEVNOTES.md** for conventions, baselines, known traps and testing, **TASKS.md** for the open work list.
 
 ## Controls
-**Esc** (gamepad **Menu**) opens the side panel and pauses the game (General > Pause in the menu turns that off). Its sections: **Car** (pick a car, engine, tyre pressure, lights), **Driving** (gearbox, 4×4, assists), **Tuning** (Tab), **Places** (P, teleport), **View**, **World** (map, time, weather, fog), **Graphics**, **HUD**, **General** (sound, units), **Friends** (multiplayer: Invite copies a link, and whoever opens it drives next to you, peer to peer, no server) and **Controls** (H, with what each HUD icon means). The ⓘ next to a setting explains it. Its pause button pauses; so does switching to another window. Settings are saved in the browser.
+**Esc** (gamepad **Menu**) opens the side panel and pauses the game (Game > Pause in the menu turns that off). Its sections come in three groups. **Vehicle**: **Car** (pick a car, engine, lights), **Driving** (gearbox, 4×4 and tyre pressure, assists), **Tuning** (Tab). **World**: **Map** (P: pick the map, teleport to its places), **Weather** (time of day, weather, fog), **Friends** (multiplayer: Invite copies a link, and whoever opens it drives next to you, peer to peer, no server). **Settings**: **Graphics**, **Camera**, **Sound**, **HUD** (with the units and what each HUD icon means), **Controls** (H) and **Game** (pause, reset). The magnifier at the top searches every section at once. The ⓘ next to a setting explains it. Its pause button pauses; so does switching to another window. Settings are saved in the browser.
 
 | Keyboard | Gamepad | Touch | Action |
 |---|---|---|---|
@@ -36,7 +36,7 @@ See **DEVNOTES.md** for conventions, baselines, known traps and testing, **TASKS
 | Mouse drag · wheel | Right stick | Drag the view · pinch | Look around · zoom |
 | N |  |  | Time of day: day, dusk, night |
 | P |  |  | Places (teleport; type a place's number to go there) |
-| H |  |  | Controls list and HUD icons |
+| H |  |  | Controls list |
 | V |  |  | Sound on / off |
 | U |  |  | Chassis panel: wheel loads, travel, slip, lean |
 | F3 or ` |  |  | Telemetry |
@@ -54,8 +54,8 @@ Browser shortcuts (Cmd/Ctrl/Alt combinations, F5, F11, F12) are never captured.
 - **Audio**: procedural cross-plane V8 (AudioWorklet), gravel/skid/mud/wind, transfer whine, gear grind. No suspension or impact sounds yet.
 
 ## Maps
-World > Map picks one (the game restarts on it). **Endless**: a world with no edge, made as you drive, with roads, lakes, huts, quarries and lookouts; places you find are added to Places. **Classic** (the default):
-1 km procedural terrain inside mountain ranges that run on to the horizon. The original core: trail loop + branch with ruts and a mud hole, a big hill, and a proving ground: A axle twister + whoops, B steps 15–45 cm + logs, C rock garden, D ramps 20°/30°/35°, E mud + off-camber. Around it: a 2.5 km outer trail loop past a lake, a stream with a ford, meadows with a ruined hut, an old quarry, a pine forest, and a spiral track up a lookout peak. P opens Places. Graphics quality (Auto/Low/Medium/High/Ultra) and resolution scale are in the Graphics section.
+Menu > Map picks one (the game restarts on it). **Endless**: a world with no edge, made as you drive, with roads, lakes, huts, quarries and lookouts; places you find are added to Places. **Classic** (the default):
+1 km procedural terrain inside mountain ranges that run on to the horizon. The original core: trail loop + branch with ruts and a mud hole, a big hill, and a proving ground: A axle twister + whoops, B steps 15–45 cm + logs, C rock garden, D ramps 20°/30°/35°, E mud + off-camber. Around it: a 2.5 km outer trail loop past a lake, a stream with a ford, meadows with a ruined hut, an old quarry, a pine forest, and a spiral track up a lookout peak. P opens the places. Graphics quality (Auto/Low/Medium/High/Ultra) and resolution scale are in the Graphics section.
 
 ## Credits
 - Multiplayer: [Trystero](https://github.com/dmotz/trystero) (MIT).

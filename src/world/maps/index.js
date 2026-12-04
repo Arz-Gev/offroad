@@ -1,7 +1,7 @@
 import { classic } from './classic/index.js';
 import { endless } from './endless.js';
 
-// The maps the menu offers (World → Map; picking one restarts the game). A map is a source of windows of land in
+// The maps the menu offers (its Map section; picking one restarts the game). A map is a source of windows of land in
 // the shape windowBake.js makes them (terrain + baked data), which every world system draws and collides with:
 //   id, label, note (menu), info (its tooltip line)
 //   open({ hooks }) -> { terrain, win (the first window), spawn (world coordinates, yaw), streamer (endless: more

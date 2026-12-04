@@ -18,6 +18,7 @@ const P = {
   // panel chrome
   info: '<circle cx="12" cy="12" r="8.6"/><path d="M12 10.8v5.6"/><path d="M12 7.6v.01" stroke-width="2.1"/>',
   close: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.5 15.5 4.7 4.7"/>',
   pause: '<path d="M9 6.5v11M15 6.5v11" stroke-width="2"/>',
   play: '<path d="M8.5 5.8v12.4l10-6.2z" fill="currentColor"/>',
   recover: '<path d="M4.8 12a7.2 7.2 0 1 0 2.2-5.2"/><path d="M5.6 3.4v4.2h4.2"/>',
