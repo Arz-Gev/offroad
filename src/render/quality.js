@@ -36,35 +36,34 @@ const GRASS_HIGH = {
 const grass = c => JSON.parse(JSON.stringify(c));
 
 export const QUALITY = {
-  // Anti-aliasing is off in every preset (turning it on under Graphics makes the preset Custom).
   // mobile (phones and tablets): no shadows, AO, grass or bushes (veg 'off'). dynamicDpr: pixel density moves
   // between 1 and `dpr` to hold 45-60 fps (graphics.js, "dynamic resolution").
   mobile: {
-    label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', ssao: 'off', gi: 'off',
+    label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', ssao: 'off', gi: 'off', reflect: 'off',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 1, lodScale: 0.7, bloom: true, veg: 'off', clouds: 'off',
     bushes: 0.1, bushHeight: 2.15, bushDist: 1.5,
   },
   low: {
-    label: 'Low', dpr: 1.0, msaa: 0, fxaa: false, shadows: 'low', ssao: 'off', gi: 'off',
+    label: 'Low', dpr: 1.0, msaa: 0, fxaa: false, shadows: 'low', ssao: 'off', gi: 'off', reflect: 'off',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 0, lodScale: 0.7, bloom: true, veg: 'low', clouds: 'low',
     grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,
   },
   medium: {
-    label: 'Medium', dpr: 1.25, msaa: 0, fxaa: false, shadows: 'medium', ssao: 'off', gi: 'low',
+    label: 'Medium', dpr: 1.25, msaa: 0, fxaa: false, taa: true, shadows: 'medium', ssao: 'off', gi: 'low', reflect: 'low',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 1, lodScale: 0.85, bloom: true, veg: 'medium', clouds: 'medium',
     grassCurve: grass(GRASS_MEDIUM), bushes: 0.45, bushHeight: 1.6, bushDist: 2.0,
   },
   high: {
-    label: 'High', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'high', ssao: 'low', gi: 'medium',
+    label: 'High', dpr: 1.5, msaa: 0, fxaa: false, taa: true, shadows: 'high', ssao: 'low', gi: 'medium', reflect: 'high',
     treeNear: 40, impostorShadows: true,
     terrainDetail: 2, lodScale: 0.85, bloom: true, veg: 'high', clouds: 'high',
     grassCurve: grass(GRASS_HIGH), bushes: 2, bushHeight: 1.5, bushDist: 2.2,
   },
   ultra: {
-    label: 'Ultra', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'ultra', ssao: 'high', gi: 'high',
+    label: 'Ultra', dpr: 1.5, msaa: 0, fxaa: false, taa: true, shadows: 'ultra', ssao: 'high', gi: 'high', reflect: 'ultra',
     impostorShadows: true,
     terrainDetail: 3, lodScale: 1.3, bloom: true, veg: 'ultra', clouds: 'ultra',
     grassCurve: grass(GRASS_ULTRA), bushes: 0.92, bushHeight: 1.4, bushDist: 4,
@@ -112,6 +111,13 @@ export const GI_LEVELS = {
   high: { height: 720, slices: 2, steps: 5, turns: [6, 12, 12] },
 };
 
+export const REFLECT_LEVELS = {
+  off: null,
+  low: { ssr: true, car: 64, every: 2 },
+  high: { ssr: true, car: 128, every: 1 },
+  ultra: { ssr: true, car: 128, every: 1 },
+};
+
 // Depth of field per level (render/pipeline.js): most taps of the half-res gather; it follows the clouds' level.
 export const DOF = { off: 0, low: 0, medium: 24, high: 48, ultra: 80 };
 
@@ -119,15 +125,15 @@ export const DOF = { off: 0, low: 0, medium: 24, high: 48, ultra: 80 };
 // one switches to 'custom', which reads them back.
 export function presetToGfx(q) {
   return {
-    gDpr: q.dpr, gAA: q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gShadows: q.shadows, gSSAO: q.ssao, gGI: q.gi || 'off', gBloom: q.bloom !== false,
+    gDpr: q.dpr, gAA: q.taa ? 'taa' : q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gShadows: q.shadows, gSSAO: q.ssao, gGI: q.gi || 'off', gReflect: q.reflect || 'off', gBloom: q.bloom !== false,
     gViewDist: q.lodScale, gTerrain: q.terrainDetail, gTreeShadows: !!q.impostorShadows,
     gVeg: q.veg,
   };
 }
 export function gfxToQuality(g) {
   return {
-    label: 'Custom', dpr: g.gDpr, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa',
-    shadows: g.gShadows, ssao: g.gSSAO, gi: g.gGI, bloom: g.gBloom,
+    label: 'Custom', dpr: g.gDpr, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa', taa: g.gAA === 'taa',
+    shadows: g.gShadows, ssao: g.gSSAO, gi: g.gGI, reflect: g.gReflect, bloom: g.gBloom,
     impostorShadows: g.gTreeShadows, terrainDetail: g.gTerrain, lodScale: g.gViewDist,
     clouds: g.gShadows in CLOUDS ? g.gShadows : 'medium',   // the clouds follow the shadow level
     veg: g.gVeg, ...vegOf(g.gVeg),

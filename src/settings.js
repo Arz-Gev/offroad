@@ -21,6 +21,7 @@ export const DEFAULTS = {
   fog: 'normal',            // the volumetric fog's amount: 'off' | 'light' | 'normal' | 'thick' (environment.js FOG_AMOUNT)
   miniBlur: 2,              // the Miniature depth of field's strength, 1..4 (main.js MINI_LEVELS)
   dof: 'soft',              // depth of field, the far land softening: 'off' | 'soft' | 'strong' (main.js DOF_AMOUNT)
+  motionBlur: 'light',
   brightness: 1,            // the picture's gamma (main.js: 1 = gamma 0.75 on the grade), 0.6..2
   timeFlow: 'normal',       // the day goes by: 'off' | 'slow' (a day in 48 min) | 'normal' (24 min) | 'fast' (8 min)
   muted: false,
@@ -41,10 +42,11 @@ export const DEFAULTS = {
   renderScale: 1,           // resolution scale on top of the pixel-ratio cap (0.5..1)
   // graphics options (render/quality.js presetToGfx); a preset overwrites them, editing one makes it 'custom'
   gDpr: 1.5,                // device pixel ratio cap
-  gAA: 'off',               // 'off' | 'fxaa' | 'msaa2' | 'msaa4'
+  gAA: 'taa',
   gShadows: 'high',         // 'off' | 'low' | 'medium' | 'high' | 'ultra'
   gSSAO: 'low',             // screen-space ambient occlusion: 'off' | 'low' | 'high'
   gGI: 'medium',            // the traced indirect light: 'off' | 'low' | 'medium' | 'high'
+  gReflect: 'high',
   gBloom: true,
   gViewDist: 1,             // terrain LOD distance scale
   gTerrain: 2,              // terrain shading detail 0..3
@@ -80,12 +82,14 @@ const CHOICES = {
   weather: ['fair', 'changing', 'rain'],
   fog: ['off', 'light', 'normal', 'thick'],
   dof: ['off', 'soft', 'strong', 'miniature'],
+  motionBlur: ['off', 'light', 'strong'],
   miniBlur: [1, 2, 3, 4],
   quality: ['auto', 'mobile', 'low', 'medium', 'high', 'ultra', 'custom'],
-  gAA: ['off', 'fxaa', 'msaa2', 'msaa4'],
+  gAA: ['off', 'fxaa', 'msaa2', 'msaa4', 'taa'],
   gShadows: ['off', 'low', 'medium', 'high', 'ultra'],
   gSSAO: ['off', 'low', 'high'],
   gGI: ['off', 'low', 'medium', 'high'],
+  gReflect: ['off', 'low', 'high', 'ultra'],
   gVeg: ['off', 'low', 'medium', 'high', 'ultra'],
   gTerrain: [0, 1, 2, 3],
 };

@@ -142,7 +142,7 @@ const GI_DIFFUSE = /* glsl */`
 				}
 				#endif
 				vec4 giC = giPrevVP * vec4( giPp, 1.0 );
-				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : gl_FragCoord.xy * giAtlas.zw;
+				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : giAtlas.x > 1.5 ? vec2( 0.5, 0.3 ) : gl_FragCoord.xy * giAtlas.zw;
 				float giZ = giC.w;   // how far it was from that camera
 				giUv = clamp( giUv, vec2( giAtlas.y, 0.002 ), vec2( 1.0 - giAtlas.y, 0.998 ) );
 				vec2 giU3 = vec2( giUv.x * giPart, giUv.y );
@@ -239,9 +239,9 @@ export function installGI() {
   }
   C.lights_fragment_maps = C.lights_fragment_maps.replace(line, GI_DIFFUSE)
     // under the trees the sky's reflection goes with the sky
-    .replace(rad, 'radiance += iblRadiance * giOpen;')
+    .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += iblRadiance * giOpen;\n\t#endif')
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
-      'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;');
+      '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
   for (const k in THREE.ShaderLib) {
     const u = THREE.ShaderLib[k].uniforms;

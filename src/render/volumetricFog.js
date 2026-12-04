@@ -43,7 +43,28 @@ uniform vec4 uDens;      // x density at the floor (1/m), y falloff with height 
 uniform vec4 uPhase;     // x forward lobe g, y its share, z back lobe g
 uniform vec2 uWind;
 uniform float uFrame, uBlend, uSteps, uMaxDist, uShadowOn, uNear, uFar;
+uniform float uLampOn;
+uniform vec3 uLampPos, uLampDir, uLampCol;
+uniform vec4 uLampCone;
+uniform mat4 uLampMat;
+uniform sampler2DShadow tLampShadow;
+uniform sampler2D tLampCookie;
 varying vec2 vUv;
+vec3 lampAt(vec3 p) {
+  vec3 L = p - uLampPos;
+  float r2 = dot(L, L), r = sqrt(r2);
+  float spot = smoothstep(uLampCone.x, uLampCone.y, dot(L / max(r, 1e-4), uLampDir));
+  if (spot <= 0.0 || r > uLampCone.z) return vec3(0.0);
+  vec4 c = uLampMat * vec4(p, 1.0);
+  if (c.w <= 0.0) return vec3(0.0);
+  vec3 s = c.xyz / c.w;
+  if (s.x <= 0.0 || s.y <= 0.0 || s.x >= 1.0 || s.y >= 1.0) return vec3(0.0);
+  float vis = texture(tLampShadow, vec3(s.xy, s.z + uLampCone.w));
+  float q = r / uLampCone.z, cut = clamp(1.0 - q * q * q * q, 0.0, 1.0);
+  vec3 E = uLampCol * texture2D(tLampCookie, s.xy).rgb * (spot * vis * cut * cut / (r2 + 16.0));
+  float e = max(E.r, max(E.g, E.b));
+  return E * inversesqrt(1.0 + e * e * ${(1 / (24 * 24)).toFixed(6)});
+}
 float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / (12.5663706 * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5)); }
 float density(vec3 p) {
   float d = uDens.x * exp(-max(p.y - uDens.z, 0.0) * uDens.y);
@@ -104,6 +125,10 @@ void main() {
     float sig = density(p);
     if (sig < 1e-6) continue;
     vec3 Li = uLightCol * (sunVis(p, t * dot(dir, uFwd)) * mix(cs0, cs1, f * f) * phase) + mix(amb0, amb1, f * f);
+    if (uLampOn > 0.5) {
+      float ml = dot(dir, normalize(uLampPos - p));
+      Li += lampAt(p) * mix(hg(ml, uPhase.z), hg(ml, uPhase.x), uPhase.y);
+    }
     float ext = exp(-sig * dt);
     S += T * Li * (1.0 - ext);   // energy-conserving step (Hillaire): the light scattered in over dt, attenuated
     T *= ext;
@@ -157,6 +182,7 @@ export class VolumetricFog {
     this.scale = 0.25;
     this.steps = 24;
     this.sun = null;          // the cascaded-shadow sun light (environment.js)
+    this.lamp = null;
     const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.rts = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
     this.idx = 0; this.frame = 0; this.reset = true;
@@ -183,11 +209,14 @@ export class VolumetricFog {
         uDens: { value: new THREE.Vector4() }, uPhase: { value: new THREE.Vector4() }, uWind: { value: new THREE.Vector2() },
         uFrame: { value: 0 }, uBlend: { value: 1 }, uSteps: { value: 24 }, uMaxDist: { value: 320 }, uShadowOn: { value: 0 },
         uNear: { value: 0.1 }, uFar: { value: 6000 }, uGIOn: { value: 0 },
+        uLampOn: { value: 0 }, uLampPos: { value: new THREE.Vector3() }, uLampDir: { value: new THREE.Vector3(0, 0, -1) }, uLampCol: { value: new THREE.Vector3() },
+        uLampCone: { value: new THREE.Vector4(1, 1, 1, 0) }, uLampMat: { value: new THREE.Matrix4() }, tLampShadow: { value: NO_SHADOW_MAP }, tLampCookie: { value: null },
       },
     });
     this.quad = new FullScreenQuad(this.mat);
   }
   get texture() { return this.rts[this.idx].texture; }
+  setLamp(light) { this.lamp = light; }
   get active() { return this.enabled && this.params.density > 1e-6; }
   // the traced indirect light's probes (giWorld.js WorldGI.uniforms): the haze is lit by them
   setGI(uniforms) { this.gi = uniforms; Object.assign(this.mat.uniforms, uniforms); }
@@ -222,7 +251,19 @@ export class VolumetricFog {
     u.uMaxDist.value = P.maxDist;
     u.uSteps.value = this.steps;
     u.uFrame.value = this.frame++ % 1024;
-    u.uBlend.value = this.reset ? 1 : 0.12;
+    const L = this.lamp, lampOn = !!(L && L.visible && L.intensity > 0 && L.shadow?.map?.depthTexture && L.map);
+    u.uLampOn.value = lampOn ? 1 : 0;
+    u.tLampShadow.value = lampOn ? L.shadow.map.depthTexture : NO_SHADOW_MAP;
+    if (lampOn) {
+      L.getWorldPosition(u.uLampPos.value);
+      L.target.getWorldPosition(_v);
+      u.uLampDir.value.copy(_v).sub(u.uLampPos.value).normalize();
+      u.uLampCol.value.set(L.color.r, L.color.g, L.color.b).multiplyScalar(L.intensity);
+      u.uLampCone.value.set(Math.cos(L.angle), Math.cos(L.angle * (1 - L.penumbra)), L.distance || 1e5, L.shadow.bias);
+      u.uLampMat.value.copy(L.shadow.matrix);
+      u.tLampCookie.value = L.map;
+    }
+    u.uBlend.value = this.reset ? 1 : lampOn ? 0.3 : 0.12;
     u.tPrev.value = this.rts[this.idx].texture;
     this.idx = 1 - this.idx;
     const prev = r.getRenderTarget();
@@ -233,4 +274,4 @@ export class VolumetricFog {
     this.reset = false;
   }
 }
-const _vp = new THREE.Matrix4();
+const _vp = new THREE.Matrix4(), _v = new THREE.Vector3();

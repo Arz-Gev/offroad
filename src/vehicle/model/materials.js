@@ -16,18 +16,21 @@ float tk_noise(vec3 x) {
 export const shared = {
   uEnvSpec: { value: 1.0 },
   uDirt: { value: 1.0 },
+  uMudWet: { value: 0.0 },
   uCabinAO: { value: 2.2 },   // the cabin's light against the materials' own `ao` (the light through the glass on every side)
   uInside: { value: 0.0 },   // 1: the camera is in the cabin (VehicleView)
 };
 
 // opts: dirt (0..1 how much this material collects dirt), env (use uEnvSpec), ao (cabin occlusion), grain
 function patch(mat, opts) {
-  const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, dirtTint = [0.13, 0.095, 0.065] } = opts;
+  const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, dirtTint = [0.26, 0.2, 0.14] } = opts;
   const key = `tk-${dirt}-${env}-${ao}-${glass}-${grain}`;
   mat.customProgramCacheKey = () => key;
+  mat.userData.cabin = !!ao;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uEnvSpec = shared.uEnvSpec;
     sh.uniforms.uDirt = shared.uDirt;
+    sh.uniforms.uMudWet = shared.uMudWet;
     sh.uniforms.uCabinAO = shared.uCabinAO;
     sh.uniforms.uInside = shared.uInside;
     const needPos = dirt > 0 || grain > 0;
@@ -39,6 +42,7 @@ function patch(mat, opts) {
     let frag = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform float uEnvSpec;
 uniform float uDirt;
+uniform float uMudWet;
 uniform float uCabinAO;
 uniform float uInside;
 ${needPos ? 'varying vec3 vTkPos;\nvarying vec3 vTkNrm;' : ''}
@@ -52,12 +56,17 @@ float tkDirt;
   float n2 = tk_noise(p * vec3(11.0, 4.0, 11.0) + 7.3);
   float streak = tk_noise(vec3(p.x * 9.0 + p.z * 9.0, p.y * 0.8, p.z * 2.0));
   // splash from the tyres: lower body, worst near the bottom
-  float low = 1.0 - smoothstep(0.5, 0.92 + 0.16 * n1, p.y + 0.10 * streak);
+  float lvl = min(uDirt, 1.0), cake = max(uDirt - 1.0, 0.0);
+  float line = 0.25 + 0.25 * lvl + 0.9 * cake;
+  float low = 1.0 - smoothstep(line, line + 0.42 + 0.16 * n1, p.y + 0.10 * streak);
+  float arch = smoothstep(0.55 + 0.5 * lvl + 0.4 * cake, 0.4, length(vec2(abs(p.z) - 1.4, p.y - 0.38)) + 0.15 * n1);
+  low = max(low, arch * (0.5 + 0.5 * lvl + 0.5 * cake));
   // fine dust film on upward-facing surfaces
   float up = smoothstep(0.6, 0.95, normalize(vTkNrm).y) * smoothstep(0.35, 0.8, n2);
-  tkDirt = clamp(low * (0.35 + 0.6 * n1 * n1 + 0.2 * n2) + up * 0.18, 0.0, 1.0) * uDirt * ${dirt.toFixed(3)};
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dirtTint.map(v => v.toFixed(3)).join(', ')}) * (0.8 + 0.4 * n2), tkDirt * 0.8);
-  roughnessFactor = mix(roughnessFactor, 0.93, tkDirt);
+  tkDirt = clamp(low * (0.35 + 0.6 * n1 * n1 + 0.2 * n2) * (0.5 + 0.5 * lvl) * (1.0 + 1.2 * cake) + up * 0.18 * lvl, 0.0, 1.0) * min(1.0, ${dirt.toFixed(3)} * (1.0 + cake));
+  float mw = uMudWet * smoothstep(0.2, 0.6, tkDirt);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dirtTint.map(v => v.toFixed(3)).join(', ')}) * (0.8 + 0.4 * n2) * (1.0 - 0.6 * mw), tkDirt * (0.8 + 0.17 * min(cake * 2.0, 1.0)));
+  roughnessFactor = mix(roughnessFactor, mix(0.93, 0.38 + 0.2 * n1, mw), tkDirt);
   roughnessFactor = clamp(roughnessFactor + (n2 - 0.5) * 0.06, 0.03, 1.0);
 }`);
       frag = frag.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -87,9 +96,11 @@ float tkDirt;
     }
     // scale reflections / occlusion after the environment has been sampled
     let post = '';
-    if (env) post += `radiance *= uEnvSpec * ${(+env).toFixed(3)};
+    if (env) post += `#ifndef ENV_LOCAL
+radiance *= uEnvSpec * ${(+env).toFixed(3)};
 #ifdef USE_CLEARCOAT
   clearcoatRadiance *= uEnvSpec * ${(+env).toFixed(3)};
+#endif
 #endif
 `;
     // (the cabin's light is the sky's, the land's and the bonnet's mixed through the glass: mostly white. In the sky's
@@ -131,7 +142,7 @@ export function createMaterials() {
   const m = {
     // red with a clear coat; dirt on the lower panels. Low, sharp base specular (specularIntensity):
     // a broad satin lobe washed the flat bonnet pink in the sun (hood view)
-    paint: phys({ color: 0x9e150e, roughness: 0.3, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.25, clearcoatRoughness: 0.12 }, { dirt: 0.75, env: 0.5 }),
+    paint: phys({ color: 0x9e150e, roughness: 0.4, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.04 }, { dirt: 0.75, env: 0.5 }),
     // textured black plastic (flares, grille, trims, mirrors)
     black: std({ color: 0x161719, roughness: 0.7, metalness: 0.0 }, { dirt: 0.4, env: 1.0, grain: 0.5 }),
     // black powder-coated steel (bumpers, rack, sliders)
