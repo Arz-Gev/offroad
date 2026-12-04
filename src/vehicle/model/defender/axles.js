@@ -53,12 +53,21 @@ function solid(build, cast = false) {
   return g;
 }
 
-function brakes(M, s) {
+function rotor(M, s) {
   return solid(p => {
     p(cylX(0.15, 0.026, 40), M.disc, -s * 0.05);
     p(new THREE.CylinderGeometry(0.1503, 0.1503, 0.009, 40, 1, true).rotateZ(Math.PI / 2), M.seal, -s * 0.05);
     p(cylX(0.088, 0.034, 28), M.axle, -s * 0.02);
     p(cylX(0.07, 0.05, 24), M.axle, -s * 0.088);
+    for (let k = 0; k < 6; k++) {
+      const a = k / 6 * Math.PI * 2;
+      p(new THREE.BoxGeometry(0.003, 0.042, 0.0045).rotateX(a + s * 0.5), M.seal, -s * 0.0632, Math.cos(a) * 0.12, Math.sin(a) * 0.12);
+    }
+  });
+}
+
+function caliper(M, s) {
+  return solid(p => {
     const a0 = 0.65 - 0.42, a1 = 0.65 + 0.42, sh = new THREE.Shape();
     sh.moveTo(Math.cos(a0) * 0.168, Math.sin(a0) * 0.168);
     sh.absarc(0, 0, 0.168, a0, a1, false);
@@ -214,37 +223,48 @@ export function defenderAxle(root, mats, P, ai, wheels) {
   }
   A(new THREE.CylinderGeometry(0.007, 0.007, 0.03, 8), M.zinc, -0.2, 0.055, 0);
 
+  const rotors = [];
   for (const w of wheels) {
     w.steer.position.set(w.side * t2, 0, 0);
     w.steer.userData.isWheel = true;
     axle.add(w.steer);
-    w.steer.add(brakes(M, w.side));
+    const r = rotor(M, w.side);
+    w.steer.add(r);
+    rotors.push({ r, i: ai * 2 + (w.side > 0 ? 1 : 0) });
+    if (!front) w.steer.add(caliper(M, w.side));
   }
-  const knuckles = [];
+  const knuckles = [], KX = C.kingpinX, off = t2 - KX;
+  const kLen = Math.hypot(off, hubY0), sinK = off / kLen, cosK = hubY0 / kLen;
   if (front) for (const s of sides) {
+    const u = V(-s * sinK, cosK, 0), qU = new THREE.Quaternion().setFromUnitVectors(UP, u);
+    const onPin = (geo, t) => geo.translate(0, t, 0).applyQuaternion(qU);
     const k = solid((p, g) => {
-      const prof = [[0.096, -0.006], [0.104, 0.0], [0.107, 0.025], [0.104, 0.05], [0.096, 0.066], [0.088, 0.072], [0.088, 0.086], [0.066, 0.088], [0.046, 0.092], [0.046, 0.118], [0, 0.12]];
+      const prof = [];
+      for (let i = 0; i <= 12; i++) { const x = -0.058 + i / 12 * 0.118; prof.push([Math.sqrt(0.104 * 0.104 - x * x), x]); }
+      prof.push([0.09, 0.064], [0.1, 0.07], [0.1, 0.082], [0.088, 0.086], [0.066, 0.088], [0.046, 0.092], [0.046, 0.118], [0, 0.12]);
       p(latheX(s > 0 ? prof : mirrorX(prof), 32), M.axle);
-      p(new THREE.TorusGeometry(0.096, 0.006, 6, 32).rotateY(Math.PI / 2), M.seal, -s * 0.004);
-      for (const y of [0.104, -0.104]) {
-        const u = Math.sign(y);
-        p(new THREE.CylinderGeometry(0.034, 0.034, 0.028, 16), M.axle, s * 0.03, y, 0);
-        p(new THREE.BoxGeometry(0.07, 0.008, 0.07), M.axle, s * 0.03, y + u * 0.016, 0);
-        for (const [bx, bz] of [[-0.024, -0.024], [0.024, -0.024], [-0.024, 0.024], [0.024, 0.024]]) p(hex(0.006, 0.008), M.zinc, s * 0.03 + bx, y + u * 0.023, bz);
+      p(new THREE.TorusGeometry(0.0795, 0.0078, 6, 32).rotateY(Math.PI / 2), M.seal, -s * 0.056);
+      for (const t of [1, -1]) {
+        p(onPin(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 16), t * 0.1), M.axle);
+        p(onPin(new THREE.BoxGeometry(0.07, 0.008, 0.07), t * 0.117), M.axle);
+        for (const [bx, bz] of [[-0.024, -0.024], [0.024, -0.024], [-0.024, 0.024], [0.024, 0.024]]) p(onPin(hex(0.006, 0.008).translate(bx, 0, bz), t * 0.124), M.zinc);
       }
-      g.add(pipe([[s * 0.03, 0.12, -0.03], [s * 0.01, 0.085, -0.1], [-s * 0.03, 0.012, -0.17]], 0.016, M.axle, 0.04, 8));
+      g.add(pipe([[-s * 0.046, 0.108, -0.028], [-s * 0.045, 0.085, -0.1], [-s * 0.035, 0.012, -0.17]], 0.016, M.axle, 0.04, 8));
       p(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 14), M.axle, -s * 0.035, 0, -0.18);
       p(cylY(0.009, 0.03, -0.039, 10, 0.016), M.rubber, -s * 0.035, 0, -0.18);
       p(hex(0.013, 0.012), M.zinc, -s * 0.035, 0.021, -0.18);
       if (s > 0) {
-        p(cylY(0.016, 0.022, 0.093, 10, 0.009), M.rubber, 0.01, 0, -0.1);
-        p(hex(0.012, 0.012), M.zinc, 0.01, 0.068, -0.1);
+        p(cylY(0.016, 0.022, 0.098, 10, 0.009), M.rubber, -0.045, 0, -0.1);
+        p(hex(0.012, 0.012), M.zinc, -0.045, 0.066, -0.1);
       }
     });
-    k.position.set(s * C.kingpinX, 0, 0);
+    const cal = caliper(M, s);
+    cal.position.x = s * off;
+    k.add(cal);
+    k.position.set(s * KX, 0, 0);
     axle.add(k);
     keep.add(k);
-    knuckles.push({ k, s, tr: V(-s * 0.035, -0.045, -0.18), dl: s > 0 ? V(0.01, 0.125, -0.1) : null });
+    knuckles.push({ k, s, u, w: wheels.find(w => w.side === s), tr: V(-s * 0.035, -0.045, -0.18), dl: s > 0 ? V(-0.045, 0.13, -0.1) : null });
   }
 
   const springs = [], dampers = [];
@@ -302,6 +322,18 @@ export function defenderAxle(root, mats, P, ai, wheels) {
 
   const prop = { a: inBody(propEnd(M, true)), b: inBody(propEnd(M, false)), tube: tube(0.03, M.axle, 14),
     from: V(...(front ? RG.transfer.front : RG.transfer.rear)) };
+  let drum = null;
+  if (!front) {
+    drum = inBody(solid(p => {
+      p(latheZ([[0, 0.3], [0.06, 0.3], [0.05, 0.34], [0.085, 0.35], [0.085, 0.425], [0.04, 0.43], [0.055, 0.438], [0.055, 0.45], [0, 0.45]], 24), M.steel);
+      for (let k = 0; k < 4; k++) p(new THREE.TorusGeometry(0.086, 0.004, 4, 24), M.steel, 0, 0, 0.36 + k * 0.02);
+      for (let k = 0; k < 6; k++) { const a = (k + 0.5) / 6 * Math.PI * 2; p(hex(0.007, 0.008).rotateX(Math.PI / 2), M.zinc, Math.cos(a) * 0.064, Math.sin(a) * 0.064, 0.4315); }
+    }));
+    drum.position.set(prop.from.x, prop.from.y, 0);
+  }
+  const sg = front ? -1 : 1, qs = new THREE.Quaternion();
+  const wa = new THREE.Vector3(), wu = new THREE.Vector3(), wf = new THREE.Vector3(), wm = new THREE.Matrix4();
+  let turn = 0, lastSpin = null;
 
   mergeStatic(axle, o => o.userData.isWheel || keep.has(o));
 
@@ -310,7 +342,12 @@ export function defenderAxle(root, mats, P, ai, wheels) {
   return {
     axle,
     update(view, v) {
-      const a = v.axles[ai];
+      const a = v.axles[ai], wl = v.wheels[ai * 2], wr = v.wheels[ai * 2 + 1];
+      for (const r of rotors) r.r.rotation.x = -(v.wheels[r.i].spin || 0);
+      const sp = ((wl.spin || 0) + (wr.spin || 0)) / 2;
+      turn = (turn + (sp - (lastSpin ?? sp)) * (v.P?.finalDrive ?? P.finalDrive)) % (Math.PI * 2);
+      lastSpin = sp;
+      if (drum) drum.rotation.z = turn;
       axle.position.set(0, a.droopY + a.c, ap.z);
       axle.rotation.set(0, 0, a.phi);
       axle.updateMatrix();
@@ -324,13 +361,23 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       for (const l of hoses) strut(l.mesh, l.chassis, toBody(l.axleEnd, tA));
       toBody(pinion, tB);
       strut(prop.a, prop.from, tB, false);
+      prop.a.quaternion.multiply(qs.setFromAxisAngle(UP, sg * turn));
       strut(prop.b, tB, prop.from, false);
+      prop.b.quaternion.multiply(qs.setFromAxisAngle(UP, -sg * turn));
       tC.subVectors(tB, prop.from).normalize();
       strut(prop.tube, tA.copy(prop.from).addScaledVector(tC, 0.09), tD.copy(tB).addScaledVector(tC, -0.09));
       if (!steering) return;
       for (const kn of knuckles) {
-        kn.k.rotation.y = -v.wheels[ai * 2 + (kn.s > 0 ? 1 : 0)].steer;
+        const tn = Math.tan(-v.wheels[ai * 2 + (kn.s > 0 ? 1 : 0)].steer), ux = kn.u.x, uy = kn.u.y;
+        const cb = -tn * uy * uy, rho = Math.hypot(uy, cb);
+        const beta = Math.asin(Math.max(-1, Math.min(1, tn * ux * ux / rho))) - Math.atan2(cb, uy);
+        kn.k.quaternion.setFromAxisAngle(kn.u, beta);
         kn.k.updateMatrix();
+        wa.set(1, 0, 0).applyQuaternion(kn.k.quaternion);
+        wu.set(0, 1, 0).addScaledVector(wa, -wa.y).normalize();
+        wf.crossVectors(wa, wu);
+        kn.w.steer.quaternion.setFromRotationMatrix(wm.makeBasis(wa, wu, wf));
+        kn.w.steer.position.copy(kn.k.position).addScaledVector(wa, kn.s * off);
       }
       const st = steering, [kl, kr] = knuckles;
       const trL = tA.copy(kl.tr).applyMatrix4(kl.k.matrix), trR = tB.copy(kr.tr).applyMatrix4(kr.k.matrix);
