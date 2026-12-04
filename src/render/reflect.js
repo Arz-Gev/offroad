@@ -1,28 +1,15 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
-// Screen-space reflections from last frame. After the scene and the clouds are drawn, the frame is copied at half
-// size: its colour (light before exposure) and each texel's view depth in one texel, with mip levels (a rough or
-// rippled surface reads a blurrier one). The next frame a reflective material marches its reflected ray through that
-// copy, in the world: each point along the ray is put where it was on last frame's screen (the copy's camera), so the
-// camera's move in between costs nothing. Where the ray passes behind something drawn there, that is what it sees.
-// Where it runs out into the sky, the sky as drawn last frame in that direction (with its clouds); where it leaves
-// the screen, the light probe as before.
-// One sampler in the material (the copy); the uniforms are shared objects, put into each material as it compiles.
-
-export const SKY_Z = 3e4;   // the sky's depth in the copy (a half float stays finite)
+export const SKY_Z = 3e4;
 
 export const REFLECT = {
   tRefl: { value: null },
-  reflVP: { value: new THREE.Matrix4() },               // the camera the copy was taken from (projection x view)
-  reflInfo: { value: new THREE.Vector4(0, 0, 1, 1) },   // x: 1 while the copy holds a frame, y: the frame its march's jitter moves with (0: still), zw: 1 / its size
+  reflVP: { value: new THREE.Matrix4() },
+  reflInfo: { value: new THREE.Vector4(0, 0, 1, 1) },
 };
 
-// The march, for a material that declares SSR_STEPS: from world point P along world direction R. rgb: the light,
-// a: how sure (0 where nothing on last frame's screen was hit and the sky there was not seen either). lod: the mip of
-// the copy the light is read at. ssrMarch: at most n steps (n <= SSR_STEPS), each `grow` times the last (a rough
-// surface's blurred reflection does with fewer, longer ones).
-export const SSR_GLSL = /* glsl */`
+export const SSR_GLSL = `
 uniform sampler2D tRefl;
 uniform mat4 reflVP;
 uniform vec4 reflInfo;
@@ -38,7 +25,6 @@ vec4 ssrMarch(vec3 P, vec3 R, float jit, float lod, int n, float grow, float dlo
     vec2 uv = ssrUv(c);
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
     float s = textureLod(tRefl, uv, dlod).a, d = c.w - s;
-    // behind what was drawn there, and not by more than that thing is thick: a hit
     if (d > 0.0 && d < 0.6 + 0.06 * t + 1.5 * dt) {
       float lo = tPrev, hi = t;
       for (int k = 0; k < 5; k++) {
@@ -47,13 +33,11 @@ vec4 ssrMarch(vec3 P, vec3 R, float jit, float lod, int n, float grow, float dlo
         if (cm.w > textureLod(tRefl, ssrUv(cm), dlod).a) hi = m; else lo = m;
       }
       vec2 uh = ssrUv(reflVP * vec4(P + R * hi, 1.0));
-      // (the sky is not a hit: what lies beyond it is looked up as sky below)
       if (textureLod(tRefl, uh, 0.0).a > ${(SKY_Z * 0.5).toFixed(1)}) break;
       return vec4(textureLod(tRefl, uh, lod).rgb, ssrEdge(uh));
     }
     tPrev = t; t += dt; dt *= grow;
   }
-  // the sky in that direction, as drawn last frame (a direction projects as a point at infinity)
   vec4 cs = reflVP * vec4(R, 0.0);
   if (cs.w > 0.0) {
     vec2 us = ssrUv(cs);
@@ -67,11 +51,10 @@ vec4 ssrMarch(vec3 P, vec3 R, float jit, float lod, int n, float grow, float dlo
 vec4 ssrTrace(vec3 P, vec3 R, float jit, float lod) { return ssrMarch(P, R, jit, lod, SSR_STEPS, 1.28, 0.0); }
 `;
 
-const VERT = /* glsl */`
+const VERT = `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-// A 2x2 block of the frame: its mean colour and its nearest depth (a hit test against the nearest misses nothing thin)
-const COPY_FRAG = /* glsl */`
+const COPY_FRAG = `
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D tScene, tDepth;
@@ -108,10 +91,9 @@ export class ScreenReflect {
   setEnabled(on) {
     if (on === this.enabled) return;
     this.enabled = on;
-    REFLECT.reflInfo.value.x = 0;   // (on: from the next copy)
+    REFLECT.reflInfo.value.x = 0;
   }
 
-  // a jump of the camera: last frame's copy shows another place
   cut() { REFLECT.reflInfo.value.x = 0; }
 
   setSize(w, h) {
@@ -121,7 +103,6 @@ export class ScreenReflect {
     REFLECT.reflInfo.value.set(0, 0, 1 / cw, 1 / ch);
   }
 
-  // after the scene and the clouds: this frame's copy, for the next frame's reflections
   capture(scene, depth, camera) {
     if (!this.enabled) return;
     const u = this.mat.uniforms, r = this.renderer;
@@ -133,6 +114,5 @@ export class ScreenReflect {
     REFLECT.reflInfo.value.x = 1;
   }
 
-  // the world moved (origin.js), m: from where things are now to where they were
   shift(m) { REFLECT.reflVP.value.multiply(m); }
 }

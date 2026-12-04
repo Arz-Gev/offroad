@@ -249,8 +249,6 @@ varying vec3 vWPos;
 varying vec3 vFarN;
 varying vec3 vFarLand;
 float gRough; float gAO; float gCav; vec3 gN; float gWet; float gPud = 0.0; float gPomSh = 1.0; float gPomAO = 1.0;
-// puddles and wet ground mirror last frame's picture (render/reflect.js; SSR: reflections on). Only without the lamps'
-// cookies: with them the ground is at the 16 textures a material may read
 #if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
 #define SSR_STEPS 20
 ${SSR_GLSL}
@@ -869,18 +867,13 @@ vec3 nonPerturbedNormal = normal;`)
       .replace('#include <aomap_fragment>', `
 #if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
 {
-  // puddles, and wet ground near by, mirror what last frame's picture shows along the reflected ray: the trees, the
-  // truck, the clouds (the probe's light where the ray leaves the picture). Under the trees the wet trail no longer
-  // shines with the sky. Rough wet ground reads a blurrier copy
   float ssrK = max(smoothstep(0.02, 0.4, gPud), smoothstep(0.25, 0.7, gWet) * (1.0 - smoothstep(35.0, 70.0, length(vWPos - cameraPosition))));
   if (ssrK > 0.01 && reflInfo.x > 0.5) {
     vec3 Rw = reflect(normalize(vWPos - cameraPosition), gN);
     Rw.y = abs(Rw.y);
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
-    // (a puddle: 20 steps out to ~150 m; wet ground: 12 longer ones, ~45 m, for a blurred reflection)
     bool pool = gPud > 0.3;
     vec4 hit = ssrMarch(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0 + 6.0 * material.roughness, pool ? 20 : 12, pool ? 1.28 : 1.42, pool ? 0.0 : 2.0);
-    // (three's EnvironmentBRDF, with the DFG table read through dfgOf: dfgLUT would take a 16th texture)
     vec2 fab = dfgOf(material.roughness, clamp(dot(normal, geometryViewDir), 0.0, 1.0));
     if (hit.a > 0.0) reflectedLight.indirectSpecular += (hit.rgb - radiance) * (material.specularColorBlended * fab.x + material.specularF90 * fab.y) * hit.a * ssrK;
   }
@@ -927,7 +920,7 @@ reflectedLight.indirectSpecular *= gAO;
 
   // ---- per-frame selection
   const ranges = new Float32Array(LEVELS);
-  let lodScale = 1, lodK = 1;   // lodK: coarser while another camera's patches are drawn (captureLod)
+  let lodScale = 1, lodK = 1;
   const setRanges = () => {
     for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * lodK * Math.pow(2, k);
     for (let k = 0; k < LEVELS; k++) {
@@ -1015,9 +1008,6 @@ reflectedLight.indirectSpecular *= gAO;
         L.attr.needsUpdate = true;
       });
     },
-    // Another camera draws the land for a while (the truck's reflection cube, render/carEnv.js): k < 1 picks coarser
-    // patches until captureLod(1); update(0, camera) selects that camera's patches. The caller then selects the view
-    // camera's patches again with update().
     captureLod(k) { if (k !== lodK) { lodK = k; setRanges(); } },
     groundDataChanged() { const d = view.groundTex.image.data; d.set(view.groundData, 0); d.set(view.landData, d.length / 2); view.groundTex.needsUpdate = true; },
     // the photos' size (times their real size: grass, road (track and soil), gravel) and the edges between layers

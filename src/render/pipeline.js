@@ -7,7 +7,7 @@ import { ScreenReflect, REFLECT } from './reflect.js';
 import { TAA } from './taa.js';
 import { MotionBlur } from './motionBlur.js';
 
-// HDR render pipeline: scene (half-float, optional MSAA, depth texture) -> optional TAA -> SSAO -> bloom -> eye
+// HDR render pipeline: scene (half-float, optional MSAA, depth texture) -> SSAO -> bloom -> eye
 // adaptation (GPU log-average luminance, no read-back) -> composite -> optional FXAA. Every pass is a full-screen triangle; bloom and luminance run at half resolution and below.
 
 const VERT = /* glsl */`
@@ -387,8 +387,6 @@ void main() {
   float ex = texture2D(tExposure, vec2(0.5)).r;
   vec4 sc = texture2D(tScene, vUv);
   vec3 c = sc.rgb;
-  // after the temporal anti-aliasing: a light sharpening (its blend softens the finest detail a little), held to the
-  // range of the four neighbours so no edge gets a halo; on brightness-compressed light, so a bright edge does not ring
   if (uSharp > 0.0) {
     vec2 t = 1.0 / uRes;
     vec3 n = texture2D(tScene, vUv + vec2(0.0, t.y)).rgb, s = texture2D(tScene, vUv - vec2(0.0, t.y)).rgb;
@@ -519,8 +517,8 @@ export class RenderPipeline {
       // under water (main.js: how far the camera is under a surface, 0..1 over the first centimetres): the water's
       // colour, the light that reaches into it (environment.js), its density (1/m)
       night: 0,   // 0 day .. 1 night (environment.js darkness): the eye's night vision (COMPOSITE_FRAG)
-      taaSharp: 0.6,   // the sharpening after the temporal anti-aliasing (COMPOSITE_FRAG)
-      motionBlur: 0,   // the motion blur's shutter: the share of the last frame's motion it smears over (0: off)
+      taaSharp: 0.6,
+      motionBlur: 0,
       underwater: 0, waterCol: new THREE.Color(0.02, 0.072, 0.076), waterLight: new THREE.Vector3(1, 1, 1), waterDensity: 0.3,
     };
     this.time = 0;
@@ -591,9 +589,9 @@ export class RenderPipeline {
     this.dofGatherMat = mat(DOF_GATHER_FRAG, { tSrc: { value: this.dofRT[0].texture }, uTexel: { value: new THREE.Vector2() }, uMaxTaps: { value: 48 }, uRmax: { value: 0 } });
     Object.assign(this.compMat.uniforms, { tDof: { value: this.dofRT[1].texture }, uDofTexel: { value: new THREE.Vector2() }, uDof: dofU, uDofMini: dofMiniU });
     this.gpuTimer = null;
-    this.reflect = new ScreenReflect(renderer);   // last frame's copy for the reflections (reflect.js)
-    this.taa = new TAA(renderer);                 // temporal anti-aliasing (taa.js)
-    this.motionBlur = new MotionBlur(renderer);   // (motionBlur.js)
+    this.reflect = new ScreenReflect(renderer);
+    this.taa = new TAA(renderer);
+    this.motionBlur = new MotionBlur(renderer);
   }
 
   configure({ msaa, fxaa, taa, ssao, dofTaps }) {
@@ -648,12 +646,9 @@ export class RenderPipeline {
     // light per pixel, then this frame's is gathered from its depth
     const gi = this.gi, giOn = !!(gi && gi.enabled);
     let cut = false;
-    // a cut to another place or camera: last frame's picture shows another view
     if (this.resetExposure) { this.reflect.cut(); this.taa.cut(); }
-    // temporal anti-aliasing: everything this frame is drawn with the camera moved by a fraction of a pixel
     const taaOn = this.taa.enabled;
     if (taaOn) this.taa.jitter(this.camera);
-    // (the reflections' march moves its jitter with the frame while the TAA averages it: no fixed dither)
     REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
     if (giOn) {
       // the hour was set or is sweeping: the probes follow at once (every one of them every frame)
@@ -702,10 +697,7 @@ export class RenderPipeline {
       r.autoClear = true;
     }
     this.shaftMaskMat.uniforms.uCloudsOn.value = cloudsOn ? 1 : 0;
-    // ---- the frame with its clouds, copied for the next frame's reflections
     this.reflect.capture(this.hdr.texture, this.hdr.depthTexture, this.camera);
-    // ---- temporal anti-aliasing: the frame blended into the steady picture, which the passes below work on; then the
-    // motion blur (both by where each pixel's point was last frame)
     this.taa.track(this.camera);
     let scene = taaOn ? this.taa.resolve(this.hdr.texture, this.hdr.depthTexture) : this.hdr.texture;
     this.motionBlur.shutter = P.motionBlur;
@@ -810,7 +802,7 @@ export class RenderPipeline {
       const dm = this.downMat.uniforms;
       dm.tExposure.value = exposureTex;
       dm.uThreshold.value = 0; dm.uKnee.value = 1e-3; dm.uMaxBright.value = 3;
-      let src = scene, sw = this.width >> 1, sh = this.height >> 1;   // first taps 2 px apart: quarter res in one pass
+      let src = scene, sw = this.width >> 1, sh = this.height >> 1;
       for (let i = 0; i < this.mistMips.length; i++) {
         dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
         this.pass(this.downMat, this.mistMips[i]);

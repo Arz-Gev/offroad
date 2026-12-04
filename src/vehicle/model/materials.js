@@ -2,8 +2,7 @@ import * as THREE from 'three';
 
 // Truck materials. Shared uniforms driven by VehicleView: uEnvSpec scales the specular environment
 // reflection (scene.environmentIntensity is low for the terrain, which leaves glass and clear coat dead),
-// uDirt how much mud is on it and uMudWet how wet that mud is (vehicle/grime.js). Shader patches are small injections
-// into the stock MeshStandard/MeshPhysical programs.
+// uDirt scales the dirt. Shader patches are small injections into the stock MeshStandard/MeshPhysical programs.
 
 const NOISE = /* glsl */`
 float tk_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -16,8 +15,8 @@ float tk_noise(vec3 x) {
 
 export const shared = {
   uEnvSpec: { value: 1.0 },
-  uDirt: { value: 1.0 },     // 0 clean, 1 the usual dirt of a driven truck, 1.5 caked well up the doors
-  uMudWet: { value: 0.0 },   // fresh or rained-on mud: darker and glossy; dried: pale and matt
+  uDirt: { value: 1.0 },
+  uMudWet: { value: 0.0 },
   uCabinAO: { value: 2.2 },   // the cabin's light against the materials' own `ao` (the light through the glass on every side)
   uInside: { value: 0.0 },   // 1: the camera is in the cabin (VehicleView)
 };
@@ -27,7 +26,7 @@ function patch(mat, opts) {
   const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, dirtTint = [0.26, 0.2, 0.14] } = opts;
   const key = `tk-${dirt}-${env}-${ao}-${glass}-${grain}`;
   mat.customProgramCacheKey = () => key;
-  mat.userData.cabin = !!ao;   // the cabin's trim keeps the sky probe (render/carEnv.js)
+  mat.userData.cabin = !!ao;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uEnvSpec = shared.uEnvSpec;
     sh.uniforms.uDirt = shared.uDirt;
@@ -56,20 +55,15 @@ float tkDirt;
   float n1 = tk_noise(p * vec3(3.1, 2.3, 3.1));
   float n2 = tk_noise(p * vec3(11.0, 4.0, 11.0) + 7.3);
   float streak = tk_noise(vec3(p.x * 9.0 + p.z * 9.0, p.y * 0.8, p.z * 2.0));
-  // splash from the tyres: lower body, worst near the bottom. The mud line climbs with the mud on it (uDirt 1: the
-  // body's lowest ~0.25 m, as it always was; less: only the wheels and the sills; caked: well up the doors, and the
-  // paint no longer shows through)
+  // splash from the tyres: lower body, worst near the bottom
   float lvl = min(uDirt, 1.0), cake = max(uDirt - 1.0, 0.0);
   float line = 0.25 + 0.25 * lvl + 0.9 * cake;
   float low = 1.0 - smoothstep(line, line + 0.42 + 0.16 * n1, p.y + 0.10 * streak);
-  // thrown off the tyres: thickest round the wheel arches (the wheels' centres in the truck's frame; the parts drawn
-  // in a frame of their own get it where it falls)
   float arch = smoothstep(0.55 + 0.5 * lvl + 0.4 * cake, 0.4, length(vec2(abs(p.z) - 1.4, p.y - 0.38)) + 0.15 * n1);
   low = max(low, arch * (0.5 + 0.5 * lvl + 0.5 * cake));
   // fine dust film on upward-facing surfaces
   float up = smoothstep(0.6, 0.95, normalize(vTkNrm).y) * smoothstep(0.35, 0.8, n2);
   tkDirt = clamp(low * (0.35 + 0.6 * n1 * n1 + 0.2 * n2) * (0.5 + 0.5 * lvl) * (1.0 + 1.2 * cake) + up * 0.18 * lvl, 0.0, 1.0) * min(1.0, ${dirt.toFixed(3)} * (1.0 + cake));
-  // wet mud is dark and glossy; dried, pale and matt
   float mw = uMudWet * smoothstep(0.2, 0.6, tkDirt);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dirtTint.map(v => v.toFixed(3)).join(', ')}) * (0.8 + 0.4 * n2) * (1.0 - 0.6 * mw), tkDirt * (0.8 + 0.17 * min(cake * 2.0, 1.0)));
   roughnessFactor = mix(roughnessFactor, mix(0.93, 0.38 + 0.2 * n1, mw), tkDirt);
@@ -100,8 +94,7 @@ float tkDirt;
   }
 }`);
     }
-    // scale reflections / occlusion after the environment has been sampled (the sky probe is dim on purpose; the cube
-    // drawn round the truck, ENV_LOCAL (render/carEnv.js), is the world's own light)
+    // scale reflections / occlusion after the environment has been sampled
     let post = '';
     if (env) post += `#ifndef ENV_LOCAL
 radiance *= uEnvSpec * ${(+env).toFixed(3)};
@@ -147,9 +140,8 @@ const phys = (o, p = {}) => patch(new THREE.MeshPhysicalMaterial(o), p);
 
 export function createMaterials() {
   const m = {
-    // red with a clear coat; dirt on the lower panels. Low base specular (specularIntensity): a broad satin lobe
-    // washed the flat bonnet pink in the sun (hood view). A glossy coat over it: with the cube drawn round the truck
-    // (render/carEnv.js) the bonnet mirrors the trees and the sky ahead, as a real one does
+    // red with a clear coat; dirt on the lower panels. Low, sharp base specular (specularIntensity):
+    // a broad satin lobe washed the flat bonnet pink in the sun (hood view)
     paint: phys({ color: 0x9e150e, roughness: 0.4, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.04 }, { dirt: 0.75, env: 0.5 }),
     // textured black plastic (flares, grille, trims, mirrors)
     black: std({ color: 0x161719, roughness: 0.7, metalness: 0.0 }, { dirt: 0.4, env: 1.0, grain: 0.5 }),

@@ -36,7 +36,6 @@ const GRASS_HIGH = {
 const grass = c => JSON.parse(JSON.stringify(c));
 
 export const QUALITY = {
-  // Anti-aliasing: temporal (taa: true) from Medium up; the others have none (changing it makes the preset Custom).
   // mobile (phones and tablets): no shadows, AO, grass or bushes (veg 'off'). dynamicDpr: pixel density moves
   // between 1 and `dpr` to hold 45-60 fps (graphics.js, "dynamic resolution").
   mobile: {
@@ -112,10 +111,6 @@ export const GI_LEVELS = {
   high: { height: 720, slices: 2, steps: 5, turns: [6, 12, 12] },
 };
 
-// Reflections per level (render/reflect.js, render/carEnv.js): the water, puddles and wet ground mirror last frame's
-// picture (ssr: ~0.7 ms with a lake or wet ground filling the view, nothing dry and away from water), the truck a cube
-// of the world round it, `car` texels a face, one of its six faces drawn every `every` frames while it moves (~0.4 ms;
-// nothing parked). RTX 3070 / Ryzen 5600X at 1440p.
 export const REFLECT_LEVELS = {
   off: null,
   low: { ssr: true, car: 64, every: 2 },

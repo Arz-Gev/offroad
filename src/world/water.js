@@ -18,8 +18,6 @@ const HALF = MAP_SIZE / 2;
 // - Ripples: baked tileable normal map, two layers; the stream's scroll down the flow, faster where steep. Foam along
 //   the shore and in fast shallow water.
 // - Rain: rings open round the drops (uRain, set by weather.js).
-// - Reflections: the shore, the trees, the hills and the clouds as last frame drew them, marched through its copy
-//   (render/reflect.js); the light probe where the reflected ray leaves the screen.
 
 const RIPPLE_FRAG = /* glsl */`
 ${NOISE_GLSL}
@@ -170,10 +168,9 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
   float Fr = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
   vec3 irr = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
   vec3 spec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-  // what the surface mirrors, from last frame's picture where it shows it (the probe's light where not)
   if (gl_FrontFacing && reflInfo.x > 0.5) {
     vec3 Rw = reflect(normalize(vWPos - cameraPosition), nW);
-    Rw.y = abs(Rw.y);   // (a ripple tilted past the view still mirrors what is above the water)
+    Rw.y = abs(Rw.y);
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
     vec4 hit = ssrTrace(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0);
     if (hit.a > 0.0) spec += (hit.rgb - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness) * hit.a;

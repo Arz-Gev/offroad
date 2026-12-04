@@ -2,16 +2,10 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MOTION_GLSL } from './taa.js';
 
-// Motion blur, as a camera's shutter draws it: each pixel is smeared along the path its point took on the screen
-// while the shutter was open (a share of the move since last frame, taa.js motion(): the camera's move, and each
-// truck's own, so the truck the camera follows stays sharp while the ground rushes past). What is clearly nearer than
-// the pixel does not smear over it (no streaks of the truck over the land behind it). On the scene's light before
-// exposure, after the TAA, before the fog, the bloom and the depth of field.
-
-const VERT = /* glsl */`
+const VERT = `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-const BLUR_FRAG = /* glsl */`
+const BLUR_FRAG = `
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D tSrc;
@@ -33,13 +27,11 @@ void main() {
   if (len > uMaxPx) vp *= uMaxPx / len;
   v = vp / uRes;
   float z0 = linZ(d0);
-  // (interleaved gradient noise, moved every frame: the taps' banding becomes a fine grain the TAA averages away)
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0), vec2(0.06711056, 0.00583715))));
   vec3 sum = c0.rgb; float ws = 1.0;
   for (int i = 0; i < TAPS; i++) {
     vec2 s = uv + v * ((float(i) + jit) / float(TAPS) - 0.5);
     ivec2 q = clamp(ivec2(s * uRes), ivec2(0), ivec2(uRes) - 1);
-    // what is clearly nearer than this pixel stays out of its smear
     float w = linZ(texelFetch(tDepth, q, 0).r) < z0 * 0.9 - 0.15 ? 0.0 : 1.0;
     sum += texture2D(tSrc, s).rgb * w; ws += w;
   }
@@ -49,7 +41,7 @@ void main() {
 export class MotionBlur {
   constructor(renderer) {
     this.renderer = renderer;
-    this.shutter = 0;          // the share of the last frame's motion the shutter is open for (0: off)
+    this.shutter = 0;
     this.frame = 0;
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     this.mat = new THREE.ShaderMaterial({
@@ -66,7 +58,6 @@ export class MotionBlur {
 
   setSize(w, h) { if (w !== this.rt.width || h !== this.rt.height) this.rt.setSize(w, h); }
 
-  // the scene's light and its depth (MOTION filled for this frame); returns the blurred picture
   render(scene, depth, camera) {
     const u = this.mat.uniforms, r = this.renderer;
     u.tSrc.value = scene; u.tDepth.value = depth;

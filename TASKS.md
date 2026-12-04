@@ -28,7 +28,7 @@ A finished task is deleted, not kept: the PR says what was done. Technical notes
 - Multiplayer: friends' trucks have no engine sound and no headlight beams; friends on some mobile or work networks can't connect (needs a relay).
 - Driving: the rock garden can wedge the chassis on boulders (fair, but watch for frustration); corner rollovers at 60–70 km/h are plausible (threshold ≈ 0.7 g vs dirt μ 0.72) but may feel harsh.
 - Lighting: the traced indirect light's probes see the land, the tree crowns and the sky only (`DEVNOTES` → Traced indirect light): rocks, props, the hut, the truck and the lamps' bounce are the screen pass's, so they light and shade only while in view; beyond 1 km the light is the open sky's. On Low and Mobile the light is the old estimate.
-- Reflections (`DEVNOTES` → Reflections): water, puddles and wet ground mirror only what was on screen last frame (beyond it, the sky probe; what is behind the camera never shows in a lake); with the headlamps on the ground has no texture unit left, so puddles mirror only the probe at night; the truck's cube sees no grass, plants or other trucks.
+- Reflections show only what was on screen last frame (else the sky probe); with the headlamps on, puddles show only the probe; the truck's cube has no grass, plants or other trucks.
 - River: on the mountain flank it runs across the slope like a canal, with a built-up bank on the low side (the route with the fewest cuts; `DEVNOTES` → Maps → Classic).
 - Water: the truck drives on the bed under any depth (the view goes under water, the engine and the handling don't notice).
 - World: of the undergrowth only shrubs and junipers cast shadows, no ramp into the quarry, no hut interior, no snow on the near mountains.

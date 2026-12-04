@@ -48,7 +48,6 @@ export function createGraphics(ctx) {
       if (env.traced !== gi.enabled) { env.traced = gi.enabled; env.dirty = true; }
       if (gi.enabled) { gi.screen.configure(G); gi.world.turns = G.turns.slice(); }
     }
-    // reflections: the water's from last frame's picture, the truck's cube of the world round it
     const R = REFLECT_LEVELS[q.reflect] || null;
     pipeline.reflect.setEnabled(!!R?.ssr);
     pipeline.carEnv?.configure(R ? { size: R.car, every: R.every } : null);

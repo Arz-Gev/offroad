@@ -142,8 +142,6 @@ const GI_DIFFUSE = /* glsl */`
 				}
 				#endif
 				vec4 giC = giPrevVP * vec4( giPp, 1.0 );
-				// (behind last frame's camera: this pixel's place then; drawn for another camera (giAtlas.x 2: the truck's
-				// reflection cube, carEnv.js), the light near the screen's bottom middle, round the truck)
 				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : giAtlas.x > 1.5 ? vec2( 0.5, 0.3 ) : gl_FragCoord.xy * giAtlas.zw;
 				float giZ = giC.w;   // how far it was from that camera
 				giUv = clamp( giUv, vec2( giAtlas.y, 0.002 ), vec2( 1.0 - giAtlas.y, 0.998 ) );
@@ -239,7 +237,6 @@ export function installGI() {
     console.warn('gi: lights_fragment_maps layout changed, the indirect light is the plain probe');
     return;
   }
-  // (ENV_LOCAL: the material mirrors a cube drawn where it is, render/carEnv.js, which has the canopy in it already)
   C.lights_fragment_maps = C.lights_fragment_maps.replace(line, GI_DIFFUSE)
     // under the trees the sky's reflection goes with the sky
     .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += iblRadiance * giOpen;\n\t#endif')

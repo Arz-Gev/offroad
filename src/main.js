@@ -150,17 +150,16 @@ async function main() {
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
   // (its floor shades the ground under it in the traced light: about a wheel's radius and a third above the tyres' bottoms)
   pipeline.gi.screen.setCars([{ root: model.root, c: carBox.c, half: carBox.half, clear: 1.3 * vehicle.P.tire.radius }]);
-  pipeline.taa.setCars([{ root: model.root, c: carBox.c, half: carBox.half }]);   // (its pixels move with it)
+  pipeline.taa.setCars([{ root: model.root, c: carBox.c, half: carBox.half }]);
   env.sun.shadow.setCar?.(model.root, camera);   // the car gets its own sharp sun shadow, the world a soft one
   giSticky(model.root);
   model.batch = batchByMaterial(model.root);   // one draw per material (after setCar: the batches take its layer)
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   const view = new VehicleView(model, vehicle);
-  // the truck's reflections: a cube of the world round it (render/carEnv.js; the Reflections level turns it on)
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
   carEnv.setCar(model.root, carBox.c);
   carEnv.sunDisc = env.sky.uniforms.uSunDisc;
-  env.fog.setLamp(model.lights.head);   // its beam in the mist at night (render/volumetricFog.js)
+  env.fog.setLamp(model.lights.head);
   const colliderView = new ColliderView(scene, model, vehicle);
   const d = vehicle.drivetrain;
 
@@ -177,10 +176,8 @@ async function main() {
   hud.setDevice(input.device);
   const audio = new GameAudio();
   const dust = new Dust(scene);
-  const grime = new Grime();   // the mud on the truck: builds up in mud, washes off in water and rain
-  // (left out of the truck's reflection cube: the costliest to draw, a blur of colour in a reflection)
+  const grime = new Grime();
   carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
-  // (the land's patches are picked per camera, by its view and its distance: each face picks its own, coarser)
   carEnv.onFace = cam => { terrainView.captureLod(0.3); terrainView.update(0, cam); };
   carEnv.onDone = () => { terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;   // wet ground raises no dust
@@ -295,7 +292,6 @@ async function main() {
   // miniature strength levels: [largest blur, how fast it grows away from the truck]
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
   const DOF_AMOUNT = { off: 0, soft: 0.6, strong: 1.2, miniature: 2.0 };
-  // motion blur: the shutter's share of each frame's motion (off in the gunner's sight)
   const MOTION_BLUR = { off: 0, light: 0.4, strong: 0.8 };
   const applyMotionBlur = () => { pipeline.params.motionBlur = rig.mode === 'gunner' ? 0 : MOTION_BLUR[settings.get('motionBlur')] ?? 0; };
   const applyDof = () => { pipeline.params.dof = rig.mode === 'gunner' ? 0 : DOF_AMOUNT[settings.get('dof')] ?? 1; pipeline.params.dofMini = settings.get('dof') === 'miniature';
@@ -706,7 +702,7 @@ async function main() {
     menu.update(dt);
     mark('hud');
     if (draw && render) {
-      carEnv.update(`${Math.round(env.hour * 50)}|${weather.s.toFixed(2)}|${view.lights.head}|${view.lights.aux}`);   // (the light, in steps of 1.2 game minutes)
+      carEnv.update(`${Math.round(env.hour * 50)}|${weather.s.toFixed(2)}|${view.lights.head}|${view.lights.aux}`);
       pipeline.render(paused ? 1 / 60 : dt);
     }
     mark('render');
