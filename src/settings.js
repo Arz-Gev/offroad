@@ -13,9 +13,11 @@ export const DEFAULTS = {
   autoClutch: true,
   arcadeAuto: true,         // automatic gearbox: hold S at a stop to reverse (off: select R like a real car)
   handbrake: 'auto',        // 'hold' (while pressed) | 'toggle' | 'auto' (tap toggles, long press holds)
-  steerAssist: 'strong',    // keyboard steering at speed: 'strong' (~0.75 g) | 'light' (gamepad curve) | 'off' (full lock)
+  steerAssist: 'strong',    // steering assist (Vehicle.js STEER_ASSIST): 'strong' (turns as far as the tyres can use, catches slides) | 'light' (limits the lock only) | 'off' (full lock)
+  stability: true,          // stability control (Vehicle.js STABILITY): cuts the power and brakes a wheel in a slide
   camera: 'chase',
   fov: 62,                  // vertical field of view in degrees (hood and wheel cameras use 2 less)
+  camMotion: 1,             // how much the camera moves with the driving (cameraRig.js MOTION), 0..2
   time: 13,                 // time of day in hours, 0..24 (13 = day, 19.5 = dusk, 23 = night)
   weather: 'changing',      // 'fair' | 'changing' (passing showers) | 'rain'
   fog: 'normal',            // the volumetric fog's amount: 'off' | 'light' | 'normal' | 'thick' (environment.js FOG_AMOUNT)
@@ -90,7 +92,7 @@ const CHOICES = {
   gTerrain: [0, 1, 2, 3],
 };
 const RANGES = {
-  time: [0, 24], fov: [45, 110], volume: [0, 1], hudScale: [0.7, 1.5], renderScale: [0.5, 1], brightness: [0.6, 2],
+  time: [0, 24], fov: [45, 110], camMotion: [0, 2], volume: [0, 1], hudScale: [0.7, 1.5], renderScale: [0.5, 1], brightness: [0.6, 2],
   gDpr: [1, 2], gViewDist: [0.6, 1.5],
   groundGrass: [1, 8], groundRoad: [1, 8], groundGravel: [1, 8], groundSoft: [0, 1], groundWander: [0, 1], rockJoints: [0, 1], rockCracks: [0, 1], rockBeds: [0, 1],
 };

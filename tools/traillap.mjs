@@ -2,7 +2,8 @@
 // trail loop, or the longest road of an endless window, with a pure-pursuit driver and reports bounce, wheel lift,
 // roll and rollovers (ends at the road's end).
 //   node tools/traillap.mjs [kmh=60] [cornerG=0.45] [secs=90] [steer=analog|digital]
-// "digital" mimics keyboard steering (full lock with the game's speed-sensitive limit, on/off).
+// "digital" steers with a key that is on or off (pressed on the heading error, no reaction time). For how the
+// trail drives for a keyboard player (reaction time, taps, pedals on or off too) use tools/keylap.mjs.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -52,7 +53,7 @@ const yaw0 = Math.atan2(-(nxt.x - start.x), -(nxt.z - start.z));
 const P = carParams();
 const v = new Vehicle(RAPIER, world, P, { position: { x: start.x, y: terrain.heightAt(start.x, start.z) + 0.15, z: start.z }, yaw: yaw0, surfaceAt });
 
-let best = 40, key = 0, kSteer = 0;
+let best = 40, key = 0;
 function nearest() {
   let bi = best, bd = 1e9;
   for (let k = -60; k <= 200; k++) {
@@ -77,12 +78,9 @@ function driver() {
   const ang = Math.atan2(dx * v.right.x + dz * v.right.z, dx * v.fwd.x + dz * v.fwd.z);
   let steer = Math.max(-1, Math.min(1, ang * 2.0));
   if (digital) {
-    // keyboard player: press when the heading error is clear, release near the line,
-    // with the same key ramp as src/input.js
+    // a key: pressed when the heading error is clear, released near the line (the vehicle ramps it: Vehicle.keyHands)
     if (Math.abs(ang) > 0.07) key = Math.sign(ang); else if (Math.abs(ang) < 0.025 || Math.sign(ang) !== key) key = 0;
-    const rate = key === 0 ? 3.2 : (Math.sign(key) !== Math.sign(kSteer) && kSteer !== 0 ? 4.5 : 2.0);
-    kSteer += Math.max(-rate * H, Math.min(rate * H, key - kSteer));
-    steer = kSteer;
+    steer = key;
   }
   const sp = v.speed * 3.6;
   return { off, inp: { throttle: sp < target ? 0.8 : 0, brake: sp > target + 6 ? 0.6 : 0, steer, clutch: 0, handbrake: 0, analogSteer: !digital } };

@@ -110,8 +110,11 @@ export class Drivetrain {
     this.limiterCut = false;
     this.clutchPedal = 0;           // 0 released (engaged), 1 pressed
     this.lockup = 0;
-    this.shift = null;              // { phase, t, dur, target }
+    this.shift = null;              // manual: { phase, t, target }; automatic: { t, sync } (sync: a downshift's first part, see autoLogic)
     this.sinceShift = 10;
+    this.offTime = 10;              // s since the driver came off the throttle (automatic: holds the gear)
+    this.blip = 0;                  // the automatic's own throttle while it matches revs for a downshift
+    this.pedalWas = 0; this.pedalRate = 0;   // the throttle pedal's travel (1/s): a pedal on its way is not yet a wish
     this.grind = 0;                 // >0 while gears grind (for audio)
     this.message = null;
 
@@ -333,6 +336,8 @@ export class Drivetrain {
     let throttle = ctl.throttle;
     if (this.mode === 'manual') { if (this.autoShift) this.autoShiftLogic(ctl, speed, h); throttle *= this.manualLogic(h, ctl); }
     else throttle *= this.autoLogic(h, ctl, speed);
+    throttle *= ctl.cut ?? 1;   // stability control (Vehicle.stability): the gearbox still sees the driver's pedal
+    if (this.mode === 'auto') throttle = Math.max(throttle, this.blip);
     this.driverThrottle = ctl.throttle;
 
     // ---- idle governor + throttle lag
@@ -425,31 +430,58 @@ export class Drivetrain {
     return 0.8 - 0.6 * e;
   }
 
+  // The automatic's shifting, the way a modern box does it in its sport programme:
+  // - an upshift takes the next gear at once on a slipping clutch with the power eased;
+  // - a downshift lets go first (sync), the engine runs up to the lower gear's speed, on the driver's throttle
+  //   or a blip of the box's own, and only then the gear takes up: no jolt, and a kickdown goes straight to the
+  //   gear it needs, however many down;
+  // - coming off the throttle holds the gear (for a few seconds, and for as long as the driver brakes): the
+  //   engine brakes, and the next press of the throttle finds the gear it left; in a hard corner an upshift
+  //   waits for more revs than it would on the straight;
+  // - braking shifts down as the speed falls, so the truck leaves the corner in a gear that pulls.
   autoLogic(h, ctl, speed = 0) {
     let cut = 1;
-    const P = this.P;
+    const P = this.P, N = P.auto.ratios.length;
     const sh = this.shift;
+    this.blip = 0;
     if (sh) {
       sh.t += h;
-      if (sh.t > P.auto.shiftTime) this.shift = null;
-      else cut = 0.55 + 0.45 * (sh.t / P.auto.shiftTime);
+      if (sh.sync) {
+        const target = Math.abs(this.wheelMean() * this.ratioFor('auto', this.autoGear));
+        if (this.w[1] >= 0.97 * target || sh.t > 0.35 || !this.running) { sh.sync = false; sh.t = 0; sh.dur = 0.14; }
+        else if (this.w[1] < 0.9 * target) this.blip = 0.75;
+      } else if (sh.t > (sh.dur ?? P.auto.shiftTime)) this.shift = null;
+      else if (!sh.dur) cut = 0.55 + 0.45 * (sh.t / P.auto.shiftTime);
     }
+    const t = ctl.throttle, brk = ctl.brake, lat = ctl.lat || 0;
+    this.offTime = t > 0.05 ? 0 : this.offTime + h;
+    // a pedal on its way (a key ramps it over a few tenths of a second): wait for where it ends up, or a kickdown
+    // shifts twice and a lift-off shifts up on the way to zero
+    const moving = (t - this.pedalWas) / h; this.pedalWas = t;
+    this.pedalRate += (moving - this.pedalRate) * Math.min(1, h / 0.03);
+    const rising = this.pedalRate > 0.8 && t < 0.92, falling = this.pedalRate < -0.8;
     if (this.selector === 'D' && !this.shift && this.sinceShift > 0.7) {
       const wmWheels = Math.max(0, this.wheelMean());
       const wmGround = Math.max(0, speed) / P.tire.radius;
       const wm = Math.min(wmWheels, wmGround * 1.25 + 0.5);
       const rpmAt = g => wm * Math.abs(this.ratioFor('auto', g)) * RPM;
-      const t = ctl.throttle;
       const lowR = this.range === 'low' ? 250 : 0;
       // shift points follow the engine (shiftRpm: full-throttle upshift)
       const sr = P.engine.shiftRpm || 4800;
       const up = 1650 + lowR + (sr - 1650) * Math.pow(t, 1.3);
-      const down = 1050 + (0.625 * sr - 1050) * Math.pow(t, 1.6);
+      // braking keeps the engine up for the way out of the corner; high range only (low range crawls on idle)
+      const down = Math.max(1050 + (0.625 * sr - 1050) * Math.pow(t, 1.6), brk > 0.15 && !lowR ? 0.42 * sr : 0);
       const g = this.autoGear;
-      if (g < P.auto.ratios.length && rpmAt(g) > up && rpmAt(g + 1) > 1150) {
+      // off the throttle: no upshift for 3 s, nor while braking, short of the engine's top; cornering hard:
+      // 1200 rpm later than on the straight
+      const coasting = falling || (t <= 0.05 && (this.offTime < 3 || brk > 0.05));
+      const upAt = coasting ? Math.max(up, sr - 250) : lat > 0.3 ? Math.min(Math.max(up, sr - 250), up + 1200) : up;
+      if (g < N && rpmAt(g) > upAt && rpmAt(g + 1) > 1150) {
         this.autoGear = g + 1; this.shift = { t: 0 }; this.sinceShift = 0;
-      } else if (g > 1 && rpmAt(g) < down && rpmAt(g - 1) < sr - 100) {
-        this.autoGear = g - 1; this.shift = { t: 0 }; this.sinceShift = 0;
+      } else if (!rising) {
+        let d = g;
+        while (d > 1 && rpmAt(d) < down && rpmAt(d - 1) < (brk > 0.15 ? 0.8 * sr : sr - 100)) d--;
+        if (d < g) { this.autoGear = d; this.shift = { t: 0, sync: this.running && wm > 3 }; this.sinceShift = 0; }
       }
     }
     const lineRpm = this.wheelMean() * this.currentRatio() * RPM;
@@ -488,7 +520,8 @@ export class Drivetrain {
 
     // ---- constraint rows
     const A = this.active; A.length = 0;
-    const G = this.currentRatio();
+    const sync = this.mode === 'auto' && this.shift?.sync;   // a downshift matching revs: the box has let go
+    const G = sync ? 0 : this.currentRatio();
     // driven wheels: the gear, park and hold rows act on the centre diff's input, which splits the torque
     // split : 1 - split between the groups (2WD: all of it to the one that is left)
     let n0 = 0, n1 = 0;
@@ -500,7 +533,7 @@ export class Drivetrain {
       const row = spread(R.gear, -G);
       row.j[1] = 1;
       if (this.mode === 'auto' && this.shift) {
-        const f = clamp(this.shift.t / P.auto.shiftTime, 0, 1);
+        const f = clamp(this.shift.t / (this.shift.dur ?? P.auto.shiftTime), 0, 1);
         row.bound(P.auto.shiftCapacity * (0.3 + 0.7 * f) * h);
       } else row.bound(Infinity);
       A.push(row);

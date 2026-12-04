@@ -294,9 +294,14 @@ async function main() {
     },
     steerAssist(v, o) {
       vehicle.steerAssist = v;
-      if (!o.silent) say('steerAssist', { strong: 'Keyboard steering: strong assist', light: 'Keyboard steering: light assist', off: 'Keyboard steering: no assist, full lock at any speed' }[v]);
+      if (!o.silent) say('steerAssist', { strong: 'Steering assist: strong (it catches slides)', light: 'Steering assist: light (it only limits the lock)', off: 'Steering assist off: full lock at any speed' }[v]);
+    },
+    stability(v, o) {
+      vehicle.esc = v;
+      if (!o.silent) say('esc', v ? 'Stability control on' : 'Stability control off: slides are yours to catch');
     },
     fov(v) { rig.fov = v; game.redraw = 3; },
+    camMotion(v) { rig.motion = v; },
     camera(v, o) {
       if (!camModes.includes(v)) v = 'chase';   // gunner's sight on a car without a turret
       rig.setMode(v);

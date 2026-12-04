@@ -1,5 +1,6 @@
-// Flat-ground handling with keyboard-style steering.
-//   node tools/handling.mjs            steady full lock at 30/40/50/60 km/h, then a slalom at 50 and 60 km/h
+// Flat-ground handling with keyboard steering.
+//   node tools/handling.mjs [surface]   a held key at 30/40/50/60 km/h, then a slalom at 40-70 km/h
+//   ASSIST=strong|light|off (steering assist, default strong)   ESC=0 (stability control off)
 // Reports steady lateral g, yaw rate, roll, the lightest wheel load, and rollovers.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
@@ -17,16 +18,12 @@ function setup() {
   world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, new Float32Array(N * N), { x: 2000, y: 1, z: 2000 }));
   world.step();
   const v = new Vehicle(RAPIER, world, carParams(), { position: { x: 0, y: 0.12, z: 0 }, surfaceAt: () => SURFACES[surfName] });
+  if (process.env.ASSIST) v.steerAssist = process.env.ASSIST;
+  if (process.env.ESC === '0') v.esc = false;
   return { world, v };
-}
-function keyRamp(st, key) { // same ramp as src/input.js
-  const rate = key === 0 ? 3.2 : (Math.sign(key) !== Math.sign(st.s) && st.s !== 0 ? 4.5 : 2.0);
-  st.s += Math.max(-rate * H, Math.min(rate * H, key - st.s));
-  return st.s;
 }
 function run(kmh, mode) {
   const { world, v } = setup();
-  const st = { s: 0 };
   let t = 0, rolled = false, maxRoll = 0, minFn = 1e9, latSum = 0, yawSum = 0, rollSum = 0, n = 0, liftT = 0;
   for (let i = 0; i < 240 * 26; i++) {
     t = i * H;
@@ -34,7 +31,7 @@ function run(kmh, mode) {
     let key = 0;
     const phase = t - 12; // reach speed in a straight line first
     if (phase > 0) key = mode === 'circle' ? 1 : (Math.floor(phase / 1.25) % 2 ? -1 : 1);
-    const steer = keyRamp(st, key);
+    const steer = key;   // a held key: the vehicle's own hands ramp it (Vehicle.keyHands)
     const thr = Math.max(0, Math.min(1, (kmh - sp) * 0.3 + 0.2));
     v.step(H, { throttle: thr, brake: 0, steer, clutch: 0, handbrake: 0, analogSteer: false });
     world.step();
