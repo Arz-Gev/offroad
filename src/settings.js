@@ -37,15 +37,18 @@ export const DEFAULTS = {
   quality: 'auto',
   renderScale: 1,
   gDpr: 1.5,
+  gDynRes: false,
   gAA: 'off',
   gShadows: 'high',
-  gSSAO: 'low',
-  gGI: 'medium',
-  gBloom: true,
-  gViewDist: 1,
-  gTerrain: 2,
   gTreeShadows: true,
+  gGI: 'medium',
+  gClouds: 'high',
+  gFog: 'medium',
+  gBloom: true,
+  gDof: 'medium',
   gVeg: 'high',
+  gTerrain: 2,
+  gViewDist: 1,
   groundGrass: 3.7, groundRoad: 4.1, groundGravel: 3.2, groundSoft: 0.45, groundWander: 1,
   rockJoints: 0.35, rockCracks: 1, rockBeds: 0.6,
   dust: true,
@@ -77,8 +80,10 @@ const CHOICES = {
   quality: ['auto', 'mobile', 'low', 'medium', 'high', 'ultra', 'custom'],
   gAA: ['off', 'fxaa', 'msaa2', 'msaa4'],
   gShadows: ['off', 'low', 'medium', 'high', 'ultra'],
-  gSSAO: ['off', 'low', 'high'],
-  gGI: ['off', 'low', 'medium', 'high'],
+  gGI: ['off', 'ssao', 'low', 'medium', 'high'],
+  gClouds: ['off', 'low', 'medium', 'high', 'ultra'],
+  gFog: ['off', 'low', 'medium', 'high'],
+  gDof: ['off', 'low', 'medium', 'high'],
   gVeg: ['off', 'low', 'medium', 'high', 'ultra'],
   gTerrain: [0, 1, 2, 3],
 };
@@ -110,6 +115,11 @@ export class Settings {
       if (saved.vegetation === false && !('gVeg' in saved)) {
         saved.gVeg = 'off';
         if (saved.quality !== 'mobile') saved.quality = 'custom';
+      }
+      if ('gShadows' in saved && !('gClouds' in saved)) {
+        const lvl = { medium: 'low', high: 'medium', ultra: 'high' }[saved.gShadows] || 'off';
+        saved.gClouds = saved.gShadows; saved.gFog = lvl; saved.gDof = lvl;
+        if (saved.gGI === 'off' && (saved.gSSAO === 'low' || saved.gSSAO === 'high')) saved.gGI = 'ssao';
       }
       for (const k in saved) if (valid(k, saved[k])) this.v[k] = saved[k];
     } catch {}

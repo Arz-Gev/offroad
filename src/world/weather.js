@@ -169,7 +169,7 @@ export class Weather {
     if (m === 'fair') { this.phase = 'fair'; this.phaseT = 360 + Math.random() * 360; }
     if (m === 'changing' && this.phase !== 'fair') this.phase = this.s > 0.5 ? 'rain' : 'fair';
   }
-  configure(q) { this.density = q.veg === 'off' || q.veg === 'low' ? 0.5 : 1; }
+  configure(q) { this.density = q.rain ?? 1; }
   setViewport(heightPx) { this.shared.uHalfH.value = heightPx / 2; }
   set({ s = this.s, wet = this.wet, bow = this.bow, recent } = {}) {
     this.s = this.target = s; this.wet = wet; this.recent = recent ?? bow; this.bow = bow;

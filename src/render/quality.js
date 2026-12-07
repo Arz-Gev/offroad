@@ -26,33 +26,33 @@ const grass = c => JSON.parse(JSON.stringify(c));
 
 export const QUALITY = {
   mobile: {
-    label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', ssao: 'off', gi: 'off',
+    label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', gi: 'off',
     treeNear: 40, impostorShadows: false,
-    terrainDetail: 1, lodScale: 0.7, bloom: true, veg: 'off', clouds: 'off',
+    terrainDetail: 1, lodScale: 0.7, bloom: true, veg: 'off', clouds: 'off', fog: 'off', dof: 'off', rain: 0.5,
     bushes: 0.1, bushHeight: 2.15, bushDist: 1.5,
   },
   low: {
-    label: 'Low', dpr: 1.0, msaa: 0, fxaa: false, shadows: 'low', ssao: 'off', gi: 'off',
+    label: 'Low', dpr: 1.0, msaa: 0, fxaa: false, shadows: 'low', gi: 'off',
     treeNear: 40, impostorShadows: false,
-    terrainDetail: 0, lodScale: 0.7, bloom: true, veg: 'low', clouds: 'low',
+    terrainDetail: 0, lodScale: 0.7, bloom: true, veg: 'low', clouds: 'low', fog: 'off', dof: 'off', rain: 0.5,
     grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,
   },
   medium: {
-    label: 'Medium', dpr: 1.25, msaa: 0, fxaa: false, shadows: 'medium', ssao: 'off', gi: 'low',
+    label: 'Medium', dpr: 1.25, msaa: 0, fxaa: false, shadows: 'medium', gi: 'low',
     treeNear: 40, impostorShadows: false,
-    terrainDetail: 1, lodScale: 0.85, bloom: true, veg: 'medium', clouds: 'medium',
+    terrainDetail: 1, lodScale: 0.85, bloom: true, veg: 'medium', clouds: 'medium', fog: 'low', dof: 'low',
     grassCurve: grass(GRASS_MEDIUM), bushes: 0.45, bushHeight: 1.6, bushDist: 2.0,
   },
   high: {
-    label: 'High', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'high', ssao: 'low', gi: 'medium',
+    label: 'High', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'high', gi: 'medium',
     treeNear: 40, impostorShadows: true,
-    terrainDetail: 2, lodScale: 0.85, bloom: true, veg: 'high', clouds: 'high',
+    terrainDetail: 2, lodScale: 0.85, bloom: true, veg: 'high', clouds: 'high', fog: 'medium', dof: 'medium',
     grassCurve: grass(GRASS_HIGH), bushes: 2, bushHeight: 1.5, bushDist: 2.2,
   },
   ultra: {
-    label: 'Ultra', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'ultra', ssao: 'high', gi: 'high',
-    impostorShadows: true,
-    terrainDetail: 3, lodScale: 1.3, bloom: true, veg: 'ultra', clouds: 'ultra',
+    label: 'Ultra', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'ultra', gi: 'high',
+    treeNear: 50, impostorShadows: true,
+    terrainDetail: 3, lodScale: 1.3, bloom: true, veg: 'ultra', clouds: 'ultra', fog: 'high', dof: 'high',
     grassCurve: grass(GRASS_ULTRA), bushes: 0.92, bushHeight: 1.4, bushDist: 4,
   },
 };
@@ -75,34 +75,37 @@ export const CLOUDS = {
 
 export const FOG = {
   off: null,
-  low: null,
-  medium: { scale: 0.25, steps: 14 },
-  high: { scale: 0.25, steps: 20 },
-  ultra: { scale: 0.33, steps: 28 },
+  low: { scale: 0.25, steps: 14 },
+  medium: { scale: 0.25, steps: 20 },
+  high: { scale: 0.33, steps: 28 },
 };
 
 export const GI_LEVELS = {
   off: null,
+  ssao: null,
   low: { height: 450, slices: 2, steps: 3, turns: [12, 24, 24] },
   medium: { height: 540, slices: 2, steps: 4, turns: [8, 16, 16] },
   high: { height: 720, slices: 2, steps: 5, turns: [6, 12, 12] },
 };
 
-export const DOF = { off: 0, low: 0, medium: 24, high: 48, ultra: 80 };
+export const DOF = { off: 0, low: 24, medium: 48, high: 80 };
+
+const treeNearOf = lodScale => Math.round(40 + 10 * Math.min(1, Math.max(0, (lodScale - 0.85) / 0.45)));
 
 export function presetToGfx(q) {
   return {
-    gDpr: q.dpr, gAA: q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gShadows: q.shadows, gSSAO: q.ssao, gGI: q.gi || 'off', gBloom: q.bloom !== false,
-    gViewDist: q.lodScale, gTerrain: q.terrainDetail, gTreeShadows: !!q.impostorShadows,
-    gVeg: q.veg,
+    gDpr: q.dpr, gDynRes: !!q.dynamicDpr, gAA: q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off',
+    gShadows: q.shadows, gTreeShadows: !!q.impostorShadows, gGI: q.gi || 'off',
+    gClouds: q.clouds, gFog: q.fog, gBloom: q.bloom !== false, gDof: q.dof,
+    gVeg: q.veg, gTerrain: q.terrainDetail, gViewDist: q.lodScale,
   };
 }
 export function gfxToQuality(g) {
   return {
-    label: 'Custom', dpr: g.gDpr, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa',
-    shadows: g.gShadows, ssao: g.gSSAO, gi: g.gGI, bloom: g.gBloom,
-    impostorShadows: g.gTreeShadows, terrainDetail: g.gTerrain, lodScale: g.gViewDist,
-    clouds: g.gShadows in CLOUDS ? g.gShadows : 'medium',
+    label: 'Custom', dpr: g.gDpr, dynamicDpr: g.gDynRes, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa',
+    shadows: g.gShadows, gi: g.gGI, bloom: g.gBloom,
+    treeNear: treeNearOf(g.gViewDist), impostorShadows: g.gTreeShadows, terrainDetail: g.gTerrain, lodScale: g.gViewDist,
+    clouds: g.gClouds, fog: g.gFog, dof: g.gDof,
     veg: g.gVeg, ...vegOf(g.gVeg),
   };
 }
