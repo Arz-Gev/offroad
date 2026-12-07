@@ -1,7 +1,3 @@
-// Screenshots at fixed views for before / after comparisons of a rendering change: the wind stopped, the game
-// paused, the camera settled, same frame count every run. Same Chrome / server as gfxbench.
-//   node tools/gfxshots.mjs out=dir [preset=high] [views=all|meadow,...] [size=1920x1080@2] [car=defender]
-// Compare two runs: node tools/gfxshots.mjs diff=dirA,dirB out=dirDiff (needs nothing else: the diff runs in Chrome).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -10,7 +6,6 @@ const port = process.env.CDP_PORT || 9341;
 const out = args.out || 'shots';
 fs.mkdirSync(out, { recursive: true });
 
-// view: teleport, hour, camera mode, head lamps, chase camera turned by orbit [yaw, pitch, distance]
 const VIEWS = {
   meadow: { tp: 'Trail start', hour: 13 },
   car: { tp: 'Trail start', hour: 16, orbit: [2.3, 0.1, 6] },
@@ -46,7 +41,6 @@ const evaluate = async (expr) => { const r = await send('Runtime.evaluate', { ex
 await send('Runtime.enable'); await send('Page.enable');
 
 if (args.diff) {
-  // per pixel |a - b| (amplified x4) and the share of pixels that differ by more than 8 / 255
   const [a, b] = args.diff.split(',');
   await send('Page.navigate', { url: 'about:blank' });
   for (const f of fs.readdirSync(a).filter(f => f.endsWith('.png'))) {
@@ -86,7 +80,6 @@ await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorag
 await send('Page.navigate', { url: (process.env.URL || 'http://localhost:5181/') + '?t=' + Date.now() + (process.env.PARAMS ? '&' + process.env.PARAMS : '') });
 await evaluate(`new Promise((res, rej) => { (function poll() { const l = document.getElementById('loading'); if (window.game && (!l || l.classList.contains('done'))) return res(1); if (l && l.classList.contains('error')) return rej(new Error(l.textContent)); setTimeout(poll, 200); })(); })`);
 await new Promise(r => setTimeout(r, 6000));
-// SET='{"gBloom":false}': settings changed after the load (a graphics option makes the preset Custom, as in the menu)
 if (process.env.SET) await evaluate(`(() => { const s = ${process.env.SET}; for (const k in s) game.settings.set(k, s[k], { silent: true }); })()`);
 await evaluate(`(() => { document.getElementById('hud').style.display = 'none'; })()`);
 for (const name of names) {
@@ -101,7 +94,7 @@ for (const name of names) {
     g.placeVehicle(t.x, t.z, t.yaw);
     g.grass.shared.uWind.value.z = 0;
     const o = ${JSON.stringify(v.orbit || null)}, dist = (window.__dist0 ??= g.rig.dist);
-    g.input.mouse.lastMove = o ? 1e15 : 0;   // not idle: the chase camera keeps the orbit offset
+    g.input.mouse.lastMove = o ? 1e15 : 0;
     for (let i = 0; i < 120; i++) { if (o) { g.rig.orbitYaw = o[0]; g.rig.orbitPitch = o[1]; g.rig.dist = o[2]; } else g.rig.dist = dist; frame(1 / 60); }
     g.env.settle?.(); g.setPaused(true); g.redraw = 1e9;
     for (let i = 0; i < 30; i++) frame(1 / 60);

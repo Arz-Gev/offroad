@@ -1,11 +1,8 @@
-# Rebuilds public/park/: the proving ground's photo textures (Poly Haven, CC0, from the 1k sources) packed as the
-# ground's are (tools/ground-textures.py): <name>-a.avif (albedo rgb, height a) and <name>-n.avif (OpenGL normal rgb),
-# at 512 px (the park's texture array, world/parkMaterial.js). Needs Pillow 11+ (AVIF):  python3 tools/park-textures.py
 import io, os, urllib.request
 import numpy as np
 from PIL import Image
 
-LAYERS = {   # name -> Poly Haven id (parkMaterial.js PHOTOS)
+LAYERS = {
     'concrete': 'dirty_concrete', 'brushed': 'brushed_concrete_03', 'planks': 'weathered_planks',
     'bark': 'pine_bark', 'container': 'container_side',
 }
@@ -25,7 +22,7 @@ os.makedirs(OUT, exist_ok=True)
 for name, pid in LAYERS.items():
     diff = get(pid, 'diff', 'jpg').convert('RGB').resize((SIZE, SIZE), Image.LANCZOS)
     h = gray(get(pid, 'disp', 'png'))
-    lo, hi = np.percentile(h, 0.5), np.percentile(h, 99.5)   # stretch the height to the full range
+    lo, hi = np.percentile(h, 0.5), np.percentile(h, 99.5)
     h = np.clip((h - lo) / max(hi - lo, 1e-6), 0, 1)
     hm = Image.fromarray((h * 255 + 0.5).astype(np.uint8), 'L').resize((SIZE, SIZE), Image.LANCZOS)
     nrm = get(pid, 'nor_gl', 'png').convert('RGB').resize((SIZE, SIZE), Image.LANCZOS)

@@ -1,7 +1,4 @@
-/* Tuning (tuningPanel.js): the Tuning section of the side panel (.pn-tuning). Same look as the panel:
-   white on black glass; amber only for the stock marks a change moved away from. */
 .tn-bar { flex: none; display: flex; gap: 5px; padding: 12px 18px 8px; }
-/* setups picker: the list opens over the content */
 .tn-pick { position: relative; flex: 1 1 auto; min-width: 0; }
 .tn-cur { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 8px 0 10px; border: 1px solid var(--line-2); border-radius: 7px; background: rgba(255, 255, 255, 0.06); color: var(--ink); font: 550 12.5px/1 var(--sans); cursor: pointer; }
 .tn-cur:hover { background: rgba(255, 255, 255, 0.1); }
@@ -28,7 +25,6 @@ button.tn-opt:hover { background: var(--hover); }
 .tn-b:hover { background: var(--hover); }
 .tn-b.primary { background: #fff; border-color: #fff; color: #000; }
 
-/* Save as / Export / Import: a card over the content under the bar, so nothing below it moves */
 .pn-tuning { position: relative; }
 .tn-io { position: absolute; z-index: 3; top: 50px; left: 18px; right: 18px; padding: 10px; border: 1px solid var(--line-2); border-radius: 8px; background: #111316; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 6px; }
 .tn-io textarea { width: 100%; height: 150px; box-sizing: border-box; resize: vertical; border: 1px solid var(--line-2); border-radius: 7px; background: rgba(0, 0, 0, 0.4); color: #e6e8ea; font: 11px/1.35 var(--mono); padding: 6px; -webkit-user-select: text; user-select: text; }
@@ -79,13 +75,11 @@ button.tn-opt:hover { background: var(--hover); }
 .tn-i .ic { width: 14px; height: 14px; }
 .tn-i:hover, .tn-i.tip-on { color: var(--ink); }
 .tn-h { margin-top: 3px; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
-.tn-info { display: none !important; }   /* the (i)'s text, shown by tooltip.js */
-/* texts that change while you tune keep their height */
+.tn-info { display: none !important; }
 .tn-engnote { min-height: 2.9em; }
 .tn-touch { min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-rng { position: relative; height: 20px; display: flex; align-items: center; }
 .tn-rng input { position: relative; z-index: 1; }
-/* stock value: a small notch under the track, amber once the slider has moved away from it */
 .tn-rng i { position: absolute; bottom: -2px; z-index: 2; width: 0; height: 0; margin-left: -4px; border: 4px solid transparent; border-bottom: 5px solid rgba(255, 255, 255, 0.4); pointer-events: none; }
 .tn-row.mod .tn-rng i { border-bottom-color: var(--amber); }
 

@@ -5,10 +5,6 @@ import { buildProvingGround } from './provingGround.js';
 import { loadParkPhotos } from '../../parkMaterial.js';
 import { TREE_KINDS } from '../../treeKinds.js';
 
-// The classic map: one fixed 1 km map (trail loops, the proving ground, lake, ford, hut, quarry, lookout), walled at
-// its edge, built on the main thread at load. See maps/index.js for what a map provides.
-
-// a place on the proving ground's course, s m from its start line, facing along it
 const course = (s) => { const p = courseAt(s); return { x: p.x, z: p.z, yaw: p.yaw }; };
 
 export const classic = {
@@ -19,10 +15,8 @@ export const classic = {
     const win = bakeClassic(terrain, dims);
     return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
   },
-  // the proving ground (park.js, provingGround.js): its photos load while the land is made
   preload: (base) => loadParkPhotos(base),
   extras: (ctx) => buildProvingGround(ctx),
-  // the menu's places (x, z local; also used by tools/browser-snippets.js). trailSpot(x, z, back): on the nearest trail
   places: (terrain, trailSpot) => [
     { name: 'Spawn', tag: 'Proving ground', title: 'The start', desc: 'The paved apron of the proving ground, facing the start gate: the course loops round the test hill.', x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw },
     { name: 'Wading basin', tag: 'Proving ground · 1', title: 'Wading basin', desc: 'A concrete trough with half a metre of water. Steady speed, a bow wave in front.', ...course(3) },

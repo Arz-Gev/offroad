@@ -1,9 +1,3 @@
-// Proving ground drive test (the classic map, maps/classic/park.js): an autopilot (pure pursuit along a line, a
-// speed target, low range where it matters) drives each obstacle in the running game. Same setup as
-// tools/gfxbench.mjs (dev server on 5181, headless Chrome on 9341).
-//   node tools/parkdrive.mjs [name,name...]      env: URL, CDP_PORT, CAR (that car at its stock setup)
-// Each line: done or FAIL, time, how far along the line, max roll and pitch, longest stall (under 0.15 m/s) and
-// airtime (no wheel touching), most off the line. FAIL: stalled 6 s, rolled past 70°, or ran out of time.
 const port = process.env.CDP_PORT || 9341, url = process.env.URL || 'http://localhost:5181/';
 const only = (process.argv[2] || '').split(',').filter(Boolean);
 const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
@@ -29,7 +23,6 @@ await evaluate(`new Promise((res, rej) => { (function poll() { const l = documen
 await new Promise(r => setTimeout(r, 1500));
 await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pre.result.identifier });
 
-// the runner, in the page: T = { name, pts: [[x, z]...], start?, v (m/s), range?, lock?, look?, secs }
 await evaluate(`(async () => {
   window.__park = await import('/src/world/maps/classic/park.js');
   window.__parkDrive = (T) => {
@@ -53,7 +46,6 @@ await evaluate(`(async () => {
       const u = (s - L[k - 1]) / (L[k] - L[k - 1] || 1);
       return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u];
     };
-    // distance along the line of its nearest point, and how far off it
     const along = (x, z) => {
       let best = 0, bd = 1e9;
       for (let i = 1; i < pts.length; i++) {
@@ -95,12 +87,11 @@ await evaluate(`(async () => {
   };
 })()`);
 
-// the runs, built in the page from the layout
 const runs = await evaluate(`(() => {
   const P = __park.PARK, R = __park.rampInfo(), H = P.hill;
   const course = (s0, s1) => { const a = []; for (let s = s0; s <= s1 + 1e-6; s += 2) { const p = __park.courseAt(s); a.push([p.x, p.z]); } return a; };
   const line = (a, b, n = 6) => { const o = []; for (let i = 0; i <= n; i++) o.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); return o; };
-  const rg = P.rocks, lineX = (z) => rg.x + Math.sin((z - rg.z1) / (rg.z0 - rg.z1) * Math.PI * 2.2 + 0.6) * 1.4;   // (bake.js parkRocks)
+  const rg = P.rocks, lineX = (z) => rg.x + Math.sin((z - rg.z1) / (rg.z0 - rg.z1) * Math.PI * 2.2 + 0.6) * 1.4;
   const rocks = []; for (let z = rg.z0 + 5; z >= rg.z1 - 3; z -= 1) rocks.push([lineX(Math.max(rg.z1, Math.min(rg.z0, z))), z]);
   const low = { range: 'low', secs: 45 };
   return [

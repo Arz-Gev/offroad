@@ -1,20 +1,3 @@
-// Graphics benchmark: fixed viewpoints across the map, frame time per view, screenshots.
-// Works with any renderer the game uses (WebGL or WebGPU): every frame is rendered and then waited for
-// in batches of 10 (WebGPU: queue.onSubmittedWorkDone, WebGL: a 1-pixel readPixels), so the number is the
-// real cost of a frame (CPU + GPU, whichever is slower), not the rAF rate.
-//
-// 1. A dev server (npx vite --port 5181 --strictPort) and a visible Chrome window (the player wants real-window
-//    numbers; --headless=new works too, without size=window):
-//    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=9341 \
-//      --user-data-dir=/tmp/offroad-chrome-9341 --no-first-run --test-type --mute-audio about:blank &
-// 2. node tools/gfxbench.mjs [preset=high] [views=all|forest,meadow,...] [frames=90] [out=dir] [size=1920x1080@2] [dust=0] [raf=5]
-//    env: CDP_PORT (9341), URL (http://localhost:5181/), PARAMS (extra query string, e.g. "webgl=1")
-// Prints one line per view: median / p90 frame ms (of the 10-frame batches), draw calls, triangles; writes <out>/<view>.jpg.
-// raf=<s>: instead, let the game's own requestAnimationFrame loop run for s seconds and print its frame rate
-// (for a visible Chrome window, where presenting the canvas and the display's refresh rate count too; size=window
-// keeps the window's own size and pixel ratio).
-// The drive views keep the truck moving on the main trail (an autopilot, physics running) so the dust is in
-// the air while measuring; they also print how many dust particles are alive.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -29,7 +12,6 @@ const raf = +(args.raf || 0);
 const port = process.env.CDP_PORT || 9341;
 const url = (process.env.URL || 'http://localhost:5181/') + '?t=' + Date.now() + (process.env.PARAMS ? '&' + process.env.PARAMS : '');
 
-// view: teleport name (game.teleports), hour, camera mode, optional camera yaw offset (orbit, rad)
 const VIEWS = {
   meadow: { tp: 'Trail start', hour: 13 },
   forest: { tp: 'Pine forest', hour: 13 },
@@ -40,9 +22,8 @@ const VIEWS = {
   lookout: { tp: 'Lookout', hour: 13 },
   hill: { tp: 'The big hill', hour: 10 },
   forestNight: { tp: 'Pine forest', hour: 23, lights: 2 },
-  // driving along the main trail (km/h, start this far along the loop): dust behind the wheels
   drive: { trail: 0.0, kmh: 50, hour: 13 },
-  donut: { trail: 0.0, kmh: 0, hour: 17, donut: true },   // full lock + full throttle on the trail: the camera in a dust cloud
+  donut: { trail: 0.0, kmh: 0, hour: 17, donut: true },
 };
 const names = !args.views || args.views === 'all' ? Object.keys(VIEWS) : args.views.split(',');
 
@@ -75,7 +56,6 @@ await evaluate(`new Promise((res, rej) => { const t = Date.now(); (function poll
   if (l && l.classList.contains('error')) return rej(new Error(l.textContent));
   if (Date.now() - t > 110000) return rej(new Error('load timeout'));
   setTimeout(poll, 200); })(); })`);
-// the game compiles the other lamp state in the background after loading: let that finish first
 await new Promise(r => setTimeout(r, 6000));
 const backend = await evaluate(`(() => { const r = game.renderer; return r.backend ? (r.backend.isWebGPUBackend ? 'webgpu' : 'webgl2 (fallback)') : 'webgl (old renderer)'; })()`);
 const canvasSize = await evaluate(`(() => { const c = game.renderer.domElement; return c.width + 'x' + c.height + ' (' + innerWidth + 'x' + innerHeight + '@' + devicePixelRatio + ')'; })()`);
@@ -87,7 +67,6 @@ for (const name of names) {
   if (!v) { console.log(`unknown view ${name}`); continue; }
   const res = await evaluate(`(async () => {
     const g = game, r = g.renderer;
-    // wait until the GPU has finished: WebGPU's queue, or a 1-pixel read from a framebuffer of our own (WebGL)
     const gl = r.backend ? r.backend.gl : r.getContext();
     if (gl && r.backend && !window.__syncFb) {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -99,14 +78,12 @@ for (const name of names) {
     }
     const sync = async () => {
       if (r.backend && r.backend.device) return r.backend.device.queue.onSubmittedWorkDone();
-      if (!r.backend) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); return; }   // old renderer: the canvas
+      if (!r.backend) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); return; }
       const prev = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, window.__syncFb);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prev);
     };
-    // one whole frame (game.frame advances three's node frame like a browser frame does; the old renderer has no such gate)
-    // the old renderer resets its counters on every render call (the last one is the post quad): count whole frames
     const step = () => { if (g.frame) return g.frame(1 / 60); r.info.autoReset = false; r.info.reset(); g.tick(1 / 60); };
     g.holdLoop = true;
     g.menu.isOpen && g.menu.close?.();
@@ -118,7 +95,6 @@ for (const name of names) {
     g.autopilot = null;
     g.dust.setEnabled(${args.dust !== '0'});
     if (drive) {
-      // pure pursuit along the main trail (tools/browser-snippets.js trailDriver), or circles on full lock
       const curve = g.terrain.trailCurves[0], N = 2000, pts = curve.getSpacedPoints(N), seg = curve.getLength() / N;
       const i0 = Math.floor(drive.trail * N), a = pts[i0], b = pts[i0 + 4];
       g.placeVehicle(a.x, a.z, 0);
@@ -135,7 +111,6 @@ for (const name of names) {
         const sp = v.speed * 3.6;
         return { throttle: sp < drive.kmh ? 0.75 : 0, brake: sp > drive.kmh + 8 ? 0.5 : 0, steer, clutch: 0, handbrake: 0, analogSteer: true };
       };
-      // get up to speed and fill the air with dust
       for (let i = 0; i < 480; i++) { step(); if (i % 10 === 9) await sync(); }
     } else {
       const t = g.teleports.find(t => t.name === ${JSON.stringify(v.tp)});
@@ -146,10 +121,8 @@ for (const name of names) {
       g.setPaused(true); g.redraw = 1e9;
       for (let i = 0; i < 20; i++) { step(); await sync(); }
     }
-    // batches of 10 frames, one wait per batch: the GPU queue stays fed, a vsync-bound wait counts once
     const ts = [];
     if (${raf}) {
-      // the game's own loop: frame intervals from requestAnimationFrame for raf seconds
       g.holdLoop = false;
       const dts = []; let prev = 0, end = performance.now() + ${raf} * 1000;
       await new Promise(res => { const f = t => { if (prev) dts.push(t - prev); prev = t; if (t < end) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
@@ -159,17 +132,16 @@ for (const name of names) {
       g.autopilot = null;
       return { raf: true, fps: dts.length / tot * 1000, med: dts[dts.length >> 1], p90: dts[Math.floor(dts.length * 0.9)], calls: ri.calls ?? ri.drawCalls, tris: ri.triangles, drive: !!drive, kmh: g.vehicle.speed * 3.6, dust: 0, scenes: 0 };
     }
-    // check: how many times per frame the scene itself is drawn (view + shadow maps), so a skipped frame shows
     let scenes = 0; const own = Object.prototype.hasOwnProperty.call(r, 'render'), render0 = r.render; r.render = function (s, c) { if (s === g.scene) scenes++; return render0.call(this, s, c); };
     let last = null;
     for (let b = 0; b < ${frames} / 10; b++) {
       const a = performance.now();
       for (let i = 0; i < 10; i++) step();
-      const ri = r.info.render; last = { calls: ri.drawCalls ?? ri.calls, tris: ri.triangles };   // before an animation frame resets it
+      const ri = r.info.render; last = { calls: ri.drawCalls ?? ri.calls, tris: ri.triangles };
       await sync();
       ts.push((performance.now() - a) / 10);
     }
-    if (own) r.render = render0; else delete r.render;   // the old WebGLRenderer sets render in its constructor
+    if (own) r.render = render0; else delete r.render;
     ts.sort((a, b) => a - b);
     r.info.autoReset = true;
     let dust = 0;
@@ -187,5 +159,5 @@ for (const name of names) {
   }
 }
 if (logs.length) console.log('LOGS>\n' + [...new Set(logs)].slice(0, 30).join('\n'));
-await send('Page.navigate', { url: 'about:blank' });   // a parked page uses no GPU
+await send('Page.navigate', { url: 'about:blank' });
 ws.close();

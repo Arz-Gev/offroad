@@ -1,16 +1,5 @@
 import * as THREE from 'three';
 
-// The car's parts drawn as one BatchedMesh per material: one draw (WEBGL_multi_draw) instead of one per mesh,
-// in the view and in the car's shadow tile. mergeStatic (geom.js) already merges the parts that move together;
-// this also joins the parts that share a material but move apart (the four wheels, the axles, the needles).
-//
-// The meshes stay where they are as stand-ins: everything that moves, hides or scales a part keeps working on
-// them, and sync() (VehicleView.update, after every part has moved) copies each one's transform relative to the
-// car's root and its visibility into its batch instance, only when it changed. The stand-ins are on no layer,
-// so no camera draws them. Left alone: transparent materials (sorted per object), meshes with their own depth
-// material (the deforming tyres carry per-wheel uniforms), and materials used by a single mesh.
-// Call after the meshes have their final layers (CascadedSunShadow.setCar): a batch takes its parts' layers.
-
 const sigOf = geo => Object.keys(geo.attributes).sort().map(k => {
   const a = geo.attributes[k];
   return k + a.itemSize + (a.normalized ? 'n' : '') + a.array.constructor.name;
@@ -55,7 +44,6 @@ export function batchByMaterial(root) {
       root.updateMatrixWorld(true);
       for (const { b, parts, inst, last, shown } of batches) for (let i = 0; i < parts.length; i++) {
         const o = parts[i];
-        // relative to the root through the local matrices: exact, so a part that didn't move compares equal
         m.copy(o.matrix);
         for (let c = o.parent; c && c !== root; c = c.parent) m.premultiply(c.matrix);
         const e = m.elements, k0 = i * 16;

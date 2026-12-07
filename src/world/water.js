@@ -6,19 +6,7 @@ import { MAP_SIZE } from './terrain.js';
 
 const HALF = MAP_SIZE / 2;
 
-// Water: the lake, the stream (with the ford) and muddy pools in the mud holes. Visual only (no water physics): every
-// surface lies over a real terrain bed the truck drives on. A camera under a surface sees it from below, and the
-// pipeline tints the view (params.underwater).
-// - Depth comes from the physics heightfield in the shader (same triangle split), so there is no depth pre-pass:
-//   shallow water shows the bed, deep water absorbs it, the waterline is soft.
-// - Lit as a smooth dielectric (MeshStandardMaterial underneath); Fresnel decides how much bed shows through
-//   (premultiplied blending).
-// - Sun glitter: two fine ripple layers jitter the normal; facets that mirror the sun sparkle.
-// - Ripples: baked tileable normal map, two layers; the stream's scroll down the flow, faster where steep. Foam along
-//   the shore and in fast shallow water.
-// - Rain: rings open round the drops (uRain, set by weather.js).
-
-const RIPPLE_FRAG = /* glsl */`
+const RIPPLE_FRAG = `
 ${NOISE_GLSL}
 varying vec2 vUv;
 float H(vec2 uv) {
@@ -28,7 +16,6 @@ float H(vec2 uv) {
 void main() {
   float e = 1.0 / 2048.0;
   float h0 = H(vUv), hx = H(vUv + vec2(e, 0.0)), hy = H(vUv + vec2(0.0, e));
-  // slope in "per tile" units, scaled down to gentle ripples (the shader scales it again)
   vec2 sl = vec2(h0 - hx, h0 - hy) / e * 0.012;
   vec3 n = normalize(vec3(sl, 1.0));
   float foam = pfbm(vUv + 0.37, 12.0, 3);
@@ -46,17 +33,17 @@ function bakeRipples(renderer, size = 512) {
   return rt.texture;
 }
 
-const WATER_VERT_PARS = /* glsl */`
-attribute vec3 aFlow;   // along (m), across (m), flow speed (m/s)
-attribute vec2 aDir;    // flow direction in world xz
-attribute vec4 aEdge;   // elliptic fade-out of a disc (centre xz, 1/rx, 1/rz); zero radii: no fade
+const WATER_VERT_PARS = `
+attribute vec3 aFlow;
+attribute vec2 aDir;
+attribute vec4 aEdge;
 varying vec4 vEdge;
 varying vec3 vFlow;
 varying vec2 vDir;
 varying vec3 vWPos;
 `;
 
-const WATER_FRAG_PARS = /* glsl */`
+const WATER_FRAG_PARS = `
 uniform sampler2D tRipple;
 uniform highp sampler2D tHeight;
 uniform vec4 uMap;
@@ -67,7 +54,6 @@ varying vec3 vFlow;
 varying vec2 vDir;
 varying vec3 vWPos;
 float wDepth, wFoam;
-// rain: a ring opening round each drop (cells of ~0.4 m, a drop each at its own phase); the slope of the rings
 vec2 rainRings(vec2 xz) {
   vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -90,8 +76,6 @@ float wGround(vec2 xz) {
 }
 `;
 
-// A stream's level at a place beside its point k: its nearest point's, as the bed under it is cut (terrain.js
-// cutChannel). At a bend on a steep reach a row's own level hung metres over the bed of the rows below it.
 function levelBeside(w, k, x, z) {
   const P = w.pts, L = w.level;
   let best = Infinity, lvl = L[k];
@@ -103,7 +87,7 @@ function levelBeside(w, k, x, z) {
   }
   return lvl;
 }
-const LEVEL_REACH = 24;   // points (about a metre apart) each way
+const LEVEL_REACH = 24;
 
 export function buildWater(terrain, terrainView, renderer) {
   const group = new THREE.Group();
@@ -113,8 +97,6 @@ export function buildWater(terrain, terrainView, renderer) {
   const U = terrainView.uniforms;
 
   const makeMaterial = (kind, opts) => {
-    // (both faces in one pass: three's two passes for a transparent double-sided material draw the back faces with the
-    // winding flipped, where gl_FrontFacing is true for the underside)
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: opts.rough ?? 0.06, metalness: 0, transparent: true, premultipliedAlpha: true, side: THREE.DoubleSide, forceSinglePass: true });
     const uniforms = {
       tRipple: { value: ripple }, tHeight: U.tHeight, uMap: U.uMap, uTime: time, uRain: rain,
@@ -135,7 +117,6 @@ wDepth = vWPos.y - wGround(vWPos.xz);
 if (wDepth < -0.03 || (!gl_FrontFacing && uUnder < 0.5)) discard;`)
         .replace('#include <normal_fragment_begin>', `
 float faceDirection = 1.0;
-// ripples in the flow frame (x across, y along), then rotated into world xz
 float dist = length(vWPos - cameraPosition);
 float spd = vFlow.z;
 vec2 fp = vec2(vFlow.y, vFlow.x);
@@ -149,12 +130,9 @@ if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat) * 0.35 * uRai
 vec3 nW = normalize(vec3(-slW.x, 1.0, -slW.y));
 vec3 normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 vec3 nonPerturbedNormal = normal;
-// foam: along the waterline, and in fast shallow water
 float foamN = r1.b * 0.6 + r2.b * 0.4;
-// (the white water comes in patches: all along both banks it read as painted road lines)
 float r3Foam = texture2D(tRipple, vec2(fp.x * 0.5, fp.y - uTime * spd * 0.3) / 31.0).b;
 wFoam = uFoam * (smoothstep(0.1, 0.0, wDepth) * uShore + smoothstep(0.3, 0.05, wDepth) * smoothstep(0.9, 1.9, spd) * 0.8 * smoothstep(0.4, 0.7, r3Foam));
-// (a stream's white water is flecks, the water seen through them: solid it was white paint in strips along both banks)
 wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));`)
         .replace('#include <opaque_fragment>', `
 {
@@ -166,7 +144,6 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
   vec3 spec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
   vec3 col = irr * uScatter * (1.0 - T) * (1.0 - Fr) + spec;
   float a = 1.0 - T * (1.0 - Fr);
-  // sun glitter: tiny facets on the ripples that mirror the sun twinkle (the glow turns them into stars)
   #if NUM_SUN_LIGHTS > 0
   {
     vec2 pq = vWPos.xz + uPat;
@@ -180,15 +157,12 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
   }
   #endif
   col = mix(col, irr * 0.8, wFoam); a = mix(a, 1.0, wFoam);
-  // from below (the camera under water): the world above shows through Snell's window, the circle within ~49
-  // degrees of straight up; outside it the surface mirrors the deep
   if (!gl_FrontFacing) {
     float win = smoothstep(0.6, 0.74, abs(dot(normalize(vWPos - cameraPosition), nW)));
     col = mix(irr * uScatter * 0.45, irr * 0.05, win);
     a = mix(1.0, 0.3, win);
   }
   float edge = smoothstep(-0.03, 0.05, wDepth);
-  // the disc's rim: stray hollows near the shore inside it are not part of the lake
   if (vEdge.z > 0.0) edge *= smoothstep(1.0, 0.97, length((vWPos.xz - vEdge.xy) * vEdge.zw));
   gl_FragColor = vec4(col * edge, a * edge);
 }`)
@@ -208,14 +182,10 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     return m;
   };
 
-  // clear, a little turquoise (shallows show the bed, the deep goes teal)
   const lakeMat = makeMaterial('lake', { absorb: 1.2, ripple: 0.55, foam: 0.6, scatter: [0.035, 0.12, 0.125] });
   const streamMat = makeMaterial('stream', { absorb: 2.0, ripple: 0.8, foam: 1.0, shore: 0.12, scatter: [0.05, 0.12, 0.11] });
   const mudMat = makeMaterial('mud', { absorb: 9.0, ripple: 0.25, foam: 0.0, scatter: [0.16, 0.11, 0.065], rough: 0.12, glitter: 0.3 });
 
-  // a window's water meshes. pat: the new window's pattern offset (origin.js), added into the flow frame of the
-  // lakes and pools (their ripples are tied to the ground) and the streams' distance along them counts from their
-  // springs: the ripples stay put when the window moves
   const build = (terrain, pat) => {
     const meshes = [];
     const geoFrom = (pos, flow, dir, idx, edge) => {
@@ -231,7 +201,6 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
       g.computeBoundingSphere();
       return g;
     };
-    // elliptic disc (lake, pools): world coordinates (pattern frame) as the flow frame, no flow
     const disc = (cx, cz, rx, rz, y, rings, segs, edge) => {
       const px = pat[0], pz = pat[1];
       const pos = [cx, y, cz], flow = [cz + pz, cx + px, 0], dir = [0, 1], idx = [];
@@ -257,25 +226,18 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     };
     for (const w of terrain.water) {
       if (w.type === 'lake') add(disc(w.x, w.z, w.rx, w.rz, w.level, 10, 72, [w.x, w.z, 1 / w.rx, 1 / w.rz]), lakeMat);
-      else if (w.type === 'pool') add(disc(w.x, w.z, w.rx, w.rz, w.level, 4, 40, [0, 0, 0, 0]), w.clear ? lakeMat : mudMat);   // (clear: the proving ground's basin and ditch)
+      else if (w.type === 'pool') add(disc(w.x, w.z, w.rx, w.rz, w.level, 4, 40, [0, 0, 0, 0]), w.clear ? lakeMat : mudMat);
       else if (w.type === 'stream') {
-        // ribbon along the stream, wider than the water so the waterline comes from the bed, but no wider than the bank
-        // that holds it is level (terrain carveStream, both maps): past a built-up bank's crest the surface hung in
-        // the air over its outer slope
         const pts = w.pts, n = pts.length, lake = w.lake;
         const pos = [], flow = [], dir = [], idx = [];
         const ACROSS = [-1, -0.5, 0, 0.5, 1];
         let along = w.along0 || 0, rows = 0;
-        // at the spring it goes on past the first point as far as it is wide, up to the bank round the head (it
-        // ended in a straight line across the pool)
         const head = !w.along0 && n > 1 ? 2 : 0;
         for (let k0 = -head; k0 < n; k0++) {
           const k = Math.max(0, k0);
           const p = pts[k];
           const a = pts[Math.max(0, k - 1)], b = pts[Math.min(n - 1, k + 1)];
           let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-          // (the ribbon ends just inside the lake's own water, both its sides too where it comes in at a slant: the
-          // disc reaches 1.1 of the lake's radii, fading from 1.067)
           if (lake) {
             const he = w.width[k] + 1.6, inLake = (o) => Math.hypot((p.x + tz * o - lake.x) / lake.rx, (p.z - tx * o - lake.z) / lake.rz);
             if (inLake(0) < 1.05 && inLake(he) < 1.065 && inLake(-he) < 1.065) break;
@@ -288,8 +250,6 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
             const off = s * hw;
             const vx = p.x + tz * off - tx * back, vz = p.z - tz * back - tx * off;
             let vy = levelBeside(w, k, vx, vz);
-            // the edge goes into the land (where two reaches of a bend meet the bank steps down between them), but
-            // not at the mouth, over the lake
             if (Math.abs(s) === 1 && Math.abs(vx) < HALF - 2 && Math.abs(vz) < HALF - 2 && !(lake && Math.hypot((vx - lake.x) / lake.rx, (vz - lake.z) / lake.rz) < 1.4)) {
               vy = Math.min(vy, terrain.heightAt(vx, vz) - 0.02);
             }
@@ -327,7 +287,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     materials: { lake: lakeMat, stream: streamMat, mud: mudMat },
     configure(q) { enabled = true; group.visible = enabled; },
     update(dt) { time.value += dt; },
-    setRain(v) { rain.value = v; },   // weather.js: rings from the drops
-    setUnder(on) { under.value = on ? 1 : 0; },   // main.js: the camera is under a surface (only then is its underside drawn)
+    setRain(v) { rain.value = v; },
+    setUnder(on) { under.value = on ? 1 : 0; },
   };
 }

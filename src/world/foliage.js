@@ -2,11 +2,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
 
-// Foliage: the leaf atlas (pictures of sprays and whole plants on a transparent ground, public/leaves/atlas.webp,
-// 4 x 4 cells) and the procedural tree / plant geometry of cards that uses it.
-// Geometry attributes: position, normal (card normals bent outwards from the crown, so the crown shades
-// like a volume), uv (atlas), aWind (0 at the root .. 1 at the tips: how far the vertex sways).
-
 export const ATLAS = { cols: 4, rows: 4, cell: 512 };
 export const CELLS = { spruce: 0, pine: 1, birch: 2, fern: 3, bush: 4, twigs: 5, grassTuft: 6, flowers: 7, apple: 8, oak: 9, lavender: 10, poppy: 11, yarrow: 12, juniper: 13, seedGrass: 14, herb: 15 };
 
@@ -15,10 +10,8 @@ const cellUV = (i) => {
   return { u0: c / ATLAS.cols, v0: 1 - (r + 1) / ATLAS.rows, du: 1 / ATLAS.cols, dv: 1 / ATLAS.rows };
 };
 
-// ---------------------------------------------------------------- atlas
-const ALPHA_REF = 0.42;   // the leaf materials' alpha test
+const ALPHA_REF = 0.42;
 
-// fetch and decode the atlas; null if it fails
 export function loadFoliagePhoto(base) {
   return fetch(`${base}leaves/atlas.webp`)
     .then(r => { if (!r.ok) throw new Error(`atlas.webp: ${r.status}`); return r.blob(); })
@@ -26,7 +19,6 @@ export function loadFoliagePhoto(base) {
     .catch(e => { console.warn('leaf atlas unavailable, plain leaves stand in', e); return null; });
 }
 
-// without the picture: each cell a clump of plain leaves in about its colour
 const STAND_IN = ['#2f4a2c', '#3d5536', '#5f7f35', '#456b2a', '#3b5c28', '#5a4a3c', '#5f7534', '#b9ba78', '#42612b', '#3f602a', '#7c6ba6', '#c33222', '#c9c9a4', '#44584a', '#7b8151', '#43662f'];
 
 function atlasPixels(photo, W, H) {
@@ -49,17 +41,11 @@ function atlasPixels(photo, W, H) {
   return g.getImageData(0, 0, W, H).data;
 }
 
-// The atlas with mip levels of its own, in which:
-// - colour is averaged by coverage, in linear light, and the empty texels take the colour round them from the
-//   coarser levels: no dark fringes;
-// - every cell keeps at every level the share of it that passes the alpha test. Averaged plainly, thin needles and
-//   petals fell under the test with distance: far spruces stood as bare poles, flower fields thinned out.
 export function makeFoliageAtlas(photo) {
   const { cols, rows, cell } = ATLAS, W = cols * cell, H = rows * cell, src = atlasPixels(photo, W, H);
   const toLin = new Float32Array(256), toByte = new Uint8Array(4096);
   for (let i = 0; i < 256; i++) { const v = i / 255; toLin[i] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }
   for (let i = 0; i < 4096; i++) { const v = i / 4095; toByte[i] = Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); }
-  // level 0: the canvas has y down, the texture's v goes up
   const lv = [{ w: W, h: H, c: new Uint16Array(W * H * 3), a: new Uint8Array(W * H) }];
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
     const j = (H - 1 - y) * W + x;
@@ -86,7 +72,6 @@ export function makeFoliageAtlas(photo) {
       for (let k = 0; k < 3; k++) c[j * 3 + k] = c[j * 3 + k] * k1 + P.c[q + k] * (1 - k1);
     }
   }
-  // the coverage: a cell's alpha scaled so that as much of it passes as at full size
   const hist = new Uint32Array(256), cover = [];
   for (let l = 0; (cell >> l) >= 4; l++) {
     const S = cell >> l, { w, a } = lv[l];
@@ -119,10 +104,8 @@ export function makeFoliageAtlas(photo) {
   return t;
 }
 
-// ---------------------------------------------------------------- geometry helpers
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 
-// a card (quad) in the atlas cell, base at the origin, extending along +y, facing +z; then transformed
 function card(cellIdx, w, h, matrix, windBase, windTip, crownCentre, normalBend = 0.6) {
   const c = cellUV(cellIdx);
   const g = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
@@ -132,7 +115,7 @@ function card(cellIdx, w, h, matrix, windBase, windTip, crownCentre, normalBend 
   const pos = g.attributes.position, nor = g.attributes.normal;
   const wind = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
-    wind[i] = i < 2 ? windTip : windBase; // PlaneGeometry: vertices 0,1 are the top row
+    wind[i] = i < 2 ? windTip : windBase;
     if (crownCentre) {
       _v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).sub(crownCentre).normalize();
       const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
@@ -145,7 +128,6 @@ function card(cellIdx, w, h, matrix, windBase, windTip, crownCentre, normalBend 
   return g;
 }
 
-// tapered cylinder along a polyline (trunk / branch), bark uv: u around, v along (metres / vScale)
 function tube(points, radii, sides, vScale, windAt) {
   const pos = [], nor = [], uv = [], wind = [], idx = [];
   let vAcc = 0;
@@ -167,9 +149,6 @@ function tube(points, radii, sides, vScale, windAt) {
   }
   for (let i = 0; i < points.length - 1; i++) for (let s = 0; s < sides; s++) {
     const a = i * (sides + 1) + s, b2 = a + sides + 1;
-    // counter-clockwise seen from outside, so the front faces are the outside (the other way round the near
-    // trunks drew their far, inner half, its normals turned away: black up close, while the impostor bake is
-    // double-sided and looked right)
     idx.push(a, a + 1, b2, a + 1, b2 + 1, b2);
   }
   const g = new THREE.BufferGeometry();
@@ -182,21 +161,16 @@ function tube(points, radii, sides, vScale, windAt) {
 }
 
 const cardMatrix = (pos, dir, roll, tiltUp = 0) => {
-  // card plane spanned by its length direction `dir` and a side vector; roll around dir
   const y = dir.clone().normalize();
   let x = new THREE.Vector3(0, 1, 0).cross(y);
   if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
   x.normalize();
   let z = x.clone().cross(y).normalize();
-  // roll the card around its length axis (0 = lying flat, facing up-ish)
   const xr = x.clone().multiplyScalar(Math.cos(roll)).addScaledVector(z, Math.sin(roll));
   const zr = xr.clone().cross(y).normalize();
   _m.makeBasis(xr, y, zr).setPosition(pos);
   return _m.clone();
 };
-
-// ---------------------------------------------------------------- species
-// Each builder returns { trunk, crown, height, crownR, trunkR }. Sizes in metres, base at the origin.
 
 export function buildSpruce(seed, H = 17) {
   const rnd = mulberry32(seed);
@@ -222,7 +196,6 @@ export function buildSpruce(seed, H = 17) {
       const dir = new THREE.Vector3(Math.cos(a), droop, Math.sin(a)).normalize();
       const base = new THREE.Vector3(lean.x * t * t, h, lean.y * t * t);
       branches.push({ base, dir, len, t });
-      // two or three sprays along the branch, roughly flat, slightly cupped
       const nC = len > 1.6 ? 3 : 2;
       for (let c = 0; c < nC; c++) {
         const u = c / nC;
@@ -234,13 +207,11 @@ export function buildSpruce(seed, H = 17) {
     }
     whorl++;
   }
-  // top: crossed vertical sprays
   for (let k = 0; k < 3; k++) {
     const a = k / 3 * Math.PI;
     const m = cardMatrix(new THREE.Vector3(lean.x, H - 1.6, lean.y), new THREE.Vector3(0, 1, 0), a);
     cards.push(card(CELLS.spruce, 0.9, 2.0, m, 0.8, 1.0, centre, 0.4));
   }
-  // thin branch sticks under the sprays (visible from below)
   const sticks = branches.filter((b, i) => i % 2 === 0 && b.len > 1).map(b => tube([b.base, b.base.clone().addScaledVector(b.dir, b.len * 0.8)], [0.035, 0.012], 3, 1.0, (t) => 0.2 + b.t * 0.4 + t * 0.3));
   const crown = mergeGeometries(cards);
   return { trunk: mergeGeometries([trunk, ...sticks]), crown, height: H, crownR: maxR, trunkR: trunkR[0], crownBase };
@@ -258,7 +229,6 @@ export function buildPine(seed, H = 19) {
   const centre = new THREE.Vector3(0, (crownBase + H) / 2, 0);
   const nb = 11;
   const clump = (p, size, t, up = 0) => {
-    // a ragged, flattened plate of brushes pointing out and up (balls of cards read as lollipops)
     const mid = p.clone().add(new THREE.Vector3(0, size * 0.1, 0));
     for (let c = 0; c < 12; c++) {
       const a = c * 2.39996 + R(-0.4, 0.4), out = c ? Math.sqrt(c / 12) * R(0.8, 1.2) : 0;
@@ -314,19 +284,16 @@ export function buildBirch(seed, H = 13) {
   return { trunk: mergeGeometries([trunk, ...sticks]), crown: mergeGeometries(cards), height: H, crownR: 3.2, trunkR: rr[0], crownBase };
 }
 
-// the roll for cardMatrix that turns a card lying along `dir` to face `normal`
 function rollFacing(dir, normal) {
   const y = dir.clone().normalize();
   const x = new THREE.Vector3(0, 1, 0).cross(y);
   if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
   x.normalize();
   const z = x.clone().cross(y).normalize();
-  const w = normal.clone().cross(y).normalize();   // the card's width axis: across both
+  const w = normal.clone().cross(y).normalize();
   return Math.atan2(w.dot(z), w.dot(x));
 }
 
-// a broadleaf tree with a round, spreading crown: short trunk, branches fanning out and up, many cards
-// (apple: a smaller round tree; oak: a big round crown of leaves)
 function buildBroadleaf(seed, H, cellIdx, crownR, branches, cardSize) {
   const rnd = mulberry32(seed);
   const R = (a, b) => a + (b - a) * rnd();
@@ -349,7 +316,6 @@ function buildBroadleaf(seed, H, cellIdx, crownR, branches, cardSize) {
     sticks.push(tube([base, base.clone().addScaledVector(dir, len * 0.55), tip], [0.03 + H * 0.007 * (1 - t * 0.5), 0.03, 0.012], 4, 1.0, u => 0.35 + u * 0.4));
     for (let c = 0; c < 4; c++) {
       const p = base.clone().addScaledVector(dir, len * (0.4 + c * 0.2));
-      // the card faces out of the crown (normal ~ radial), lying across it: no edge-on spikes on the outline
       const n = p.clone().sub(centre).normalize().add(new THREE.Vector3(R(-0.35, 0.35), R(-0.2, 0.35), R(-0.35, 0.35))).normalize();
       const tg = new THREE.Vector3(R(-1, 1), R(-1, 1), R(-1, 1)).cross(n).normalize();
       const sz = cardSize * R(0.85, 1.15);
@@ -360,10 +326,6 @@ function buildBroadleaf(seed, H, cellIdx, crownR, branches, cardSize) {
   return { trunk: mergeGeometries([trunk, ...sticks]), crown: mergeGeometries(cards), height: H, crownR, trunkR: rr[0], crownBase: trunkTop * 0.85 };
 }
 export const buildApple = (seed, H = 8) => buildBroadleaf(seed, H, CELLS.apple, 3.6, 26, 1.7);
-// an oak: a short trunk forking into limbs, and a broad dome of leaf clumps. Each clump is a ball of cards whose
-// normals point out of the clump, so the crown shades as a cluster of lit domes with darker hollows between
-// (one ball of cards read flat, lit evenly; from afar the impostor bakes the same clumps). A vertex colour holds
-// the crown's own shade: dark deep inside and under each clump, full on the sunny outer domes.
 export function buildOak(seed, H = 12) {
   const rnd = mulberry32(seed);
   const R = (a, b) => a + (b - a) * rnd();
@@ -375,7 +337,6 @@ export function buildOak(seed, H = 12) {
   const top = pts[pts.length - 1];
   const cy = trunkTop + (H - trunkTop) * 0.47, ry = (H - trunkTop) * 0.5, rx = H * 0.46;
   const centre = new THREE.Vector3(lean.x, cy, lean.y);
-  // clumps on a dome: a ring low and wide, a ring higher, a crown on top; a few inside to close the gaps
   const clumps = [];
   const ring = (n, el, rad, size) => {
     const a0 = R(0, Math.PI * 2);
@@ -390,7 +351,6 @@ export function buildOak(seed, H = 12) {
   ring(3, 1.0, 0.62, H * 0.15);
   ring(4, 0.1, 0.35, H * 0.15);
   const cards = [], sticks = [], shade = [];
-  // limbs: the trunk forks into three or four, each clump hangs off the nearest limb
   const limbs = [];
   for (let i = 0; i < 4; i++) {
     const a = i / 4 * Math.PI * 2 + R(-0.4, 0.4);
@@ -404,13 +364,11 @@ export function buildOak(seed, H = 12) {
     let best = limbs[0];
     for (const l of limbs) if (l.distanceToSquared(c) < best.distanceToSquared(c)) best = l;
     sticks.push(tube([best, best.clone().lerp(c, 0.6).add(new THREE.Vector3(0, 0.2, 0)), c], [0.07, 0.045, 0.02], 4, 1.0, u => 0.4 + u * 0.3));
-    // how exposed the clump is: outer and upper clumps take the sky, inner and low ones sit in the crown's shade
     _q.copy(c).sub(centre); _q.x /= rx; _q.y /= ry; _q.z /= rx;
     const out = Math.min(1, _q.length()), up = _q.y;
     const clumpLight = 0.5 + 0.35 * out + 0.15 * Math.max(-1, Math.min(1, up));
     const n = 11;
     for (let k = 0; k < n; k++) {
-      // spread over the ball, upper half fuller (leaves face the light)
       const z = R(-0.75, 1), a = R(0, Math.PI * 2), sr = Math.sqrt(1 - z * z);
       _n.set(Math.cos(a) * sr, z, Math.sin(a) * sr);
       const p = c.clone().addScaledVector(_n, r * R(0.35, 0.8));
@@ -419,7 +377,6 @@ export function buildOak(seed, H = 12) {
       const sz = r * R(1.0, 1.3);
       const m = cardMatrix(p.clone().addScaledVector(tg, -sz * 0.5), tg, rollFacing(tg, nn));
       const g = card(CELLS.oak, sz, sz, m, 0.5 + 0.2 * out, 0.9, c, 0.3);
-      // per vertex: the clump's underside darker than its dome
       const P = g.attributes.position, col = new Float32Array(P.count * 3);
       for (let i = 0; i < P.count; i++) {
         const d = (P.getY(i) - c.y) / r;
@@ -451,7 +408,6 @@ export function buildDead(seed, H = 11) {
   return { trunk: mergeGeometries(parts), crown: mergeGeometries(cards), height: H, crownR: 2, trunkR: rr[0], crownBase: H * 0.3 };
 }
 
-// undergrowth: crossed cards. Per standing plant: its cell, its cards' size (m, square like the cells), their lean
 const PLANT_CARDS = {
   flowers: [CELLS.flowers, 0.6, 0.8, 0.16], tuft: [CELLS.grassTuft, 0.65, 0.9, 0.22], lavender: [CELLS.lavender, 0.62, 0.8, 0.14],
   poppy: [CELLS.poppy, 0.6, 0.8, 0.18], yarrow: [CELLS.yarrow, 0.55, 0.75, 0.14], seedgrass: [CELLS.seedGrass, 0.8, 1.05, 0.12],
@@ -477,7 +433,6 @@ export function buildPlant(kind, seed) {
       cards.push(card(CELLS.bush, R(0.9, 1.3), R(0.9, 1.3), cardMatrix(p.addScaledVector(d, -0.5), d, R(0, Math.PI)), 0.1, 0.7, centre, 0.45));
     }
   } else if (kind === 'juniper') {
-    // sprigs out of the middle, up and outwards
     const centre = new THREE.Vector3(0, 0.3, 0);
     for (let k = 0; k < 7; k++) {
       const a = k / 7 * Math.PI * 2 + R(-0.3, 0.3), out = k < 5 ? R(0.45, 0.9) : R(0, 0.2);
@@ -485,7 +440,6 @@ export function buildPlant(kind, seed) {
       cards.push(card(CELLS.juniper, len, len, cardMatrix(new THREE.Vector3(Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08), d, R(0, Math.PI)), 0.05, 0.45, centre, 0.45));
     }
   } else {
-    // standing plants: crossed cards, leaning out a little (seen from above they were three lines)
     const [cellIdx, w0, w1, lean] = PLANT_CARDS[kind];
     for (let k = 0; k < 3; k++) {
       const a = k / 3 * Math.PI * 2 + R(0, 0.5), out = lean * R(0.7, 1.3), size = R(w0, w1);

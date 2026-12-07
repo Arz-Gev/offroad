@@ -1,7 +1,5 @@
 import { buildSpruce, buildPine, buildBirch, buildDead, buildApple, buildOak } from './foliage.js';
 
-// The tree variants, in the order the placement numbers them (worker: placement and ground data; trees.js: drawing).
-// bark: which bark texture the trunk takes
 export const TREE_KINDS = [
   { kind: 'spruce', bark: 'conifer', build: () => buildSpruce(11, 17) },
   { kind: 'spruce', bark: 'conifer', build: () => buildSpruce(23, 12.5) },

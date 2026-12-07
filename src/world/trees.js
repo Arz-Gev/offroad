@@ -5,7 +5,6 @@ import { makeFoliageAtlas } from './foliage.js';
 import { TREE_KINDS } from './treeKinds.js';
 import { PAT_GLSL, PAT, PAT_PERIOD } from './origin.js';
 
-// m from the camera: past these only the far share of the trees is drawn (windowBake.js SUB_SHARE)
 export const SUB_FADE = [220, 260];
 import { makeBarkTexture } from './textures.js';
 import { ColliderStream } from './colliderStream.js';
@@ -14,23 +13,14 @@ import { CLOUD } from './clouds.js';
 import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin, crownOf, LEAF_SKY } from './leafLight.js';
 import { WIND_FIELD_GLSL, windUniforms } from './wind.js';
 
-// Trees and undergrowth. ~12k trees in forests (spruce, pine, birch, dead snags), and out in the meadows lone oaks
-// and small groups of apple trees; each with a trunk collider.
-// - Near the camera (preset radius, 40-50 m) trees are real geometry: bark trunks and branches plus alpha-tested
-//   foliage cards, swaying in the wind (also in the shadow pass, where a crown casts from a lighter twin).
-// - Beyond that every tree is an impostor: a camera-facing card baked from 8 directions at startup (albedo +
-//   normals, so it is lit like the real tree), cross-faded with a dither.
-// - Undergrowth and fallen logs near the camera. The forest also writes the ground data map (forest floor under crowns).
-
 const HALF = MAP_SIZE / 2;
 const VIEWS = 8, CELL_W = 192, CELL_H = 384;
 const CHUNK = 32, CN = MAP_SIZE / CHUNK;
 
-// (the phases by the tree's place: in the pattern frame, origin.js, at frequencies that repeat over its period)
-const TREE_LEAN = 0.6;   // how far a tree's top leans in a full gust (m, x the gust); the far cards alike
-const WIND_GLSL = /* glsl */`
+const TREE_LEAN = 0.6;
+const WIND_GLSL = `
 #define TREE_LEAN ${TREE_LEAN.toFixed(3)}
-uniform vec4 uWind;   // dir x, dir z, strength, time
+uniform vec4 uWind;
 ${WIND_FIELD_GLSL}
 ${PAT_GLSL}attribute float aWind;
 vec3 windOffset(vec3 objPos, float w) {
@@ -38,17 +28,12 @@ vec3 windOffset(vec3 objPos, float w) {
   vec2 pq = ip.xz + uPat;
   float ph = dot(pq, vec2(0.070563, 0.113515));
   float t = uWind.w;
-  // the gust at the tree (the same field as the grass, wind.js; a tree answers half a second late) and its own
-  // slow rocking in it
   float gust = windGust(pq, t - 0.5);
   float sway = 0.75 + 0.25 * sin(t * 0.85 + ph) + 0.12 * sin(t * 1.9 + ph * 1.7);
   vec3 ww = vec3(uWind.x, 0.0, uWind.y) * uWind.z * gust * sway * w * TREE_LEAN;
-  // each bough on its own swing, up and down as it goes
   float bph = dot(objPos, vec3(0.9, 0.55, 0.75)) + ph, bough = sin(t * 2.1 + bph) + 0.4 * sin(t * 3.3 + bph * 1.6);
   ww += vec3(uWind.x * 0.5, 0.4, uWind.y * 0.5) * uWind.z * gust * bough * w * w * 0.16;
-  // tips flutter, most in a gust
   ww += vec3(sin(t * 5.3 + dot(objPos, vec3(2.1, 1.7, 2.9)) + ph), sin(t * 4.1 + dot(objPos, vec3(1.3, 2.3, 1.1))), cos(t * 4.7 + dot(objPos, vec3(2.7, 1.1, 1.9)))) * (0.025 + 0.05 * gust) * w * w * uWind.z;
-  // world -> object space (yaw + uniform scale)
   float s2 = dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
   return (transpose(mat3(instanceMatrix)) * ww) / s2;
 }
@@ -56,24 +41,20 @@ vec3 windOffset(vec3 objPos, float w) {
 
 export const NO_FLIP_NORMAL = THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '');
 
-const FADE_GLSL = /* glsl */`
-uniform vec2 uFade;   // near-mesh / impostor cross-fade band (distance from the camera, m)
-uniform vec3 uViewPos; // the view camera (also in the shadow pass, where cameraPosition is the light's)
+const FADE_GLSL = `
+uniform vec2 uFade;
+uniform vec3 uViewPos;
 varying float vTreeDist;
 float ditherHash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 
-// A trunk's bottom ring goes ROOT m into the ground: cut off level at the middle's height, trees on a slope showed
-// daylight under their downhill side (up to 20 cm).
 const ROOT = 0.45;
 function rootDown(geo) {
   const P = geo.attributes.position, UV = geo.attributes.uv;
   for (let i = 0; i < P.count; i++) if (P.getY(i) < 0.01) { P.setY(i, -ROOT); UV.setY(i, UV.getY(i) - ROOT / 1.2); }
 }
 
-// each tree its own green, from where it stands (the near mesh and the far card alike): a wood all of one colour read
-// as copies
-const TINT_GLSL = /* glsl */`
+const TINT_GLSL = `
 vec3 treeTint(vec2 at) {
   vec3 q = fract(vec3(floor(mod(at, ${PAT_PERIOD.toFixed(1)}) * 2.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -84,7 +65,6 @@ vec3 treeTint(vec2 at) {
 function patchTreeMaterial(mat, kind, uniforms, opts = {}) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    // the indirect light (render/gi.js): the foot of a tree stands in the wood's shade, its top is out in the open sky
     const lift = opts.height !== undefined;
     if (lift) sh.uniforms.uTreeH = { value: opts.height };
     sh.vertexShader = sh.vertexShader
@@ -97,10 +77,6 @@ vTreeDist = distance(instanceMatrix[3].xyz, uViewPos);${lift ? '\nvTreeLift = sm
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) discard;${lift ? '\ngiLift = vTreeLift;' : ''}`);
     if (opts.translucent) {
-      // The sun on the crown (leafLight.js): what the crown itself lets through comes from the length of the sun's
-      // way through it (the crown as an ellipsoid of leaves), per vertex. The shadow map is then asked beyond the
-      // crown, towards the light: it holds the crown's own twin (1.35x larger), which shaded card by card; the
-      // shade of the trees around still lands.
       const cr = opts.crown;
       sh.uniforms.uCrownSun = { value: CLOUD.sun };
       sh.vertexShader = sh.vertexShader
@@ -108,7 +84,7 @@ if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) disca
 uniform vec4 uCrownSun;
 varying vec3 vTint;
 ${TINT_GLSL}
-varying vec2 vLeaf;   // x: the sun's way through the crown to here (m), y: 0 at the crown's centre .. 1 at its surface
+varying vec2 vLeaf;
 ${LEAF_PATH_GLSL}`)
         .replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>
 {
@@ -122,21 +98,16 @@ ${LEAF_PATH_GLSL}`)
   vSunShadowWorldPosition.xyz += uCrownSun.xyz * (lp + 1.2 * lsc);
 #endif
 }`);
-      // foliage cards: both faces keep the outward (crown-volume) normal; DoubleSide's flip shaded back faces as if
-      // they faced into the crown
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', NO_FLIP_NORMAL)
         .replace('#include <common>', '#include <common>\nvarying vec2 vLeaf;\nvarying vec3 vTint;\n' + LEAF_PARS)
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint;')
         .replace('#include <lights_fragment_begin>', `leafSelf = exp(-${cr.sigma.toFixed(3)} * vLeaf.x); leafThrough = ${cr.through.toFixed(2)};\n` + leafLightsBegin())
-        // (deep in the crown a little less of the sky's light arrives: the traced light has the crowns' shade already)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= ${LEAF_SKY.toFixed(2)} * (0.68 + 0.32 * vLeaf.y * vLeaf.y); reflectedLight.indirectSpecular *= 0.6;`);
     }
   };
   mat.customProgramCacheKey = () => 'tree-' + kind + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v8';
 }
 
-// The crown's shadow comes from a lighter twin: every other card, scaled up about its centre (the shadow is soft,
-// so half the cards cast nearly the same shadow at half the cost). Drawn only into shadow maps (SHADOW_LAYER).
 function shadowCrown(geo, scale = 1.35) {
   const P = geo.attributes.position, N = geo.attributes.normal, UV = geo.attributes.uv, W = geo.attributes.aWind;
   const cards = P.count / 4, keep = Math.ceil(cards / 2);
@@ -167,8 +138,7 @@ function shadowCrown(geo, scale = 1.35) {
   return g;
 }
 
-// ---------------------------------------------------------------- impostor baking
-const BAKE_VERT = /* glsl */`
+const BAKE_VERT = `
 varying vec2 vUv; varying vec3 vN; varying vec3 vCol;
 void main() {
   vUv = uv; vN = normal; vCol = vec3(1.0);
@@ -177,7 +147,7 @@ void main() {
 #endif
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
-const BAKE_FRAG = /* glsl */`
+const BAKE_FRAG = `
 uniform sampler2D tMap; uniform float uMode, uAlphaTest; uniform vec3 uTint;
 varying vec2 vUv; varying vec3 vN; varying vec3 vCol;
 void main() {
@@ -187,7 +157,6 @@ void main() {
   gl_FragColor = uMode < 0.5 ? vec4(c.rgb * uTint * vCol, 1.0) : vec4(n * 0.5 + 0.5, 1.0);
 }`;
 
-// the impostor's width over its height: half for the slim conifers, wider for a round crown
 function impostorWidth(v) {
   const p = v.geo.crown.getAttribute('position');
   let r = 0;
@@ -243,8 +212,6 @@ function bakeImpostors(renderer, variants) {
   return { albedo: albedo.texture, normal: normal.texture, rows };
 }
 
-// ---------------------------------------------------------------- the forest
-// win: the first window's data (windowBake.js: tree placements, logs). Each new window: prepareWindow / applyWindow
 export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform, win, leafPhoto = null) {
   const group = new THREE.Group(); group.name = 'trees';
   const atlas = makeFoliageAtlas(leafPhoto);
@@ -253,7 +220,6 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
   const variants = TREE_KINDS.map(k => ({ kind: k.kind, geo: k.build(), barkTex: k.bark === 'birch' ? barkB : barkC }));
   for (const v of variants) { v.atlas = atlas; v.impW = impostorWidth(v); rootDown(v.geo.trunk); }
 
-  // ---- near meshes (per variant: trunk + crown instanced)
   const fade = { value: new THREE.Vector2(43, 50) };
   const viewPos = { value: new THREE.Vector3() };
   const uniformsT = { uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, ...windUniforms() };
@@ -261,8 +227,6 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
     const trunkMat = new THREE.MeshStandardMaterial({ map: v.barkTex, roughness: 0.92, metalness: 0, color: v.kind === 'birch' ? 0xe8e4dc : v.kind === 'apple' ? 0x8a7468 : v.kind === 'oak' ? 0x9a8c7c : 0xb8a898 });
     patchTreeMaterial(trunkMat, 'trunk', uniformsT, { height: v.geo.height });
     const crownMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: v.kind === 'birch' ? 0xf0ffe0 : 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
-    // the lamps light the cards from whichever side faces them (lamps.js), as on the grass: the cards' normals point
-    // out of the crown, mostly up, so the undersides of the branches stood black in the headlamps
     crownMat.defines = { TK_THIN: '', GI_LEAF: '' };
     patchTreeMaterial(crownMat, 'crown', uniformsT, { translucent: true, crown: crownOf(v.kind, v.geo), height: v.geo.height });
     const depthT = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
@@ -273,12 +237,10 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
     const trunk = new THREE.InstancedMesh(v.geo.trunk, trunkMat, MAXN);
     trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const crown = new THREE.InstancedMesh(v.geo.crown, crownMat, MAXN);
-    // the crown casts from its lighter twin, which only the shadow maps draw (its depth material takes the
-    // crown material's map, alpha test and side)
     const crownShadow = new THREE.InstancedMesh(shadowCrown(v.geo.crown), crownMat, MAXN);
     crownShadow.layers.set(SHADOW_LAYER);
     for (const m of [trunk, crown, crownShadow]) {
-      m.instanceMatrix = trunk.instanceMatrix;   // one buffer, uploaded once
+      m.instanceMatrix = trunk.instanceMatrix;
       m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
       group.add(m);
     }
@@ -289,19 +251,15 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
     return { trunk, crown, crownShadow, crownMat, MAXN };
   });
 
-  // ---- impostors (all trees; the shader hides the ones the near meshes cover)
   const imp = bakeImpostors(renderer, variants);
   const impGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   const impMat = new THREE.MeshStandardMaterial({ map: imp.albedo, alphaTest: 0.45, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-  impMat.defines = { TK_THIN: '', GI_LEAF: '' };   // lit by the lamps and the sky like the near crowns
+  impMat.defines = { TK_THIN: '', GI_LEAF: '' };
   const heights = variants.map(v => v.geo.height * 1.04), widths = variants.map(v => v.impW);
   const softs = variants.map(v => v.kind === 'apple' || v.kind === 'oak' ? 0.6 : 0);
-  // uImpSun: towards the sun (or moon), clouds.js keeps it current
-  // uSubFade: past x..y m only the far share of the trees is drawn (windowBake.js SUB_SHARE: the far ring has only
-  // those), a little bigger to fill in; so the window moving (its trees replacing the ring's) shows nothing
   const subFade = { value: new THREE.Vector2(SUB_FADE[0], SUB_FADE[1]) };
   const impUniforms = { tImpN: { value: imp.normal }, uImpRows: { value: imp.rows }, uImpH: { value: heights }, uImpW: { value: widths }, uImpSoft: { value: softs }, uImpCrown: { value: variants.map(v => { const c = crownOf(v.kind, v.geo); return new THREE.Vector4(c.cy, c.rx, c.ry, c.sigma); }) }, uImpThrough: { value: variants.map(v => crownOf(v.kind, v.geo).through) }, uImpSun: { value: CLOUD.sun }, uFade: fade, uViewPos: viewPos, uSubFade: subFade, uWind: windUniform, uPat: PAT, ...windUniforms() };
-  const IMP_VERT = /* glsl */`
+  const IMP_VERT = `
 attribute float aVar;
 attribute float aSub;
 uniform vec2 uSubFade;
@@ -310,15 +268,15 @@ uniform float uImpRows;
 uniform float uImpH[${variants.length}];
 uniform float uImpW[${variants.length}];
 uniform float uImpSoft[${variants.length}];
-uniform vec4 uImpCrown[${variants.length}];   // the crown's ellipsoid: centre height, radii across and up (m), density (leafLight.js)
+uniform vec4 uImpCrown[${variants.length}];
 uniform float uImpThrough[${variants.length}];
 uniform vec4 uImpSun;
 uniform vec4 uWind;
 uniform vec2 uPat;
 ${WIND_FIELD_GLSL}
-varying vec3 vImpL;       // towards the light, in the card's frame (right, up, towards the viewer)
-varying vec3 vImpPos;     // this point of the card in that frame (m); z: how much light its leaves let through
-varying vec4 vImpCrown;   // the crown's ellipsoid at this tree's size
+varying vec3 vImpL;
+varying vec3 vImpPos;
+varying vec4 vImpCrown;
 varying vec3 vTint;
 ${TINT_GLSL}
 uniform vec2 uFade;
@@ -326,9 +284,9 @@ uniform vec3 uViewPos;
 varying vec2 vImpUv;
 varying float vImpYaw;
 varying float vTreeDist;
-varying vec3 vImpRound;   // a round crown's normal (world), for the soft meadow trees
+varying vec3 vImpRound;
 varying float vImpSoft;
-varying float vImpLift;   // 0 at the foot .. 1 at the top (the indirect light, render/gi.js)
+varying float vImpLift;
 `;
   const patchImp = (m, depth) => {
     m.onBeforeCompile = (sh) => {
@@ -339,7 +297,7 @@ varying float vImpLift;   // 0 at the foot .. 1 at the top (the indirect light, 
 vec3 ip = instanceMatrix[3].xyz;
 float isc = length(instanceMatrix[0].xyz);
 float yaw = atan(-instanceMatrix[0].z, instanceMatrix[0].x);
-vec3 toCam = ${depth ? 'uImpSun.xyz + vec3(1e-4, 0.0, 0.0)' : 'cameraPosition - ip'};   // (in the shadow pass a card faces the light: by that camera's place it turned as the player moved, its shadow with it)
+vec3 toCam = ${depth ? 'uImpSun.xyz + vec3(1e-4, 0.0, 0.0)' : 'cameraPosition - ip'};
 float azW = atan(toCam.x, toCam.z);
 float vf = (azW - yaw) / 6.2831853 * ${VIEWS}.0;
 float view = mod(floor(vf + 0.5), ${VIEWS}.0);
@@ -360,7 +318,6 @@ vImpLift = smoothstep(0.25, 0.9, position.y);
   vImpCrown = vec4(uImpCrown[int(aVar)].xyz * isc2, uImpCrown[int(aVar)].w);
 }
 {
-  // the crown as a ball (centre at 0.62 of the height): left / right, up / down and towards the viewer
   vec2 q = vec2(position.x * 2.0, (position.y - 0.62) / 0.38);
   vec3 fwd = normalize(vec3(toCam.x, 0.0, toCam.z));
   vImpRound = right * q.x + vec3(0.0, 0.8 * q.y, 0.0) + fwd * sqrt(max(0.0, 1.0 - 0.5 * dot(q, q)));
@@ -372,7 +329,6 @@ vMapUv = vImpUv;
 #endif`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(toCam.x, 0.0, toCam.z));')
         .replace('#include <begin_vertex>', `vec3 transformed = right * position.x * H * uImpW[int(aVar)] + vec3(0.0, position.y * H, 0.0);
-// the far trees lean in the same gusts as the near ones (wind.js): the card sheared, most at the top
 {
   vec2 wq = ip.xz + uPat;
   float wph = dot(wq, vec2(0.070563, 0.113515));
@@ -387,8 +343,6 @@ gl_Position = projectionMatrix * mvPosition;`)
 vec4 worldPosition = vec4(ip + transformed, 1.0);
 #endif`)
         .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * objectNormal;')
-        // the card is flat, so its own sun-facing twin (the shadow pass) shades its far half: look the shadow up
-        // a crown's radius towards the light, outside the tree; shade from the trees around still lands
         .replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>
 #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
 vSunShadowWorldPosition.xyz += uImpSun.xyz * (0.5 * H * uImpW[int(aVar)]);
@@ -421,8 +375,6 @@ vec3 nW = normalize(vec3(cy * nObj.x + sy * nObj.z, nObj.y, -sy * nObj.x + cy * 
 nW = normalize(mix(nW, normalize(vImpRound), 0.55 * vImpSoft));
 vec3 normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 vec3 nonPerturbedNormal = normal;`)
-        // the sun on the crown as on the near crowns (leafLight.js): this point of the card taken as the crown's
-        // near surface; below the crown it is the trunk
         .replace('#include <lights_fragment_begin>', `{
   vec3 lr = vec3(vImpCrown.y, vImpCrown.z, vImpCrown.y);
   vec2 lq = vec2(vImpPos.x / lr.x, (vImpPos.y - vImpCrown.x) / lr.y);
@@ -440,11 +392,9 @@ vec3 nonPerturbedNormal = normal;`)
   patchImp(impDepth, true);
   const mtx = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
-  // ---- fallen logs (instanced, three lengths), with streamed colliders
   const LOG_LEN = [4.2, 6.5, 9.0];
   const logMat = new THREE.MeshStandardMaterial({ map: barkC, roughness: 0.95, metalness: 0, color: 0x9a8a7a });
   const logGeos = LOG_LEN.map((L) => {
-    // along +z, unit radius; bark uv: u around, v along (metres / 1.2)
     const g = new THREE.CylinderGeometry(1, 1.06, L, 10, 1, false).rotateX(Math.PI / 2);
     const uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * L / 1.2);
@@ -453,16 +403,13 @@ vec3 nonPerturbedNormal = normal;`)
   const logStream = new ColliderStream(RAPIER, world, colliderSurface);
   const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
-  // ---- the current window: trees (x, y, z, s, yaw, v), their matrices, impostors, chunk index, logs
   const cur = { trees: [], matrices: new Float32Array(0), impMesh: null, chunks: [], logMeshes: [], logItems: [] };
-  const activeChunks = new Map(); // chunk index -> [trunk colliders]
+  const activeChunks = new Map();
   let physChunk = -1, lastX = 1e9, lastZ = 1e9, nearR = 50, impShadow = true, version = 0;
 
-  // build a window's trees and logs (not yet in the scene), in two steps
   const prepare = (w) => {
     const next = {};
     return { next, steps: [() => {
-      // the window's trees (x, y, z, s, yaw, v, far share), then the far ring's (x, y, z, s, yaw, v: all far share)
       const T = w.trees, n = T.length / 7, F = w.farTrees || new Float32Array(0), nf = F.length / 6, total = n + nf;
       const trees = new Array(n), matrices = new Float32Array(n * 16), aVar = new Float32Array(Math.max(1, total)), aSub = new Float32Array(Math.max(1, total));
       const geo = impGeo.clone();
@@ -487,7 +434,6 @@ vec3 nonPerturbedNormal = normal;`)
       impMesh.frustumCulled = false;
       impMesh.castShadow = impShadow; impMesh.receiveShadow = true;
       impMesh.customDepthMaterial = impDepth;
-      // chunk index for near selection
       const chunks = Array.from({ length: CN * CN }, () => []);
       trees.forEach((t, i) => {
         const cx = Math.min(CN - 1, Math.max(0, Math.floor((t.x + HALF) / CHUNK))), cz = Math.min(CN - 1, Math.max(0, Math.floor((t.z + HALF) / CHUNK)));
@@ -522,7 +468,6 @@ vec3 nonPerturbedNormal = normal;`)
     Object.assign(cur, next);
     group.add(cur.impMesh);
     for (const m of cur.logMeshes) group.add(m);
-    // colliders: all of the old window's go, the new ones stream in round the truck
     for (const k of [...activeChunks.keys()]) removeChunk(k);
     logStream.clear();
     for (const it of next.logItems) logStream.add(it.x, it.z, it.make, SURFACES.wood);
@@ -530,8 +475,6 @@ vec3 nonPerturbedNormal = normal;`)
     version++;
   };
 
-  // ---- trunk colliders are streamed in around the truck: Rapier's step cost grows with static colliders too
-  // (16k trunks: +1.9 ms per 240 Hz step), so only chunks within ~70 m have them (a few hundred trunks).
   const addChunk = (ci) => {
     const list = [];
     for (const i of cur.chunks[ci]) {
@@ -549,7 +492,6 @@ vec3 nonPerturbedNormal = normal;`)
   }
   { const first = prepare(win); for (const s of first.steps) s(); apply(first.next); }
 
-  // stream trunk colliders around a point (the truck): chunks within 2 chunk rings stay loaded
   const updatePhysics = (x, z) => {
     logStream.update(x, z);
     const cx = Math.floor((x + HALF) / CHUNK), cz = Math.floor((z + HALF) / CHUNK);
@@ -567,7 +509,6 @@ vec3 nonPerturbedNormal = normal;`)
 
   const counts = new Int32Array(variants.length);
   const api = {
-    // per kind, for the traced light's model of the crowns (render/giWorld.js)
     kinds: variants.map(v => ({ kind: v.kind, height: v.geo.height, crownR: v.geo.crownR, crownBase: v.geo.crownBase ?? v.geo.height * 0.3 })),
     group, variants, near, atlas, fade, updatePhysics,
     get trees() { return cur.trees; },
@@ -577,7 +518,7 @@ vec3 nonPerturbedNormal = normal;`)
     prepareWindow: prepare, applyWindow: apply,
     get colliderCount() { let n = 0; for (const l of activeChunks.values()) n += l.length; return n; },
     configure(q) {
-      const r = q.treeNear || 50; // presets: 40 m low/medium, 50 m otherwise
+      const r = q.treeNear || 50;
       fade.value.set(r * 0.86, r);
       nearR = r;
       impShadow = !!q.impostorShadows;
@@ -608,7 +549,7 @@ vec3 nonPerturbedNormal = normal;`)
       }
       near.forEach((n, vi) => {
         n.trunk.count = n.crown.count = n.crownShadow.count = counts[vi];
-        const im = n.trunk.instanceMatrix;   // shared by the crown and its twin
+        const im = n.trunk.instanceMatrix;
         im.clearUpdateRanges();
         im.addUpdateRange(0, counts[vi] * 16);
         im.needsUpdate = true;

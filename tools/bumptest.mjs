@@ -1,6 +1,3 @@
-// Ride check on a synthetic road: flat, then a cosine bump across the road (or under one side only).
-//   node tools/bumptest.mjs [kmh=40] [height=0.10] [length=1.0] [side=both|left]
-// Prints body heave / pitch / roll and wheel loads every 50 ms after the front axle hits the bump.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -9,7 +6,7 @@ const kmh = +(process.argv[2] || 40), bh = +(process.argv[3] || 0.10), bl = +(pr
 const H = 1 / 240, size = 400, n = 1600, N = n + 1;
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H;
 const heights = new Float32Array(N * N);
-const bz = -60; // bump centre (truck drives toward -z)
+const bz = -60;
 for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
   const x = -size / 2 + (c / n) * size, z = -size / 2 + (r / n) * size;
   const u = (z - bz) / bl;
@@ -22,7 +19,6 @@ world.step();
 const P = makeCarParams('defender');
 const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.12, z: 40 } });
 const ctl = (o = {}) => ({ throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, ...o });
-// settle then accelerate to speed, then hold speed with a simple P controller
 let hit = null, y0 = 0;
 const log = [];
 let maxAir = 0, air = 0, minFn = 1e9, maxFn = 0, peakAz = 0;

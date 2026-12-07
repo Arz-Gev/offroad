@@ -1,6 +1,3 @@
-// Handbrake hold test: flat ground (or a slope), engine running, handbrake held, varying throttle.
-//   node tools/hbtest.mjs [deg=0]
-// Prints metres moved in 6 s per gearbox / centre diff / throttle setting.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';

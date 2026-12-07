@@ -3,12 +3,6 @@ import { ORIGIN } from './world/origin.js';
 import { MAP_SIZE } from './world/terrain.js';
 import { rideRaise } from './vehicle/tuning.js';
 
-// Putting the vehicle somewhere: the menu's locations, teleports and Recover (R). A map with fixed places
-// (maps/index.js places()) lists those; an endless one lists the start and the places found while driving, and
-// teleports to far ones once the window round them is built (streamer.js).
-// ctx: { RAPIER, world, terrain, vehicle, trees, props, extras (a map's built things), streamer (endless maps), map,
-// spawn (world coordinates), onPlaced(), say() }.
-
 const NAMES = {
   hut: { tag: 'Ruin', title: 'Ruined hut', desc: 'An old stone hut by the road. Walls to nose up to, rubble round it.' },
   lake: { tag: 'Water', title: 'Lake', desc: 'A lake in a hollow, a sandy shore, a stream running in from the hills.' },
@@ -19,7 +13,6 @@ const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-we
 
 export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, extras, streamer, map, spawn, onPlaced, say }) {
   const FOUND_KEY = `offroad.found.${map.id}.v1`;
-  // the nearest point on a road to (x, z) (local), facing along it; back: metres back along the road
   function trailSpot(x, z, back = 0, maxD = Infinity) {
     let best = null, bd = maxD * maxD;
     for (const c of terrain.trailCurves) {
@@ -32,10 +25,9 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     return { x: p.x, z: p.z, yaw: Math.atan2(-(q.x - p.x), -(q.z - p.z)) };
   }
 
-  // the menu's list: the start, then every place found (kept in the browser), nearest the start first
   const describe = (s) => {
     const n = NAMES[s.type], d = Math.hypot(s.x - spawn.x, s.z - spawn.z);
-    const dir = COMPASS[(Math.round(Math.atan2(s.x - spawn.x, s.z - spawn.z) / (Math.PI / 4)) + 8) % 8];   // north is +z (the midday sun is towards -z)
+    const dir = COMPASS[(Math.round(Math.atan2(s.x - spawn.x, s.z - spawn.z) / (Math.PI / 4)) + 8) % 8];
     return { name: n.title, tag: `${n.tag} · ${d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km'} ${dir} of the start`, title: n.title, desc: n.desc, ax: s.x, az: s.z, site: s };
   };
   let found = [];
@@ -49,7 +41,6 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     for (const s of [...found].sort((a, b) => Math.hypot(a.x - spawn.x, a.z - spawn.z) - Math.hypot(b.x - spawn.x, b.z - spawn.z))) teleports.push(describe(s));
   };
   rebuild();
-  // places within ~120 m of the truck are found (checked twice a second)
   let findT = 0;
   const discover = (dt) => {
     if (fixed || (findT -= dt) > 0) return;
@@ -60,22 +51,19 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
       if (Math.hypot(s.x - vehicle.pos.x, s.z - vehicle.pos.z) > r) continue;
       const f = { id: s.id, type: s.type, x: s.ax, z: s.az };
       found.push(f);
-      try { localStorage.setItem(FOUND_KEY, JSON.stringify(found)); } catch { /* private mode: kept for this session */ }
+      try { localStorage.setItem(FOUND_KEY, JSON.stringify(found)); } catch {}
       rebuild();
       say?.('found', `Found: ${NAMES[s.type].title} · added to Locations`, 'good');
     }
   };
 
-  // a location's local position and heading (in the current window)
   const localSpot = (t) => {
     const x = t.ax - ORIGIN.x, z = t.az - ORIGIN.z;
     if (t.start || t.fixed) return { x, z, yaw: t.yaw };
     const s = t.site;
     if (s.type === 'lake') {
-      // on the shore, facing the water
       const lk = terrain.sites.find(q => q.id === s.id)?.lake;
       if (lk) {
-        // on the shore, along it (facing the water it rolled in), on the flattest spot round it
         let best = null, bs = 0;
         for (let k = 0; k < 24; k++) {
           const a = k / 24 * Math.PI * 2, px = lk.x + Math.cos(a) * lk.rx * 1.32, pz = lk.z + Math.sin(a) * lk.rz * 1.32;
@@ -102,7 +90,7 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     trees.updatePhysics(x, z);
     props.stream.update(x, z);
     extras?.stream?.update(x, z);
-    world.step();   // queries see streamed colliders only after a step
+    world.step();
   };
   const placeVehicle = (x, z, yaw, lift = 0.5) => {
     let y = terrain.heightAt(x, z);
@@ -111,8 +99,6 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     vehicle.reset({ x, y: y + lift + rideRaise(vehicle.P), z }, yaw);
     onPlaced();
   };
-  // somewhere in the world (world coordinates): at once if it is well inside the window, else once the window round it
-  // is built. spot(): the local spot once there (default: the point itself)
   const near = (ax, az) => Math.abs(ax - ORIGIN.x) < MAP_SIZE / 2 - 120 && Math.abs(az - ORIGIN.z) < MAP_SIZE / 2 - 120;
   const placeWorld = async (ax, az, yaw, spot = null) => {
     if (streamer && !near(ax, az)) {
@@ -125,16 +111,12 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     return true;
   };
   const teleportTo = (t) => placeWorld(t.ax, t.az, t.yaw ?? 0, () => localSpot(t));
-  // a site of the world ({ type, x, z, id }, world coordinates), as the menu would go there (tools)
   const visit = (s) => teleportTo(describe(s));
 
-  // How the truck would stand at (x, z) facing yaw: tilted to a ground plane fitted under its wheels,
-  // just above the tyres' touch (a bump under a wheel or the belly lifts it).
   const _sR = new THREE.Vector3(), _sB = new THREE.Vector3(), _sU = new THREE.Vector3(), _sM = new THREE.Matrix4();
   const standAt = (x, z, yaw) => {
     const P = vehicle.P, s = Math.sin(yaw), c = Math.cos(yaw), t2 = P.track / 2;
     const h = (lx, lz) => terrain.heightAt(x + lx * c + lz * s, z - lx * s + lz * c);
-    // plane h = a + b * lx + d * lz: b from the side-to-side tilt of each axle, d from the axles' heights
     const ax = P.axles.map(a => ({ z: a.z, l: h(-t2, a.z), r: h(t2, a.z) }));
     const n = ax.length, mz = ax.reduce((m, a) => m + a.z, 0) / n, mh = ax.reduce((m, a) => m + (a.l + a.r) / 2, 0) / n;
     const b = ax.reduce((m, a) => m + (a.r - a.l) / P.track, 0) / n;
@@ -142,7 +124,6 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     for (const a of ax) { num += (a.z - mz) * ((a.l + a.r) / 2 - mh); den += (a.z - mz) ** 2; }
     const d = den > 0 ? num / den : 0, a0 = mh - d * mz;
     const plane = (lx, lz) => a0 + b * lx + d * lz;
-    // ground above the plane under a wheel would bury the tyre; under the belly it's fine up to ~25 cm
     let lift = 0, rough = 0;
     for (const a of ax) for (const [lx, gh] of [[-t2, a.l], [t2, a.r]]) { const r = gh - plane(lx, a.z); lift = Math.max(lift, r); rough = Math.max(rough, Math.abs(r)); }
     const wheelLift = lift;
@@ -156,9 +137,8 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     _sR.addScaledVector(_sU, -_sR.dot(_sU)).normalize();
     _sB.crossVectors(_sR, _sU);
     const quat = new THREE.Quaternion().setFromRotationMatrix(_sM.makeBasis(_sR, _sU, _sB));
-    const up = 0.12 + rideRaise(P) + 0.1 + lift;   // 0.12 + rideRaise = spawn height
+    const up = 0.12 + rideRaise(P) + 0.1 + lift;
     const pos = { x: x + _sU.x * up, y: a0 + _sU.y * up, z: z + _sU.z * up };
-    // hang: how far a hump under the belly lifts the wheels off their ground (high-centred)
     return { pos, quat, ground: a0, slope: Math.acos(Math.min(1, _sU.y)) * 180 / Math.PI, rough, hang: lift - wheelLift };
   };
 
@@ -171,7 +151,6 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     }
     return { x0, x1, y0, y1, z0, z1 };
   };
-  // pad widens the box so the truck doesn't land against the trees it was wedged between
   const blocked = (st, pad = 0) => {
     const bb = bodyBox(), { x0, x1, y1, z0, z1 } = bb, y0 = bb.y0 + 0.3;
     const ctr = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).applyQuaternion(st.quat);
@@ -179,7 +158,6 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     return !!world.intersectionWithShape({ x: st.pos.x + ctr.x, y: st.pos.y + ctr.y, z: st.pos.z + ctr.z }, st.quat, box,
       RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, vehicle.body);
   };
-  // anything but terrain (rock, log, stump) more than 15 cm up under the wheels or belly
   const _uRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), _uP = new THREE.Vector3();
   const obstacleUnder = st => {
     const P = vehicle.P, t2 = P.track / 2, { x0, x1, z0, z1 } = bodyBox();
@@ -195,10 +173,6 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     return false;
   };
 
-  // Recover: flattest clear spot within ~15 m, same heading, tilted to the slope and just above the
-  // ground so it settles instead of dropping and rolling again. A truck still upright is stuck, so it
-  // always moves. The strict pass wants room all round, nothing under it and no hang; the loose pass
-  // takes any spot the body fits in.
   const RECOVER_RINGS = [[0, 1], [3, 8], [6, 12], [9, 16], [12, 20], [15, 24]];
   const recoverSpot = () => {
     const x = vehicle.pos.x, z = vehicle.pos.z, yaw = vehicle.yaw(), here = terrain.heightAt(x, z);

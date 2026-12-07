@@ -1,6 +1,3 @@
-// Overview of the endless world straight from the rules (worldgen.js), no window: shaded relief, roads, lakes,
-// streams and sites over a large area, for tuning the generator without starting the game.
-//   node tools/worldmap.mjs out.png [metresPerPixel=8] [x0 z0 x1 z1]   (default: 12 km round the origin)
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { World } from '../src/world/worldgen.js';
@@ -51,13 +48,11 @@ const counts = {};
 for (const r of regions) for (const s of r.sites) { put(s.x, s.z, SITE[s.type], 2); counts[s.type] = (counts[s.type] || 0) + 1; }
 const sp = w.spawn();
 put(sp.x, sp.z, [0, 0, 0], 3);
-// grades along the roads
 let steep = 0, tot = 0, maxG = 0;
 for (const e of roads) for (let k = 4; k < e.hs.length; k += 4) { const g = Math.abs(e.hs[k] - e.hs[k - 4]) / 2; tot++; if (g > Math.tan(16 * Math.PI / 180)) steep++; maxG = Math.max(maxG, g); }
 console.log(`relief ${(t1 - t0).toFixed(0)} ms, roads ${roads.length} in ${(t2 - t1).toFixed(0)} ms; sites`, counts);
 console.log('slope histogram (5 deg bins, %):', [...slopeHist].map(v => (100 * v / (W * Hh)).toFixed(1)).join(' '));
 console.log(`road samples steeper than 16 deg: ${(100 * steep / tot).toFixed(2)} %, steepest ${(Math.atan(maxG) * 180 / Math.PI).toFixed(1)} deg; spawn`, sp);
-// PNG encode
 const crcTable = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
 const crc = b => { let c = -1; for (const v of b) c = crcTable[(c ^ v) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
 const chunk = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };

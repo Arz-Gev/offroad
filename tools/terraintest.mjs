@@ -1,5 +1,3 @@
-// A window of the world at the start (WX= / WZ= another place): generation time, heights, surfaces, roads, water, sites.
-//   node tools/terraintest.mjs
 import { loadWindow } from './worldwindow.mjs';
 const { terrain: t, win, spawn, ms } = loadWindow();
 console.log('window', win.ox, win.oz, 'built in', ms.toFixed(0), 'ms', JSON.stringify(win.times));

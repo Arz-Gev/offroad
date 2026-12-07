@@ -1,12 +1,5 @@
 import * as THREE from 'three';
 
-// X-ray view of the physics: chassis collision boxes, wheel side cylinders, tyre outlines against the arch
-// tops, suspension travel gauges, contact patches and the points where the body touches the ground or an
-// obstacle (the touching box turns red). Drawn on top of everything (no depth test).
-// Two switches: Show physics (everything) and Show suspension (only the tyres against the arch tops, the
-// beam axles and the travel gauges). Nothing exists until one is first switched on; with both off,
-// update() returns at once.
-
 const COL = {
   box: new THREE.Color(0.25, 0.85, 1.0),
   hit: new THREE.Color(1.0, 0.22, 0.15),
@@ -19,8 +12,6 @@ const COL = {
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const _p = new THREE.Vector3(), _cq = new THREE.Quaternion();
 
-// Contacts of a collider after world.step(): the solver contacts are cleared by then, so this reads the
-// manifold points and keeps those closer than 1 cm. cb(worldPoint) per point; returns the count.
 export function touchPoints(world, c, cb) {
   let n = 0;
   world.contactPairsWith(c, other => {
@@ -53,7 +44,6 @@ function circle(n = 48) {
   }
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
 }
-// cylinder outline along x: two rims and four lines
 function cylinderLines(n = 32) {
   const p = [];
   for (const x of [-1, 1]) for (let i = 0; i < n; i++) {
@@ -67,12 +57,12 @@ function cylinderLines(n = 32) {
 export class ColliderView {
   constructor(scene, model, vehicle) {
     this.scene = scene; this.m = model; this.v = vehicle;
-    this.enabled = false;           // anything drawn
-    this.physics = false;           // Show physics: everything
-    this.suspension = false;        // Show suspension: the suspension parts only
+    this.enabled = false;
+    this.physics = false;
+    this.suspension = false;
     this.selected = -1;
     this.built = false;
-    this.touching = new Set();      // chassis box indices touching something this frame
+    this.touching = new Set();
     this.contacts = 0;
   }
 
@@ -98,12 +88,10 @@ export class ColliderView {
 
   build() {
     this.built = true;
-    // body frame: lives under the truck root, so it follows the interpolated pose
     this.body = onTop(new THREE.Group()); this.body.name = 'collider-view';
     this.m.root.add(this.body);
     this.world = onTop(new THREE.Group()); this.world.name = 'collider-view-world';
     this.scene.add(this.world);
-    // physics-only parts and the suspension parts (shown by either switch)
     this.phys = new THREE.Group(); this.susp = new THREE.Group();
     this.body.add(this.phys, this.susp);
     this.boxGroup = new THREE.Group(); this.phys.add(this.boxGroup);
@@ -115,12 +103,10 @@ export class ColliderView {
       this.phys.add(cyl); this.susp.add(tyre);
       return { cyl, tyre };
     });
-    // arch tops: a short line over each wheel at the car's arch top (physics.archTop, when measured)
     const P = this.v.P, ap = [], top = P.archTop;
     if (top != null) for (const a of P.axles) for (const x of [-1, 1]) ap.push(x * P.track / 2, top, a.z - 0.34, x * P.track / 2, top, a.z + 0.34);
     this.arches = onTop(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(ap, 3)), lineMat(0xffffff, 0.6)));
     this.susp.add(this.arches);
-    // beam axles: a line from hub to hub (rolls with the axle)
     const unit = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0], 3));
     this.beams = this.v.axles.map(ax => {
       if (ax.ind) return null;
@@ -128,7 +114,6 @@ export class ColliderView {
       this.susp.add(l);
       return l;
     });
-    // travel gauges, outside the body next to each wheel: droop..bump, bump stop zone, current position
     this.gauges = this.v.wheels.map(w => {
       const g = new THREE.Group();
       const rail = onTop(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0)]), lineMat(0xffffff, 0.45)));
@@ -149,7 +134,6 @@ export class ColliderView {
     this.world.add(this.dots);
   }
 
-  // chassis boxes from the vehicle's params (after an edit or a setup change)
   rebuildBoxes() {
     if (!this.built) return;
     for (const b of this.boxes) { this.boxGroup.remove(b.edges, b.fill); b.edges.geometry.dispose(); b.fill.geometry.dispose(); }
@@ -174,7 +158,6 @@ export class ColliderView {
       l.scale.setScalar(P.track / 2);
     });
     if (phys) this.updateContacts();
-    // wheels: side cylinders (body frame, same pose as Vehicle.updateGeometry), tyre outlines, gauges
     const R = v.R;
     v.wheels.forEach((w, i) => {
       const ax = w.axle, ap = ax.p, o = this.wheels[i];
@@ -188,11 +171,9 @@ export class ColliderView {
         _q2.copy(_q).multiply(_q.setFromAxisAngle(Y, -w.steer));
       }
       o.tyre.position.copy(_v); o.tyre.quaternion.copy(_q2); o.tyre.scale.setScalar(R);
-      // tyre top against the arch top (body frame): red when it reaches the arch
       const top = _v.y + R;
       const rub = P.archTop != null && top > P.archTop - 0.01;
       o.tyre.material.color.copy(rub ? COL.hit : COL.tyre);
-      // travel gauge: spring compression at this side, 0 = full droop, travel = hard stop
       const g = this.gauges[i], s2 = ap.springTrack / 2;
       const comp = ax.ind ? w.c : ax.c + w.side * s2 * Math.sin(ax.phi);
       g.g.position.set(w.side * (P.track / 2 + P.tire.width / 2 + 0.12), ax.droopY, ap.z);
@@ -204,7 +185,6 @@ export class ColliderView {
       o.cyl.position.copy(_v); o.cyl.quaternion.copy(_q2);
       const cr = R - 0.12 * R / 0.42;
       o.cyl.scale.set(P.tire.width * 0.42, cr, cr);
-      // side cylinder touching a rock / log / tree
       const hitW = w.sideCollider ? touchPoints(world, w.sideCollider) > 0 : false;
       o.cyl.material.color.copy(hitW ? COL.hit : COL.wheel);
       const d = this.patches[i];
@@ -219,7 +199,6 @@ export class ColliderView {
     });
   }
 
-  // chassis boxes touching something: red boxes and contact dots
   updateContacts() {
     const v = this.v, world = v.world;
     this.touching.clear();
