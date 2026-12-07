@@ -11,8 +11,10 @@ export const DEFAULTS = {
   arcadeAuto: true,
   handbrake: 'auto',
   steerAssist: 'strong',
+  stability: true,
   camera: 'chase',
   fov: 62,
+  camMotion: 1,
   time: 13,
   weather: 'changing',
   fog: 'normal',
@@ -83,7 +85,7 @@ const CHOICES = {
   gTerrain: [0, 1, 2, 3],
 };
 const RANGES = {
-  time: [0, 24], fov: [45, 110], volume: [0, 1], hudScale: [0.7, 1.5], renderScale: [0.5, 1], brightness: [0.6, 2],
+  time: [0, 24], fov: [45, 110], camMotion: [0, 2], volume: [0, 1], hudScale: [0.7, 1.5], renderScale: [0.5, 1], brightness: [0.6, 2],
   gDpr: [1, 2], gViewDist: [0.6, 1.5],
   groundGrass: [1, 8], groundRoad: [1, 8], groundGravel: [1, 8], groundSoft: [0, 1], groundWander: [0, 1], rockJoints: [0, 1], rockCracks: [0, 1], rockBeds: [0, 1],
 };

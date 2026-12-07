@@ -28,7 +28,7 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 - Imported cars: cockpits have no working gauges.
 - BTR-80: no 30 mm BTR-82A turret, no damage model, no swimming; the muzzle flash light casts no shadows.
 - Multiplayer: friends' trucks have no engine sound and no headlight beams; friends on some mobile or work networks can't connect (needs a relay).
-- Driving: the rock garden can wedge the chassis on boulders; corner rollovers at 60–70 km/h are plausible (threshold ≈ 0.7 g vs dirt μ 0.72) but may feel harsh.
+- Driving: the rock garden can wedge the chassis on boulders; with the steering assist on Light or Off and no stability control, corner rollovers at 60–70 km/h are plausible (threshold ≈ 0.7 g vs dirt μ 0.72) and a left-right on the keys spins the truck. Stability control has no key (every letter is taken). The chase camera does not turn round when backing up. No gamepad rumble.
 - Lighting: the traced light's probes see the land, the tree crowns and the sky only, so rocks, props, the hut, the truck and the lamps' bounce light and shade only while in view; beyond 1 km the light is the open sky's; reflections are the sky probe's. Low and Mobile use the estimate.
 - River: on the mountain flank it runs across the slope like a canal, with a built-up bank on the low side (the route with the fewest cuts).
 - Water: the truck drives on the bed under any depth; the engine and the handling don't notice (the snorkel is decorative).

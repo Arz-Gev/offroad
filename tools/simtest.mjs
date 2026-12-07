@@ -157,13 +157,13 @@ if (want('turn')) {
     const yawRate = veh.angVel.dot(veh.up);
     if (Math.abs(t - 19.5) < H / 2) latAt.part = Math.abs(veh.speed * yawRate / 9.81);
     if (Math.abs(t - 29.5) < H / 2) latAt.full = Math.abs(veh.speed * yawRate / 9.81);
-    return raw({ throttle: veh.speed < 40 / 3.6 ? 0.6 : 0.15, steer: t > 8 ? (t > 20 ? 1 : 0.35) : 0 });
+    return raw({ throttle: veh.speed < 40 / 3.6 ? 0.6 : 0.15, steer: t > 8 ? (t > 20 ? 1 : 0.35) : 0, analogSteer: t <= 20 });
   }, 2, (t, veh) => {
     status(t, veh);
     const yawRate = veh.angVel.dot(veh.up);
     console.log('   yawRate', yawRate.toFixed(3), 'latAcc g', (veh.speed * yawRate / 9.81).toFixed(2), 'steer', veh.steerAngle.toFixed(3));
   });
-  check('lateral g, 35 % steer', latAt.part, 0.25, 0.45, { unit: ' g' });
+  check('lateral g, 35 % stick', latAt.part, 0.25, 0.45, { unit: ' g' });
   check('lateral g, full keyboard steer', latAt.full, 0.45, 0.68, { unit: ' g' });
   check('body roll at full steer', Math.abs(rollDeg(v)), 0, 12, { unit: '°' });
 }

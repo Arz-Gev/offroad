@@ -81,7 +81,7 @@ export class HUD {
       <div class="cluster" id="h-cluster">
         <div class="tells" aria-label="Warning lights">
           ${tt('t-eng', 'engine', 'Engine')}${tt('t-hb', 'handbrake', 'Handbrake')}${tt('t-gbx', 'arcade', 'Gearbox assist')}
-          <i class="tt lvl" id="t-steer" title="Steering assist">${icon('steerAssist')}<b></b></i>${tt('t-tc', 'traction', 'Traction control')}${tt('t-abs', 'abs', 'ABS')}
+          <i class="tt lvl" id="t-steer" title="Steering assist">${icon('steerAssist')}<b></b></i>${tt('t-esc', 'stability', 'Stability control')}${tt('t-tc', 'traction', 'Traction control')}${tt('t-abs', 'abs', 'ABS')}
           <i class="tsep"></i>
           ${tt('t-head', 'lowBeam', 'Headlights')}${tt('t-aux', 'aux', 'Extra lamps')}${tt('t-haz', 'hazard', 'Hazard lights')}
           <i class="tt mp" id="t-mp" title="Friends" hidden></i>
@@ -124,7 +124,7 @@ export class HUD {
       dial: $('h-dial'), spd: $('h-spd'), unit: $('h-unit'), gear: $('h-gear'), rpmBar: $('h-rpmbar'),
       thr: $('p-thr'), brk: $('p-brk'), clu: $('p-clu'), cluWrap: $('p-cluwrap'),
       psi: $('h-psi'), psiU: $('h-psiu'), surf: $('h-surf'), grip: [...root.querySelectorAll('#h-grip i')], gripWrap: $('h-grip'),
-      tEng: $('t-eng'), tHb: $('t-hb'), tGbx: $('t-gbx'), tSteer: $('t-steer'), tTc: $('t-tc'), tAbs: $('t-abs'),
+      tEng: $('t-eng'), tHb: $('t-hb'), tGbx: $('t-gbx'), tSteer: $('t-steer'), tEsc: $('t-esc'), tTc: $('t-tc'), tAbs: $('t-abs'),
       tHead: $('t-head'), tAux: $('t-aux'), tHaz: $('t-haz'), tMp: $('t-mp'),
     };
     this.dctx = this.e.dial.getContext('2d');
@@ -379,10 +379,11 @@ export class HUD {
       this.tell(e.tGbx, 'tGbx', d.clutchAssist || d.autoShift ? 'on' : 'off');
       e.tGbx.title = d.clutchAssist || d.autoShift ? 'Auto-clutch' : 'Auto-clutch off: the clutch is yours';
     }
-    const sa = v.steerAssist, analog = this.device === 'pad' || this.device === 'touch';
-    this.tell(e.tSteer, 'tSteer', analog ? 'na' : sa === 'off' ? 'off' : v.steerLimited > 0 ? 'act' : 'on');
+    const sa = v.steerAssist;
+    this.tell(e.tSteer, 'tSteer', sa === 'off' ? 'off' : v.steerLimited > 0 ? 'act' : 'on');
     const lvl = sa === 'strong' ? 2 : sa === 'light' ? 1 : 0;
     if (lvl !== c.steerLvl) { c.steerLvl = lvl; e.tSteer.dataset.lvl = lvl; e.tSteer.title = `Steering assist: ${sa}`; }
+    this.tell(e.tEsc, 'tEsc', !v.esc ? 'off' : v.escActive > 0 ? 'act' : 'on');
     this.tell(e.tTc, 'tTc', !v.tc ? 'off' : v.tcActive > 0 ? 'act' : 'on');
     this.tell(e.tAbs, 'tAbs', !v.abs ? 'off' : v.absActive > 0 ? 'act' : 'on');
     const head = view.lights.head;
