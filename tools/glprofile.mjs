@@ -1,10 +1,3 @@
-// Where does the WebGL frame go? Loads the game at one view and prints, per pass (sun / lamp shadow maps, scene,
-// AO, exposure, bloom, composite, other renders such as the sky and the probe): draw calls and the page
-// JavaScript spent issuing them; then the frame time with each system switched off in turn (the difference is
-// that system's cost). GPU timer queries are useless here: on the M1 Pro (ANGLE on Metal) they report 4-7x the
-// real frame time.
-//   node tools/glprofile.mjs [preset=high] [view=forest] [frames=60] [toggles=0] [size=1920x1080@2|window]     (same Chrome / server as gfxbench)
-// view: meadow, forest, ford, lookout, forestNight, drive (the truck on the main trail at 50 km/h).
 const args = Object.fromEntries(process.argv.slice(2).map(a => a.split('=')));
 const preset = args.preset || 'high', view = args.view || 'forest', frames = +(args.frames || 60);
 const port = process.env.CDP_PORT || 9341, url = (process.env.URL || 'http://localhost:5181/') + '?t=' + Date.now();
@@ -18,7 +11,7 @@ ws.addEventListener('message', ev => { const m = JSON.parse(ev.data); if (m.id &
 const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const evaluate = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, timeout: 180000 }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
 await send('Runtime.enable'); await send('Page.enable');
-if (args.size === 'window') await send('Emulation.clearDeviceMetricsOverride');   // a visible window keeps its own size
+if (args.size === 'window') await send('Emulation.clearDeviceMetricsOverride');
 else { const [w, rest] = (args.size || '1920x1080@2').split('x'), [h, d] = rest.split('@'); await send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: +d, mobile: false }); }
 await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('offroad.settings.v1', ${JSON.stringify(JSON.stringify({ autoPause: false, quality: preset, time: hour, hints: false, timeFlow: 'off', muted: true }))}); localStorage.setItem('offroad.introSeen.v1', '1'); } catch {}` });
 await send('Page.navigate', { url });
@@ -36,7 +29,6 @@ await evaluate(`(async () => {
     for (let i = 0; i < 90; i++) { g.frame(1 / 60); if (i % 10 === 9) __sync(); }
     g.env.settle(); g.setPaused(true); g.redraw = 1e9;
   } else {
-    // the gfxbench drive view: pure pursuit along the main trail at 50 km/h
     const curve = g.terrain.trailCurves[0], N = 2000, pts = curve.getSpacedPoints(N), seg = curve.getLength() / N;
     const a = pts[0], b = pts[4];
     g.placeVehicle(a.x, a.z, Math.atan2(b.x - a.x, b.z - a.z));
@@ -57,7 +49,6 @@ await evaluate(`(async () => {
     ts.sort((a, b) => a - b); return ts[ts.length >> 1]; };
 })()`);
 
-// ---- per pass: draw calls and JavaScript time
 const passes = await evaluate(`(async () => {
   const g = game, r = g.renderer, gl = r.getContext(), info = r.info.render, p = g.pipeline, sm = r.shadowMap;
   const S = {}, at = (l) => S[l] || (S[l] = { calls: 0, js: 0 });

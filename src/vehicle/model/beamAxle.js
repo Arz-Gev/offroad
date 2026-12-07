@@ -1,17 +1,9 @@
 import * as THREE from 'three';
 import { mesh, bar, mergeStatic } from './geom.js';
 
-// Running gear of a beam (solid) axle: tube, diff and pinion, hubs and brake discs, two coil springs and two
-// dampers, two radius arms / trailing links, a panhard rod, a track rod on a steered axle, a prop shaft on a
-// driven one. The axle group carries the wheels and follows the physics' heave and roll; springs, dampers
-// and links live in the body frame and are stretched between their ends every frame. Dimensions come from
-// the axle's params; the link and rod geometry is a typical coil-sprung 4x4's (the Defender's).
-// opts.transferCase: the transfer case output (body frame) the prop shafts start from.
-
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
-// helical coil spring of unit height, scaled in y at runtime
 export function coilGeometry(radius, wire, turns) {
   const pts = [];
   const n = turns * 24;
@@ -25,8 +17,8 @@ export function coilGeometry(radius, wire, turns) {
 
 export function beamAxle(root, mats, P, ai, wheels, opts = {}) {
   const ap = P.axles[ai], t2 = P.track / 2;
-  const toMid = ap.z < 0 ? 1 : -1;               // along z towards the middle of the car
-  const diffX = ai === 0 ? 0.12 : 0;             // the front diff sits off-centre (the prop runs beside the engine)
+  const toMid = ap.z < 0 ? 1 : -1;
+  const diffX = ai === 0 ? 0.12 : 0;
   const add = (o, parent) => { parent.add(o); return o; };
 
   const axle = new THREE.Group();
@@ -39,7 +31,7 @@ export function beamAxle(root, mats, P, ai, wheels, opts = {}) {
   for (const s of [-1, 1]) {
     const hub = add(mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 16), mats.chassis, s * (t2 - 0.17), 0, 0), axle);
     hub.rotation.z = Math.PI / 2;
-    add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 20).rotateZ(Math.PI / 2), mats.steel, s * (t2 - 0.1), 0, 0), axle); // brake disc
+    add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 20).rotateZ(Math.PI / 2), mats.steel, s * (t2 - 0.1), 0, 0), axle);
     add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.16), mats.chassis), axle).position.set(s * (ap.springTrack / 2), 0.055, 0);
   }
   const suspension = [];
@@ -54,7 +46,6 @@ export function beamAxle(root, mats, P, ai, wheels, opts = {}) {
     const shockRod = add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 8).translate(0, 0.16, 0), mats.chrome), root);
     suspension.push({ coil, sx, topY, shockBody, shockRod, shockX, shockZ, shockTop: topY + 0.02 });
   }
-  // radius arms (front) / trailing links (rear) from chassis pivots to the axle
   const links = [];
   for (const s of [-1, 1]) {
     const link = add(mesh(new THREE.BoxGeometry(0.06, 0.06, 1), mats.chassis), root);

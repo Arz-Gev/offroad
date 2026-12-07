@@ -1,7 +1,3 @@
-// Live retune stability: the truck parked on flat ground, then tyre size / lift / mass change while it
-// stands (and while driving). Prints body height, peak vertical acceleration and the residual motion
-// once settled: the truck must rise on its springs, not jump, and then stand still without shaking.
-//   node tools/retunetest.mjs
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -44,13 +40,11 @@ retune(s => { s.mass = clone(STOCK.mass); });
 show('850 kg load off at once', run(4));
 retune(s => Object.assign(s, clone(STOCK)));
 show('back to stock (37" + lift down)', run(5));
-// while driving: 40 km/h, then 35" + lift mid-run
 run(1, raw({ handbrake: 0 }));
 for (let i = 0; i < 2400 && v.speed < 40 / 3.6; i++) { v.step(H, raw({ handbrake: 0, throttle: 0.7 })); world.step(); }
 retune(s => { s.tyres.size = 35; s.suspension.lift = 0.1; s.engine.preset = 'works'; });
 show('driving 40 km/h: 35" + 10 cm + 5.0 V8', run(3, raw({ handbrake: 0, throttle: 0.3 })));
 console.log('speed', (v.speed * 3.6).toFixed(1), 'km/h');
-// colliders rebuilt while parked
 run(4, raw({ brake: 1, handbrake: 1 }));
 retune(s => { s.colliders[2].box[1] += 0.05; s.colliders[4].box[4] -= 0.02; }, { colliders: true });
 show('collider edit while parked', run(2, raw({ brake: 1, handbrake: 1 })));

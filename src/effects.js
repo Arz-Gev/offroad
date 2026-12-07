@@ -2,10 +2,6 @@ import * as THREE from 'three';
 import { MAP_SIZE } from './world/terrain.js';
 import { NO_SHADOW_MAP } from './render/cascadeShadow.js';
 
-// Dust / mud / water particles kicked up by the tyres, and tyre tracks painted into a map-wide texture.
-
-// Soft dust puffs alive at once; emission thins out near it (wheelspin in place leaves a haze, not a
-// wall), so clumps and splashes always find room in the buffer.
 const PUFF_CAP = 450;
 
 export class Dust {
@@ -20,24 +16,16 @@ export class Dust {
     this.color = new Float32Array(max * 3);
     this.heavy = new Uint8Array(max);
     this.next = 0;
-    this.alive = 0;        // particles alive at the last update
-    this.puffs = 0;        // live soft particles (counted in update, plus this frame's emits)
-    this.enabled = true;   // setting 'dust' (Graphics)
-    this.waterAt = null;   // (x, z) -> water surface height or -Infinity (set by main.js)
+    this.alive = 0;
+    this.puffs = 0;
+    this.enabled = true;
+    this.waterAt = null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.color, 3).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      // uHalfH: half the render target height in px (setViewport). With the projection's focal length it
-      // turns metres into pixels, so a puff covers the same part of the view at any resolution or fov.
-      // The light (setLight): the sun's part falls on a puff only where the sun reaches it, looked up per puff in
-      // the sun's shadow map (the world's cascades) and against the truck's own box (the truck casts into a tile
-      // of its own); the rest is the sky's. Lit by one fixed white, the dust glowed in every shadow.
-      // The shadow map is read in the fragment stage (its place in the map comes from the vertex stage): read in
-      // the vertex stage it cost ~2 ms a frame on an M1 Pro with no dust in the air (the frame's vertex work then
-      // waits for the shadow pass). Dead particles are clipped away, not drawn with no alpha.
       uniforms: {
         uHalfH: { value: 360 }, uSun: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, tHere: { value: null }, uAmbFloor: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
         tShadow: { value: NO_SHADOW_MAP }, uShadowOn: { value: 0 }, uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uCascade: { value: [new THREE.Vector4(), new THREE.Vector4()] },
@@ -46,8 +34,8 @@ export class Dust {
       vertexShader: `
         attribute float size; attribute float alpha; attribute vec3 color;
         varying float vA; varying vec3 vC;
-        varying vec4 vSh;     // the puff in the sun's shadow map (xyz), w: 1 inside a cascade
-        varying float vBox;   // the sun left after the truck's own shade
+        varying vec4 vSh;
+        varying float vBox;
         uniform float uHalfH, uShadowOn;
         uniform vec3 uSunDir, uCarC, uCarBox;
         uniform mat4 uShadowMat[2], uCarInv;
@@ -65,13 +53,11 @@ export class Dust {
               break;
             }
           }
-          // the ray to the sun against the truck's box (in the truck's frame), soft where it only grazes it
           vec3 o = (uCarInv * vec4(position, 1.0)).xyz - uCarC, d = mat3(uCarInv) * uSunDir;
           vec3 inv = 1.0 / (d + step(abs(d), vec3(1e-4)) * 1e-4), t1 = (-uCarBox - o) * inv, t2 = (uCarBox - o) * inv;
           vec3 lo = min(t1, t2), hi = max(t1, t2);
           float through = min(hi.x, min(hi.y, hi.z)) - max(max(lo.x, max(lo.y, lo.z)), 0.0);
           vBox = 1.0 - 0.9 * smoothstep(0.0, 0.7, through);
-          // fade out right in front of the camera (a big soft blob over the view otherwise)
           vA *= smoothstep(0.4, 2.5, vz);
           gl_PointSize = size * projectionMatrix[1][1] * uHalfH / max(0.5, vz);
           gl_Position = projectionMatrix * mv;
@@ -82,7 +68,7 @@ export class Dust {
         varying vec4 vSh; varying float vBox;
         uniform vec3 uSun, uAmb;
         uniform float uAmbFloor;
-        uniform sampler2D tHere;   // the traced light at the truck (giWorld.js renderHere), if set: its mean
+        uniform sampler2D tHere;
         uniform sampler2DShadow tShadow;
         void main() {
           vec2 d = gl_PointCoord - 0.5;
@@ -119,7 +105,6 @@ export class Dust {
     if (!heavy) this.puffs++;
   }
 
-  // droplets off the tread plus a bow wave, more with speed and depth
   splash(v, w, depth, dt, rnd) {
     const s = w.surf, muddy = !!s.mud;
     const sp = Math.abs(w.vcx), slip = w.slipVel || 0;
@@ -158,10 +143,8 @@ export class Dust {
       const s = w.surf;
       const roll = Math.abs(w.vcx);
       const slip = Math.min(w.slipVel || 0, 12);
-      // past ~3 m/s of wheelspin, more adds little (a stuck car spins at 10-15 m/s)
       const slipK = slip < 3 ? slip : 3 + (slip - 3) * 0.25;
       const room = Math.max(0, 1 - this.puffs / PUFF_CAP);
-      // wet ground (rain, weather.js sets `wet`) raises no dust
       const intensity = s.mud ? slipK * 1.2 + roll * 0.15 : s.dust * (roll * 0.3 + slipK * 1.3) * room * (1 - 0.9 * (this.wet || 0));
       let n = intensity * dt * 9;
       let m = s.mud ? slipK * 0.6 * room * dt * 9 : 0;
@@ -195,10 +178,6 @@ export class Dust {
     }
   }
 
-  // The light on the dust (main.js, each frame). sun, amb: [r, g, b] for a white puff in the open sun and in full
-  // shade; sunDir: towards the sun; sunLight: the cascaded-shadow light (its world cascades are looked up per
-  // puff); car: the truck's root, carC / carHalf: its box (centre, half size) in the root's frame. here: the
-  // traced light's texture at the truck, used for the shade instead of amb (never under floor)
   setLight(sun, amb, sunDir, sunLight, car, carC, carHalf, here = null, floor = 0) {
     const u = this.mat.uniforms;
     u.uSun.value.fromArray(sun); u.uAmb.value.fromArray(amb); u.uSunDir.value.copy(sunDir);
@@ -232,7 +211,6 @@ export class Dust {
       this.pos[o] += this.vel[o] * dt; this.pos[o + 1] += this.vel[o + 1] * dt; this.pos[o + 2] += this.vel[o + 2] * dt;
     }
     this.puffs = puffs;
-    // nothing alive now or last frame: the buffers on the GPU already hold all zero alphas
     const idle = alive === 0 && this.alive === 0;
     this.alive = alive;
     if (idle) return;
@@ -243,7 +221,6 @@ export class Dust {
     g.attributes.color.needsUpdate = true;
   }
 
-  // the local frame moved by (dx, dz) (origin.js)
   shift(dx, dz) {
     for (let i = 0; i < this.pos.length; i += 3) { this.pos[i] -= dx; this.pos[i + 2] -= dz; }
     this.points.geometry.attributes.position.needsUpdate = true;
@@ -264,13 +241,11 @@ export class Tracks {
     u.uTrackSize.value = MAP_SIZE;
     this.timer = 0;
     this.dirty = false;
-    this.box = [res, res, -1, -1];   // texels stamped since the last upload: x0, z0, x1, z1
+    this.box = [res, res, -1, -1];
   }
 
-  // the local frame (and the window) moved by (dx, dz): the tracks move with the ground, what falls outside goes
   shift(dx, dz) {
     const res = this.res, k = res / MAP_SIZE, sx = Math.round(dx * k), sz = Math.round(dz * k), d = this.data;
-    // in place: rows in the order that never overwrites a row still to be read
     const x0 = Math.max(0, -sx), x1 = Math.min(res, res - sx);
     const row = (z) => {
       const z0 = z + sz, o = z * res;
@@ -310,8 +285,6 @@ export class Tracks {
     }
     this.timer -= dt;
     if (this.dirty && this.timer <= 0) {
-      // upload only the stamped rows (the whole 4 MB map took a frame's worth of upload every 0.25 s).
-      // three's update ranges count RGBA components (x4) and upload one row each
       const b = this.box, res = this.res;
       this.tex.clearUpdateRanges();
       for (let z = b[1]; z <= b[3]; z++) this.tex.addUpdateRange((z * res + b[0]) * 4, (b[2] - b[0] + 1) * 4);

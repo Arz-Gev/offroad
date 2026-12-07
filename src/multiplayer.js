@@ -8,25 +8,14 @@ import { cornerKin } from './vehicle/suspension.js';
 import { VehicleView } from './vehicle/vehicleView.js';
 import { escapeHTML } from './hud.js';
 
-// Drive together: friends join a room from an invite link (?room=<id>). Peer to peer (WebRTC, Trystero;
-// public Nostr relays only introduce the browsers to each other), no server of our own.
-//
-// Everyone simulates only their own truck and sends its state 20 times a second. Friends' trucks are
-// drawn ~0.1 s behind from the snapshots through the normal VehicleView, fed by a proxy object. No
-// sound and no lamp beams for them (a spot light per truck would change the lights hash and recompile
-// every shader); the lenses still glow. Solid trucks: see "solid trucks" below.
-
 const APP_ID = 'offroad-defender-arzgev';
 const SEND_HZ = 20;
-const DELAY = 0.1;          // playback delay behind the newest snapshot (s)
-const EXTRAP = 0.3;         // longest extrapolation when packets are late (s)
-const BUF = 40;             // snapshots kept per friend
-const PUPPET_W = 2 * Math.PI * 2;                                     // solid trucks: spring to the network pose (rad/s)
-const GROUP_PUPPET = (0x0004 << 16) | (0xffff & ~0x0001);             // everything but the ground heightfield (Vehicle.js GROUND_BIT)
+const DELAY = 0.1;
+const EXTRAP = 0.3;
+const BUF = 40;
+const PUPPET_W = 2 * Math.PI * 2;
+const GROUP_PUPPET = (0x0004 << 16) | (0xffff & ~0x0001);
 
-// state packet layout (one flat JSON array) from the axle count: per axle [a, b] (beam axle: heave, roll;
-// independent: left and right compression) and its droop height, per wheel [steer, spin, pen], and with a
-// turret [yaw, pitch, shots fired]
 function layout(nA, turret) {
   const S = { t: 0, pos: 1, quat: 4, vel: 8, ax: 11, droop: 11 + 2 * nA };
   S.R = S.droop + nA; S.steer = S.R + 1; S.speed = S.R + 2; S.rpm = S.R + 3; S.brake = S.R + 4; S.flags = S.R + 5; S.wheels = S.R + 6;
@@ -36,7 +25,7 @@ function layout(nA, turret) {
   return S;
 }
 const layoutFor = P => layout(P.axles.length, !!P.turret);
-const S = layout(2, false);   // only for fields every layout shares (t, pos, quat, vel); per car: p.S, this.S
+const S = layout(2, false);
 
 const r3 = x => Math.round(x * 1000) / 1000;
 const r4 = x => Math.round(x * 10000) / 10000;
@@ -46,13 +35,11 @@ export const roomFromURL = () => {
   const r = new URLSearchParams(location.search).get('room');
   return r && /^[a-z0-9-]{3,40}$/i.test(r) ? r : null;
 };
-// the invite carries the map (maps/index.js): whoever opens it plays that map for the session
 export const mapFromURL = () => new URLSearchParams(location.search).get('map');
 const roomQuery = (id, map) => `?room=${id}${map ? `&map=${map}` : ''}`;
 const inviteURL = (id, map) => `${location.origin}${location.pathname}${roomQuery(id, map)}`;
 const newRoomId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 
-// fields VehicleView reads from a Vehicle
 function makeProxy(P) {
   const axles = P.axles.map((p, i) => ({ p, i, droopY: p.droopY, c: 0, phi: 0, ind: p.type === 'independent', kin: p.type === 'independent' ? cornerKin(P, p, P.tire.radius) : null }));
   return {
@@ -66,14 +53,13 @@ function makeProxy(P) {
 }
 
 export class Multiplayer {
-  // api: { RAPIER, world, scene, vehicle, view, settings, map (its id), say(key, html, kind), placeNear(x, z, yaw) }
   constructor(api) {
     this.api = api;
     this.room = null;
     this.roomId = null;
     this.peers = new Map();
     this.sendAcc = 0;
-    this.follow = false;      // joined from a link: go to the first friend heard
+    this.follow = false;
     this.gotoIndex = 0;
     this.tags = document.createElement('div');
     this.tags.id = 'mp-tags';
@@ -98,7 +84,6 @@ export class Multiplayer {
     this.roomId = id;
     this.follow = follow;
     const { joinRoom } = await import('trystero');
-    // one room per map (the classic map keeps the bare id): friends on another map never meet in the wrong land
     const room = this.room = joinRoom({ appId: APP_ID }, this.api.map === 'classic' ? id : `${id}.${this.api.map}`);
     this.hello = room.makeAction('hello');
     this.state = room.makeAction('st');
@@ -157,7 +142,7 @@ export class Multiplayer {
     _q.set(s[S.quat], s[S.quat + 1], s[S.quat + 2], s[S.quat + 3]);
     const right = _v.set(1, 0, 0).applyQuaternion(_q);
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(_q);
-    this.api.placeNear(s[S.pos] + right.x * 4.5, s[S.pos + 2] + right.z * 4.5, Math.atan2(-fwd.x, -fwd.z));   // world coordinates
+    this.api.placeNear(s[S.pos] + right.x * 4.5, s[S.pos + 2] + right.z * 4.5, Math.atan2(-fwd.x, -fwd.z));
   }
 
   helloData() {
@@ -165,7 +150,6 @@ export class Multiplayer {
     return { name: this.name, car: P.car, tw: P.tire.width, sr: P.steer.ratio, tr: P.tire.radius };
   }
 
-  // ------------------------------------------------------------------ friends
   peer(id) {
     let p = this.peers.get(id);
     if (!p) {
@@ -200,13 +184,13 @@ export class Multiplayer {
       if (+h.tr) P.tire.radius = +h.tr;
       const model = await buildCarModel(car);
       for (const L of [model.lights.head, ...model.lights.aux, model.lights.rear]) { L.parent?.remove(L); L.target.parent?.remove(L.target); }
-      if (!this.peers.has(p.id)) return;    // left while loading
+      if (!this.peers.has(p.id)) return;
       this.removeModel(p);
       p.proxy = makeProxy(P);
       p.model = model;
       p.view = new VehicleView(model, p.proxy);
-      model.batch = batchByMaterial(model.root);   // one draw per material, like the player's car
-      model.root.visible = false;           // until the first snapshot
+      model.batch = batchByMaterial(model.root);
+      model.root.visible = false;
       this.api.scene.add(model.root);
       if (!p.tag) {
         p.tag = document.createElement('div');
@@ -217,7 +201,7 @@ export class Multiplayer {
       this.syncBody(p);
     } catch (e) { console.warn('multiplayer: could not build the friend\'s truck', e); }
     finally { p.building = false; }
-    if (this.peers.has(p.id) && p.car !== car) this.build(p, p.lastHello);   // switched cars meanwhile
+    if (this.peers.has(p.id) && p.car !== car) this.build(p, p.lastHello);
   }
 
   removeModel(p) {
@@ -237,8 +221,7 @@ export class Multiplayer {
 
   onState(id, s) {
     const p = this.peer(id);
-    if (!p.S || !Array.isArray(s) || s.length !== p.S.N || !s.every(Number.isFinite)) return;   // layout known from the hello
-    // clock offset: the smallest seen (fastest packet), creeping up for drift
+    if (!p.S || !Array.isArray(s) || s.length !== p.S.N || !s.every(Number.isFinite)) return;
     const off = performance.now() / 1000 - s[S.t];
     p.off = p.off === null || off < p.off ? off : p.off + (off - p.off) * 0.01;
     const last = p.snaps[p.snaps.length - 1];
@@ -251,16 +234,15 @@ export class Multiplayer {
   sample(p, t, out) {
     const sn = p.snaps, S = p.S, N = S?.N;
     if (!sn.length || !S) return false;
-    const ts = t - p.off - DELAY;          // in the sender's clock
+    const ts = t - p.off - DELAY;
     let i = sn.length - 1;
     while (i > 0 && sn[i - 1][S.t] > ts) i--;
     const b = sn[i], a = i > 0 ? sn[i - 1] : null;
     if (!a || ts >= b[S.t]) {
-      // newer than everything: hold, drifting along the last velocity
       for (let k = 0; k < N; k++) out[k] = b[k];
       const dt = Math.min(EXTRAP, Math.max(0, ts - b[S.t]));
       for (let k = 0; k < 3; k++) out[S.pos + k] += b[S.vel + k] * dt;
-      out[S.pos] -= ORIGIN.x; out[S.pos + 2] -= ORIGIN.z;   // world -> local (origin.js)
+      out[S.pos] -= ORIGIN.x; out[S.pos + 2] -= ORIGIN.z;
       return true;
     }
     const f = Math.min(1, Math.max(0, (ts - a[S.t]) / Math.max(1e-4, b[S.t] - a[S.t])));
@@ -271,20 +253,15 @@ export class Multiplayer {
     out[S.quat] = _q.x; out[S.quat + 1] = _q.y; out[S.quat + 2] = _q.z; out[S.quat + 3] = _q.w;
     out[S.flags] = b[S.flags];
     if (N > S.turret) {
-      // turret yaw the short way round, shots as counted
       let d = b[S.turret] - a[S.turret];
       d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
       out[S.turret] = a[S.turret] + d * f;
       out[S.turret + 2] = b[S.turret + 2];
     }
-    out[S.pos] -= ORIGIN.x; out[S.pos + 2] -= ORIGIN.z;   // world -> local (origin.js)
+    out[S.pos] -= ORIGIN.x; out[S.pos + 2] -= ORIGIN.z;
     return true;
   }
 
-  // ------------------------------------------------------------------ solid trucks
-  // The friend's truck as a "puppet": a dynamic body with its real mass and inertia, no gravity, pulled
-  // to the network pose by a stiff critically damped 2 Hz spring. A kinematic body would be an immovable
-  // wall (we stop dead, the friend feels nothing). It ignores the ground heightfield (the friend's wheels hold it up).
   syncBody(p) {
     const solid = !!this.api.settings.get('solidTrucks');
     if (!solid || !p.proxy) {
@@ -311,7 +288,6 @@ export class Multiplayer {
     p.qPrev = new THREE.Quaternion();
   }
   setSolid() { for (const p of this.peers.values()) this.syncBody(p); }
-  // the local frame moved by (dx, dz): the puppets move with it (their snapshots are in world coordinates)
   shift(dx, dz) {
     for (const p of this.peers.values()) {
       if (!p.body) continue;
@@ -320,7 +296,6 @@ export class Multiplayer {
     }
   }
 
-  // before each physics step (h): pull the puppets to where the friends are then
   stepBodies(t, h) {
     if (!this.peers.size) return;
     const out = this._sb || (this._sb = new Float64Array(256));
@@ -340,7 +315,6 @@ export class Multiplayer {
       }
       const m = p.mass;
       b.applyImpulse({ x: m * (kp * ex + kd * (out[S.vel] - lv.x)), y: m * (kp * ey + kd * (out[S.vel + 1] - lv.y)), z: m * (kp * ez + kd * (out[S.vel + 2] - lv.z)) }, true);
-      // rotation error and the target's spin rate, as axis * angle
       const r = b.rotation();
       const e = _q2.set(r.x, r.y, r.z, r.w).invert().premultiply(tq);
       const se = e.w < 0 ? -2 : 2;
@@ -356,8 +330,6 @@ export class Multiplayer {
     }
   }
 
-  // ------------------------------------------------------------------ per frame
-  // t: the local time of the physics state; send ours, draw theirs
   update(dt, t, env) {
     if (!this.room) return;
     this.sendAcc += dt;
@@ -377,7 +349,6 @@ export class Multiplayer {
     const S = this.S || (this.S = layoutFor(v.P)), nA = S.nA;
     const s = new Array(S.N);
     s[S.t] = r4(t);
-    // positions go out in world coordinates (origin.js): each player's local frame is their own
     s[S.pos] = r3(v.pos.x + ORIGIN.x); s[S.pos + 1] = r3(v.pos.y); s[S.pos + 2] = r3(v.pos.z + ORIGIN.z);
     s[S.quat] = r4(v.quat.x); s[S.quat + 1] = r4(v.quat.y); s[S.quat + 2] = r4(v.quat.z); s[S.quat + 3] = r4(v.quat.w);
     s[S.vel] = r3(v.vel.x); s[S.vel + 1] = r3(v.vel.y); s[S.vel + 2] = r3(v.vel.z);
@@ -408,7 +379,6 @@ export class Multiplayer {
       const ax = x.axles[a];
       ax.droopY = s[S.droop + a];
       if (!ax.ind) { ax.c = s[S.ax + a * 2]; ax.phi = s[S.ax + a * 2 + 1]; continue; }
-      // independent corners: the kinematic curves give camber and lateral path
       for (let k = 0; k < 2; k++) {
         const w = x.wheels[2 * a + k], dc = (w.c = s[S.ax + a * 2 + k]) - ax.kin.c0;
         w.camber = ax.kin.g * dc; w.out = ax.kin.hubOut * dc;
@@ -425,7 +395,7 @@ export class Multiplayer {
     if (x.turret && S.N > S.turret) {
       const T = x.turret, shots = s[S.turret + 2];
       T.yaw = s[S.turret]; T.pitch = s[S.turret + 1];
-      if (shots > T.shots && T.shots > 0) this.api.friendShots?.(p, shots - T.shots);   // flash + tracer on our side
+      if (shots > T.shots && T.shots > 0) this.api.friendShots?.(p, shots - T.shots);
       T.shots = shots;
     }
     p.view.lights.head = f & 3; p.view.lights.aux = !!(f & 4); p.view.lights.hazard = !!(f & 8);

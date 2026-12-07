@@ -1,21 +1,9 @@
 import * as THREE from 'three';
 import { cornerName } from '../suspension.js';
 
-// Independent corner with double wishbones, made of the model's own parts (tools/prepcar.mjs `parts` cuts them
-// out of the hull per corner): armLow_k / armUp_k (may have two legs) pivot on the hull's inner shafts and reach
-// for the ball joints; barLow_k / barUp_k follow the knuckle; shockEyeUp_k + shockBody_k turn about the top mount
-// on the hull, shockRod_k + shockEyeLo_k ride on the upper arm and telescope out of the body. Everything moves
-// in the corner's cross plane (x-y of the body frame), driven by the physics: compression, camber, lateral path.
-//
-// spec (the car's look.suspension): { parts: 'wishbones', pivotLow, pivotUp } – the arms' inner pivots
-// [x, y] in the model's hub frame (y 0 at the static hub), mirrored to both sides. A part a model doesn't
-// have is skipped.
-
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const PARTS = ['armLow', 'armUp', 'barLow', 'barUp', 'shockEyeLo', 'shockRod', 'shockBody', 'shockEyeUp'];
 
-// Build the corners of every independent axle. take(node, group, at): move a node's meshes into group,
-// placed relative to `at` (body frame). hubY: the static hub height the hub frame is measured from.
 export function wishboneCorners(root, shell, P, wheels, spec, take, hubY) {
   const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x1c211b, roughness: 0.7, metalness: 0.35 });
   const knuckleGeo = new THREE.BoxGeometry(0.07, 1, 0.12), stubGeo = new THREE.CylinderGeometry(0.075, 0.09, 1, 14).rotateZ(Math.PI / 2);
@@ -31,11 +19,11 @@ export function wishboneCorners(root, shell, P, wheels, spec, take, hubY) {
       grp.matrixAutoUpdate = false;
       take(node, grp, new THREE.Vector3());
       root.add(grp);
-      grp.updateMatrixWorld(true);   // the meshes carry their place in their matrix: world matrices before measuring
+      grp.updateMatrixWorld(true);
       return { grp, centre, box: new THREE.Box3().setFromObject(grp) };
     };
     const p = Object.fromEntries(PARTS.map(n => [n, part(n)]));
-    if (!p.armLow || !p.armUp || !p.barLow || !p.barUp) continue;   // not a wishbone corner in this model
+    if (!p.armLow || !p.armUp || !p.barLow || !p.barUp) continue;
     const hubFrame = (q, s) => new THREE.Vector3(s * q[0], q[1] + hubY, z);
     const hub0 = w.steer.position.clone();
     const cr = { k, axle: w.axle, wheel: wheels.indexOf(w), side, ...p,
@@ -43,10 +31,8 @@ export function wishboneCorners(root, shell, P, wheels, spec, take, hubY) {
       ballLow0: p.barLow.centre.clone(), ballUp0: p.barUp.centre.clone() };
     if (p.shockEyeLo && p.shockEyeUp && p.shockRod && p.shockBody) {
       cr.lowEye0 = p.shockEyeLo.centre.clone(); cr.topEye = p.shockEyeUp.centre.clone();
-      // rod: from just above the lower eye to 1.3 cm into the shock body (static)
       cr.rod0 = { lo: p.shockRod.box.min.y, hi: p.shockRod.box.max.y, bodyLo: p.shockBody.box.min.y };
     }
-    // our knuckle (post + stub axle) in the steer group: turns with camber and steering; sized from the static ball joints
     const kn = new THREE.Group();
     const post = new THREE.Mesh(knuckleGeo, knuckleMat), stub = new THREE.Mesh(stubGeo, knuckleMat);
     const bl = cr.ballLow0.clone().sub(hub0), bu = cr.ballUp0.clone().sub(hub0);
@@ -62,12 +48,9 @@ export function wishboneCorners(root, shell, P, wheels, spec, take, hubY) {
   return { corners, update: (view, v) => updateCorners(corners, v) };
 }
 
-// arm: rotate about the pivot (z axis) so the outer end points at the ball joint, and stretch along the arm
-// to reach it (a model's arms may hang steeply; the physics' wheel path is a design curve, not their arc)
 function armMatrix(out, piv, ball0, ball) {
   const a0 = Math.atan2(ball0.y - piv.y, ball0.x - piv.x), a1 = Math.atan2(ball.y - piv.y, ball.x - piv.x);
   const k = Math.hypot(ball.x - piv.x, ball.y - piv.y) / Math.hypot(ball0.x - piv.x, ball0.y - piv.y);
-  // T(piv) Rz(a1) S(k along the arm) Rz(-a0) T(-piv)
   out.makeTranslation(-piv.x, -piv.y, 0);
   out.premultiply(_m2.makeRotationZ(-a0));
   out.premultiply(_m2.makeScale(k, 1, 1));
@@ -82,7 +65,6 @@ function updateCorners(corners, v) {
   const P = v.P;
   for (const cr of corners) {
     const w = v.wheels[cr.wheel], ax = v.axles[cr.axle];
-    // the hub where the physics has it (body frame), the knuckle's ball joints rigid with it (camber)
     _hub.set(cr.side * (P.track / 2 + (w.out || 0)), ax.droopY + w.c, P.axles[cr.axle].z);
     const cam = -cr.side * (w.camber || 0), cs = Math.cos(cam), sn = Math.sin(cam);
     const ball = (b0, out) => {
@@ -101,13 +83,11 @@ function updateCorners(corners, v) {
     const _d0x = cr.topEye.x - cr.lowEye0.x, _d0y = cr.topEye.y - cr.lowEye0.y;
     _d.subVectors(cr.topEye, _le); const len = Math.hypot(_d.x, _d.y);
     const turn = Math.atan2(_d.y, _d.x) - Math.atan2(_d0y, _d0x);
-    // body + top eye: turn about the top eye
     const T = cr.topEye;
     cr.shockBody.grp.matrix.makeTranslation(-T.x, -T.y, 0).premultiply(_m2.makeRotationZ(turn)).premultiply(_m.makeTranslation(T.x, T.y, 0));
     cr.shockEyeUp.grp.matrix.copy(cr.shockBody.grp.matrix);
-    // rod: from the lower eye, turned with the shock and stretched so its top stays inside the body
-    const r0 = cr.rod0, base0 = r0.lo - cr.lowEye0.y, top0 = r0.hi - cr.lowEye0.y;   // along the static axis (vertical)
-    const topNow = len - (cr.topEye.y - r0.bodyLo) + (r0.hi - r0.bodyLo);            // distance eye -> rod top now
+    const r0 = cr.rod0, base0 = r0.lo - cr.lowEye0.y, top0 = r0.hi - cr.lowEye0.y;
+    const topNow = len - (cr.topEye.y - r0.bodyLo) + (r0.hi - r0.bodyLo);
     const k = Math.max(0.2, (topNow - base0) / (top0 - base0));
     cr.shockRod.grp.matrix.makeTranslation(-cr.lowEye0.x, -cr.lowEye0.y - base0, 0)
       .premultiply(_m2.makeScale(1, k, 1))

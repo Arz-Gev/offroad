@@ -1,6 +1,3 @@
-// 0-100 km/h with the full physics on a flat pad (src/vehicle/dyno.js, the panel's Measure button),
-// for every engine preset or a list, automatic and manual, next to the panel's quick estimate.
-//   node tools/dyno.mjs [v8,td5,...]     TUNE='{"tyres":{"size":35}}' merges sections over each setup
 import RAPIER from '@dimforge/rapier3d-compat';
 import { makeCarParams } from '../src/vehicle/carParams.js';
 import { STOCK, applySetup, estimateAccel, clone, ENGINE_ORDER } from '../src/vehicle/tuning.js';

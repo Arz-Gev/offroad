@@ -1,41 +1,28 @@
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
-// Land Rover Defender 110 station wagon, lifted, on 33" mud tyres, Rover 4.6 V8 (the game's first car).
-// Everything about this car is in this file: physics (vehicle/carParams.js), looks (vehicle/model/index.js)
-// and test bands (tools/simtest.mjs). Fields: src/cars/README.md.
 export default {
   id: 'defender',
   label: 'Defender 110',
-  // setups saved before the cars had their own keys (tuningPanel.js)
   saveKey: 'offroad.tuning.v1',
 
   physics: {
     name: 'Defender 110 V8',
     engine: { preset: 'v8', choices: ROAD_ENGINES },
-    bodyMass: 1880,                       // sprung mass incl. roof rack, winch, spare
-    // principal inertia about the COM: pitch (x), yaw (y), roll (z). The axles' mass sits in this body: yaw
-    // includes it at +-1.4 m, pitch and roll only its small horizontal part (the vertical part is the axle DOF).
+    bodyMass: 1880,
     bodyInertia: [3400, 4400, 1040],
-    // centre of mass (local): 51 % on the front axle (engine, winch and bumper ahead of it)
     com: [0, 0.90, -0.04],
     aero: { cdA: 2.15 },
     wheelbase: 2.794,
     track: 1.56,
-    archTop: 1.01,                        // the lowest body over the tyres: the inner wheel tubs (the arch openings: 1.03)
+    archTop: 1.01,
 
-    // Solid beam axles on coil springs (front: radius arms + panhard, rear: trailing links + A-frame).
-    // droopY (axle centre height at full droop) is set by hand on this car (the others' is computed from the
-    // static ride); it puts the ground 1.2 cm off y 0 (simtest "ride height").
     axles: [
       {
         type: 'beam', steered: true,
-        // springs: the static ride uses ~40 % of the travel, ~60 % is left for bumps
         droopY: 0.29, travel: 0.24,
         mass: 185, rollInertia: 75,
         springTrack: 1.0, k: 50000,
-        // dampers sit outboard, close to the wheels; digressive above the knee (m/s)
         damperTrack: 1.24, bump: 4100, rebound: 6500,
-        // roll stiffness ~53 % front, a little over its weight share: a stable, mildly understeering truck
         arb: 7500,
       },
       {
@@ -45,47 +32,41 @@ export default {
         springTrack: 1.04, k: 47000,
         damperTrack: 1.24, bump: 4000, rebound: 6300,
         arb: 4000,
-        // trailing links + A-frame: the axle turns slightly into the bend as the body rolls (rad / rad)
         rollSteer: 0.06,
       },
     ],
 
-    // 33x10.5R16 mud terrain on steel wheels; 20 psi stock (adjustable in game)
-    tire: { size: 33, widthIn: 10.5, rimRadius: 0.205, inertia: 3.3, pressure: 20 },   // inertia: wheel + tyre + hub + half shaft
+    tire: { size: 33, widthIn: 10.5, rimRadius: 0.205, inertia: 3.3, pressure: 20 },
 
     steer: { maxAngle: 0.62, kingpinTrack: 1.38, ratio: 17 },
-    // max torque per wheel (handbrake: at the rear axle)
     brakes: { front: 2700, rear: 1350, handbrake: 3200 },
 
-    manual: { ratios: [3.585, 2.301, 1.507, 1.0, 0.83], reverse: 3.70 },        // R380 style 5 speed
-    auto: { ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], reverse: 3.40 },      // ZF 6HP style 6 speed
-    transfer: { high: 1.211, low: 3.32 },                                         // LT230 style
+    manual: { ratios: [3.585, 2.301, 1.507, 1.0, 0.83], reverse: 3.70 },
+    auto: { ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], reverse: 3.40 },
+    transfer: { high: 1.211, low: 3.32 },
     finalDrive: 3.54,
-    // permanent 4WD: an open centre diff (50 : 50) with a driver's lock, lockers on both axles, and a 2WD
-    // switch (a game addition) (defaults, vehicle/drivetrain.js driveLayout)
     drive: {},
 
-    // chassis collision boxes: [cx, cy, cz, hx, hy, hz, rounding], fitted to the visible model (model/defender/body.js)
     colliders: [
-      ['Cabin / rear body', [0, 1.33, 0.745, 0.89, 0.67, 1.585, 0.06]],    // sill 0.66 to roof 2.0, bulkhead to rear face 2.33
-      ['Engine bay', [0, 1.00, -1.36, 0.87, 0.38, 0.64, 0.06]],            // 0.62 to the raised bonnet centre 1.38, wing face -2.0
+      ['Cabin / rear body', [0, 1.33, 0.745, 0.89, 0.67, 1.585, 0.06]],
+      ['Engine bay', [0, 1.00, -1.36, 0.87, 0.38, 0.64, 0.06]],
       ['Front bumper', [0, 0.6925, -2.0875, 0.985, 0.1375, 0.1375, 0.03]],
-      ['Rear bumper', [0, 0.63, 2.4025, 0.955, 0.095, 0.0925, 0.03]],      // 0.535-0.725, face 2.495
+      ['Rear bumper', [0, 0.63, 2.4025, 0.955, 0.095, 0.0925, 0.03]],
       ['Chassis rails', [0, 0.54, -0.02, 0.48, 0.08, 0.90, 0.03]],
       ['Rear frame', [0, 0.66, 1.605, 0.40, 0.08, 0.725, 0.03]],
-      ['Roof rack', [0, 2.20, 0.70, 0.84, 0.13, 1.58, 0.03]],              // top 2.33
+      ['Roof rack', [0, 2.20, 0.70, 0.84, 0.13, 1.58, 0.03]],
       ['Spare wheel', [0, 1.18, 2.62, 0.36, 0.38, 0.15, 0.06]],
-      ['Belly', [0, 0.51, -0.625, 0.30, 0.09, 1.125, 0.04]],               // sump, gearbox, transfer case (lowest, 0.42)
+      ['Belly', [0, 0.51, -0.625, 0.30, 0.09, 1.125, 0.04]],
       ['Fuel tank', [0.52, 0.593, 2.0, 0.12, 0.127, 0.20, 0.03]],
     ],
-    load: { cargo: [0, 0.98, 1.45], roof: [0, 2.45, 0.75] },   // load bay floor behind the rear seats; on the rack
+    load: { cargo: [0, 0.98, 1.45], roof: [0, 2.45, 0.75] },
   },
 
   look: {
-    body: 'defender',   // procedural (vehicle/model/defender/), no downloaded model
+    body: 'defender',
   },
 
   tests: {
-    t100: [8.2, 9.3],   // 0-100 km/h band, stock, automatic (simtest cars)
+    t100: [8.2, 9.3],
   },
 };

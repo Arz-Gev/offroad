@@ -10,13 +10,11 @@ export function defenderBody(mats) {
   const ext = buildExterior(mats, body);
   const cab = buildInterior(mats, body);
 
-  // spare wheel on the rear door (a plain tyre: it carries no load)
   const spare = steelWheel(mats, 1, false);
   spare.steer.position.set(0, 1.17, 2.33 + 0.245);
   spare.steer.rotation.y = -Math.PI / 2;
   body.add(spare.steer);
 
-  // merge static geometry (one draw per material); the moving parts stay apart
   const dynamic = new Set([...cab.dynamic, spare.steer]);
   mergeStatic(body, o => dynamic.has(o) || o.userData.keep);
   mergeStatic(spare.steer);
@@ -33,7 +31,6 @@ export function defenderBody(mats) {
       reverse: [L.reverse], amber: [L.amber], beacon: [L.beacon] },
     axle: defenderAxle,
     kits: [{
-      // the spare follows the tuned tyre size, its face stays at the door
       update(view, v) {
         const P = v.P, sp = spare.steer, wx = P.tire.width / 0.27, spS = P.tire.radius / 0.42;
         if (sp.scale.y !== spS || sp.scale.x !== wx) { sp.scale.set(wx, spS, spS); sp.position.z = 2.33 + 0.11 + 0.135 * wx; }

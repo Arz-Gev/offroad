@@ -2,15 +2,9 @@ import * as THREE from 'three';
 import { mesh } from './geom.js';
 import { coilGeometry } from './beamAxle.js';
 
-// Drawn running gear for an independent corner of a model with no suspension parts of its own: double
-// wishbones (upper + lower arm, coil-over on the lower arm) or a MacPherson strut, by the axle's physics
-// `linkage` ('wishbones' default, 'strut'). The knuckle turns with the wheel (camber, steer); a driven corner
-// gets a drive shaft from the body-mounted diff. A sketch scaled to track and tyre, not the car's own parts.
-
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _hub = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
 
-// a member between two points (body frame): a unit cylinder / box along y, stretched and turned
 function stretch(o, a, b) {
   const d = _v2.subVectors(b, a), len = Math.max(0.01, d.length());
   o.position.copy(a).addScaledVector(d, 0.5);
@@ -27,7 +21,6 @@ export function independentCorners(root, mats, P, wheels, ride, skip = new Set()
     if (ap.type !== 'independent' || skip.has(w)) continue;
     const s = w.side, R = P.tire.radius, h0 = ride[w.axle].hubY, t2 = P.track / 2, z = ap.z;
     const strut = ap.linkage === 'strut';
-    // ball joints in the knuckle frame (from the hub), inner pivots and mounts on the body (body frame)
     const lowJ = new THREE.Vector3(-s * 0.10 * R / 0.42, -0.13 * R / 0.42, 0);
     const upJ = new THREE.Vector3(-s * 0.13 * R / 0.42, (strut ? 0.30 : 0.15) * R / 0.42, 0);
     const lowPivot = new THREE.Vector3(s * Math.max(0.12, t2 - 0.10 - 0.36 * t2 / 0.78), h0 - 0.11 * R / 0.42, z);
@@ -37,7 +30,6 @@ export function independentCorners(root, mats, P, wheels, ride, skip = new Set()
       coil: mesh(coilGeometry(0.06, 0.011, 6), mats.blackMetal), damper: unitCyl(0.025, mats.yellow),
       shaft: ap.driven === false ? null : unitCyl(0.022, mats.zinc) };
     for (const o of Object.values(parts)) if (o) root.add(o);
-    // the knuckle rides in the wheel's steer group: a post between the ball joints and a stub to the hub
     const kn = new THREE.Group();
     const post = mesh(new THREE.BoxGeometry(0.05, 1, 0.09), mats.chassis);
     post.position.set((lowJ.x + upJ.x) / 2, (lowJ.y + upJ.y) / 2, 0); post.scale.y = upJ.y - lowJ.y + 0.04;
@@ -62,7 +54,6 @@ export function independentCorners(root, mats, P, wheels, ride, skip = new Set()
         const joint = (j, out) => out.set(_hub.x + cs * j.x - sn * j.y, _hub.y + sn * j.x + cs * j.y, c.z);
         joint(c.lowJ, _a);
         stretch(c.lowArm, c.lowPivot, _a);
-        // spring + damper: from the lower arm (2/3 out) up to the tower (strut: from the knuckle's top)
         const base = c.strut ? joint(c.upJ, _b) : _b.copy(c.lowPivot).lerp(_a, 0.66);
         stretch(c.damper, base, c.tower);
         c.coil.position.copy(base).lerp(c.tower, c.strut ? 0.35 : 0.1);

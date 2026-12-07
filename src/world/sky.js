@@ -3,13 +3,9 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ATMOSPHERE_GLSL } from './atmosphere.js';
 import { mulberry32 } from './noise.js';
 
-// Sky: a 256x128 sky-view LUT rendered with single scattering whenever the light changes (time-of-day
-// blends), then a dome that reads it and adds the sun disc, the moon, stars, the Milky Way and a moving
-// layer of puffy clouds (each lit as a dome, silver edges towards the sun). The same dome (without the sun disc) renders into the PMREM environment map.
-
 const LUT_W = 256, LUT_H = 128;
 
-const LUT_FRAG = /* glsl */`
+const LUT_FRAG = `
 ${ATMOSPHERE_GLSL}
 uniform vec3 uSunDir, uMoonDir;
 uniform vec3 uSunE, uMoonE, uNightBase;
@@ -22,16 +18,15 @@ void main() {
   vec3 c = vec3(0.0);
   if (dot(uSunE, uSunE) > 0.0) c += aScatter(v, uSunDir, 1.0) * uSunE;
   if (dot(uMoonE, uMoonE) > 0.0) c += aScatter(v, uMoonDir, 1.0) * uMoonE;
-  // airglow / light pollution: a faint floor so the night sky is deep blue rather than black
   c += uNightBase * (0.55 + 0.45 * pow(1.0 - max(v.y, 0.0), 3.0));
   gl_FragColor = vec4(c, 1.0);
 }`;
 
-const LUT_VERT = /* glsl */`
+const LUT_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-const DOME_VERT = /* glsl */`
+const DOME_VERT = `
 varying vec3 vDir;
 void main() {
   vDir = position;
@@ -40,7 +35,7 @@ void main() {
   gl_Position.z = gl_Position.w * 0.99999;
 }`;
 
-const DOME_FRAG = /* glsl */`
+const DOME_FRAG = `
 uniform sampler2D tLUT, tNoise;
 uniform vec3 uSunDir, uMoonDir, uSunDisc, uMoonDisc, uGround, uBounce;
 uniform vec3 uCloudLit, uCloudAmb, uOvercastCol, uHazeCol;
@@ -48,7 +43,7 @@ uniform float uTime, uCover, uStars, uSunSize, uCloudAlpha, uMoonPhase, uOvercas
 uniform vec2 uWind;
 uniform vec3 uCamPos;
 #ifdef NO_SUN
-uniform float uHoriz[32];   // the land's skyline round the truck (render/skyline.js skylineRound)
+uniform float uHoriz[32];
 #endif
 varying vec3 vDir;
 
@@ -61,7 +56,6 @@ vec3 lut(vec3 d) {
 float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 
-// cumulus: big shapes, billowed edges (|2n-1| folds the detail noise into round puffs), fairly crisp rims
 float cloudDensity(vec2 p) {
   vec4 n = texture2D(tNoise, p);
   vec4 n2 = texture2D(tNoise, p * 3.1 + vec2(0.37, 0.71) + uWind * uTime * 0.6);
@@ -92,25 +86,15 @@ void main() {
   float up = d.y;
 
   #ifdef NO_SUN
-  // the light probe: below the horizon lies the land, lit by the sun and the sky (uBounce: the light it sends back
-  // up, render/gi.js). With a second sky down there everything was lit from below as brightly as from above. At a low
-  // sun and by night the land does glow like the horizon over it (uLowFill: seen at a grazing angle it mirrors that
-  // sky, and what stands up from it is lit side on): that fill is the dusk's and the night's look.
-  // The land ends at its skyline, not at the level horizon: hills round the truck hide the sky behind them
   float hzA = fract(atan(d.x, d.z) / 6.2831853) * 32.0;
   int hz0 = int(hzA) % 32;
   float hz = mix(uHoriz[hz0], uHoriz[(hz0 + 1) % 32], hzA - floor(hzA));
   col = mix(col, uBounce + lut(normalize(vec3(d.x, 0.0, d.z))) * uLowFill, smoothstep(0.0, -0.05, up - hz));
   #else
-  // below the horizon (seen only from high ground, past the end of the vista): the horizon's haze, the colour the far
-  // land fades into (the world goes on; a dark band there read as the edge of it)
   col = mix(col, lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, smoothstep(0.0, -0.08, up));
   #endif
-  // overcast (weather.js): the sky goes a soft grey, brightest overhead (it also greys the light probe); low down it
-  // takes the haze's colour, the one the far hills fade to, so the ridges sink into it instead of standing out
   if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
 
-  // night sky: stars + Milky Way band, faded near the horizon by the atmosphere
   if (uStars > 0.001 && up > -0.02) {
     float hz = smoothstep(-0.02, 0.25, up);
     vec3 gal = normalize(vec3(0.35, 0.55, -0.76));
@@ -121,7 +105,6 @@ void main() {
     col += vec3(0.85, 0.9, 1.0) * stars(d) * 0.012 * uStars * hz;
   }
 
-  // sun disc (limb darkened) and the moon
   #ifndef NO_SUN
   float cs = dot(d, uSunDir);
   float r = acos(clamp(cs, -1.0, 1.0)) / uSunSize;
@@ -129,7 +112,6 @@ void main() {
   float cm = dot(d, uMoonDir);
   float rm = acos(clamp(cm, -1.0, 1.0)) / 0.0105;
   if (rm < 1.0) {
-    // crude phase + maria from the noise texture
     vec3 mx = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
     vec3 my = cross(mx, uMoonDir);
     vec2 q = vec2(dot(d - uMoonDir, mx), dot(d - uMoonDir, my)) / 0.0105;
@@ -143,7 +125,6 @@ void main() {
 
   vec3 L = uSunDir.y > -0.05 ? uSunDir : uMoonDir;
   float mu = dot(d, L);
-  // clouds: a layer at ~1.8 km, lit from the sun/moon direction, fading into the haze at the horizon
   if (up > 0.0 && uCloudAlpha > 0.001) {
     float h = 1800.0;
     vec2 p = (d.xz * (h / max(up, 0.02)) + uCamPos.xz) / 13000.0 + uWind * uTime;
@@ -151,7 +132,6 @@ void main() {
     if (den > 0.001) {
       vec2 lo = normalize(L.xz + 1e-4) * 0.014;
       float shade = cloudDensity(p + lo) * 0.7 + cloudDensity(p + lo * 2.2) * 0.3;
-      // each cloud a puffy dome: the density as a height field, its normal lit by the sun (side light on puffs)
       const float e = 0.004;
       float gx = cloudDensity(p + vec2(e, 0.0)) - den, gz = cloudDensity(p + vec2(0.0, e)) - den;
       vec3 Nc = normalize(vec3(-gx, e * 5.0, -gz));
@@ -159,12 +139,10 @@ void main() {
       float light = exp(-shade * 2.0) * (1.0 - den * 0.3) * (0.45 + 0.75 * dome);
       float g = 0.55;
       float phase = 0.35 + (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.12;
-      // silver lining: thin edges glow towards the sun
       float rim = pow(1.0 - den, 2.0) * pow(max(mu, 0.0), 8.0) * 2.0;
       vec3 cc = uCloudAmb * vec3(0.94, 0.92, 1.06) * (0.75 + 0.25 * up) + uCloudLit * (light * phase + rim);
       float fade = smoothstep(0.0, 0.18, up);
       float a = den * fade * uCloudAlpha;
-      // far clouds take on the sky colour behind them
       cc = mix(cc, col, (1.0 - fade) * 0.5);
       col = mix(col, cc, a);
     }
@@ -173,7 +151,6 @@ void main() {
 }`;
 
 function makeNoiseTexture(size = 256) {
-  // tileable value-noise fbm, four independent channels (r: big shapes, g: mid, b/a: detail)
   const rnd = mulberry32(4242);
   const grid = (period) => { const v = new Float32Array(period * period); for (let i = 0; i < v.length; i++) v[i] = rnd(); return v; };
   const sample = (v, period, x, y) => {
@@ -228,9 +205,8 @@ export class Sky {
       vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
     }));
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = 1e6;   // after the opaque world: early-z skips everything the terrain covers
+    this.dome.renderOrder = 1e6;
     this.dome.scale.setScalar(2500);
-    // environment version: no sun disc (the sun's direct light is the directional light)
     this.envScene = new THREE.Scene();
     this.envDome = new THREE.Mesh(this.dome.geometry, new THREE.ShaderMaterial({
       vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, defines: { NO_SUN: '' },
@@ -239,7 +215,6 @@ export class Sky {
     this.envScene.add(this.envDome);
   }
 
-  // sunE / moonE: illuminance (rgb) at the top of the atmosphere times the sky brightness scale
   updateLUT(sunDir, sunE, moonDir, moonE, nightBase) {
     const u = this.lutMat.uniforms;
     u.uSunDir.value.copy(sunDir); u.uMoonDir.value.copy(moonDir);

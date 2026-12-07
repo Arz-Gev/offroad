@@ -1,11 +1,4 @@
-// The engine catalogue: every engine a car can have, by preset id. A car names its stock engine and the
-// engines its tuning panel offers (src/cars/<id>.js: physics.engine); the same engine can sit in several
-// cars. Curves: gross torque (Nm) at full throttle. Real figures are net (flywheel) torque: gross() adds
-// the friction the drivetrain subtracts again. shiftRpm: automatic upshift at full throttle.
-
-// engine friction + pumping at full throttle (drivetrain.js substep, thr = 1)
 export const engineFriction = rpm => 12 + 0.0085 * Math.abs(rpm) + 1.2e-6 * rpm * rpm;
-// a published (net, at the flywheel) torque curve -> the gross curve the drivetrain uses
 const gross = net => net.map(([r, t]) => [r, t > 0 ? Math.round(t + engineFriction(r)) : 0]);
 
 export const ENGINES = {
@@ -57,7 +50,6 @@ export const ENGINES = {
       [4500, 288], [5000, 280], [5750, 262], [6250, 230], [6800, 150], [7200, 40]]),
     idleRpm: 900, limiterRpm: 6800, redlineRpm: 6500, shiftRpm: 6300, inertia: 0.14,
   },
-  // BTR-80 (8x8, 13.6 t). Real figures from the manufacturers' published curves (net, flywheel).
   kamaz: {
     label: 'KamAZ-7403', name: 'KamAZ-7403 10.85 V8 turbodiesel', fuel: 'diesel', note: 'Stock BTR-80: 260 PS at 2600, 785 Nm at 1600–1800. All-speed governor.',
     torque: gross([[0, 0], [400, 300], [600, 560], [800, 625], [1000, 680], [1200, 730], [1400, 765], [1600, 785], [1800, 785],
@@ -72,5 +64,4 @@ export const ENGINES = {
   },
 };
 
-// the road-car family: the Defender's engines and the other 4x4s' (a car offers these unless it lists its own)
 export const ROAD_ENGINES = ['v8', 'works', 'v35', 'tdi300', 'td5', 'puma', 'g500', 'lancia'];

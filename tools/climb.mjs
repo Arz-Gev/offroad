@@ -1,6 +1,3 @@
-// Climb from a standstill on a uniform slope (optionally with diagonal humps that unload wheels).
-//   node tools/climb.mjs [surface=grass] [range=high|low] [humps=0|1]
-// For each slope and diff setting: metres climbed in 12 s at full throttle (auto box).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -13,7 +10,6 @@ function climb(deg, setup) {
   const n = 600, N = n + 1, size = 300, tan = Math.tan(deg * Math.PI / 180), heights = new Float32Array(N * N);
   for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
     const x = -size / 2 + c / n * size, z = -size / 2 + r / n * size;
-    // diagonal humps 25 cm high, 5 m apart: alternately unload diagonal wheels (cross-axle)
     const hump = humps ? 0.25 * Math.max(0, Math.sin((x + z) * 2 * Math.PI / 5)) ** 2 : 0;
     heights[c * N + r] = -z * tan + hump;
   }

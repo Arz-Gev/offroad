@@ -14,28 +14,13 @@ import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
 
-// A car's model, built from its file's look (src/cars/<id>.js) and its physics (the axle types): the same
-// steps for every car, each part chosen by data.
-//   body      look.body 'defender' (procedural) or look.url (a downloaded shell)
-//   wheels    the shell's own (look.wheel, wheels.js) or our steel wheels
-//   gear      (look.suspension, wishbones.js), else drawn by us (independent.js)
-//   lamps     beams at look.lamps (or the body's lamp places), lens glow by role (lamps.js); extra lamps
-//             (aux, the J key): look.lamps.aux, look.lightBar, look.searchlights (accessories.js)
-//   cockpit   the procedural body's moving parts, or the shell's nodes (look.cockpit)
-//   extras    a turret (look.turret, turretRig.js)
-//   cameras   look.eye / hoodEye / chase
-// The result is what VehicleView drives: { root, wheels, kits (each with update(view, v, dt)), cockpit,
-// lenses, lights, driverEye, hoodEye, chaseDist, chaseTarget, turret, shell }. Body frame: +x right,
-// +y up, -z forward, y 0 the ground at static ride, z 0 mid-wheelbase.
-
 export async function buildCarModel(id) {
   return buildModel(carDef(id));
 }
 
-// the model of a car definition (a car file's default export, or a variant of one: tools)
 export async function buildModel(car) {
   const look = car.look;
-  const P = paramsFromDef(car);   // stock: the view scales the wheels and follows the lift
+  const P = paramsFromDef(car);
   const ride = staticRide(P);
   const nA = P.axles.length;
   const mats = createMaterials();
@@ -43,7 +28,6 @@ export async function buildModel(car) {
   root.name = 'vehicle';
   const model = { id: car.id, root, wheels: [], kits: [], mats };
 
-  // ---------------- body
   let shell = null, hubY = 0, src = null;
   if (look.body === 'defender') {
     src = defenderBody(mats);
@@ -55,7 +39,6 @@ export async function buildModel(car) {
     model.shell = shell;
   }
 
-  // ---------------- wheels (the shell's are taken out of it before it is placed: they come relative to their hubs)
   const wheels = shell ? modelWheels(shell, P, look) : P.axles.flatMap((a, ai) => [-1, 1].map(s => ({ ...steelWheel(mats, s), axle: ai })));
   model.wheels = wheels;
   if (shell) {
@@ -64,11 +47,9 @@ export async function buildModel(car) {
     shell.updateMatrixWorld(true);
   }
 
-  // ---------------- running gear per axle
   for (let ai = 0; ai < nA; ai++) {
     const ap = P.axles[ai], ws = wheels.filter(w => w.axle === ai);
     if (ap.type === 'independent') {
-      // the wheels hang on the body frame at their static hubs; VehicleView moves them with the corners
       for (const w of ws) { w.steer.position.set(w.side * P.track / 2, ride[ai].hubY, ap.z); root.add(w.steer); }
     } else model.kits.push((src?.axle || beamAxle)(root, mats, P, ai, ws, look.runningGear));
   }
@@ -77,14 +58,12 @@ export async function buildModel(car) {
   const drawn = independentCorners(root, mats, P, wheels, ride, new Set((own?.corners || []).map(c => wheels[c.wheel])));
   if (drawn.corners.length) model.kits.push(drawn);
 
-  // ---------------- extras
   if (look.turret && shell) {
     const t = turretRig(root, shell, look.turret, take, hubY);
     model.turret = t.turret;
     model.kits.push(t);
   }
 
-  // ---------------- lamps
   const lamps = { ...(look.lamps || src.lamps) };
   const aux = !lamps.aux ? [] : typeof lamps.aux[0] === 'number' ? [lamps.aux] : [...lamps.aux];
   model.lenses = src ? src.lenses : modelLenses(shell, look.lamps?.lenses);
@@ -95,7 +74,6 @@ export async function buildModel(car) {
     aux.push(lb.beam);
     addLenses(lb.lenses);
   }
-  // searchlights at their faces (hub frame), on the hull or riding the gun cradle (turret: true)
   root.updateMatrixWorld(true);
   for (const s of look.searchlights || []) {
     const sl = searchlight(mats, s), parent = s.turret ? model.turret.pitch : root;
@@ -108,7 +86,6 @@ export async function buildModel(car) {
   model.lights = buildLightRig(root, lamps);
   model.lights.pairs = lampPairs(root, model.lights, model.lenses);
 
-  // ---------------- cockpit and cameras
   model.driverEye = new THREE.Vector3(...(look.eye || src.eye.toArray()));
   model.hoodEye = look.hoodEye ? new THREE.Vector3(...look.hoodEye) : null;
   if (look.chase) { model.chaseDist = look.chase.dist; model.chaseTarget = look.chase.target; }
@@ -117,7 +94,7 @@ export async function buildModel(car) {
     cockpit = {};
     for (const part of ['steeringWheel', 'gearLever', 'transferLever']) {
       const node = look.cockpit[part] && shell.getObjectByName(look.cockpit[part]);
-      if (node) cockpit[part] = pivotFromNode(node, root, model.driverEye, { base: part !== 'steeringWheel' });   // root: still at the origin, world = body frame
+      if (node) cockpit[part] = pivotFromNode(node, root, model.driverEye, { base: part !== 'steeringWheel' });
     }
   }
   if (cockpit) model.cockpit = cockpitKit(cockpit);
