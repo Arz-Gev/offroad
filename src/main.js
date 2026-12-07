@@ -384,7 +384,7 @@ async function main() {
       settings.set('time', QUICK_HOURS[q], { animate: true });
     },
     menu: () => menu.toggle(),
-    locations: () => menu.toggle('places'),
+    locations: () => menu.toggle('map'),
     controls: () => menu.toggle('controls'),
     mute: () => toggle('muted'),
     suspension: () => toggle('suspension'),

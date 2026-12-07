@@ -31,11 +31,15 @@ const REAL_BLACK = `#include <metalnessmap_fragment>
   metalnessFactor *= smoothstep(0.08, 0.25, lum);
   diffuseColor.rgb = sqrt(diffuseColor.rgb * diffuseColor.rgb + ${(BLACK * BLACK).toFixed(6)});
 }`;
-const CABIN_BEGIN = `giCabin = uInside * (1.0 - smoothstep(0.9, 1.5, length(vViewPosition)));
+const CABIN_BEGIN = `#ifdef GI_PARS
+giCabin = uInside * (1.0 - smoothstep(0.9, 1.5, length(vViewPosition)));
+#endif
 #include <lights_fragment_begin>`;
 const CABIN_MAPS = `#include <lights_fragment_maps>
+#ifdef GI_PARS
 iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7 * giCabin) * (1.0 + 2.2 * giCabin);
-radiance *= 1.0 + 0.6 * giCabin;`;
+radiance *= 1.0 + 0.6 * giCabin;
+#endif`;
 function realBlack(m) {
   if (!m.isMeshStandardMaterial) return;
   if (m.aoMap) m.aoMapIntensity = BAKED_AO;

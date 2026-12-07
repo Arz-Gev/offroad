@@ -51,7 +51,7 @@ export async function buildModel(car) {
     const ap = P.axles[ai], ws = wheels.filter(w => w.axle === ai);
     if (ap.type === 'independent') {
       for (const w of ws) { w.steer.position.set(w.side * P.track / 2, ride[ai].hubY, ap.z); root.add(w.steer); }
-    } else model.kits.push(beamAxle(root, mats, P, ai, ws, look.runningGear));
+    } else model.kits.push((src?.axle || beamAxle)(root, mats, P, ai, ws, look.runningGear));
   }
   const own = look.suspension?.parts === 'wishbones' && shell ? wishboneCorners(root, shell, P, wheels, look.suspension, take, hubY) : null;
   if (own) model.kits.push(own);

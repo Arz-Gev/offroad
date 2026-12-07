@@ -51,7 +51,7 @@ export function lampPairs(root, rig, lenses) {
   const toRoot = root.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
   const halfW = new THREE.Box3().setFromObject(root).getSize(v).x / 2;
   const sides = (light, roles) => {
-    const mats = new Set(roles.flatMap(r => lenses[r] || []));
+    const mats = new Set(roles.flatMap(r => lenses[r] || []).filter(mt => !mt.userData.noPair));
     const box = [new THREE.Box3(), new THREE.Box3()];
     root.traverse(o => {
       if (!o.isMesh || !mats.has(o.material)) return;

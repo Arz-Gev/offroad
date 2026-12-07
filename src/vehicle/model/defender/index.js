@@ -3,6 +3,7 @@ import { mergeStatic } from '../geom.js';
 import { steelWheel } from '../wheels.js';
 import { buildExterior } from './body.js';
 import { buildInterior } from './interior.js';
+import { defenderAxle } from './axles.js';
 
 export function defenderBody(mats) {
   const body = new THREE.Group();
@@ -26,8 +27,9 @@ export function defenderBody(mats) {
     eye: cab.driverEye,
     cockpit: { steeringWheel: cab.steeringWheel, gearLever: cab.gearLever, transferLever: cab.transferLever, needles: cab.needles,
       gaugeMat: cab.gaugeMat, needleMat: cab.needleMat, warnMat: cab.warnMat },
-    lenses: { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],
+    lenses: { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens, L.driveLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],
       reverse: [L.reverse], amber: [L.amber], beacon: [L.beacon] },
+    axle: defenderAxle,
     kits: [{
       update(view, v) {
         const P = v.P, sp = spare.steer, wx = P.tire.width / 0.27, spS = P.tire.radius / 0.42;

@@ -4,7 +4,7 @@ export const BINDINGS = [
   { id: 'throttle', group: 'Driving', label: 'Throttle', keys: ['W', '↑'], pad: 'RT', touch: 'Gas' },
   { id: 'brake', group: 'Driving', label: 'Brake', keys: ['S', '↓'], pad: 'LT', touch: 'Brake' },
   { id: 'steer', group: 'Driving', label: 'Steer', keys: ['A', 'D'], alt: ['←', '→'], pad: 'L stick', touch: 'Steer' },
-  { id: 'handbrake', group: 'Driving', label: 'Handbrake (hold, toggle or auto: Menu → Driving)', keys: ['Space'], pad: 'A', touch: 'HB' },
+  { id: 'handbrake', group: 'Driving', label: 'Handbrake', keys: ['Space'], pad: 'A', touch: 'HB' },
   { id: 'clutch', group: 'Driving', label: 'Clutch pedal (manual with auto-clutch off)', keys: ['Shift'], pad: 'LB', touch: 'Clutch' },
 
   { id: 'shiftUp', group: 'Gearbox & 4×4', label: 'Shift up · automatic: selector P → R → N → D', codes: ['KeyE'], keys: ['E'], pad: 'RB', button: PAD.RB, touch: '▲' },
