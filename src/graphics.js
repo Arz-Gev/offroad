@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
+import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, REFLECT_LEVELS, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
 import { storage } from './settings.js';
 import { setSkylinePerPixel } from './render/skyline.js';
 
@@ -23,9 +23,9 @@ export function createGraphics(ctx) {
       const g = presetToGfx(q);
       for (const k of GFX_KEYS) settings.set(k, g[k], { silent: true, sync: true });
     }
-    q = { ...q, vegetation: settings.get('gVeg') !== 'off' };
+    q = { ...q, vegetation: settings.get('gVeg') !== 'off', ssr: !!REFLECT_LEVELS[q.reflect]?.ssr };
     gfx.q = q;
-    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, ssao: q.ssao, dofTaps: DOF[q.clouds] ?? 0 });
+    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: !!q.taa, ssao: q.ssao, dofTaps: DOF[q.clouds] ?? 0 });
     pipeline.params.bloom = q.bloom !== false;
     applyResolution();
     const S = SHADOWS[q.shadows], sh = env.sun.shadow;
@@ -45,6 +45,9 @@ export function createGraphics(ctx) {
       if (env.traced !== gi.enabled) { env.traced = gi.enabled; env.dirty = true; }
       if (gi.enabled) { gi.screen.configure(G); gi.world.turns = G.turns.slice(); }
     }
+    const R = REFLECT_LEVELS[q.reflect] || null;
+    pipeline.reflect.setEnabled(!!R?.ssr);
+    pipeline.carEnv?.configure(R ? { size: R.car, every: R.every } : null);
     env.setCloudQuality(CLOUDS[q.clouds] ?? null);
     env.setFogQuality(FOG[q.clouds] ?? null);
     scenery.configure(q);

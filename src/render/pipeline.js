@@ -3,6 +3,9 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { FOG_APPLY_GLSL } from './volumetricFog.js';
 import { GI, GI_TRACED } from './gi.js';
+import { ScreenReflect, REFLECT } from './reflect.js';
+import { TAA } from './taa.js';
+import { MotionBlur } from './motionBlur.js';
 
 const VERT = `
 varying vec2 vUv;
@@ -245,7 +248,7 @@ void main() {
 
 const COMPOSITE_FRAG = `
 uniform sampler2D tScene, tBloom, tExposure, tAO, tShafts, tMist, tDepth, tDof, tGIDbg;
-uniform float uGIDbg, uNight;
+uniform float uGIDbg, uNight, uSharp;
 uniform vec2 uDofTexel;
 uniform vec3 uShaftCol, uBowCol;
 uniform vec4 uBow;
@@ -333,6 +336,15 @@ void main() {
   float ex = texture2D(tExposure, vec2(0.5)).r;
   vec4 sc = texture2D(tScene, vUv);
   vec3 c = sc.rgb;
+  if (uSharp > 0.0) {
+    vec2 t = 1.0 / uRes;
+    vec3 n = texture2D(tScene, vUv + vec2(0.0, t.y)).rgb, s = texture2D(tScene, vUv - vec2(0.0, t.y)).rgb;
+    vec3 e = texture2D(tScene, vUv + vec2(t.x, 0.0)).rgb, w = texture2D(tScene, vUv - vec2(t.x, 0.0)).rgb;
+    vec3 k = c / (1.0 + c), kn = n / (1.0 + n), ks = s / (1.0 + s), ke = e / (1.0 + e), kw = w / (1.0 + w);
+    vec3 lo = min(k, min(min(kn, ks), min(ke, kw))), hi = max(k, max(max(kn, ks), max(ke, kw)));
+    k = clamp(k + uSharp * (k - 0.25 * (kn + ks + ke + kw)), lo, hi);
+    c = k / max(1.0 - k, 1e-4);
+  }
   if (uGIDbg > 0.5) {
     vec3 ga = texture2D(tGIDbg, vec2(vUv.x / 3.0, vUv.y)).rgb, gy = texture2D(tGIDbg, vec2((vUv.x + 1.0) / 3.0, vUv.y)).rgb;
     c = uGIDbg > 1.5 ? ga : 0.5 * max(ga + 0.6666667 * gy, 0.1 * ga);
@@ -425,6 +437,8 @@ export class RenderPipeline {
       bow: new THREE.Vector4(0, -1, 0, 0), bowCol: new THREE.Vector3(),
       dof: 0, dofStart: 60, dofRoll: 400, dofMini: false, dofFocus: 10, dofMiniSlope: 4,
       night: 0,
+      taaSharp: 0.6,
+      motionBlur: 0,
       underwater: 0, waterCol: new THREE.Color(0.02, 0.072, 0.076), waterLight: new THREE.Vector3(1, 1, 1), waterDensity: 0.3,
     };
     this.time = 0;
@@ -457,7 +471,7 @@ export class RenderPipeline {
       uBloom: { value: 0.05 }, uBloomOn: { value: 1 }, uVignette: { value: 0.25 }, uGamma: { value: 1 }, uSat: { value: 1 }, uContrast: { value: 0.1 }, uTime: { value: 0 },
       uTint: { value: new THREE.Color(1, 1, 1) }, uLift: { value: new THREE.Color(0, 0, 0) }, uRes: { value: new THREE.Vector2() },
       uShadowCol: { value: new THREE.Color(0, 0, 0) }, uHighCol: { value: new THREE.Color(1, 1, 1) }, uVigCol: { value: new THREE.Color(0, 0, 0) }, uVibrance: { value: 0 }, uTone: { value: 0 },
-      uWater: { value: new THREE.Vector4() }, tGIDbg: { value: null }, uGIDbg: { value: 0 }, uNight: { value: 0 },
+      uWater: { value: new THREE.Vector4() }, tGIDbg: { value: null }, uGIDbg: { value: 0 }, uNight: { value: 0 }, uSharp: { value: 0 },
     });
     this.aoMat = mat(AO_FRAG, {
       tDepth: { value: this.hdr.depthTexture }, uProjInv: { value: new THREE.Matrix4() }, uTexel: { value: new THREE.Vector2() },
@@ -493,9 +507,13 @@ export class RenderPipeline {
     this.dofGatherMat = mat(DOF_GATHER_FRAG, { tSrc: { value: this.dofRT[0].texture }, uTexel: { value: new THREE.Vector2() }, uMaxTaps: { value: 48 }, uRmax: { value: 0 } });
     Object.assign(this.compMat.uniforms, { tDof: { value: this.dofRT[1].texture }, uDofTexel: { value: new THREE.Vector2() }, uDof: dofU, uDofMini: dofMiniU });
     this.gpuTimer = null;
+    this.reflect = new ScreenReflect(renderer);
+    this.taa = new TAA(renderer);
+    this.motionBlur = new MotionBlur(renderer);
   }
 
-  configure({ msaa, fxaa, ssao, dofTaps }) {
+  configure({ msaa, fxaa, taa, ssao, dofTaps }) {
+    if (taa !== undefined) this.taa.setEnabled(!!taa);
     if (dofTaps !== undefined) this.dofTaps = dofTaps;
     if (ssao !== undefined && ssao !== this.ssao) {
       this.ssao = ssao;
@@ -524,6 +542,9 @@ export class RenderPipeline {
     for (const t of this.shafts) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     for (const t of this.dofRT) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     this.clouds?.setSize(w, h);
+    this.reflect.setSize(w, h);
+    this.taa.setSize(w, h);
+    this.motionBlur.setSize(w, h);
     this.fxaaMat.uniforms.resolution.value.set(1 / w, 1 / h);
     this.compMat.uniforms.uRes.value.set(w, h);
   }
@@ -541,6 +562,10 @@ export class RenderPipeline {
     r.autoClear = true;
     const gi = this.gi, giOn = !!(gi && gi.enabled);
     let cut = false;
+    if (this.resetExposure) { this.reflect.cut(); this.taa.cut(); }
+    const taaOn = this.taa.enabled;
+    if (taaOn) this.taa.jitter(this.camera);
+    REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
     if (giOn) {
       if (gi.env.lightJump || gi.env.anim) { gi.world.hurry = Math.max(gi.world.hurry, 10); gi.env.lightJump = false; }
       cut = gi.screen.cut || !gi.screen.ready;
@@ -583,6 +608,11 @@ export class RenderPipeline {
       r.autoClear = true;
     }
     this.shaftMaskMat.uniforms.uCloudsOn.value = cloudsOn ? 1 : 0;
+    this.reflect.capture(this.hdr.texture, this.hdr.depthTexture, this.camera);
+    this.taa.track(this.camera);
+    let scene = taaOn ? this.taa.resolve(this.hdr.texture, this.hdr.depthTexture) : this.hdr.texture;
+    this.motionBlur.shutter = P.motionBlur;
+    if (this.motionBlur.enabled) scene = this.motionBlur.render(scene, this.hdr.depthTexture, this.camera);
 
     const fogOn = !!(this.fog && this.fog.active);
     if (fogOn) {
@@ -634,7 +664,7 @@ export class RenderPipeline {
     this.adaptIdx = 1 - this.adaptIdx;
     const am = this.adaptMat.uniforms;
     if (P.autoExposure) {
-      this.lumMat.uniforms.tSrc.value = this.hdr.texture;
+      this.lumMat.uniforms.tSrc.value = scene;
       this.lumMat.uniforms.uTexel.value.set(1 / 128, 1 / 128);
       this.pass(this.lumMat, this.lum);
       am.uMin.value = P.minExposure; am.uMax.value = P.maxExposure; am.uKey.value = P.key; am.uBias.value = P.exposureBias;
@@ -655,7 +685,7 @@ export class RenderPipeline {
       const dm = this.downMat.uniforms;
       dm.tExposure.value = exposureTex;
       dm.uThreshold.value = P.bloomThreshold; dm.uKnee.value = P.bloomKnee;
-      let src = this.hdr.texture, sw = this.width, sh = this.height;
+      let src = scene, sw = this.width, sh = this.height;
       for (let i = 0; i < this.mips.length; i++) {
         dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
         this.pass(this.downMat, this.mips[i]);
@@ -676,7 +706,7 @@ export class RenderPipeline {
       const dm = this.downMat.uniforms;
       dm.tExposure.value = exposureTex;
       dm.uThreshold.value = 0; dm.uKnee.value = 1e-3; dm.uMaxBright.value = 3;
-      let src = this.hdr.texture, sw = this.width >> 1, sh = this.height >> 1;
+      let src = scene, sw = this.width >> 1, sh = this.height >> 1;
       for (let i = 0; i < this.mistMips.length; i++) {
         dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
         this.pass(this.downMat, this.mistMips[i]);
@@ -701,6 +731,7 @@ export class RenderPipeline {
     cu.uDofMini.value.set(P.dofFocus, P.dofMini ? 1 : 0, P.dofMiniSlope);
     if (dofOn) {
       const pu = this.dofPreMat.uniforms;
+      pu.tScene.value = scene;
       pu.uAOOn.value = aoOn ? 1 : 0;
       pu.uFogOn.value = fogOn ? 1 : 0;
       if (fogOn) { pu.tFog.value = this.fog.texture; pu.uFogSize.value.set(this.fog.width, this.fog.height); }
@@ -714,6 +745,8 @@ export class RenderPipeline {
     }
 
     cu.tExposure.value = exposureTex;
+    cu.tScene.value = scene;
+    cu.uSharp.value = taaOn ? P.taaSharp : 0;
     cu.uBloomOn.value = P.bloom && P.bloomStrength > 0 ? 1 : 0;
     cu.uAOOn.value = aoOn ? 1 : 0;
     cu.uFogOn.value = fogOn ? 1 : 0;
@@ -729,7 +762,7 @@ export class RenderPipeline {
     cu.uTime.value = this.time;
     cu.uNight.value = P.night || 0;
     cu.uGIDbg.value = giOn ? (P.giDebug || 0) : 0; cu.tGIDbg.value = giOn ? gi.screen.atlas.texture : null;
-    if (this.fxaa) {
+    if (this.fxaa && !taaOn) {
       this.pass(this.compMat, this.ldr);
       this.fxaaMat.uniforms.tDiffuse.value = this.ldr.texture;
       this.pass(this.fxaaMat, null);
@@ -737,6 +770,7 @@ export class RenderPipeline {
       this.pass(this.compMat, null);
     }
     r.autoClear = prevAutoClear;
+    if (taaOn) this.taa.unjitter(this.camera);
   }
 
   dispose() {

@@ -1,0 +1,123 @@
+import * as THREE from 'three';
+import { GI_TRACED } from './gi.js';
+import { REFLECT } from './reflect.js';
+
+export class CarEnv {
+  constructor(renderer, scene) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.enabled = false;
+    this.size = 0;
+    this.every = 1;
+    this.tick = 0;
+    this.due = 0;
+    this.cube = null; this.cam = null; this.pmrem = null; this.envRT = null;
+    this.face = 0;
+    this.fresh = 0;
+    this.ready = false;
+    this.focus = null;
+    this.center = new THREE.Vector3();
+    this.hide = [];
+    this.onFace = null;
+    this.onDone = null;
+    this.sunDisc = null;
+    this.materials = [];
+    this.lastPos = new THREE.Vector3(1e9, 0, 0);
+    this.lightKey = '';
+    this.pos = new THREE.Vector3();
+  }
+
+  setCar(root, center) {
+    this.focus = root;
+    this.center.copy(center);
+    const mats = new Set();
+    root.traverse(o => {
+      for (const m of [].concat(o.material || [])) if (m && m.isMeshStandardMaterial && !m.userData.cabin) mats.add(m);
+    });
+    this.materials = [...mats];
+    if (this.enabled) this.apply(true);
+  }
+
+  configure(level) {
+    const on = !!level;
+    if (on && level.size !== this.size) {
+      this.dispose();
+      this.size = level.size;
+      this.cube = new THREE.WebGLCubeRenderTarget(this.size, { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: true });
+      this.cam = new THREE.CubeCamera(0.3, 2500, this.cube);
+      this.cam.coordinateSystem = this.renderer.coordinateSystem;
+      this.cam.updateCoordinateSystem();
+      this.renderer.initRenderTarget(this.cube);
+      this.pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envRT = this.pmrem.fromCubemap(this.cube.texture);
+      this.ready = false;
+      if (this.enabled) this.apply(true);
+    }
+    if (on) this.every = Math.max(1, level.every | 0);
+    if (on !== this.enabled) { this.enabled = on; this.apply(on); this.ready = false; }
+  }
+
+  apply(on) {
+    for (const m of this.materials) {
+      const was = 'ENV_LOCAL' in m.defines;
+      m.envMap = on ? this.envRT.texture : null;
+      m.envMapIntensity = 1;
+      if (on) m.defines.ENV_LOCAL = ''; else delete m.defines.ENV_LOCAL;
+      if (was !== on || on) m.needsUpdate = true;
+    }
+  }
+
+  cut() { this.ready = false; }
+
+  update(lightKey) {
+    if (!this.enabled || !this.focus) return;
+    const root = this.focus;
+    root.updateWorldMatrix(true, false);
+    this.pos.copy(this.center).applyMatrix4(root.matrixWorld);
+    if (this.pos.distanceToSquared(this.lastPos) > 1e-4 || lightKey !== this.lightKey) {
+      this.due = 6; this.lastPos.copy(this.pos); this.lightKey = lightKey;
+    }
+    if (this.ready && (this.due <= 0 || ++this.tick % this.every !== 0)) return;
+    const n = this.ready ? 1 : 6;
+    const r = this.renderer, sm = r.shadowMap;
+    const prevRT = r.getRenderTarget(), prevFace = r.getActiveCubeFace(), prevMip = r.getActiveMipmapLevel();
+    const autoClear = r.autoClear, smAuto = sm.autoUpdate, smNeeds = sm.needsUpdate;
+    const giX = GI_TRACED.giAtlas.value.x, reflX = REFLECT.reflInfo.value.x;
+    const shown = this.hide.map(o => o.visible);
+    for (const o of this.hide) o.visible = false;
+    const disc = this.sunDisc && _disc.copy(this.sunDisc.value);
+    if (disc) this.sunDisc.value.set(0, 0, 0);
+    r.autoClear = true; sm.autoUpdate = false; sm.needsUpdate = false;
+    GI_TRACED.giAtlas.value.x = giX > 0.5 ? 2 : 0; REFLECT.reflInfo.value.x = 0;
+    this.cam.position.copy(this.pos);
+    this.cam.updateMatrixWorld(true);
+    const cams = this.cam.children;
+    try {
+      for (let i = 0; i < n; i++) {
+        r.setRenderTarget(this.cube, this.face);
+        this.onFace?.(cams[this.face]);
+        r.render(this.scene, cams[this.face]);
+        this.face = (this.face + 1) % 6;
+        this.fresh++; this.due--;
+      }
+      if (this.fresh >= 6 || (this.due <= 0 && this.fresh > 0)) {
+        this.fresh = 0;
+        this.pmrem.fromCubemap(this.cube.texture, this.envRT);
+        this.ready = true;
+      }
+    } finally {
+      for (let i = 0; i < this.hide.length; i++) this.hide[i].visible = shown[i];
+      if (disc) this.sunDisc.value.copy(disc);
+      this.onDone?.();
+      GI_TRACED.giAtlas.value.x = giX; REFLECT.reflInfo.value.x = reflX;
+      r.autoClear = autoClear; sm.autoUpdate = smAuto; sm.needsUpdate = smNeeds;
+      r.setRenderTarget(prevRT, prevFace, prevMip);
+    }
+  }
+
+  dispose() {
+    this.cube?.dispose(); this.envRT?.dispose(); this.pmrem?.dispose();
+    this.cube = this.cam = this.pmrem = this.envRT = null;
+  }
+}
+const _disc = new THREE.Vector3();
