@@ -43,15 +43,15 @@ export function batchByMaterial(root) {
     sync() {
       root.updateMatrixWorld(true);
       for (const { b, parts, inst, last, shown } of batches) for (let i = 0; i < parts.length; i++) {
-        const o = parts[i];
+        const o = parts[i], v = visible(o) ? 1 : 0;
+        if (shown[i] !== v) { shown[i] = v; b.setVisibleAt(inst[i], v === 1); }
+        if (!v) continue;
         m.copy(o.matrix);
         for (let c = o.parent; c && c !== root; c = c.parent) m.premultiply(c.matrix);
         const e = m.elements, k0 = i * 16;
         let moved = false;
         for (let k = 0; k < 16; k++) if (last[k0 + k] !== e[k]) { last[k0 + k] = e[k]; moved = true; }
         if (moved) b.setMatrixAt(inst[i], m);
-        const v = visible(o) ? 1 : 0;
-        if (shown[i] !== v) { shown[i] = v; b.setVisibleAt(inst[i], v === 1); }
       }
     },
     dispose() { for (const { b } of batches) { b.removeFromParent(); b.dispose(); } },
