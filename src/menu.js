@@ -22,6 +22,7 @@ const ic = (name, text) => ({ icon: name, text });
 const pct = (min, max, step, extra) => ({ min, max, step, scale: 100, unit: '%', ...extra });
 
 const boxIs = m => api => api.get('boxMode') === m;
+const hiDpi = () => (window.devicePixelRatio || 1) > 1.01;
 const touchy = api => navigator.maxTouchPoints > 0 || api.device() === 'touch' || api.get('touchControls') !== 'auto' || api.get('touchSteer') !== 'stick';
 
 export const SECTIONS = [
@@ -66,7 +67,7 @@ export const SECTIONS = [
     seg('timeQuick', '', [['day', ic('sun', 'Day')], ['dusk', ic('dusk', 'Dusk')], ['night', ic('moon', 'Night')]], { quick: true, with: 'time' }),
     seg('timeFlow', 'Time passes', [['off', 'Off'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], { find: 'day length cycle speed', info: 'How fast the day goes by: a whole day in 48, 24 or 8 minutes. Off keeps the hour you set.' }),
     seg('weather', 'Weather', [['fair', ic('sun', 'Fair')], ['changing', ic('changing', 'Changing')], ['rain', ic('rain', 'Rain')]], { find: 'rain fair showers changing', info: 'Fair, changing (fine weather with a summer shower now and then, and a rainbow when it clears), or rain.' }),
-    seg('fog', 'Fog', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['thick', 'Thick']], { find: 'mist haze light shafts', info: 'The haze that catches the sun: light shafts in the forest, morning mist. Not on Low and Mobile graphics.' }),
+    seg('fog', 'Fog', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['thick', 'Thick']], { find: 'mist haze light shafts', enable: api => api.get('gFog') !== 'off', info: 'How much haze hangs in the air to catch the sun: light shafts in the forest, morning mist. Needs Graphics > Fog and light shafts, which is off on Low and Mobile.' }),
   ] },
   { id: 'friends', title: 'Friends', icon: 'people', find: 'multiplayer online invite room', rows: [
     { type: 'buttons', key: 'mpRoom', label: 'Room', find: 'multiplayer invite link join leave', buttons: [['mpInvite', 'Invite'], ['mpGoto', 'Go to friend'], ['mpLeave', 'Leave']], status: 'mpNote', info: 'Invite copies a link. Whoever opens it drives next to you, peer to peer, no server.' },
@@ -80,19 +81,24 @@ export const SECTIONS = [
     group('Display'),
     sw('fullscreen', 'Fullscreen', { find: 'full screen window' }),
     range('brightness', 'Brightness', pct(60, 200, 5, { find: 'gamma dark', info: 'Lifts or deepens the mid-tones; black stays black and white stays white. Default 100%.' })),
-    range('renderScale', 'Resolution', pct(50, 100, 5, { find: 'render scale pixels performance', info: 'Draws fewer pixels and scales the picture up: faster, softer.' })),
-    range('gDpr', 'Sharpness', pct(100, 200, 25, { find: 'pixel density retina hidpi', show: () => (window.devicePixelRatio || 1) > 1.01, info: 'Pixel density on a high-density (Retina) screen. Higher is sharper and slower.' })),
+    range('renderScale', 'Resolution', pct(50, 100, 5, { find: 'render scale pixels performance', info: 'The share of the pixels that is drawn; the picture is then scaled up to fit. Lower is faster and softer. No preset changes it.' })),
+    range('gDpr', 'Pixel density', pct(100, 200, 25, { find: 'sharpness retina hidpi dpr', show: hiDpi, fmt: v => `${Math.min(v, Math.round((window.devicePixelRatio || 1) * 100)) / 100}×`, info: 'On a high-density (Retina) screen: how many pixels are drawn for each point of the screen, up to what the screen has. 1× is fast and soft; 2× is sharp and draws four times as many pixels.' })),
+    sw('gDynRes', 'Dynamic resolution', { find: 'dynamic resolution adaptive frame rate fps', show: hiDpi, info: 'Lowers the pixel density by itself, down to 1×, when the frame rate falls below 45, and raises it again when there is room. Pixel density is then the most it goes up to.' }),
     seg('gAA', 'Anti-aliasing', [['off', 'Off'], ['fxaa', 'FXAA'], ['msaa2', '2×'], ['msaa4', '4×']], { find: 'aa fxaa msaa jagged edges', info: 'Smooths jagged edges. FXAA is cheap and a little soft; MSAA 2× and 4× are cleaner and cost more.' }),
     group('Lighting'),
-    seg('gShadows', 'Shadows', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']]),
-    sw('gTreeShadows', 'Far tree shadows', { info: 'Distant trees cast shadows too.' }),
-    seg('gGI', 'Indirect light', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'gi global illumination traced bounce', info: 'The light of the sky and what bounces off the land, traced: the shade under trees and in hollows, the dark under and beside things, the colour the ground throws up. Off: an estimate without any of that.' }),
-    seg('gSSAO', 'Ambient occlusion', [['off', 'Off'], ['low', 'Low'], ['high', 'High']], { find: 'ao ssao contact shadows', info: 'Soft contact shadows in corners, under rocks and under the truck. Only without the traced indirect light, which has them in it.' }),
-    sw('gBloom', 'Bloom', { find: 'glow', info: 'A glow around the sun and bright lights.' }),
+    seg('gShadows', 'Shadows', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'sun moon shade', info: 'The shadows the sun and the moon cast. Each step makes them sharper and lets them reach farther from the camera.' }),
+    sw('gTreeShadows', 'Far tree shadows', { find: 'trees distance', enable: api => api.get('gShadows') !== 'off', info: 'Trees beyond the nearest 40–50 m cast shadows too. Needs Shadows.' }),
+    seg('gGI', 'Indirect light', [['off', 'Off'], ['ssao', 'SSAO'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'gi global illumination traced bounce ao ssao ambient occlusion contact shadows', info: 'The light that does not come straight from the sun: the sky\'s, and what bounces off the land. Low to High trace it: the shade under trees and in hollows, the dark under and beside things, the colour the ground throws up. SSAO is a cheap stand-in: an even estimate, with soft shade added in corners and where things touch. Off: the even estimate alone.' }),
+    group('Sky and air', 'sky air atmosphere'),
+    seg('gClouds', 'Clouds', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'sky volumetric cloud shadows', info: 'Clouds with real depth that drift, catch the sun and shade the ground. Each step draws them finer. Off: a flat painted sky, and no cloud shadows on the land.' }),
+    seg('gFog', 'Fog and light shafts', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'volumetric mist haze god rays', info: 'Haze with real depth: shafts of light under the trees, morning mist. Each step draws it finer. How much of it there is: Time and weather > Fog.' }),
+    group('Lens'),
+    sw('gBloom', 'Bloom', { find: 'glow mist diffusion', info: 'A glow around the sun and bright lights, and a soft spill of light from bright areas into the shade beside them.' }),
+    seg('gDof', 'Blur quality', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'depth of field dof lens', info: 'How smooth the depth-of-field blur is. Off: no blur at all. Its style and strength: Camera > Depth of field.' }),
     group('Detail'),
-    seg('gVeg', 'Grass and bushes', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'vegetation plants foliage' }),
-    seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { find: 'terrain textures', info: 'How finely the ground\'s textures and lighting are drawn.' }),
-    range('gViewDist', 'Terrain distance', pct(60, 150, 5, { find: 'view draw distance', info: 'How far the ground keeps its full shape before it gets simpler.' })),
+    seg('gVeg', 'Plants and stones', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'grass bushes vegetation foliage flowers ferns debris rocks pebbles', info: 'Grass, flowers, ferns, bushes and loose stones: how many there are and how far out they are drawn.' }),
+    seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { find: 'terrain textures relief parallax', info: 'Low: plain ground photos. Med: close-up detail and small stones painted in. High: relief, so stones and ruts stand out of the ground near the camera. Ultra: deeper relief and photographed rock faces.' }),
+    range('gViewDist', 'Detail distance', pct(60, 150, 5, { find: 'view draw distance terrain trees lod', info: 'How far out the ground keeps its full shape before it gets simpler. Above 85% the nearest trees keep their full models farther out too.' })),
     sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
     fold('ground', 'Ground textures', [
       range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
@@ -110,8 +116,8 @@ export const SECTIONS = [
   { id: 'camera', title: 'Camera', icon: 'camera', find: 'view fov', rows: [
     seg('camera', 'Camera', [['chase', 'Chase'], ['cockpit', 'Cockpit'], ['hood', 'Hood'], ['wheel', 'Wheel'], ['orbit', 'Orbit']], { hot: ['camera'], find: 'view chase cockpit hood wheel orbit' }),
     range('fov', 'Field of view', { find: 'fov angle', min: 45, max: 110, step: 1, scale: 1, unit: '°', info: 'The camera\'s vertical angle. Wider shows more and feels faster; narrower looks flatter and closer. Default 62°.' }),
-    seg('dof', 'Depth of field', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong'], ['miniature', 'Miniature']], { find: 'dof blur lens miniature tilt shift', info: 'Softens the distance like a camera lens. Miniature focuses on the truck and blurs everything nearer and farther: from high up with a narrow view the world looks like a toy. Not on Low and Mobile graphics.' }),
-    seg('miniBlur', 'Miniature blur', [[1, 'Light'], [2, 'Medium'], [3, 'Strong'], [4, 'Extreme']], { find: 'depth of field tilt shift', enable: api => api.get('dof') === 'miniature', info: 'How strongly Miniature blurs everything nearer and farther than the truck. Pick Miniature in Depth of field to use it.' }),
+    seg('dof', 'Depth of field', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong'], ['miniature', 'Miniature']], { find: 'dof blur lens miniature tilt shift', info: 'Softens the distance like a camera lens. Miniature focuses on the truck and blurs everything nearer and farther: from high up with a narrow view the world looks like a toy. Needs Graphics > Blur quality, which is off on Low and Mobile.', enable: api => api.get('gDof') !== 'off' }),
+    seg('miniBlur', 'Miniature blur', [[1, 'Light'], [2, 'Medium'], [3, 'Strong'], [4, 'Extreme']], { find: 'depth of field tilt shift', enable: api => api.get('dof') === 'miniature' && api.get('gDof') !== 'off', info: 'How strongly Miniature blurs everything nearer and farther than the truck. Pick Miniature in Depth of field to use it.' }),
   ] },
   { id: 'sound', title: 'Sound', icon: 'sound', find: 'audio volume mute', rows: [
     sw('sound', 'Sound', { hot: ['mute'], find: 'audio mute' }),

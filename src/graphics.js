@@ -23,9 +23,9 @@ export function createGraphics(ctx) {
       const g = presetToGfx(q);
       for (const k of GFX_KEYS) settings.set(k, g[k], { silent: true, sync: true });
     }
-    q = { ...q, vegetation: settings.get('gVeg') !== 'off' };
+    q = { ...q, vegetation: q.veg !== 'off' };
     gfx.q = q;
-    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, ssao: q.ssao, dofTaps: DOF[q.clouds] ?? 0 });
+    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
     pipeline.params.bloom = q.bloom !== false;
     applyResolution();
     const S = SHADOWS[q.shadows], sh = env.sun.shadow;
@@ -46,7 +46,7 @@ export function createGraphics(ctx) {
       if (gi.enabled) { gi.screen.configure(G); gi.world.turns = G.turns.slice(); }
     }
     env.setCloudQuality(CLOUDS[q.clouds] ?? null);
-    env.setFogQuality(FOG[q.clouds] ?? null);
+    env.setFogQuality(FOG[q.fog] ?? null);
     scenery.configure(q);
     game.redraw = 3;
   }
@@ -132,7 +132,8 @@ export function createGraphics(ctx) {
 
   function qualityNote() {
     const sel = settings.get('quality'), auto = QUALITY[gfx.auto.preset].label;
-    const dyn = gfx.q?.dynamicDpr ? ` Pixel density adjusts itself between 100 and 150 % to hold 45–60 fps (now ${Math.round(Math.min(gfx.dyn, window.devicePixelRatio || 1) * 100)} %).` : '';
+    const top = Math.min(gfx.q?.dpr || 1, window.devicePixelRatio || 1);
+    const dyn = gfx.q?.dynamicDpr && top > 1 ? ` Pixel density adjusts itself between 1× and ${top}× to hold 45–60 fps (now ${Math.min(gfx.dyn, top)}×).` : '';
     const how = gfx.auto.preset === 'mobile' ? 'for this device.' : tune.on ? 'measuring the frame rate while you drive…' : tune.measured ? 'measured on this computer. Pick another preset and Auto again to measure again.' : 'for this graphics chip.';
     return (sel === 'auto' ? `Auto: ${auto}, ${how}` : sel === 'custom' ? `Custom: your own settings below. Auto would pick ${auto}.` : `Auto would pick ${auto} here.`) + dyn;
   }

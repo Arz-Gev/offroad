@@ -432,7 +432,7 @@ export class RenderPipeline {
     const hf = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.msaa, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     this.hdr.depthTexture = new THREE.DepthTexture(1, 1, THREE.FloatType);
-    this.ssao = 'off';
+    this.ssao = false;
     this.ao = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { ...hf }));
     this.hdr.texture.name = 'hdr';
     this.ldr = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -461,9 +461,9 @@ export class RenderPipeline {
     });
     this.aoMat = mat(AO_FRAG, {
       tDepth: { value: this.hdr.depthTexture }, uProjInv: { value: new THREE.Matrix4() }, uTexel: { value: new THREE.Vector2() },
-      uProjScale: { value: 1 }, uRadius: { value: 1 }, uIntensity: { value: 1.8 }, uMaxPx: { value: 80 }, uFadeFar: { value: 160 },
+      uProjScale: { value: 1 }, uRadius: { value: 1.4 }, uIntensity: { value: 1.8 }, uMaxPx: { value: 80 }, uFadeFar: { value: 160 },
     });
-    this.aoMat.defines = { AO_SAMPLES: 8 };
+    this.aoMat.defines = { AO_SAMPLES: 16 };
     this.aoBlurMat = mat(AO_BLUR_FRAG, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.shafts = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }));
     this.shaftMaskMat = mat(SHAFT_MASK_FRAG, { tDepth: { value: this.hdr.depthTexture }, tClouds: { value: null }, uCloudsOn: { value: 0 }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
@@ -497,12 +497,7 @@ export class RenderPipeline {
 
   configure({ msaa, fxaa, ssao, dofTaps }) {
     if (dofTaps !== undefined) this.dofTaps = dofTaps;
-    if (ssao !== undefined && ssao !== this.ssao) {
-      this.ssao = ssao;
-      const n = ssao === 'high' ? 16 : 8;
-      if (this.aoMat.defines.AO_SAMPLES !== n) { this.aoMat.defines.AO_SAMPLES = n; this.aoMat.needsUpdate = true; }
-      this.aoMat.uniforms.uRadius.value = ssao === 'high' ? 1.4 : 1.0;
-    }
+    if (ssao !== undefined) this.ssao = !!ssao;
     if (msaa !== undefined && msaa !== this.msaa) {
       this.msaa = msaa;
       this.hdr.dispose();
@@ -592,7 +587,7 @@ export class RenderPipeline {
     }
     this.shaftMaskMat.uniforms.tClouds.value = cloudsOn ? this.clouds.texture : null;
 
-    const aoOn = this.ssao !== 'off' && !giOn;
+    const aoOn = this.ssao && !giOn;
     if (aoOn) {
       const au = this.aoMat.uniforms, cam = this.camera;
       au.uProjInv.value.copy(cam.projectionMatrixInverse);

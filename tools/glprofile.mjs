@@ -109,7 +109,7 @@ if (args.toggles !== '0') {
     ['sun shadow off', `g.env.sun.castShadow = false`],
     ['terrain off', `g.terrainView.mesh.visible = false`],
     ['props off', `g.props.visible = false`],
-    ['AO off', `g.pipeline.configure({ ssao: 'off' })`],
+    ['AO off', `g.pipeline.configure({ ssao: false })`],
     ['bloom off', `g.pipeline.params.bloom = false`],
     ['water off', `g.water.group.visible = false`],
     ['car off', `g.model.root.visible = false`],
