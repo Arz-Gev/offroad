@@ -3,16 +3,6 @@ import { Drivetrain } from './drivetrain.js';
 import { SURFACES, tireCoefs, tireForces, tireRelax, tireRadialStiffness, tireRadialDamping, TIRE_FAN, TIRE_ROWS, TIRE_ROW_OFFSET, TIRE_SUB, TIRE_BELT } from './tire.js';
 import { axleShares, steerRefLength, ackermann, cornerKin } from './suspension.js';
 
-// Physics model
-// - Chassis: one Rapier rigid body (sprung + unsprung mass, gravity on the unsprung part cancelled), with
-//   any number of axles (P.axles, front to back), two wheels each, each with its own suspension, steering
-//   (Ackermann about one turning centre) and drive (drivetrain.js).
-// - Beam axle (default): 2 DOF (heave c, roll phi) relative to the chassis, own mass and roll inertia,
-//   integrated in substeps with absolute velocities (wheel hop, articulation, axle wrap). Independent: 1 DOF
-//   per wheel (compression c), kinematic camber / roll-centre curves; the diff sits on the body.
-// - Tyres: ray fan in the wheel plane (castContact), a radial spring/damper in series with the coil spring;
-//   friction: transient model (tire.js) driven by the drivetrain's wheel speeds.
-
 const V3 = THREE.Vector3;
 const G = 9.81;
 const FAN = TIRE_FAN, NF = TIRE_FAN.length;
@@ -22,9 +12,8 @@ const _q2 = new THREE.Quaternion();
 const _v = new V3(), _v2 = new V3(), _v3 = new V3();
 const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1);
 
-// Rapier collision groups: high 16 bits = membership, low 16 bits = filter.
 const GROUND_BIT = 0x0001, WHEEL_BIT = 0x0002;
-const RIM_GIVE_BACK = 0.15;   // share of the rim strike's force on the way back out (crushed rubber)
+const RIM_GIVE_BACK = 0.15;
 export const GROUP_GROUND = (GROUND_BIT << 16) | 0xffff;
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
@@ -43,7 +32,7 @@ export class Vehicle {
     this.P = P;
     this.surfaceAt = opts.surfaceAt || (() => SURFACES.dirt);
     this.substeps = opts.substeps || 4;
-    this.pressures = [P.tire.pressure, P.tire.pressure];   // front, rear (psi): the front / rear half of the axles
+    this.pressures = [P.tire.pressure, P.tire.pressure];
     this.R = P.tire.radius;
     this.nA = P.axles.length;
     this.nW = 2 * this.nA;
@@ -68,14 +57,13 @@ export class Vehicle {
     this.drivetrain = new Drivetrain(P);
     this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
-    // static sag estimate so we spawn close to equilibrium
     const shares = axleShares(P);
     this.axles = P.axles.map((p, i) => {
       const load = P.bodyMass * G * shares[i] / 2;
       const ind = p.type === 'independent';
       return {
         p, i, droopY: p.droopY, k: p.k, ind,
-        front: i < this.nA / 2,        // front half: front brakes, front tyre pressure
+        front: i < this.nA / 2,
         c: Math.min(p.travel * 0.9, load / p.k - p.preload),
         vz: 0, phi: 0, Om: 0,
         A: new V3(), q: new THREE.Quaternion(), mount: new V3(), vMountU: 0, rollRateBody: 0,
@@ -95,7 +83,6 @@ export class Vehicle {
         latOff: 0, surf: SURFACES.dirt, fc: new V3(), sc: new V3(), vcx: 0, vcy: 0, vHubPerp: new V3(),
         ux: 0, uy: 0, Fx: 0, Fy: 0, Fn: 0, Re: P.tire.radius, slipNorm: 0, slipSteady: 0,
         co: {}, accF: new V3(), FnAvg: 0, slipVel: 0, collider: null,
-        // tyre v2 (castContact): per ray the intrusion (m, < 0 clear), hit distance, tilt across the tread, collider, surface; the patch's force and stiffness
         rayPen: new Float32Array(TIRE_ROWS.length * NF).fill(-1), rayT: new Float64Array(TIRE_ROWS.length * NF),
         rayN: new Float64Array(TIRE_ROWS.length * NF), rayCol: new Array(TIRE_ROWS.length * NF).fill(null),
         raySurfs: new Array(TIRE_ROWS.length * NF).fill(SURFACES.dirt), raySurfAt: new Int32Array(TIRE_ROWS.length * NF).fill(-1),
@@ -104,7 +91,6 @@ export class Vehicle {
       });
     }
 
-    // heightfields are GROUND only; the wheel cylinders filter GROUND out
     world.forEachCollider(c => {
       if (c.shape.type === RAPIER.ShapeType.HeightField) c.setCollisionGroups(GROUP_GROUND);
     });
@@ -112,7 +98,7 @@ export class Vehicle {
 
     this.ctl = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, cut: 1, lat: 0 };
     this.steerAngle = 0;
-    this.steerComp = 0;      // compliance steer of the front wheels (aligning moment against the steering)
+    this.steerComp = 0;
     this.revTimer = 0;
     this.gripG = 0.63; this.gripSlip = 0.16; this.gripSlipR = 0.16;
     this.steerAssist = 'strong';
@@ -125,36 +111,34 @@ export class Vehicle {
     this.escActive = 0;
     this.escCut = 1;
     this.escT = new Float64Array(2 * P.axles.length);
-    this.arcadeAuto = false; // automatic gearbox: pedals pick R / D by themselves (Settings: Arcade automatic)
-    this.speed = 0;          // forward speed m/s
+    this.arcadeAuto = false;
+    this.speed = 0;
     this.tireT = new Float64Array(this.nW);
     this.rrT = new Float64Array(this.nW);
     this.brakeT = new Float64Array(this.nW);
     this.absFactor = new Float64Array(this.nW).fill(1);
-    this._tp = new Float64Array(this.nA);   // pinion torque per axle, summed over the substeps
+    this._tp = new Float64Array(this.nA);
     this.abs = true;
-    this.hbMode = 'hold';    // handbrake key: 'hold' (while pressed) | 'toggle' (press on / press off) | 'auto' (tap toggles, long press holds)
+    this.hbMode = 'hold';
     this.hbLatched = false;
     this._hbPrev = 0;
     this._hbPress = 0;
     this._hbWas = false;
     this.absActive = 0;
-    this.tc = true;          // electronic traction control (brakes a spinning wheel)
+    this.tc = true;
     this.tcActive = 0;
-    this.steerLimited = 0;   // > 0 while the keyboard steering assist cuts the angle a key asks for (HUD)
+    this.steerLimited = 0;
     this.tcT = new Float64Array(this.nW);
     this.time = 0;
     this.stepNo = 0;
 
     this.pos = new V3(); this.quat = new THREE.Quaternion(); this.vel = new V3(); this.angVel = new V3(); this.com = new V3();
     this.right = new V3(); this.up = new V3(); this.back = new V3(); this.fwd = new V3();
-    this.accel = new V3(); this._lastVel = new V3(); // for head motion / g-meter
+    this.accel = new V3(); this._lastVel = new V3();
     this.readBody();
     this.updateGeometry();
   }
 
-  // ------------------------------------------------------------------ colliders and tuning
-  // chassis collision boxes [cx, cy, cz, hx, hy, hz, rounding] on this body (density 0: mass is set apart)
   setColliders(list) {
     const { RAPIER, world } = this;
     for (const c of this.chassisColliders) world.removeCollider(c, false);
@@ -166,9 +150,6 @@ export class Vehicle {
     });
   }
 
-  // Side-impact cylinders: only stop rocks, logs and walls from passing through the sidewall (ground contact is
-  // the ray fan). They must never touch the terrain heightfield: teleported to the hub every step, a contact
-  // there is a huge impulse on the truck (the "pogo stick" ride). Radius near the rim-bottoming depth.
   makeWheelColliders() {
     const { RAPIER, world, P } = this;
     this.wheelColR = this.R;
@@ -183,7 +164,6 @@ export class Vehicle {
     if (this.quat) this.updateGeometry();
   }
 
-  // Mass, COM and inertia from P (cargo, roof, wheel mass). They blend over ~0.5 s (morphGeometry): dropping 850 kg at once would throw the body off its springs.
   updateMass(snap = false) {
     const P = this.P;
     this.massTarget = [P.axles.reduce((s, a) => s + a.mass, P.bodyMass), ...P.com, ...P.bodyInertia];
@@ -196,7 +176,6 @@ export class Vehicle {
     this.body.setAdditionalMassProperties(m[0], { x: m[1], y: m[2], z: m[3] }, { x: m[4], y: m[5], z: m[6] }, { x: 0, y: 0, z: 0, w: 1 }, true);
   }
 
-  // After tuning.applySetup changed P: mass, colliders, drivetrain inertias. Tyre radius and droop ease in step() unless snap.
   retune({ colliders = true, snap = false } = {}) {
     this.updateMass(snap);
     if (colliders) this.setColliders(this.P.colliders);
@@ -212,7 +191,6 @@ export class Vehicle {
     if (Math.abs(this.R - this.wheelColR) > 1e-4 || Math.abs(this.P.tire.width * 0.42 - this.wheelColW) > 1e-4) this.makeWheelColliders();
   }
 
-  // ease the geometry towards P (raising 0.15 m/s, lowering 0.05 m/s so the body follows on its springs)
   morphGeometry(h) {
     const up = 0.15 * h, down = 0.05 * h;
     const R = this.P.tire.radius;
@@ -220,9 +198,7 @@ export class Vehicle {
       this.R += Math.max(-down, Math.min(up, R - this.R));
       if (Math.abs(this.R - this.wheelColR) > 0.004 || this.R === R) this.makeWheelColliders();
     }
-    // droop: a lower droopY = axle further below the body = the body sits higher
     for (const ax of this.axles) if (ax.droopY !== ax.p.droopY) ax.droopY += Math.max(-up, Math.min(down, ax.p.droopY - ax.droopY));
-    // spring rates and mass blend in over ~0.5 s; a sudden change would launch the body
     const b = Math.min(1, h * 5);
     for (const ax of this.axles) if (ax.k !== ax.p.k) ax.k = Math.abs(ax.p.k - ax.k) < 50 ? ax.p.k : ax.k + (ax.p.k - ax.k) * b;
     const mt = this.massTarget, mn = this.massNow;
@@ -234,8 +210,6 @@ export class Vehicle {
     }
   }
 
-  // ------------------------------------------------------------------ driver input
-  // one number for the HUD and the keys: the mean of the axles; setting it keeps the front / rear split
   get pressure() { return (this.pressures[0] + this.pressures[1]) / 2; }
   setPressure(psi, axle) {
     const t = this.P.tire, lim = p => Math.max(t.minPressure, Math.min(t.maxPressure, p));
@@ -244,7 +218,6 @@ export class Vehicle {
     this.pressures = this.pressures.map(p => lim(p + d));
   }
 
-  // Handbrake modes. 'auto': a short tap toggles, a long press works like 'hold'.
   handbrakeLogic(raw, h) {
     const key = raw.handbrake > 0.5, prev = this._hbPrev > 0;
     this._hbPrev = key ? 1 : 0;
@@ -262,7 +235,6 @@ export class Vehicle {
     let throttle = raw.throttle, brake = raw.brake;
     if (dt.mode === 'auto') {
       const v = this.speed;
-      // arcadeAuto: R swaps the pedals, a pedal held at a standstill picks R / D by itself
       if (this.arcadeAuto && dt.selector === 'R') { throttle = raw.brake; brake = raw.throttle; }
       if (this.arcadeAuto && Math.abs(v) < 0.8) {
         const wantR = raw.brake > 0.5 && raw.throttle < 0.05 && dt.selector !== 'R';
@@ -348,7 +320,6 @@ export class Vehicle {
     }
     target = Math.max(-maxA, Math.min(maxA, target));
     this.steerLimited = working ? 0.25 : Math.max(0, this.steerLimited - h);
-    // rad/s at the road wheel (hydraulic rack; stock 17:1), or the car's own (a heavy truck's power steering)
     const rate = P.steer.rate ?? 1.35 * 17 / P.steer.ratio;
     this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
   }
@@ -381,9 +352,6 @@ export class Vehicle {
     if (this.escCut < 0.9 || tq > 50) this.escActive = 0.3; else this.escActive = Math.max(0, this.escActive - h);
   }
 
-  // What the truck can corner at right now, from the tyres in contact (last step's coefficients): lateral limit
-  // in g (0.80 x mean mu: load transfer and load sensitivity, measured with tools/handling.mjs) and the front
-  // tyres' peak slip angle. Smoothed over ~0.3 s.
   updateGripEstimate(h) {
     let mu = 0, n = 0, ap = 0, nf = 0, ar = 0, nr = 0;
     for (const w of this.wheels) {
@@ -398,7 +366,6 @@ export class Vehicle {
     if (nr) this.gripSlipR += (ar / nr - this.gripSlipR) * k;
   }
 
-  // ------------------------------------------------------------------ geometry
   readBody() {
     const b = this.body;
     const t = b.translation(), r = b.rotation(), lv = b.linvel(), av = b.angvel(), com = b.worldCom();
@@ -417,7 +384,6 @@ export class Vehicle {
     return out.subVectors(p, this.com).crossVectors(this.angVel, out).add(this.vel);
   }
 
-  // road wheel angles [left, right] of axle a (Ackermann about the turning centre, suspension.js)
   steerAngles(a = 0) {
     return ackermann(this.P, a, this.steerAngle + this.steerComp, this.steerL);
   }
@@ -438,7 +404,6 @@ export class Vehicle {
     for (const w of this.wheels) {
       const ax = w.axle;
       if (ax.ind) { this.cornerGeometry(w); continue; }
-      // roll steer: the axle's links swing it about a vertical axis as the body rolls; rollSteer > 0 = roll understeer
       w.steer = (ax.p.steered ? (w.side < 0 ? ax.steer[0] : ax.steer[1]) : 0) + Math.sign(ax.p.z) * -(ax.p.rollSteer || 0) * ax.phi;
       w.hub.set(w.side * P.track / 2, 0, 0).applyQuaternion(ax.q).add(ax.A);
       _q.setFromAxisAngle(Y, -w.steer);
@@ -447,7 +412,6 @@ export class Vehicle {
       w.up.copy(Y).applyQuaternion(w.q);
       w.fwd.copy(Z).applyQuaternion(w.q).negate();
       if (w.sideCollider) {
-        // body-local pose of the wheel; cylinder axis (y) turned onto the spin axis (x)
         const ap = ax.p;
         _q2.setFromAxisAngle(Z, ax.phi);
         _v.set(w.side * P.track / 2, 0, 0).applyQuaternion(_q2);
@@ -459,8 +423,6 @@ export class Vehicle {
     }
   }
 
-  // independent corner: hub in the body frame from the compression and the kinematic curves; wheel frame
-  // = body, then camber about the body's long axis, then steer about the (cambered) kingpin
   cornerGeometry(w) {
     const ax = w.axle, p = ax.p, k = ax.kin, dc = w.c - k.c0;
     w.camber = k.g * dc;
@@ -481,14 +443,6 @@ export class Vehicle {
     }
   }
 
-  // Tyre v2: the contact patch from the ray fan (3 rows x 13 angles in the wheel plane), ray by ray: delta =
-  // row radius - hit distance. The ground between neighbouring rays is the line through their hits, sampled
-  // TIRE_SUB times; each sample pushes the hub back along its ray with K sqrt(delta) per unit angle (an
-  // inflated toroid's patch is ~sqrt(delta) wide: a rock pushes only where it reaches in, lower pressure wraps
-  // deeper). K gives flat ground the tyre's radial stiffness kt(psi): integral of sqrt(pen - R th^2 / 2) over
-  // the patch = (pi / 2) sqrt(2 / R) pen. The resultant is the normal, its force-weighted centroid the contact
-  // point, the load-weighted surfaces the grip. Within the step the force follows the hub with the patch's
-  // stiffness kEff (a second pass with the hub 2 mm closer).
   castContact(w) {
     const T = this.P.tire;
     const R = this.R, margin = 0.06;
@@ -513,15 +467,13 @@ export class Vehicle {
     }
     if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; return; }
     const kt = tireRadialStiffness(this.pressures[w.axle.front ? 0 : 1], T.kScale ?? 1);
-    const K = kt * Math.sqrt(R / (2 * (1 + TIRE_BELT))) * (2 / Math.PI) / 3;   // per row (see integrateTyre: the belt widens the patch)
+    const K = kt * Math.sqrt(R / (2 * (1 + TIRE_BELT))) * (2 / Math.PI) / 3;
     const r0 = this.integrateTyre(w, K, crown, 0, true);
     if (r0 > 0) {
-      // the patch's stiffness along the normal: the same integral with the hub 2 mm closer to the ground
       const r1 = this.integrateTyre(w, K, crown, 0.002, false);
       w.kEff = Math.max(0.2 * kt, Math.min(4 * kt, (r1 - r0) / 0.002));
       w.F0 = r0;
     } else {
-      // rays within the margin but nothing reaching in yet: normal from the nearest rays, the tyre's own stiffness
       let nx = 0, ny = 0, nz = 0, sw = 0, maxPen = -1e9, kMax = 0;
       for (let i = 0; i < 3 * NF; i++) {
         if (!rc[i]) continue;
@@ -541,11 +493,6 @@ export class Vehicle {
     w.contact = w.pen > -margin;
   }
 
-  // The patch integral (see castContact). shift: the hub moved that far towards the ground along w.n (stiffness
-  // pass). full: also normal, centroid, deepest point, surfaces and the shader's per-ray data. Returns N.
-  // The belt: the tread band is stiff and can't follow a sharp edge or a rock tip, so the load-carrying
-  // intrusion is the upper envelope of the raw profile under parabolas of curvature R / (2 BELT). On flat
-  // ground that widens the patch by sqrt(1 + BELT); K allows for it.
   integrateTyre(w, K, crown, shift, full) {
     const T = this.P.tire, R = this.R, rt = w.rayT, rc = w.rayCol, rn = w.rayN, M = TIRE_SUB, NS = (NF - 1) * M;
     const up = w.up, fw = w.fwd, sa = w.spinAxis;
@@ -557,14 +504,12 @@ export class Vehicle {
     let mu = 0, crr = 0;
     for (let r = 0; r < 3; r++) {
       const row = r - 1, o = row * TIRE_ROW_OFFSET * T.width, Rr = R - (row ? crown : 0);
-      // the tread runs on past the outer rows: on ground tilted across the wheel (n·axle = s) the downhill edge
-      // sits lower than its row by overhang x s (else a tilted landing sank ~10 cm on its shoulder)
       const edge = row ? (0.5 - TIRE_ROW_OFFSET) * T.width : 0;
       let rowMax = -1e9;
       for (let k = 0; k < NF - 1; k++) {
         const i = r * NF + k, t0 = rt[i], t1 = rt[i + 1];
         const sh = edge && rc[i] && rc[i + 1] ? edge * Math.max(0, -row * 0.5 * (rn[i] + rn[i + 1])) : 0;
-        const clear = Math.min(t0, t1) - shift >= Rr + 0.15;   // far from touching even with the belt's spread
+        const clear = Math.min(t0, t1) - shift >= Rr + 0.15;
         const th0 = FAN[k], th1 = FAN[k + 1];
         const h0x = t0 * Math.sin(th0), h0y = -t0 * Math.cos(th0), ex = t1 * Math.sin(th1) - h0x, ey = -t1 * Math.cos(th1) - h0y;
         for (let m = 0; m < M; m++) {
@@ -579,7 +524,6 @@ export class Vehicle {
           if (d > rowMax) rowMax = d;
         }
       }
-      // the belt's envelope, only around the samples that reach in (nothing else can carry load)
       let jLo = NS, jHi = -1;
       if (rowMax > 0) for (let j = 0; j < NS; j++) if (dr[j] > 0) { if (j < jLo) jLo = j; jHi = j; }
       const W = rowMax > 0 ? Math.ceil(Math.sqrt(rowMax / a) / dth) : 0;
@@ -597,7 +541,6 @@ export class Vehicle {
         de[j] = best;
       }
       if (full) {
-        // the shader's data: the loaded shape at each ray (between its two neighbouring samples)
         for (let k = 0; k < NF; k++) {
           const jl = k * M - 1, jr = k * M;
           const v = jl < 0 ? de[jr] : jr >= NS ? de[jl] : 0.5 * (de[jl] + de[jr]);
@@ -611,17 +554,14 @@ export class Vehicle {
         const th = FAN[k] + (m + 0.5) * dth, cs = Math.cos(th), sn = Math.sin(th);
         const qf = K * Math.sqrt(d) * dth;
         if (!full) { fN += qf * (nu * cs - nf * sn); continue; }
-        // push on the hub along the ray, back towards the axle: up cos - forward sin
         const dx = up.x * cs - fw.x * sn, dy = up.y * cs - fw.y * sn, dz = up.z * cs - fw.z * sn;
         fx += qf * dx; fy += qf * dy; fz += qf * dz;
         sq += qf;
-        // ground point: the row's offset, then the loaded radius along the ray
         const t = Rr - d;
         cx += qf * (sa.x * o - dx * t); cy += qf * (sa.y * o - dy * t); cz += qf * (sa.z * o - dz * t);
         lat += qf * o;
         snl += qf * (rn[i] + (rn[Math.min(i + 1, r * NF + NF - 1)] - rn[i]) * (m + 0.5) / M);
         if (d > dMax) { dMax = d; iMax = (m + 0.5) / M < 0.5 ? i : i + 1; }
-        // grip and rolling resistance by load: the surface of the deeper ray of this stretch
         const si = rc[i] && (!rc[i + 1] || rt[i] <= rt[i + 1]) ? i : rc[i + 1] ? i + 1 : -1;
         if (si >= 0) { const sf = this.raySurf(w, si); mu += qf * sf.mu; crr += qf * sf.crr; }
       }
@@ -630,9 +570,6 @@ export class Vehicle {
     if (sq <= 0) return 0;
     const F = Math.hypot(fx, fy, fz);
     const n = w.n.set(fx / F, fy / F, fz / F);
-    // the lateral tilt of the actual surface (side slopes, slanted rock faces): the rays only see the wheel
-    // plane, so the normal is that direction x cos + the axle x sin of the tilt. (n + axle x sin leaves a 56°
-    // tilt at 40°: a steeply rolled truck could stand on its tyre shoulders, held up by side grip.)
     const sl = Math.max(-0.99, Math.min(0.99, snl / sq));
     n.multiplyScalar(Math.sqrt(1 - sl * sl)).addScaledVector(sa, sl).normalize();
     w.pen = dMax;
@@ -646,7 +583,6 @@ export class Vehicle {
     return F;
   }
 
-  // surface under ray i this step (looked up once per ray per step)
   raySurf(w, i) {
     if (w.raySurfAt[i] !== this.stepNo) {
       w.raySurfAt[i] = this.stepNo;
@@ -658,7 +594,6 @@ export class Vehicle {
     return w.raySurfs[i];
   }
 
-  // ------------------------------------------------------------------ simulation step
   step(h, raw) {
     const P = this.P, dt = this.drivetrain, T = P.tire;
     this.time += h;
@@ -721,10 +656,7 @@ export class Vehicle {
 
     const S = this.substeps, hs = h / S;
     const hbT = c.handbrake * P.brakes.handbrake;
-    // at a standstill the handbrake holds the whole transfer output (all driven wheels), so the front can't pull
-    // through an open centre diff; fades out above ~2 m/s to keep handbrake turns
     const holdT = c.handbrake > 0.5 ? P.brakes.handbrakeHold * Math.max(0, Math.min(1, 2 - Math.abs(this.speed))) : 0;
-    // brakes with a simple ABS, one channel per wheel (releases a wheel that is about to lock, then reapplies)
     const nW = this.nW;
     for (let i = 0; i < nW; i++) {
       const w = this.wheels[i];
@@ -737,7 +669,6 @@ export class Vehicle {
       this.brakeT[i] = c.brake * f * (w.axle.front ? P.brakes.front : P.brakes.rear);
     }
     this.absActive = Math.max(0, this.absActive - h);
-    // Traction control (like Land Rover ETC): brake a wheel spinning faster than the ground; an open diff splits torque evenly, so the others drive
     for (let i = 0; i < nW; i++) {
       const w = this.wheels[i];
       let T = this.tcT[i];
@@ -746,8 +677,6 @@ export class Vehicle {
         const ref = w.contact && w.Fn > 0 ? w.vcx : this.speed;
         const excess = Math.sign(surfV) === Math.sign(ref) || Math.abs(ref) < 0.05 ? Math.abs(surfV) - Math.abs(ref) : Math.abs(surfV) + Math.abs(ref);
         const thr = 0.7 + 0.12 * Math.abs(ref);
-        // full authority while crawling and climbing, fading out at speed; the Defender's value, scaled by the
-        // brakes (the BTR's low range spun all eight wheels through 2400 Nm and sat on a 30° ramp for good)
         const tMax = 2400 * Math.max(1, P.brakes.front / 2700) * Math.max(0.15, Math.min(1, 1 - (Math.abs(this.speed) - 8) / 12));
         if (excess > thr) { T = Math.min(tMax, T + h * 9000 * (excess - thr) + h * 600); this.tcActive = 0.3; }
         else T = Math.max(0, T - h * (excess < thr * 0.5 ? 9000 : 3000));
@@ -761,13 +690,10 @@ export class Vehicle {
     let engA = 0;
 
     for (let k = 0; k < S; k++) {
-      // a. normal loads
       for (const w of this.wheels) {
         this.hubPenDot(w);
         if (w.contact && (w.F0 > 0 || w.pen > 0)) {
           let Fn = Math.max(0, w.F0 + w.kEff * (w.pen - w.pen0)) + w.ct * w.penDot;
-          // the rim strikes where the ground reaches deepest (a rock edge, a step): stiff, very lossy crushed
-          // rubber that gives back a fraction of what it took. A near-elastic spring bounced the truck on landings.
           const rimLim = (this.R - T.rimRadius * this.R / T.radius) * 0.62;
           if (w.pen > rimLim) {
             const el = 2.5e6 * (w.pen - rimLim);
@@ -776,7 +702,6 @@ export class Vehicle {
           w.Fn = Math.max(0, Fn);
         } else w.Fn = 0;
       }
-      // b. tyre forces
       for (let i = 0; i < nW; i++) {
         const w = this.wheels[i];
         const om = dt.w[2 + i];
@@ -785,13 +710,11 @@ export class Vehicle {
           tireForces(w, w.Fn, vsx, -w.vcy, Math.hypot(w.vcx, w.vcy), w.surf, w.co);
         } else { w.Fx = 0; w.Fy = 0; }
         this.tireT[i] = -w.Fx * w.Re;
-        this.rrT[i] = (w.Fn > 0 ? w.co.crr * w.Fn * w.Re : 0) + (T.hubDrag ?? 2.5) + (T.hubDragV ? T.hubDragV * Math.abs(om) : 0);   // + hub drag (Nm), + speed-dependent driveline losses
+        this.rrT[i] = (w.Fn > 0 ? w.co.crr * w.Fn * w.Re : 0) + (T.hubDrag ?? 2.5) + (T.hubDragV ? T.hubDragV * Math.abs(om) : 0);
       }
-      // c. drivetrain
       dt.substep(hs, this.tireT, this.rrT, this.brakeT, hbT, holdT);
       for (let a = 0; a < this.nA; a++) tp[a] += dt.propTorque[a];
       engA += dt.engineAlpha;
-      // d. tyre transient state
       for (let i = 0; i < nW; i++) {
         const w = this.wheels[i];
         if (w.Fn > 0) {
@@ -803,16 +726,13 @@ export class Vehicle {
           w.ux *= d; w.uy *= d; w.slipVel = 0;
         }
       }
-      // e. axle dynamics
       for (const ax of this.axles) { if (ax.ind) this.cornerSubstep(ax, hs, gU); else this.axleSubstep(ax, hs, gU, dt.propTorque[ax.i]); }
-      // f. tyre deflection follows the hub
       for (const w of this.wheels) {
         this.hubPenDot(w);
         if (w.contact) w.pen += hs * w.penDot;
       }
     }
 
-    // ---- apply averaged forces to the chassis
     const b = this.body;
     b.resetForces(true);
     b.resetTorques(true);
@@ -820,14 +740,11 @@ export class Vehicle {
     for (const w of this.wheels) {
       w.accF.multiplyScalar(inv);
       w.FnAvg *= inv;
-      // beam axle: the part of the tyre force the axle doesn't take goes in at the hub (panhard rod: roll
-      // centre at axle height); independent: at the contact patch, it's the linkage's constraint force
       b.addForceAtPoint(w.accF, w.axle.ind ? w.P : w.hub, true);
     }
     for (const ax of this.axles) {
       const p = ax.p;
       if (ax.ind) {
-        // spring, damper and bar act between the body and each corner, at the hub; unsprung weight cancelled
         for (let s = 0; s < 2; s++) {
           const w = this.wheels[ax.i * 2 + s];
           _v.copy(up).multiplyScalar((w.accS + w.accD) * inv - p.mass / 2 * G * -up.y);
@@ -844,17 +761,14 @@ export class Vehicle {
         _v.copy(up).multiplyScalar(ax.accD[s] * inv);
         b.addForceAtPoint(_v, _v2, true);
       }
-      // unsprung weight is carried by the axle DOF along 'up'; remove it from the chassis
       _v.copy(up).multiplyScalar(p.mass * G * up.y);
       b.addForceAtPoint(_v, ax.A, true);
     }
-    // anti-roll bars + drivetrain torque reactions (engine rock, axle wrap) about the roll axis
     let rollT = 0;
     for (const ax of this.axles) if (!ax.ind) rollT -= ax.accArb * inv;
     let crank = P.engine.inertia * engA;
     for (let a = 0; a < this.nA; a++) crank += tp[a];
     rollT -= crank * inv;
-    // a diff on the body takes its own pinion torque back: only the beam axles twist against the body
     for (const ax of this.axles) if (ax.ind) rollT += tp[ax.i] * inv;
     _v.copy(this.back).multiplyScalar(rollT);
     b.addTorque(_v, true);
@@ -868,9 +782,6 @@ export class Vehicle {
     this.steerCompliance(h);
   }
 
-  // Steering compliance. The front tyres' side force acts behind the kingpins (caster + pneumatic trail) and the
-  // linkage isn't rigid, so the wheels yield towards smaller slip angles (a big part of a truck's understeer).
-  // The pneumatic trail shrinks as the tyre slides: the steering goes light at the limit.
   steerCompliance(h) {
     const S = this.P.steer;
     if (!S.stiffness) { this.steerComp = 0; return; }
@@ -881,7 +792,7 @@ export class Vehicle {
       M += w.Fy * (S.casterTrail + tp);
     }
     const target = Math.max(-0.06, Math.min(0.06, -M / S.stiffness));
-    this.steerComp += (target - this.steerComp) * Math.min(1, h * 60); // steering system lag (~25 Hz)
+    this.steerComp += (target - this.steerComp) * Math.min(1, h * 60);
   }
 
   hubPenDot(w) {
@@ -892,14 +803,11 @@ export class Vehicle {
     w.penDot = -((v.x + up.x * vU) * n.x + (v.y + up.y * vU) * n.y + (v.z + up.z * vU) * n.z);
   }
 
-  // Coil spring + bump stop + droop limit, at the spring seat. x = compression, xd = rate.
-  // stopScale: heavier vehicles' stops (BTR-80: x3), 1 for the 2.4 t trucks they were set on
   springForce(p, x, xd, k = p.k) {
     let F = Math.max(0, k * (x + p.preload));
     const ss = p.stopScale ?? 1;
     const bs = x - (p.travel - 0.05);
     if (bs > 0) {
-      // progressive rubber bump stop with hysteresis: it gives back less than it took (no pogo off the stops)
       const el = (220000 * bs + 8e6 * bs * bs) * ss;
       F += (xd > 0 ? el : 0.55 * el) + (xd > 0 ? 6000 * ss * xd * Math.min(1, bs / 0.02) : 0);
     }
@@ -908,7 +816,6 @@ export class Vehicle {
     return F;
   }
 
-  // Digressive damper: linear up to the knee, then a shallower slope (blow-off).
   damperForce(p, xd) {
     const cd = xd > 0 ? p.bump : p.rebound;
     const v = Math.abs(xd), knee = p.damperKnee;
@@ -919,8 +826,6 @@ export class Vehicle {
   axleSubstep(ax, hs, gU, propT) {
     const p = ax.p, up = this.up;
     const wl = this.wheels[ax.i * 2], wr = this.wheels[ax.i * 2 + 1];
-    // tyre force along body-up goes into the axle, the rest straight into the chassis; roll moment on the axle:
-    // full tyre force about the axle centre (side forces act at the patch, below the axle, held by the panhard rod)
     let FuL = 0, FuR = 0, tyreRoll = 0;
     const back = this.back;
     for (const w of [wl, wr]) {
@@ -957,9 +862,6 @@ export class Vehicle {
     ax.accArb += arb;
   }
 
-  // Independent corners of one axle. The tyre force F at the contact patch drives the corner through the
-  // patch's path J = up + right * side * q (virtual work: Qc = F . J); the rest (F - Qc up) is the linkage's
-  // constraint force and goes into the body at the patch.
   cornerSubstep(ax, hs, gU) {
     const p = ax.p, up = this.up, right = this.right, q = ax.kin.q;
     const wl = this.wheels[ax.i * 2], wr = this.wheels[ax.i * 2 + 1];
@@ -971,7 +873,7 @@ export class Vehicle {
       w.FnAvg += w.Fn;
       w.Qc = Qc;
     }
-    const bar = p.arb * (wl.c - wr.c);      // N at the wheels: resists one side moving against the other
+    const bar = p.arb * (wl.c - wr.c);
     const m = p.mass / 2;
     for (const w of [wl, wr]) {
       const cd = w.vz - w.vMountU;
@@ -983,9 +885,6 @@ export class Vehicle {
     }
   }
 
-  // put the truck back on its wheels (level, or tilted by `rot` to sit on a slope)
-  // the local frame moved by (dx, dz) (world/origin.js): the body moves with it, keeping its motion; the world-space
-  // points of the wheels and axles follow (the contacts are cast again on the next step)
   shift(dx, dz) {
     const b = this.body, t = b.translation();
     b.setTranslation({ x: t.x - dx, y: t.y, z: t.z - dz }, false);
@@ -1005,8 +904,6 @@ export class Vehicle {
     for (const w of this.wheels) { w.ux = w.uy = 0; w.vz = 0; }
     const d = this.drivetrain;
     for (let i = 2; i < d.nB; i++) d.w[i] = 0;
-    // the wheels stop dead: drop the converter lock-up and let the engine ride it out (a teleport at speed in
-    // a locked-up gear used to stall it)
     d.lockup = 0;
     if (d.mode === 'auto') d.w[1] = 0;
     if (d.running) d.startGrace = Math.max(d.startGrace, 0.6);

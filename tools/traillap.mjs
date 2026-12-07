@@ -1,13 +1,7 @@
-// Headless ride / handling test on a real map (worldwindow.mjs: MAP=, default classic): drives the classic map's main
-// trail loop, or the longest road of an endless window, with a pure-pursuit driver and reports bounce, wheel lift,
-// roll and rollovers (ends at the road's end).
-//   node tools/traillap.mjs [kmh=60] [cornerG=0.45] [secs=90] [steer=analog|digital]
-// "digital" mimics keyboard steering (full lock with the game's speed-sensitive limit, on/off).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
 import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
-// CAR=gclass|lancia: that car at its stock setup (default: params.js, the baselines)
 const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 import { buildProps } from '../src/world/props.js';
 import { loadWindow, longestRoad } from './worldwindow.mjs';
@@ -20,7 +14,7 @@ const H = 1 / 240;
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 world.timestep = H;
 const { terrain, win } = loadWindow();
-if (process.env.BLUR) { // test only: smooth the heightfield (box blur, BLUR passes) to separate roughness from features
+if (process.env.BLUR) {
   const NN = terrain.NN, h = terrain.heights, t = new Float32Array(h.length);
   for (let pass = 0; pass < +process.env.BLUR; pass++) {
     for (let i = 1; i < NN - 1; i++) for (let j = 1; j < NN - 1; j++) {
@@ -37,7 +31,6 @@ props.stream.ring = 99; props.stream.cur = -1; props.stream.update(0, 0);
 world.step();
 const surfaceAt = (col, p) => (col && colliderSurface.get(col.handle)) || terrain.surfaceAt(p.x, p.z);
 
-// the classic map: its main trail loop (the baseline); an endless one: the window's longest road
 let curve;
 if (!terrain.roads.length) curve = terrain.trailCurves[0];
 else {
@@ -88,12 +81,12 @@ const st = { n: 0, air: [0, 0, 0, 0], anyAir: 0, allAir: 0, az2: 0, azMax: 0, ro
 const steps = Math.round(secs / H);
 let lastUp = 0, lastSpike = -1e9, azf = 0, latf = 0;
 for (let i = 0; i < steps; i++) {
-  if (terrain.roads.length && best > NP - 80) break;   // the end of the road (the classic loop goes round)
+  if (terrain.roads.length && best > NP - 80) break;
   const { off, inp } = driver();
   v.step(H, inp);
   world.step();
   if (process.env.TRACE && i % 60 === 0) console.log(`t=${(i * H).toFixed(2)} idx=${best} off=${off.toFixed(1)} ${(v.speed * 3.6).toFixed(0)}km/h steer=${inp.steer.toFixed(2)} wheel=${(v.steerAngle * 57.3).toFixed(1)}deg yawRate=${(v.angVel.dot(v.up) * 57.3).toFixed(0)}deg/s latG=${(v.accel.dot(v.right) / 9.81).toFixed(2)} roll=${(Math.asin(v.right.y) * 57.3).toFixed(1)} Fy=[${v.wheels.map(w => (w.Fy / 1000).toFixed(1)).join(',')}] slipF=${v.wheels.slice(0, 2).map(w => w.slipNorm.toFixed(1)).join(',')}`);
-  if (i < 240) continue; // settle
+  if (i < 240) continue;
   st.n++;
   let a = 0;
   v.wheels.forEach((w, j) => { if (!(w.FnAvg > 0)) { st.air[j]++; a++; } });
@@ -111,7 +104,7 @@ for (let i = 0; i < steps; i++) {
     const body = hits.join(' ');
     if (st.spikes++ < 8) console.log(`  spike ${azRaw.toFixed(0)} m/s2 at t=${(i * H).toFixed(2)} ${(v.speed * 3.6).toFixed(0)} km/h, body contacts ${body}, Fn [${v.wheels.map(w => (w.FnAvg / 1000).toFixed(1)).join(',')}] kN`);
   }
-  azf += (azRaw - 9.81 * v.up.y - azf) * Math.min(1, H / 0.02);   // ~8 Hz low-pass: what the occupants feel
+  azf += (azRaw - 9.81 * v.up.y - azf) * Math.min(1, H / 0.02);
   st.az2 += azf * azf; st.azMax = Math.max(st.azMax, Math.abs(azf));
   const roll = Math.asin(Math.max(-1, Math.min(1, v.right.y))) * 57.3;
   st.rollMax = Math.max(st.rollMax, Math.abs(roll));

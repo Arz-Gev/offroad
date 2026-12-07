@@ -4,82 +4,127 @@ import {
   mesh, rbox, span, bar, pipe, extrudeProfile, extrudeFront, extrudePlan, extrudeShape,
   plate, frame, rrPath, polyShape, polyPath, warpGroup, tumblehome,
 } from '../geom.js';
+import { archOutline, outlineNormals, offsetOutline, flareGeometry, flareBolts } from './arches.js';
+import { RG, buildChassis } from './chassis.js';
 
-// Exterior of the Defender 110 station wagon (reference.webp).
+const crossY = (poly, z) => {
+  let best = -Infinity;
+  for (let i = 1; i < poly.length; i++) {
+    const [z0, y0] = poly[i - 1], [z1, y1] = poly[i];
+    if ((z0 - z) * (z1 - z) <= 0 && z0 !== z1) best = Math.max(best, y0 + (y1 - y0) * (z - z0) / (z1 - z0));
+  }
+  return best;
+};
+const crossZ = (poly, y) => {
+  let best = Infinity;
+  for (let i = 1; i < poly.length; i++) {
+    const [z0, y0] = poly[i - 1], [z1, y1] = poly[i];
+    if ((y0 - y) * (y1 - y) <= 0 && y0 !== y1) best = Math.min(best, z0 + (z1 - z0) * (y - y0) / (y1 - y0));
+  }
+  return best;
+};
 
-const AH = 0.56, AT = 0.34, ATOP = D.ARCH_TOP;
-// squared Defender arch, traversed from the rear base to the front base (z decreasing)
-const arch = (zc, yRear, yFront, hb = AH) => [
-  [zc + hb, yRear], [zc + hb - 0.035, ATOP - 0.17], [zc + AT, ATOP], [zc - AT, ATOP], [zc - hb + 0.035, ATOP - 0.17], [zc - hb, yFront],
-];
-const archOuter = (zc, yRear, yFront, hb = AH, g = 0.1) => [
-  [zc + hb + g + 0.01, yRear - 0.02], [zc + hb + g * 0.62, ATOP - 0.13], [zc + AT + g * 0.7, ATOP + g * 1.05],
-  [zc - AT - g * 0.7, ATOP + g * 1.05], [zc - hb - g * 0.62, ATOP - 0.13], [zc - hb - g - 0.01, yFront - 0.02],
-];
+const clipBelow = (poly, y0) => {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const [z, y] = poly[i];
+    if (i > 0) {
+      const [zp, yp] = poly[i - 1];
+      if ((yp - y0) * (y - y0) < 0) out.push([zp + (z - zp) * (y0 - yp) / (y - yp), y0]);
+    }
+    if (y >= y0) out.push([z, y]);
+  }
+  return out;
+};
 
 export function buildExterior(mats, body) {
   const { W, WG, SILL, WAIST, EAVE, ROOF, FRONT, REAR, SCREEN, ARCH_F, ARCH_R } = D;
   const add = (o, p = body) => { p.add(o); return o; };
   const sides = [-1, 1];
   const out = { headLens: [], anchors: {} };
+  const AF = archOutline(ARCH_F, -1, 0.80, SILL), AR = archOutline(ARCH_R, 1, 0.68, SILL);
 
-  // ------------------------------------------------------------------ lower body
-  // engine bay / wings: solid block across the full width with the front arch cut out
+  const nose = [];
+  for (let k = 0; k <= 6; k++) { const a = Math.PI - k / 6 * Math.PI / 2; nose.push([FRONT + 0.045 + 0.045 * Math.cos(a), 1.333 + 0.045 * Math.sin(a)]); }
   add(extrudeProfile([
-    [FRONT, 0.80], [FRONT, 1.335], [FRONT + 0.04, 1.378], [SCREEN - 0.012, 1.383], [SCREEN - 0.012, SILL],
-    ...arch(ARCH_F, SILL, 0.80), [FRONT + 0.02, 0.80],
+    [FRONT, 0.80], ...nose, [SCREEN - 0.012, 1.383], [SCREEN - 0.012, SILL],
+    ...AF, [FRONT + 0.02, 0.80],
   ], 2 * W, mats.paint, 0.022));
-  // cabin + rear body sides (thin skins: the cabin is hollow)
   for (const s of sides) {
     const p = extrudeProfile([
       [SCREEN - 0.012, SILL], [SCREEN - 0.012, WAIST], [REAR - 0.012, WAIST], [REAR, WAIST - 0.012], [REAR, 0.70], [REAR - 0.03, 0.68],
-      ...arch(ARCH_R, 0.68, SILL, 0.57),
+      ...AR,
     ], 0.04, mats.paint, 0.01);
     p.position.x = s * (W - 0.02);
     add(p);
   }
-  // rear lower face, floor, bulkhead
   add(span(-W, W, 0.70, WAIST, REAR - 0.04, REAR, mats.paint, 0.012));
-  // floor (kept clear of the rear wheel wells)
-  for (const [x, z0, z1] of [[W - 0.03, SCREEN, ARCH_R - 0.6], [0.55, ARCH_R - 0.6, ARCH_R + 0.6], [W - 0.03, ARCH_R + 0.6, REAR - 0.03]]) {
-    add(span(-x, x, SILL, D.FLOOR - 0.012, z0, z1, mats.chassis));
+  for (const [x, z0, z1, y0] of [[W - 0.03, SCREEN, ARCH_R - 0.6, SILL], [0.55, ARCH_R - 0.6, ARCH_R + 0.6, 0.75], [W - 0.03, ARCH_R + 0.6, REAR - 0.03, 0.75]]) {
+    add(span(-x, x, y0, D.FLOOR - 0.012, z0, z1, mats.chassis));
     add(span(-x + 0.01, x - 0.01, D.FLOOR - 0.012, D.FLOOR, z0, z1, mats.carpet));
   }
   add(span(-W + 0.03, W - 0.03, D.FLOOR, WAIST - 0.01, SCREEN - 0.012, SCREEN + 0.02, mats.cabinPaint));
-  // waist capping: the greenhouse sits inboard of the lower body, the ledge reads as the belt line
   for (const s of sides) add(span(s * (WG - 0.01), s * (W + 0.004), WAIST - 0.004, WAIST + 0.01, SCREEN + 0.01, REAR - 0.006, mats.paint, 0.005));
   add(span(-W - 0.002, W + 0.002, WAIST - 0.004, WAIST + 0.012, REAR - 0.05, REAR + 0.006, mats.paint, 0.006));
 
-  // inner wheel wells (black), so the arches don't look into a hollow body
-  const well = (zc, hb, yRear, yFront, x0, x1) => {
-    // liner just inside the opening: it hides the painted cut faces of the body around the arch
-    const outer = arch(zc, yRear, yFront, hb).map(([z, y]) => [z - Math.sign(z - zc) * 0.004, y === yRear || y === yFront ? y : y - 0.004]);
-    const inner = outer.map(([z, y]) => [z - Math.sign(z - zc) * 0.02, y === yRear || y === yFront ? y : y - 0.02]);
+  const well = (A, zc, x0, x1, y0 = 0) => {
+    const n = outlineNormals(A, zc);
+    const outer = offsetOutline(A, n, -0.004), inner = offsetOutline(A, n, -0.018);
+    const f = A[0], l = A[A.length - 1];
     for (const s of sides) {
       const roofP = extrudeProfile([...outer, ...inner.slice().reverse()], x1 - x0, mats.chassis, 0);
       roofP.position.x = s * (x0 + x1) / 2;
       add(roofP);
-      const wall = extrudeProfile([...arch(zc, yRear, yFront, hb), [zc - hb, yFront - 0.02], [zc + hb, yRear - 0.02]], 0.012, mats.chassis, 0);
+      const lip = extrudeProfile([...offsetOutline(A, n, 0.025), ...outer.slice().reverse()], 0.034, mats.chassis, 0);
+      lip.position.x = s * (x1 - 0.017);
+      add(lip);
+      const wall = extrudeProfile(y0 ? clipBelow(A, y0) : [...A, [l[0], l[1] - 0.02], [f[0], f[1] - 0.02]], 0.012, mats.chassis, 0);
       wall.position.x = s * x0;
       add(wall);
     }
   };
-  well(ARCH_F, AH, SILL, 0.80, 0.47, W + 0.002);
-  well(ARCH_R, 0.57, 0.68, SILL, 0.56, W + 0.002);
+  well(AF, ARCH_F, RG.rail[0] + 0.02, W + 0.002);
+  well(AR, ARCH_R, 0.56, W + 0.002, 0.75);
+  add(span(-W + 0.012, W - 0.012, SILL - 0.004, SILL + 0.001, AF[0][0] - 0.004, SCREEN - 0.012, mats.chassis));
+  add(span(-W + 0.008, W - 0.008, 0.79, 0.799, FRONT + 0.04, AF[AF.length - 1][0] + 0.008, mats.chassis));
 
-  // ------------------------------------------------------------------ bonnet + wing tops
-  const BON_Y = 1.383;
-  add(span(-0.645, 0.645, BON_Y - 0.004, BON_Y + 0.014, FRONT + 0.035, SCREEN - 0.045, mats.paint, 0.007));
-  // raised centre section: trapezoid, wider at the screen
+  const BON_Y = 1.383, NZ = FRONT - 0.028;
+  add(span(-0.645, 0.645, BON_Y - 0.004, BON_Y + 0.014, FRONT + 0.08, SCREEN - 0.045, mats.paint, 0.007));
+  add(span(-0.64, 0.64, 1.31, BON_Y + 0.013, NZ, FRONT + 0.12, mats.paint, 0.022));
   {
-    const pts = [[-0.50, SCREEN - 0.075], [0.50, SCREEN - 0.075], [0.37, FRONT + 0.085], [-0.37, FRONT + 0.085]];
-    const raised = extrudePlan(pts, 0.036, mats.paint, 0.018);
-    raised.position.y = BON_Y + 0.006;
+    const pts = [[-0.50, SCREEN - 0.075], [0.50, SCREEN - 0.075], [0.37, NZ], [-0.37, NZ]];
+    const raised = extrudePlan(pts, 0.115, mats.paint, 0.018);
+    raised.position.y = 1.31;
     add(raised);
+    const G = {
+      D: [[0, 0, 0, 1], [0, 1, 0.68, 1], [0.68, 1, 1, 0.74], [1, 0.74, 1, 0.26], [1, 0.26, 0.68, 0], [0.68, 0, 0, 0]],
+      E: [[0, 0, 0, 1], [0, 1, 1, 1], [0, 0.5, 0.8, 0.5], [0, 0, 1, 0]],
+      F: [[0, 0, 0, 1], [0, 1, 1, 1], [0, 0.5, 0.8, 0.5]],
+      N: [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 1]],
+      R: [[0, 0, 0, 1], [0, 1, 0.72, 1], [0.72, 1, 1, 0.8], [1, 0.8, 1, 0.7], [1, 0.7, 0.72, 0.5], [0.72, 0.5, 0, 0.5], [0.42, 0.5, 1, 0]],
+    };
+    const word = 'DEFENDER', lw = 0.03, lh = 0.034, adv = 0.05, st = 0.0065;
+    const x0 = -(word.length - 1) * adv / 2 - lw / 2, y0 = 1.367 - lh / 2;
+    [...word].forEach((ch, i) => {
+      for (const [a, b, c, d] of G[ch]) {
+        const ax = -(x0 + i * adv + a * lw), ay = y0 + b * lh, bx = -(x0 + i * adv + c * lw), by = y0 + d * lh;
+        const len = Math.hypot(bx - ax, by - ay) + st;
+        const m = add(mesh(new THREE.BoxGeometry(len, st, 0.004), mats.black, (ax + bx) / 2, (ay + by) / 2, NZ - 0.001));
+        m.rotation.z = Math.atan2(by - ay, bx - ax);
+        m.castShadow = false;
+      }
+    });
   }
-  for (const s of sides) add(span(s * 0.6465 - 0.003, s * 0.6465 + 0.003, BON_Y - 0.006, BON_Y + 0.008, FRONT + 0.03, SCREEN - 0.04, mats.seal));
+  for (const s of sides) add(span(s * 0.6465 - 0.003, s * 0.6465 + 0.003, BON_Y - 0.006, BON_Y + 0.008, FRONT + 0.1, SCREEN - 0.04, mats.seal));
   add(span(-0.647, 0.647, BON_Y - 0.006, BON_Y + 0.008, SCREEN - 0.046, SCREEN - 0.04, mats.seal));
-  // louvred wing vents (front) and small bonnet vents (by the screen)
+  {
+    const z0 = FRONT + 0.05, z1 = SCREEN - 0.1, zc = (z0 + z1) / 2;
+    const slope = 0.005 / (SCREEN - 0.012 - FRONT - 0.045), yTop = 1.378 + slope * (zc - FRONT - 0.045);
+    for (const s of sides) {
+      const cp = add(rbox(0.212, 0.006, z1 - z0, 0.002, mats.chequer, s * 0.774, yTop + 0.0024, zc));
+      cp.rotation.x = -Math.atan(slope);
+    }
+  }
   const vent = (x0, x1, z0, z1, n) => {
     add(span(x0, x1, BON_Y - 0.003, BON_Y + 0.006, z0, z1, mats.black, 0.003));
     for (let k = 0; k < n; k++) {
@@ -87,51 +132,86 @@ export function buildExterior(mats, body) {
       add(span(x0 + 0.012, x1 - 0.012, BON_Y + 0.004, BON_Y + 0.014, z - 0.008, z + 0.008, mats.black, 0.003));
     }
   };
-  for (const s of sides) {
-    vent(s * 0.672, s * 0.848, -1.71, -1.32, 9);
-    vent(s * 0.548, s * 0.626, -1.02, -0.90, 3);
-  }
+  for (const s of sides) vent(s * 0.548, s * 0.626, -1.02, -0.90, 3);
 
-  // ------------------------------------------------------------------ front face
   const FZ = FRONT;
-  // grille: black frame, dark backing, horizontal slats
-  add(frame(-0.425, 0.85, 0.425, 1.185, 0.02, 0.04, 0.03, mats.black)).position.z = FZ - 0.012;
-  add(span(-0.43, 0.43, 0.845, 1.19, FZ - 0.004, FZ + 0.01, mats.seal));
-  for (let k = 0; k < 6; k++) add(span(-0.418, 0.418, 0.873 + k * 0.054, 0.897 + k * 0.054, FZ - 0.026, FZ - 0.004, mats.black, 0.004));
-  add(span(-0.06, 0.06, 1.03, 1.06, FZ - 0.03, FZ - 0.02, mats.zinc, 0.006)); // badge
-  for (const s of sides) {
-    const bz = plate(-0.19, -0.175, 0.19, 0.175, 0.035, 0.03, mats.black);
-    bz.position.set(s * 0.675, 1.005, FZ - 0.012);
-    add(bz);
-    const hx = s * 0.635, hy = 1.005;
-    const ring = add(mesh(new THREE.TorusGeometry(0.094, 0.013, 10, 32), mats.chrome, hx, hy, FZ - 0.034));
-    ring.castShadow = false;
-    const lensGeo = new THREE.SphereGeometry(0.2, 32, 6, 0, Math.PI * 2, 0, 0.455);
-    lensGeo.rotateX(-Math.PI / 2);
-    lensGeo.translate(0, 0, 0.2 * Math.cos(0.455));
-    const lens = add(mesh(lensGeo, mats.headLens, hx, hy, FZ - 0.03));
-    lens.castShadow = false;
-    out.headLens.push(lens);
-    // side light (clear) above the indicator (amber), outboard of the headlamp
-    for (const [y, m, r] of [[1.10, mats.sideLens, 0.026], [0.905, mats.amber, 0.03]]) {
-      add(mesh(new THREE.TorusGeometry(r + 0.004, 0.005, 6, 20), mats.chrome, s * 0.795, y, FZ - 0.03)).castShadow = false;
-      const l = add(mesh(new THREE.CylinderGeometry(r, r, 0.02, 20).rotateX(Math.PI / 2), m, s * 0.795, y, FZ - 0.028));
-      l.castShadow = false;
+  {
+    const GX = 0.455, GY0 = 0.885, GY1 = 1.30;
+    add(span(-GX + 0.012, GX - 0.012, GY0 + 0.01, GY1 - 0.01, FZ - 0.008, FZ + 0.004, mats.seal));
+    add(rbox(2 * GX, 0.052, 0.034, 0.008, mats.black, 0, GY1 - 0.026, FZ - 0.017));
+    add(rbox(2 * GX, 0.024, 0.034, 0.006, mats.black, 0, GY0 + 0.012, FZ - 0.017));
+    for (const s of sides) add(rbox(0.03, GY1 - GY0, 0.036, 0.008, mats.black, s * (GX - 0.015), (GY0 + GY1) / 2, FZ - 0.018));
+    for (let k = 0; k < 5; k++) add(span(-0.36 + k * 0.18 - 0.006, -0.36 + k * 0.18 + 0.006, GY0 + 0.02, GY1 - 0.05, FZ - 0.012, FZ - 0.004, mats.black));
+    const NS = 9, sy0 = GY0 + 0.037, sy1 = GY1 - 0.066;
+    for (let k = 0; k < NS; k++) {
+      const sl = add(rbox(2 * GX - 0.05, 0.016, 0.03, 0.006, mats.black, 0, sy0 + (sy1 - sy0) * k / (NS - 1), FZ - 0.021));
+      sl.rotation.x = -0.32;
     }
   }
+  const lathe = (pts, mat, seg = 40) => {
+    const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    g.rotateX(-Math.PI / 2);
+    const o = mesh(g, mat);
+    o.castShadow = false;
+    return o;
+  };
+  const headlamp = () => {
+    const g = new THREE.Group();
+    g.add(lathe([[0.104, -0.042], [0.106, -0.012], [0.105, -0.004], [0.1, 0], [0.093, -0.001], [0.089, -0.007]], mats.black));
+    g.add(lathe([[0.089, -0.007], [0.08, -0.016], [0.066, -0.025], [0.05, -0.031], [0.036, -0.034]], mats.chrome));
+    g.add(lathe([[0.036, -0.034], [0.0005, -0.034]], mats.black, 24));
+    const pj = new THREE.SphereGeometry(0.05, 24, 6, 0, Math.PI * 2, 0, 0.8);
+    pj.rotateX(-Math.PI / 2);
+    pj.translate(0, 0, 0.034 + 0.05 * Math.cos(0.8));
+    g.add(Object.assign(mesh(pj, mats.headLens), { castShadow: false }));
+    g.add(Object.assign(mesh(new THREE.TorusGeometry(0.038, 0.0042, 8, 32), mats.chrome, 0, 0, 0.031), { castShadow: false }));
+    g.add(Object.assign(mesh(new THREE.TorusGeometry(0.0805, 0.0042, 8, 48), mats.sideLens, 0, 0, 0.013), { castShadow: false }));
+    return g;
+  };
+  for (const s of sides) {
+    const px = s * 0.675, py = 1.1175;
+    add(plate(-0.2, -0.1975, 0.2, 0.1975, 0.03, 0.016, mats.black)).position.set(px, py, FZ - 0.006);
+    add(frame(-0.184, -0.1815, 0.184, 0.1815, 0.022, 0.016, 0.012, mats.black)).position.set(px, py, FZ - 0.018);
+    const hl = add(headlamp());
+    hl.position.set(s * 0.628, py, FZ - 0.056);
+    out.headLens.push(hl);
+    for (const [y, m] of [[py + 0.078, mats.sideLens], [py - 0.082, mats.amber]]) {
+      add(mesh(new THREE.TorusGeometry(0.031, 0.0065, 8, 24), mats.black, s * 0.807, y, FZ - 0.03)).castShadow = false;
+      add(mesh(new THREE.CylinderGeometry(0.027, 0.028, 0.02, 24).rotateX(Math.PI / 2), m, s * 0.807, y, FZ - 0.025)).castShadow = false;
+    }
+    for (let k = 0; k < 3; k++) add(span(s * 0.789, s * 0.825, py - 0.027 + k * 0.021, py - 0.018 + k * 0.021, FZ - 0.021, FZ - 0.012, mats.seal));
+  }
 
-  // ------------------------------------------------------------------ front winch bumper
   {
-    const bp = extrudePlan([[-0.985, FZ + 0.05], [-0.985, FZ - 0.07], [-0.86, FZ - 0.225], [0.86, FZ - 0.225], [0.985, FZ - 0.07], [0.985, FZ + 0.05]], 0.23, mats.blackMetal, 0.016);
-    bp.position.y = 0.555;
-    add(bp);
-    add(span(-0.30, 0.30, 0.77, 0.79, FZ - 0.20, FZ - 0.02, mats.seal));
-    const drum = add(mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.46, 20).rotateZ(Math.PI / 2), mats.chassis, 0, 0.80, FZ - 0.11));
-    for (const s of sides) add(mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 20).rotateZ(Math.PI / 2), mats.blackMetal, s * 0.255, 0.80, FZ - 0.11));
+    const BZ = FZ - 0.225, BT = 0.83;
+    const beam = extrudePlan([[-0.985, FZ + 0.05], [-0.985, FZ - 0.07], [-0.86, BZ], [0.86, BZ], [0.985, FZ - 0.07], [0.985, FZ + 0.05]], 0.165, mats.blackMetal, 0.014);
+    beam.position.y = 0.555;
+    add(beam);
+    for (const s of sides) {
+      const deck = extrudePlan([[s * 0.30, FZ + 0.05], [s * 0.30, BZ], [s * 0.86, BZ], [s * 0.985, FZ - 0.07], [s * 0.985, FZ + 0.05]], BT - 0.705, mats.blackMetal, 0.012);
+      deck.position.y = 0.705;
+      add(deck);
+    }
+    add(span(-0.31, 0.31, 0.70, 0.79, BZ, BZ + 0.02, mats.blackMetal, 0.006));
+    add(span(-0.30, 0.30, 0.715, 0.725, BZ + 0.02, FZ + 0.03, mats.seal));
+    const drum = add(mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.40, 20).rotateZ(Math.PI / 2), mats.chassis, 0, 0.79, FZ - 0.105));
     drum.castShadow = true;
-    add(rbox(0.26, 0.09, 0.035, 0.012, mats.zinc, 0, 0.665, FZ - 0.238));
-    add(rbox(0.17, 0.022, 0.02, 0.008, mats.seal, 0, 0.665, FZ - 0.254));
-    add(pipe([[-0.43, 0.785, FZ - 0.17], [-0.35, 0.91, FZ - 0.19], [0.35, 0.91, FZ - 0.19], [0.43, 0.785, FZ - 0.17]], 0.024, mats.blackMetal, 0.07, 10));
+    for (const s of sides) add(mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.08, 20).rotateZ(Math.PI / 2), mats.blackMetal, s * 0.245, 0.79, FZ - 0.105));
+    add(rbox(0.24, 0.07, 0.03, 0.012, mats.zinc, 0, 0.752, BZ - 0.012));
+    add(rbox(0.16, 0.02, 0.02, 0.008, mats.seal, 0, 0.752, BZ - 0.025));
+    add(bar([0, 0.75, BZ - 0.03], [0, 0.712, BZ - 0.034], 0.0075, mats.chassis, 8));
+    const hook = add(mesh(new THREE.TorusGeometry(0.02, 0.0075, 8, 18, Math.PI * 1.35), mats.reflector, 0, 0.69, BZ - 0.036));
+    hook.rotation.z = Math.PI * 0.85;
+    const AZ = BZ + 0.055;
+    add(pipe([[-0.44, BT - 0.01, AZ], [-0.44, 1.015, AZ + 0.025], [0.44, 1.015, AZ + 0.025], [0.44, BT - 0.01, AZ]], 0.03, mats.blackMetal, 0.08, 12));
+    for (const s of sides) add(pipe([[s * 0.935, BT - 0.01, AZ + 0.03], [s * 0.70, 0.925, AZ + 0.028], [s * 0.465, 0.99, AZ + 0.025]], 0.026, mats.blackMetal, 0.08, 12));
+    for (const s of sides) {
+      const x = s * 0.22, y = 1.107, z = AZ + 0.02;
+      add(rbox(0.014, 0.05, 0.035, 0.004, mats.blackMetal, x, 1.045, z + 0.01));
+      add(rbox(0.17, 0.115, 0.085, 0.022, mats.black, x, y, z));
+      add(frame(-0.07, -0.043, 0.07, 0.043, 0.012, 0.008, 0.014, mats.chrome)).position.set(x, y, z - 0.045);
+      add(rbox(0.142, 0.088, 0.012, 0.006, mats.driveLens, x, y, z - 0.044)).castShadow = false;
+    }
     for (const s of sides) {
       const x = s * 0.445;
       add(rbox(0.032, 0.09, 0.07, 0.008, mats.blackMetal, x, 0.56, FZ - 0.21));
@@ -140,43 +220,44 @@ export function buildExterior(mats, body) {
       add(bar([x - 0.042, 0.535, FZ - 0.238], [x + 0.042, 0.535, FZ - 0.238], 0.009, mats.zinc, 8));
       add(mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 8).rotateZ(Math.PI / 2), mats.zinc, x + 0.05, 0.535, FZ - 0.238));
     }
-    for (const s of sides) add(rbox(0.09, 0.03, 0.02, 0.008, mats.amber, s * 0.86, 0.73, FZ - 0.205)).castShadow = false;
+    for (const s of sides) {
+      add(mesh(new THREE.TorusGeometry(0.05, 0.009, 8, 28), mats.black, s * 0.64, 0.64, BZ - 0.004)).castShadow = false;
+      add(mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.012, 28).rotateX(Math.PI / 2), mats.driveLens, s * 0.64, 0.64, BZ - 0.002)).castShadow = false;
+    }
+    for (const s of sides) {
+      const ind = add(rbox(0.085, 0.03, 0.016, 0.007, mats.amber, s * 0.9225, 0.77, FZ - 0.1475));
+      ind.rotation.y = -s * Math.atan2(0.155, 0.125);
+      ind.position.add(new THREE.Vector3(s * 0.778, 0, -0.628).multiplyScalar(0.004));
+      ind.castShadow = false;
+    }
   }
 
-  // ------------------------------------------------------------------ flares, sliders, mud flaps
-  const flare = (zc, hb, yRear, yFront, x) => {
-    const inner = arch(zc, yRear, yFront, hb);
-    const outer = archOuter(zc, yRear, yFront, hb);
+  const flareEdge = {};
+  for (const [key, A, zc] of [['F', AF, ARCH_F], ['R', AR, ARCH_R]]) {
     for (const s of sides) {
-      const f = extrudeProfile([...outer, ...inner.slice().reverse()], 0.085, mats.black, 0.016);
-      f.position.x = s * x;
-      add(f);
-      const lip = extrudeProfile([...archOuter(zc, yRear, yFront, hb, 0.035), ...inner.slice().reverse()], 0.03, mats.black, 0.008);
-      lip.position.x = s * (x + 0.045);
-      add(lip);
+      const { geo, pts, nrm } = flareGeometry(A, zc, s, W, 0.015);
+      add(mesh(geo, mats.black));
+      for (const b of flareBolts(pts, nrm, s, W, mats.zinc, 8)) add(b);
+      if (s > 0) flareEdge[key] = offsetOutline(pts, nrm, 0.12);
     }
-  };
-  flare(ARCH_F, AH, SILL, 0.80, W + 0.02);
-  flare(ARCH_R, 0.57, 0.68, SILL, W + 0.02);
+  }
   for (const s of sides) {
     const x = s * 0.925, z0 = ARCH_F + 0.64, z1 = ARCH_R - 0.64;
     add(pipe([[s * 0.86, 0.545, z0 - 0.05], [x, 0.545, z0 + 0.06], [x, 0.545, z1 - 0.06], [s * 0.86, 0.545, z1 + 0.05]], 0.032, mats.blackMetal, 0.08, 10));
     add(span(s * 0.82, s * 0.94, 0.57, 0.59, z0 + 0.08, z1 - 0.08, mats.blackMetal, 0.008));
-    for (let k = 0; k < 7; k++) add(span(s * 0.83, s * 0.93, 0.589, 0.594, z0 + 0.14 + k * 0.2, z0 + 0.2 + k * 0.2, mats.black)); // grip strips
-    for (const z of [z0 + 0.2, 0.0, z1 - 0.2]) add(bar([x, 0.545, z], [s * 0.47, 0.56, z], 0.022, mats.blackMetal, 8));
+    for (let k = 0; k < 7; k++) add(span(s * 0.83, s * 0.93, 0.589, 0.594, z0 + 0.14 + k * 0.2, z0 + 0.2 + k * 0.2, mats.black));
+    for (const z of [z0 + 0.2, 0.0, z1 - 0.2]) add(bar([x, 0.545, z], [s * RG.rail[1], 0.56, z], 0.022, mats.blackMetal, 8));
     const mf = add(rbox(0.25, 0.34, 0.012, 0.01, mats.rubber, s * 0.79, 0.45, ARCH_R + 0.62));
     mf.castShadow = true;
   }
 
-  // ------------------------------------------------------------------ body-side details
   const seam = (x, y0, y1, z0, z1) => add(span(x - 0.0015, x + 0.0025 * Math.sign(x), y0, y1, z0, z1, mats.seal));
   for (const s of sides) {
     const x = s * (W + 0.0005);
-    seam(x, SILL + 0.03, WAIST - 0.01, -0.688, -0.682);               // front door front edge
-    seam(x, SILL + 0.03, WAIST - 0.01, 0.227, 0.233);                 // B pillar
-    seam(x, ATOP + 0.115, WAIST - 0.01, 0.972, 0.978);                // rear door rear edge
-    seam(x, 0.692, 0.698, -0.688, 0.978);                             // door bottoms
-    // hinges: front doors on the A pillar, rear doors on the B pillar
+    seam(x, SILL + 0.03, WAIST - 0.01, -0.688, -0.682);
+    seam(x, SILL + 0.03, WAIST - 0.01, 0.227, 0.233);
+    seam(x, crossY(flareEdge.R, 0.975), WAIST - 0.01, 0.972, 0.978);
+    seam(x, 0.692, 0.698, -0.688, crossZ(flareEdge.R, 0.695));
     for (const z of [-0.705, 0.245]) for (const y of [0.86, 1.22]) {
       add(rbox(0.026, 0.075, 0.06, 0.008, mats.paint, s * (W + 0.012), y, z));
       add(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.085, 8), mats.paint, s * (W + 0.026), y, z));
@@ -188,11 +269,9 @@ export function buildExterior(mats, body) {
     add(mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.02, 10).rotateZ(Math.PI / 2), mats.zinc, s * (W + 0.008), 1.12, 0.17));
     add(rbox(0.012, 0.026, 0.065, 0.006, mats.amber, s * (W + 0.006), 1.22, -1.62)).castShadow = false;
   }
-  // fuel filler flap (right rear quarter)
   add(rbox(0.02, 0.15, 0.135, 0.02, mats.black, W + 0.008, 1.12, 2.0));
   add(mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.014, 18).rotateZ(Math.PI / 2), mats.blackMetal, W + 0.02, 1.12, 2.0));
 
-  // ------------------------------------------------------------------ greenhouse (tumblehome)
   const gh = new THREE.Group();
   body.add(gh);
   const g = o => add(o, gh);
@@ -204,7 +283,6 @@ export function buildExterior(mats, body) {
     [[1.135, winY0], [2.105, winY0], [2.105, winY1], [1.135, winY1]],
   ];
   const grow = (poly, d) => {
-    // grow a convex quad (z, y) by d along each edge normal
     const n = poly.length, outP = [];
     const cz = poly.reduce((a, p) => a + p[0], 0) / n, cy = poly.reduce((a, p) => a + p[1], 0) / n;
     for (let i = 0; i < n; i++) {
@@ -219,14 +297,12 @@ export function buildExterior(mats, body) {
     return outP;
   };
   for (const s of sides) {
-    // side panel with the window openings
     const panel = extrudeShape(
       (() => { const sh = polyShape([[pz(WAIST), WAIST], [REAR, WAIST], [REAR, EAVE], [pz(EAVE), EAVE]], 0.0); for (const w of windows) sh.holes.push(polyPath(w, 0.035)); return sh; })(),
       0.035, mats.paint, 'zy', 0.008);
     panel.position.x = s * (WG - 0.0175);
     g(panel);
     for (const [wi, w] of windows.entries()) {
-      // rubber seal + glass (front door glass lighter so the driver can see out)
       const seal = extrudeShape((() => { const sh = polyShape(grow(w, 0.022), 0.05); sh.holes.push(polyPath(w, 0.035)); return sh; })(), 0.014, mats.seal, 'zy', 0.004);
       seal.position.x = s * (WG + 0.002);
       g(seal);
@@ -235,16 +311,13 @@ export function buildExterior(mats, body) {
       gl.castShadow = false;
       g(gl);
     }
-    // slider bar in the rear door glass, split bar in the rear side window
     for (const z of [0.615, 1.62]) g(span(s * (WG - 0.016), s * (WG - 0.004), winY0, winY1, z - 0.012, z + 0.012, mats.seal));
-    // door shut lines in the upper body
     const x = s * (WG + 0.0005);
     g(span(x - 0.0015, x + 0.002 * s, WAIST, EAVE - 0.015, 0.227, 0.233, mats.seal));
     g(span(x - 0.0015, x + 0.002 * s, WAIST, EAVE - 0.015, 0.972, 0.978, mats.seal));
     g(span(x - 0.0015, x + 0.002 * s, EAVE - 0.018, EAVE - 0.012, pz(EAVE) + 0.02, 0.978, mats.seal));
     g(span(s * (WG - 0.004), s * (WG + 0.018), EAVE - 0.004, EAVE + 0.014, pz(EAVE) - 0.03, REAR - 0.002, mats.paint, 0.005));
   }
-  // roof: chamfered edges carry the alpine windows
   const CH = 0.085;
   {
     const sec = [[-WG, EAVE - 0.012], [WG, EAVE - 0.012], [WG, EAVE], [WG - CH, ROOF], [-(WG - CH), ROOF], [-WG, EAVE]];
@@ -269,7 +342,6 @@ export function buildExterior(mats, body) {
       }
     }
   }
-  // rear face of the greenhouse: door window + corner windows
   {
     const sh = polyShape([[-WG, WAIST], [WG, WAIST], [WG, EAVE], [WG - CH, ROOF - 0.002], [-(WG - CH), ROOF - 0.002], [-WG, EAVE]], 0);
     const holes = [[-0.795, 1.43, -0.585, 1.83, 0.045], [0.585, 1.43, 0.795, 1.83, 0.045], [-0.43, 1.43, 0.43, 1.87, 0.035]];
@@ -292,7 +364,6 @@ export function buildExterior(mats, body) {
     g(span(-0.523, 0.523, 1.932, 1.938, sz - 0.002, sz + 0.002, mats.seal));
     out.cbl = g(rbox(0.26, 0.032, 0.03, 0.01, mats.brake, 0, 1.955, REAR + 0.006));
   }
-  // windscreen: raked frame, single pane, seal; lives in the greenhouse so it follows the tumblehome
   {
     const ws = new THREE.Group();
     ws.position.set(0, WAIST, SCREEN);
@@ -327,9 +398,6 @@ export function buildExterior(mats, body) {
     }
   }
 
-  // ------------------------------------------------------------------ mirrors
-  // convex glass (R 1 m, like real door mirrors): its normals spread, so the environment reflection
-  // shows sky above and ground below instead of one flat grey tone
   const mirrorGlass = new THREE.PlaneGeometry(0.135, 0.205, 6, 8);
   {
     const p = mirrorGlass.attributes.position, R = 1.0, r2max = 0.0675 ** 2 + 0.1025 ** 2;
@@ -342,7 +410,6 @@ export function buildExterior(mats, body) {
     add(mesh(mirrorGlass, mats.mirror, s * (W + 0.19), 1.595, -0.585)).castShadow = false;
   }
 
-  // ------------------------------------------------------------------ snorkel (right A-pillar)
   {
     const x0 = W + 0.03;
     add(rbox(0.07, 0.34, 0.25, 0.03, mats.black, x0, 1.17, -0.85));
@@ -356,9 +423,7 @@ export function buildExterior(mats, body) {
     for (const y of [1.6, 1.86]) add(bar([tw(y), y, pz(y) - 0.035], [WG * D.tumble(y) - 0.01, y, pz(y) + 0.01], 0.01, mats.black, 6));
   }
 
-  // ------------------------------------------------------------------ rear end
   {
-    // vertical lamp clusters: high amber indicator, then amber / tail / brake, black bezels
       for (const s of sides) {
       add(rbox(0.1, 0.1, 0.02, 0.012, mats.black, s * 0.828, 1.14, REAR + 0.008));
       add(rbox(0.075, 0.075, 0.016, 0.01, mats.amber, s * 0.828, 1.14, REAR + 0.016)).castShadow = false;
@@ -368,13 +433,11 @@ export function buildExterior(mats, body) {
       for (let k = 0; k < 3; k++) add(rbox(0.074, 0.092, 0.016, 0.008, cm[k], s * cx[k], 0.835, REAR + 0.017)).castShadow = false;
       add(rbox(0.06, 0.03, 0.01, 0.006, mats.reflector, s * 0.69, 0.98, REAR + 0.006));
     }
-    // rear door: lower outline, hinges (right) and handle
     for (const s of sides) add(span(s * 0.52 - 0.003, s * 0.52 + 0.003, 0.72, WAIST, REAR - 0.001, REAR + 0.003, mats.seal));
     add(span(-0.523, 0.523, 0.717, 0.723, REAR - 0.001, REAR + 0.003, mats.seal));
     for (const y of [0.92, 1.24]) add(rbox(0.06, 0.08, 0.022, 0.008, mats.paint, 0.525, y, REAR + 0.01));
     add(rbox(0.13, 0.035, 0.022, 0.01, mats.black, -0.35, 1.12, REAR + 0.01));
     add(rbox(0.36, 0.36, 0.06, 0.02, mats.blackMetal, 0, 1.17, REAR + 0.04));
-    // bumper with lamps, D-rings, receiver
     const bp = extrudePlan([[-0.955, REAR - 0.02], [-0.955, REAR + 0.11], [-0.9, REAR + 0.165], [0.9, REAR + 0.165], [0.955, REAR + 0.11], [0.955, REAR - 0.02]], 0.19, mats.blackMetal, 0.014);
     bp.position.y = 0.535;
     add(bp);
@@ -390,10 +453,9 @@ export function buildExterior(mats, body) {
     }
     add(span(-0.06, 0.06, 0.55, 0.62, REAR + 0.12, REAR + 0.24, mats.blackMetal, 0.008));
     add(span(-0.035, 0.035, 0.565, 0.605, REAR + 0.238, REAR + 0.242, mats.seal));
-    add(span(-0.16, 0.16, 0.70, 0.725, REAR + 0.02, REAR + 0.15, mats.black, 0.005)); // step tread
+    add(span(-0.16, 0.16, 0.70, 0.725, REAR + 0.02, REAR + 0.15, mats.black, 0.005));
   }
 
-  // ------------------------------------------------------------------ expedition roof rack + light bar
   const rack = new THREE.Group();
   body.add(rack);
   const rk = o => add(o, rack);
@@ -402,7 +464,7 @@ export function buildExterior(mats, body) {
   rk(pipe([[-RX - 0.01, RY1, RZ0 + 0.1], [RX + 0.01, RY1, RZ0 + 0.1], [RX + 0.01, RY1, RZ1], [-RX - 0.01, RY1, RZ1]], 0.019, mats.blackMetal, 0.13, 8, true));
   const posts = [RZ0 + 0.1, 0.05, 0.5, 0.95, 1.4, 1.85, RZ1];
   for (const s of sides) {
-    rk(bar([s * RX, RY0 + 0.1, RZ0 + 0.12], [s * RX, RY0 + 0.1, RZ1], 0.014, mats.blackMetal, 8)); // middle rail
+    rk(bar([s * RX, RY0 + 0.1, RZ0 + 0.12], [s * RX, RY0 + 0.1, RZ1], 0.014, mats.blackMetal, 8));
     for (const z of posts) rk(bar([s * RX, RY0, z], [s * (RX + 0.01), RY1, z], 0.016, mats.blackMetal, 8));
     for (const z of [-0.32, 0.35, 1.0, 1.62, 2.18]) {
       const xg = WG * D.tumble(EAVE) + 0.006;
@@ -412,7 +474,6 @@ export function buildExterior(mats, body) {
   }
   for (let k = 0; k <= 4; k++) { const z = RZ0 + 0.06 + (RZ1 - RZ0 - 0.12) * k / 4; rk(bar([-RX, RY0, z], [RX, RY0, z], 0.016, mats.blackMetal, 8)); }
   for (const x of [-0.4, 0.4]) rk(bar([x, RY0 + 0.018, RZ0 + 0.05], [x, RY0 + 0.018, RZ1 - 0.05], 0.012, mats.blackMetal, 6));
-  // light bar across the front: four square lamps and the amber beacon in the middle
   const LBZ = RZ0 - 0.04, LBY = RY0 + 0.05;
   rk(bar([-0.74, LBY - 0.035, LBZ + 0.03], [0.74, LBY - 0.035, LBZ + 0.03], 0.02, mats.blackMetal, 8));
   for (const s of sides) rk(bar([s * 0.74, LBY - 0.035, LBZ + 0.03], [s * RX, RY0, RZ0 + 0.06], 0.018, mats.blackMetal, 8));
@@ -435,16 +496,7 @@ export function buildExterior(mats, body) {
   }
   out.rack = rack;
 
-  // ------------------------------------------------------------------ chassis + underbody
-  for (const s of sides) add(span(s * 0.43 - 0.05, s * 0.43 + 0.05, 0.46, 0.62, FRONT + 0.06, REAR + 0.02, mats.chassis));
-  for (const z of [-1.9, -0.6, 0.62, 1.95]) add(span(-0.43, 0.43, 0.49, 0.6, z - 0.045, z + 0.045, mats.chassis));
-  add(span(-0.3, 0.3, 0.44, 0.74, -0.78, 0.08, mats.chassis, 0.05));     // gearbox
-  add(span(-0.16, 0.3, 0.42, 0.64, 0.08, 0.5, mats.chassis, 0.04));      // transfer case
-  add(span(-0.31, 0.31, 0.52, 1.16, -1.9, -0.8, mats.chassis, 0.06));    // engine block
-  add(span(-0.22, 0.22, 0.42, 0.56, -1.75, -0.95, mats.chassis, 0.03)); // sump
-  add(span(0.36, 0.8, 0.48, 0.64, 1.62, 2.2, mats.chassis, 0.03));       // fuel tank
-  add(bar([-0.5, 0.48, -0.75], [-0.54, 0.46, 2.36], 0.03, mats.steel));  // exhaust
-  add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.42, 14).rotateX(Math.PI / 2), mats.steel, -0.52, 0.47, 1.1));
+  buildChassis(mats, add);
   add(span(-0.4, 0.4, 0.8, 1.2, FRONT + 0.06, FRONT + 0.12, mats.chassis));
 
   out.anchors = {

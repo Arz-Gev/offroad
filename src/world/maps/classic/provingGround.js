@@ -3,12 +3,9 @@ import { SURFACES } from '../../../vehicle/tire.js';
 import { makeBarkTexture } from '../../textures.js';
 import { LANES } from './terrain.js';
 
-// The proving ground's fixed obstacles (the lanes' ground is shaped in terrain.js buildLanes, the rock garden's
-// boulders are in bake.js): lane B's concrete steps and logs, the posts at the lane starts. Colliders made once.
 export function buildProvingGround(RAPIER, world, terrain, colliderSurface) {
   const group = new THREE.Group();
   group.name = 'proving ground';
-  // ---------------- lane B: concrete steps then logs
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 0.9 });
   const stepHeights = [0.15, 0.25, 0.35, 0.45];
   stepHeights.forEach((h, k) => {
@@ -38,7 +35,6 @@ export function buildProvingGround(RAPIER, world, terrain, colliderSurface) {
     const col = world.createCollider(RAPIER.ColliderDesc.cylinder(len / 2, r).setTranslation(LANES.B, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.7));
     colliderSurface.set(col.handle, SURFACES.wood);
   });
-  // lane markers (posts) at lane starts
   const postMat = new THREE.MeshStandardMaterial({ color: 0xd8d0c0, roughness: 0.7 });
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc8301e, roughness: 0.6 });
   for (const lx of Object.values(LANES)) for (const s of [-1, 1]) {

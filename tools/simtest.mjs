@@ -1,17 +1,8 @@
-// Headless physics checks for the vehicle model.
-//
-//   npm run simtest [settle|accel|brake|slope|climb|turn|manual|cars|btr]
-//
-// Every scenario measures a few numbers and checks them against the baselines in DEVNOTES.md
-// ("Baselines"). A number outside its band prints FAIL and the run exits with code 1, so a physics change
-// that breaks the truck can't go unnoticed. VERBOSE=1 also prints the step-by-step traces.
-// TUNE='{"engine":{"preset":"td5"}}' runs a tuning setup (missing parts stay stock); the bands are for the
-// stock truck, so with TUNE the numbers are printed but only the sanity checks (settles, no stall) count.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams, paramsFromDef } from '../src/vehicle/carParams.js';
 import { CAR_IDS, carDef } from '../src/cars/index.js';
-import '../src/vehicle/model/index.js';   // the model builder loads (the car files are checked by src/cars/index.js)
+import '../src/vehicle/model/index.js';
 import * as tuning from '../src/vehicle/tuning.js';
 import { Turret, trajectory } from '../src/vehicle/turret.js';
 const { sanitize, applySetup, useCar } = tuning;
@@ -26,7 +17,7 @@ function makeWorld(slopeDeg = 0, size = 1200, n = 300) {
   const tan = Math.tan(slopeDeg * Math.PI / 180);
   for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
     const z = -size / 2 + (r / n) * size;
-    heights[c * N + r] = -z * tan; // rises toward -z (forward)
+    heights[c * N + r] = -z * tan;
   }
   world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, heights, { x: size, y: 1, z: size }).setFriction(0.8));
   world.step();
@@ -58,10 +49,8 @@ function status(t, v) {
     `pen=[${v.wheels.map(w => (w.pen * 100).toFixed(1)).join(',')}]cm Fn=[${v.wheels.map(w => (w.FnAvg).toFixed(0)).join(',')}]`);
 }
 
-// ---------------------------------------------------------------- checks
 const TUNED = !!process.env.TUNE;
 let failed = 0, passed = 0, skipped = 0;
-// value must lie in [lo, hi]; baseline: only meaningful for the stock truck (not checked with TUNE)
 function check(label, value, lo, hi, { unit = '', baseline = true } = {}) {
   const shown = typeof value === 'number' ? (Number.isFinite(value) ? +value.toFixed(3) : value) : value;
   const band = `[${lo} … ${hi}]${unit}`;
@@ -134,8 +123,6 @@ if (want('slope')) {
   }
 }
 
-// 30° climbs in low range. The manual case shifts into 1st the way a player does (requestShift, with the
-// auto-clutch); setting manualGear directly would skip the clutch and stall the engine against the handbrake.
 if (want('climb')) {
   for (const [label, lock, mode, minUp] of [
     ['open centre, auto', false, 'auto', 6], ['centre locked, auto', true, 'auto', 8], ['centre locked, manual 1st low', true, 'manual', 8],
@@ -154,8 +141,6 @@ if (want('climb')) {
     run(v, world, 8, raw({ throttle: 0.5 }), 1, (t, veh) => { status(t, veh); console.log('   wheel w', Array.from(veh.drivetrain.w).slice(2).map(x => x.toFixed(2)).join(',')); });
     check(`${label}: engine running`, d.running ? 1 : 0, 1, 1, { baseline: false });
     check(`${label}: distance up the slope in 8 s`, z0 - v.pos.z, minUp, 60, { unit: ' m' });
-    // release the throttle: an automatic holds on the converter in low range. The manual's auto-clutch opens
-    // as the revs fall and the truck rolls back (the player has to brake), so that case is only reported.
     run(v, world, 4, raw({}), 1, status);
     if (mode === 'auto') check(`${label}: speed 4 s after lift-off`, v.speed * 3.6, -3, 10, { unit: ' km/h' });
     else console.log(`  info  ${label}: speed 4 s after lift-off: ${kmh(v.speed)} km/h (auto-clutch open, rolls back)`);
@@ -203,20 +188,19 @@ if (want('manual')) {
   check('speed after 20 s', v.speed * 3.6, 120, 145, { unit: ' km/h' });
 }
 
-// every car in src/cars/ settles on its springs with the ground at y 0 and accelerates in its own range
 if (want('cars') && !TUNED) {
   for (const id of CAR_IDS) {
-    const t100Band = carDef(id).tests.t100;   // the car file's 0-100 band (around the real car's time)
+    const t100Band = carDef(id).tests.t100;
     console.log(`--- ${id}: settle and 0-100`);
     const world = makeWorld();
-    useCar(id);   // as main.js builds the car: its stock setup (engine curve, tyres) applied to its params
+    useCar(id);
     const Pc = applySetup(makeCarParams(id), tuning.STOCK);
     const v = new Vehicle(RAPIER, world, Pc, { position: { x: 0, y: 0.1, z: 500 } });
     run(v, world, 3, raw(), 0.5, status);
     const sumFn = v.wheels.reduce((a, w) => a + w.FnAvg, 0);
     check(`${id}: tyre load sum / weight`, sumFn / (v.totalMass * 9.81), 0.99, 1.01, { baseline: false });
     check(`${id}: ride height error`, Math.abs(v.pos.y - (Pc.raise || 0)) * 100, 0, 3, { unit: ' cm' });
-    if (!t100Band) continue;   // heavy trucks: own scenario (btr80 below)
+    if (!t100Band) continue;
     let t100 = null;
     run(v, world, 20, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 2, status);
     check(`${id}: 0-100 km/h`, t100, ...t100Band, { unit: ' s' });
@@ -224,12 +208,6 @@ if (want('cars') && !TUNED) {
   useCar('defender');
 }
 
-// BTR-80 (8x8, independent torsion-bar corners, 13.6 t). Bands from the real vehicle where published
-// (80 km/h on the road, 30° climb, 25° side slope, turning radius 13.2 m, clearance 475 mm) and sanity
-// elsewhere; the numbers are in DEVNOTES "Baselines".
-// suspension types on a two-axle car: the Defender with an independent front (a variant of its file, built
-// like any car: carParams.paramsFromDef), the G-Class (double wishbones in front, a beam behind) and the
-// Lancia (struts all round) as they are. It settles at its ride height and corners without rolling over.
 if (want('suspension') && !TUNED) {
   const indep = (a, rc, gain) => { Object.assign(a, { type: 'independent', rcHeight: rc, camberGain: gain }); for (const k of ['springTrack', 'damperTrack', 'droopY', 'rollInertia', 'rollSteer']) delete a[k]; };
   const variants = [
@@ -259,9 +237,6 @@ if (want('suspension') && !TUNED) {
   useCar('defender');
 }
 
-// drive layouts (vehicle/drivetrain.js driveLayout): the Defender as permanent 4WD, part-time 4WD, rear- and
-// front-wheel drive: who gets the drive torque from a full-throttle start, and that it drives; a part-time
-// box in 4WD turns the front with the rear
 if (want('layouts') && !TUNED) {
   const SHARE = { awd: [0.48, 0.52], parttime: [0, 0.001], rwd: [0, 0.001], fwd: [0.999, 1] };
   for (const layout of ['awd', 'parttime', 'rwd', 'fwd']) {
@@ -280,12 +255,11 @@ if (want('layouts') && !TUNED) {
     check(`${layout}: front share of the drive torque`, f / t, ...SHARE[layout], { baseline: false });
     check(`${layout}: speed after 4 s`, v.speed * 3.6, layout === 'fwd' ? 30 : 35, 75, { unit: ' km/h' });
     if (layout === 'parttime') {
-      // 4WD: front and rear prop speeds stay together through a slalom (no centre diff)
       v.drivetrain.toggleRwd(0);
       let maxD = 0;
       const w = v.drivetrain.w;
       run(v, world, 4, time => {
-        if (time > 0.5) maxD = Math.max(maxD, Math.abs((w[2] + w[3]) / 2 - (w[4] + w[5]) / 2));   // after it engaged
+        if (time > 0.5) maxD = Math.max(maxD, Math.abs((w[2] + w[3]) / 2 - (w[4] + w[5]) / 2));
         return raw({ throttle: 0.4, steer: Math.sin(time * 2) * 0.6 });
       });
       check('parttime 4WD: front - rear wheel speed (rad/s)', maxD, 0, 0.05, { baseline: false });
@@ -346,7 +320,6 @@ if (want('btr') && !TUNED) {
     check('btr80: sideways drift', Math.abs(moved.dot(r0)), 0, 0.5, { unit: ' m', baseline: false });
   }
 
-  // as a real gradient test: a run-up on the flat, then a 30° ramp, low range, full throttle
   for (const [label, locks] of [['centre open', false], ['centre locked', true]]) {
     console.log(`--- btr80: 30° climb from a run-up, low range, ${label}`);
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -384,7 +357,6 @@ if (want('btr') && !TUNED) {
   {
     const world = makeWorld(25);
     const v = spawn(world);
-    // facing +x: the slope (rising towards -z) is now on the left
     const a = 25 * Math.PI / 180, qy = { x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, qx = { x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) };
     const q = { w: qx.w * qy.w - qx.x * qy.x - qx.y * qy.y - qx.z * qy.z, x: qx.w * qy.x + qx.x * qy.w + qx.y * qy.z - qx.z * qy.y,
       y: qx.w * qy.y - qx.x * qy.z + qx.y * qy.w + qx.z * qy.x, z: qx.w * qy.z + qx.x * qy.y - qx.y * qy.x + qx.z * qy.w };
@@ -444,7 +416,6 @@ if (want('btr') && !TUNED) {
   console.log('--- btr80: turret');
   {
     const S = PB().turret, tu = new Turret(S), h = 1 / 240;
-    // traverse 90° right and elevate to +30° from rest
     tu.aim(Math.PI / 2, 30 * Math.PI / 180, 0, 0, h);
     let tYaw = null, tPitch = null, t = 0;
     while (t < 20 && (tYaw === null || tPitch === null)) {
@@ -458,7 +429,6 @@ if (want('btr') && !TUNED) {
     check('turret: elevation limit', tu.pitch * 57.3, 59.9, 60.1, { unit: '°' });
     tu.aim(0, -2, 0, 0, h); for (let i = 0; i < 20 / h; i++) tu.step(h, false);
     check('turret: depression limit', tu.pitch * 57.3, -4.1, -3.9, { unit: '°' });
-    // KPVT: rate of fire, one belt, the reload
     const tk = new Turret(S);
     let n3 = 0, n10 = 0, n20 = 0;
     for (let i = 1; i <= 20 / h; i++) { tk.step(h, true); const n = tk.guns[0].count; if (i === Math.round(3 / h)) n3 = n; if (i === Math.round(10 / h)) n10 = n; n20 = n; }

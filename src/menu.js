@@ -7,41 +7,21 @@ import { storage } from './settings.js';
 import { icon } from './icons.js';
 import { installTooltips, hideTip } from './tooltip.js';
 
-// The side panel (Esc): the truck's switches, the world, every setting, multiplayer, the controls list and the
-// tuning (Tab). Its sections are picked from a rail in three groups, by what the player is after:
-//   Vehicle   this truck now: which one, its switches, its setup
-//   World     where and when you drive, and with whom
-//   Settings  how the game looks, sounds and is driven
-// A setting goes where its name would be looked for, the most used first; a heading only where a section holds more
-// than one kind of thing. The magnifier searches every section at once.
-// The game pauses behind the panel (setting menuPause; off: it keeps running). Mouse and touch use it directly; the
-// keyboard keeps driving (after a click the focus goes back to the game); a gamepad's d-pad, A, B, LB and RB move
-// through it while the sticks and triggers keep driving.
-// It holds no game state: it reads and writes through `api` (main.js).
-
 const LAST_KEY = 'offroad.panel.v1', FOLD_KEY = 'offroad.panel.folds.v1';
-const OLD_IDS = { places: 'map', view: 'camera', world: 'weather', general: 'game' };   // section names saved before the regrouping
-const NARROW = '(max-width: 1200px), (max-height: 600px)';   // the rail is icons only (the same query as in ui.css)
+const OLD_IDS = { places: 'map', view: 'camera', world: 'weather', general: 'game' };
+const NARROW = '(max-width: 1200px), (max-height: 600px)';
 const MODEL_CREDITS = CAR_LIST.filter(c => c.look.author).map(c => `${c.label} by ${c.look.author}`).join(', ');
 const fmtClock = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-// row builders. extra: { info, hot (binding ids for the key caps), show(api), enable(api), find (more words the
-// search finds it by) }
-// A row's description (info) opens in a tooltip from its (i) (tooltip.js), over the rows: nothing moves.
-// Rows that come and go with another setting (enable) stay in place, greyed out, so the rows under them don't jump.
 const seg = (key, label, options, extra) => ({ type: 'seg', key, label, options, ...extra });
 const sw = (key, label, extra) => ({ type: 'switch', key, label, ...extra });
 const range = (key, label, extra) => ({ type: 'range', key, label, ...extra });
-const group = (title, find = title) => ({ type: 'group', title, find });   // find: what the search knows its rows by
-// a group that folds away under its heading (it remembers whether it was open): rows hardly anyone needs
+const group = (title, find = title) => ({ type: 'group', title, find });
 const fold = (id, title, rows) => ({ type: 'fold', id, title, rows });
-// an option's face: text, or an icon with the text as its tooltip
 const ic = (name, text) => ({ icon: name, text });
 const pct = (min, max, step, extra) => ({ min, max, step, scale: 100, unit: '%', ...extra });
 
-// the box as it works now: 'auto', 'manual', or 'autoshift' (a manual-only car shifting itself)
 const boxIs = m => api => api.get('boxMode') === m;
-// the touch screen's rows: only where there is one (or its settings were changed)
 const touchy = api => navigator.maxTouchPoints > 0 || api.device() === 'touch' || api.get('touchControls') !== 'auto' || api.get('touchSteer') !== 'stick';
 
 export const SECTIONS = [
@@ -61,7 +41,6 @@ export const SECTIONS = [
     seg('gearbox', 'Gearbox', [['auto', 'Automatic'], ['manual', 'Manual']], { hot: ['gearbox'], find: 'automatic manual transmission shift', info: 'Manual: shift with E and Q. A car with only a manual box (the BTR-80) shifts it for you in Automatic.' }),
     sw('arcadeAuto', 'Arcade reverse', { hot: ['autoClutch'], show: boxIs('auto'), info: 'On: hold the brake at a stop and the truck backs up, like in an arcade game. Off: select R with Q like a real automatic; W is always the gas, S the brake.' }),
     sw('autoClutch', 'Auto-clutch', { hot: ['autoClutch'], show: boxIs('manual'), info: 'Off: you work the clutch yourself with Shift. Shifting without it grinds, and stopping in gear stalls the engine.' }),
-    // what gets a stuck truck out, in the order to try it
     group('4×4 and tyres', '4x4'),
     seg('range', 'Range', [['high', 'High'], ['low', 'Low']], { hot: ['range'], find: 'low range high transfer case crawl', show: () => hasControl('range'), info: 'Low range gears everything down: slow crawling, steep climbs and strong engine braking. Stop the truck to change it.' }),
     seg('drive', 'Drive', [['4wd', '4WD'], ['2wd', '2WD']], { hot: ['rwd'], find: '4wd 2wd awd rwd four wheel drive', show: () => hasControl('rwd'), info: '2WD drives the rear wheels only: lighter on the road, much less grip off it. High range only, below 30 km/h.' }),
@@ -97,7 +76,6 @@ export const SECTIONS = [
   ] },
 
   { cap: 'Settings' },
-  // Quality first, then what no preset touches (Display), then what a preset sets, by kind
   { id: 'graphics', title: 'Graphics', icon: 'image', find: 'video quality performance display', rows: [
     seg('quality', 'Quality', [['auto', 'Auto'], ['mobile', 'Mobile'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra'], ['custom', 'Custom']], { find: 'preset performance', info: ' ', infoKey: 'qualityNote' }),
     group('Display'),
@@ -117,7 +95,6 @@ export const SECTIONS = [
     seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { find: 'terrain textures', info: 'How finely the ground\'s textures and lighting are drawn.' }),
     range('gViewDist', 'Terrain distance', pct(60, 150, 5, { find: 'view draw distance', info: 'How far the ground keeps its full shape before it gets simpler.' })),
     sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
-    // the look of the ground, picked once with these sliders: folded away
     fold('ground', 'Ground textures', [
       range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
       range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 410%.' })),
@@ -142,7 +119,7 @@ export const SECTIONS = [
     sw('sound', 'Sound', { hot: ['mute'], find: 'audio mute' }),
     range('volume', 'Volume', pct(0, 100, 5, { find: 'audio sound loudness' })),
   ] },
-  { id: 'hud', title: 'HUD', icon: 'gauge', text: 'HUD', find: 'interface instruments units icons legend', rows: [   // on the icon rail no icon says HUD better than the word
+  { id: 'hud', title: 'HUD', icon: 'gauge', text: 'HUD', find: 'interface instruments units icons legend', rows: [
     seg('cluster', 'Instruments', [['auto', 'Auto'], ['full', 'Full'], ['compact', 'Compact']], { find: 'cluster gauges dashboard speedometer', info: 'Auto: compact in the cockpit view, on touch screens and in small windows.' }),
     range('hudScale', 'HUD size', pct(70, 150, 5, { find: 'scale interface' })),
     group('Show'),
@@ -171,11 +148,8 @@ export const SECTIONS = [
 const SECS = SECTIONS.filter(s => s.id);
 const flat = rows => rows.flatMap(r => r.type === 'fold' ? flat(r.rows) : [r]);
 const ROWS = Object.fromEntries(SECS.flatMap(s => flat(s.rows).filter(r => r.key).map(r => [r.key, r])));
-const multi = r => r.options.length > 3;   // more than three choices: the buttons get a line of their own
+const multi = r => r.options.length > 3;
 
-// What the search looks in: a row's name, the heading it stands under and its `find` words (not its description:
-// that finds too much); a section's name and its `find` words. Each word typed has to start a word there ("lock"
-// finds Diff locks and not the clock); × reads as x, so "4x4" finds 4×4.
 const words = t => String(t).toLowerCase().replace(/×/g, 'x').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const HAY = {};
 for (const s of SECS) {
@@ -189,10 +163,9 @@ for (const s of SECS) {
     }
   };
   walk(s.rows);
-  for (const r of flat(s.rows)) if (r.with) HAY[r.key] = HAY[r.with];   // a row that belongs to the one above it
+  for (const r of flat(s.rows)) if (r.with) HAY[r.key] = HAY[r.with];
 }
 
-// stuck tips, with only this car's controls
 function stuckSteps(k) {
   const s = [];
   if (hasControl('range')) s.push(`low range ${k('range')}`);
@@ -202,9 +175,6 @@ function stuckSteps(k) {
   return s.join(' · ');
 }
 
-// Diff locks: the drivetrain from above, front axle at the top (like the HUD's diagram); each diff a button.
-// L: { nA, axles: [{ driven, lsd, lockable }], centre: 'open' | 'viscous' | 'locked' | 'none' }
-// More than two axles: a taller drawing, the centre diff beside the shaft between the middle axles.
 const DL_W = 92, DL_X = 46;
 function dlGeometry(nA) {
   const ys = nA === 2 ? [20, 80] : Array.from({ length: nA }, (_, a) => 14 + a * 34);
@@ -216,7 +186,6 @@ function locksHTML(L) {
   let svg = '';
   for (const y of ys) svg += `<rect class="w" x="3" y="${y - wh / 2}" width="12" height="${wh}" rx="2.5"/><rect class="w" x="77" y="${y - wh / 2}" width="12" height="${wh}" rx="2.5"/><path class="sh" d="M15 ${y}H77"/>`;
   svg += `<path class="sh" d="M${DL_X} ${ys[0]}V${ys[L.nA - 1]}${cx !== DL_X ? `M${DL_X} ${mid}H${cx}` : ''}"/>`;
-  // a diff you can switch is a bigger button than one that locks by itself or has no locker
   const btn = (k, x, y, big) => { const r = big ? 12 : 9; return `<button type="button" class="dlb${big ? '' : ' sm'}" data-lock="${k}" style="left:${x - r}px;top:${y - r}px">${icon('lock')}</button>`; };
   return `<div class="dl" style="height:${h}px"><svg viewBox="0 0 ${DL_W} ${h}" width="${DL_W}" height="${h}" aria-hidden="true">${svg}</svg>`
     + ys.map((y, a) => btn(a, DL_X, y, L.axles[a].lockable)).join('') + (L.centre !== 'none' ? btn('c', cx, mid, L.centre === 'open') : '') + '</div>';
@@ -237,7 +206,6 @@ function paintLocks(row, L, st) {
   }
 }
 
-// what each HUD icon means (HUD section)
 const LEGEND = [
   ['engine', 'Engine', 'red: off or stalled'],
   ['handbrake', 'Handbrake', 'red: on'],
@@ -257,27 +225,24 @@ export class Menu {
   constructor(api) {
     this.api = api;
     this.isOpen = false;
-    this.pending = {};             // a car or map picked, waiting for its restart button
+    this.pending = {};
     this.sec = storage.get(LAST_KEY) || 'car';
     this.sec = OLD_IDS[this.sec] || this.sec;
     if (!SECS.some(s => s.id === this.sec)) this.sec = 'car';
-    this.folds = {};               // folding groups that are open
-    try { Object.assign(this.folds, JSON.parse(storage.get(FOLD_KEY) || '{}')); } catch { /* corrupt entry: all folded */ }
-    this.finding = false;          // the header is the search field
-    this.query = '';               // what it holds: not empty = the results show instead of a section
+    this.folds = {};
+    try { Object.assign(this.folds, JSON.parse(storage.get(FOLD_KEY) || '{}')); } catch {}
+    this.finding = false;
+    this.query = '';
     this.refreshT = 0;
     this.build();
   }
 
-  // ------------------------------------------------------------------ build
   build() {
     const el = document.createElement('aside');
     el.className = 'pn';
     el.id = 'panel';
     el.hidden = true;
     el.setAttribute('aria-label', 'Menu');
-    // the rail: each group under its name, each section an icon and its name (a small window shows the icons only,
-    // the name in a tooltip; .pn-tx is what stands for a section there when no icon says it)
     el.innerHTML = `
       <nav class="pn-rail" role="tablist" aria-orientation="vertical">${SECTIONS.map(s => s.cap ? `<span class="pn-cap">${s.cap}</span>`
         : `<button type="button" role="tab" class="pn-tab" data-sec="${s.id}" aria-label="${s.title}">${icon(s.icon)}${s.text ? `<span class="pn-tx">${s.text}</span>` : ''}<span class="pn-tl">${s.label || s.title}</span></button>`).join('')}</nav>
@@ -302,7 +267,6 @@ export class Menu {
     document.body.appendChild(el);
     this.el = el;
     this.panes = Object.fromEntries([...el.querySelectorAll('[data-pane]')].map(p => [p.dataset.pane, p]));
-    // .pn-sc: the section's name over its rows in the search results (a click goes to the section)
     for (const s of SECS) if (s.id !== 'tuning') this.panes[s.id].innerHTML = `<button type="button" class="pn-sc" data-sec="${s.id}">${s.title}${icon('chevron')}</button>` + s.rows.map(r => this.rowHTML(r)).join('');
     this.panesEl = el.querySelector('.pn-panes');
     this.jump = el.querySelector('.pn-jump');
@@ -312,15 +276,12 @@ export class Menu {
     this.api.tuning.attach(this.panes.tuning);
     this.applyFolds();
     this.renderDevice();
-    // the rail's names as tooltips, only where the rail shows icons alone
     const narrow = window.matchMedia(NARROW);
     const railTips = () => { for (const b of el.querySelectorAll('.pn-tab')) { if (narrow.matches) { b.dataset.tip = b.getAttribute('aria-label'); b.dataset.tipPos = 'right'; } else delete b.dataset.tip; } };
     narrow.addEventListener('change', railTips);
     railTips();
 
     el.addEventListener('click', e => this.onClick(e));
-    // in the search field: Esc ends the search; Enter goes to the section named when that is all it found, and
-    // otherwise only puts a phone's keyboard away
     this.findIn.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); this.find(false); }
       else if (e.key === 'Enter') { const b = this.hits ? null : this.jump.querySelector('button'); if (b) b.click(); else this.findIn.blur(); }
@@ -332,7 +293,6 @@ export class Menu {
       const r = ROWS[t.closest('[data-key]').dataset.key];
       if (r) this.setValue(r.key, +t.value / r.scale);
     });
-    // after a mouse or touch use the focus goes back to the game, so the driving keys keep working
     el.addEventListener('pointerdown', () => el.classList.remove('kbnav'));
     el.addEventListener('pointerup', () => setTimeout(() => {
       const a = document.activeElement;
@@ -364,8 +324,6 @@ export class Menu {
       case 'range': return `<div class="pr rng" data-key="${r.key}"><div class="pr-l"><span class="pr-t">${r.label}</span>${caps}${info}<output></output></div><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" aria-label="${escapeHTML(r.label)}">${note}</div>`;
       case 'stepper': return `<div class="pr" data-key="${r.key}">${head}<div class="stepper"><button type="button" data-action="pressureDown" aria-label="Lower">${icon('minus')}</button><output></output><button type="button" data-action="pressureUp" aria-label="Raise">${icon('plus')}</button></div>${note}</div>`;
       case 'buttons': return `<div class="pr" data-key="${r.key}">${head}<div class="btns">${r.buttons.map(([a, l]) => `<button type="button" class="btn" data-action="${a}">${l}</button>`).join('')}</div>${r.status ? '<div class="pr-st"></div>' : ''}${note}</div>`;
-      // a choice that restarts the game (car, map): picking one only selects it, its button below restarts. No
-      // name over it: its section has that name, and the tiles say what they are
       case 'pick': return `<div class="pr wide pick" data-key="${r.key}">
         <div class="pick-grid" role="radiogroup" aria-label="${escapeHTML(r.label)}">${r.items().map(c => `<button type="button" role="radio" class="pick-t" data-seg="${c.id}"><b>${escapeHTML(c.label)}</b><small>${escapeHTML(c.note)}</small></button>`).join('')}</div>
         <div class="pick-foot"><button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${info}</div>${note}</div>`;
@@ -379,7 +337,6 @@ export class Menu {
     }
   }
 
-  // the key list follows the device: keyboard and gamepad, or keyboard and touch
   buildBindings(touch) {
     this.ctlTouch = touch;
     const bindings = carBindings();
@@ -415,8 +372,6 @@ export class Menu {
     b.classList.toggle('on', p);
   }
 
-  // ------------------------------------------------------------------ state
-  // only what changed is written; also runs 5 times a second while open (keys change the car meanwhile)
   refresh() {
     if (!this.isOpen) return;
     this.renderPause();
@@ -455,7 +410,7 @@ export class Menu {
         for (const b of bs) {
           const on = b.dataset.seg === cur;
           b.setAttribute('aria-checked', on);
-          b.tabIndex = on || (!any && b === bs[0]) ? 0 : -1;       // a group with nothing selected stays reachable
+          b.tabIndex = on || (!any && b === bs[0]) ? 0 : -1;
         }
       } else if (def.type === 'switch') {
         const on = String(key === 'fullscreen' ? !!document.fullscreenElement : !!api.get(key));
@@ -483,7 +438,6 @@ export class Menu {
         if (n.textContent !== t) n.textContent = t;
       }
     }
-    // a heading with no row left under it goes too (a car without 4×4 switches, the touch rows on a desktop)
     if (moved) {
       pane._tidy = true;
       for (const h of pane.querySelectorAll(':scope > .pr-g')) {
@@ -494,18 +448,14 @@ export class Menu {
     }
   }
 
-  // ------------------------------------------------------------------ folding groups, search
   applyFolds() {
     for (const f of this.el.querySelectorAll('[data-fold]')) {
-      const open = !!this.folds[f.dataset.fold] || !!this.query;      // the search looks into the folded ones too
+      const open = !!this.folds[f.dataset.fold] || !!this.query;
       f.firstElementChild.setAttribute('aria-expanded', open);
       f.lastElementChild.hidden = !open;
     }
   }
 
-  // The magnifier turns the header into a search field. While it holds text the sections give way to the results:
-  // every section with a matching row, one under the other, with only those rows. They are the rows themselves,
-  // not copies, so they work right there. Section names that match come first, as buttons that go there.
   find(on) {
     if (on === this.finding) return;
     this.finding = on;
@@ -517,7 +467,7 @@ export class Menu {
 
   setQuery(text) {
     let typed = words(text);
-    const q = typed.join(' ') || text.trim();                          // (only signs typed: nothing has that name)
+    const q = typed.join(' ') || text.trim();
     if (q === this.query) return;
     this.query = q;
     const hit = hay => !!hay && typed.length > 0 && typed.every(w => hay.some(h => h.startsWith(w)));
@@ -537,7 +487,6 @@ export class Menu {
       return rows;
     };
     let rows = mark();
-    // nothing for a plural ("tyres", "gears"): once more without the s
     if (q && !rows && typed.some(w => w.length > 3 && w.endsWith('s'))) { typed = typed.map(w => w.length > 3 ? w.replace(/s$/, '') : w); rows = mark(); }
     const secs = q ? SECS.filter(s => hit(s.hay)) : [];
     this.jump.innerHTML = secs.map(s => `<button type="button" class="btn" data-sec="${s.id}">${icon(s.icon)}${s.title}</button>`).join('');
@@ -556,14 +505,13 @@ export class Menu {
     if (key === 'fullscreen') { this.runAction('fullscreen'); return; }
     const def = ROWS[key];
     if (def?.type === 'seg' && typeof def.options[0][0] === 'number') v = +v;
-    if (def?.type === 'pick') { this.pending[key] = v; this.refresh(); return; }      // applied by its button
+    if (def?.type === 'pick') { this.pending[key] = v; this.refresh(); return; }
     this.api.set(key, v);
     this.refresh();
   }
 
   runAction(a) {
     if (a === 'fullscreen') {
-      // Keyboard Lock (Chromium) keeps a short Esc press for the menu; holding Esc still leaves fullscreen
       const d = document, done = () => { const r = this.el.querySelector('[data-key="fullscreen"]'); if (r) r._v = undefined; this.refresh(); };
       if (d.fullscreenElement) Promise.resolve(d.exitFullscreen?.()).catch(() => {}).then(done);
       else Promise.resolve(d.documentElement.requestFullscreen?.({ navigationUI: 'hide' }))
@@ -595,24 +543,22 @@ export class Menu {
     }
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
     if (d.act === 'recover') return this.api.recover();
-    if (d.info !== undefined) return;                     // tooltip.js
+    if (d.info !== undefined) return;
     if (d.loc !== undefined) { this.api.teleport(+d.loc); this.refresh(); return; }
     if (d.seg !== undefined) return this.setValue(t.closest('[data-key]').dataset.key, d.seg);
     if (d.lock !== undefined) { if (t.getAttribute('aria-disabled') !== 'true') { this.api.set('lock', d.lock); this.refresh(); } return; }
     if (t.classList.contains('switch')) {
       const row = t.closest('[data-key]');
-      if (!row) return;                                   // the tuning panel's own switches (tuningPanel.js)
+      if (!row) return;
       const k = row.dataset.key;
       return this.setValue(k, k === 'fullscreen' || !this.api.get(k));
     }
     if (d.action) this.runAction(d.action === 'pickApply' ? 'pickApply:' + t.closest('[data-key]').dataset.key : d.action);
   }
 
-  // ------------------------------------------------------------------ open / close
   get section() { return this.sec; }
 
   open(sec) {
-    // places found since (the endless world adds them as you drive near)
     if (this.api.locations.length !== this.locCount) {
       this.locCount = this.api.locations.length;
       this.panes.map.querySelector('.pl-list').outerHTML = this.rowHTML({ type: 'places' });
@@ -640,7 +586,6 @@ export class Menu {
     this.api.onOpen?.(false);
   }
 
-  // a key opens its section, or closes the panel when that section is already showing
   toggle(sec) {
     if (this.isOpen && (!sec || sec === this.sec)) this.close();
     else this.open(sec);
@@ -651,7 +596,7 @@ export class Menu {
     hideTip();
     this.sec = id;
     storage.set(LAST_KEY, id);
-    this.find(false);                                     // a section picked: the search is over
+    this.find(false);
     for (const b of this.el.querySelectorAll('.pn-tab')) {
       const on = b.dataset.sec === id;
       b.setAttribute('aria-selected', on);
@@ -662,9 +607,9 @@ export class Menu {
     this.invalidate();
     this.renderHead();
     this.refresh();
-    this.panes[id].scrollTop = 0;                         // after the rows are set: a layout before it slid every switch on
+    this.panes[id].scrollTop = 0;
     const tab = this.el.querySelector(`.pn-tab[data-sec="${id}"]`);
-    tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });   // a small window's rail scrolls
+    tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (focus) tab.focus();
   }
 
@@ -680,7 +625,6 @@ export class Menu {
     this.refresh();
   }
 
-  // ------------------------------------------------------------------ gamepad (Input.uiHandler)
   focusables() {
     return [...this.el.querySelectorAll('.pn-tab[aria-selected="true"], .pn-acts button, .pn-jump button, [data-pane]:not([hidden]) button, [data-pane]:not([hidden]) input, [data-pane]:not([hidden]) select')]
       .filter(el => el.tabIndex >= 0 && !el.disabled && !el.closest('[hidden]') && el.offsetParent !== null);
@@ -714,8 +658,6 @@ export class Menu {
     this.moveFocus(dir);
   }
 
-  // A place's number typed on the keys: one digit, or two in quick succession for the tenth place and on. A digit
-  // that could start a longer number waits a moment for the second one.
   typePlace(digit) {
     const n = this.api.locations.length, first = this.placeDigit;
     const go = k => { if (k >= 1 && k <= n) { this.api.teleport(k - 1); this.refresh(); } };
@@ -727,11 +669,9 @@ export class Menu {
     } else go(digit);
   }
 
-  // ev: { type: 'key', e } | { type: 'pad', btn }. Returns true when the event was used.
   handle(ev) {
     if (!this.isOpen) return false;
     if (ev.type === 'key') {
-      // number keys pick a place while the Map section is showing; every other key drives as usual
       const dg = /^(?:Digit|Numpad)([0-9])$/.exec(ev.e.code);
       if (dg && this.sec === 'map' && !this.query) { this.typePlace(+dg[1]); return true; }
       return false;

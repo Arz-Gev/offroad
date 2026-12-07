@@ -1,11 +1,7 @@
-// Flat-ground handling with keyboard-style steering.
-//   node tools/handling.mjs            steady full lock at 30/40/50/60 km/h, then a slalom at 50 and 60 km/h
-// Reports steady lateral g, yaw rate, roll, the lightest wheel load, and rollovers.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
 import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
-// CAR=gclass|lancia: that car at its stock setup (default: params.js, the baselines)
 const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 import { SURFACES } from '../src/vehicle/tire.js';
 await RAPIER.init();
@@ -28,7 +24,7 @@ function run(kmh, mode) {
     t = i * H;
     const sp = v.speed * 3.6;
     let key = 0;
-    const phase = t - 12; // reach speed in a straight line first
+    const phase = t - 12;
     if (phase > 0) key = mode === 'circle' ? 1 : (Math.floor(phase / 1.25) % 2 ? -1 : 1);
     const steer = key;
     const thr = Math.max(0, Math.min(1, (kmh - sp) * 0.3 + 0.2));

@@ -2,22 +2,11 @@ import { BINDING, hasControl } from './input.js';
 import { fmtPressure } from './hud.js';
 import { icon } from './icons.js';
 
-// On-screen controls for phones and tablets.
-//   left thumb   steering: slide sideways in the lower left (stick under the finger), or tilt the device
-//   right thumb  gas and brake (analog), handbrake, clutch, shift
-//   top left     camera, recover and the Vehicle drawer, next to the menu button
-//   the view     drag to look, pinch to zoom (feeds Input.mouse); in the gunner's sight it turns the turret
-//   turret       over the shift buttons: Sight, Gun, Fire (hold)
-// Pedals and steering go into Input.touch, read by Input.update while the device is 'touch'. Buttons fire
-// the same actions as the keys. Pointer capture keeps each finger on its control when it slides off.
-// DOM writes only when a shown value changes (as in hud.js).
-
 const DRAWER = ['range', 'centreLock', 'lockers', 'rwd', 'engineStart', 'headlights', 'pressureDown', 'pressureUp', 'tuning'];
-const TILT_FULL = 28 * Math.PI / 180;   // device roll for full lock
+const TILT_FULL = 28 * Math.PI / 180;
 const TILT_DEAD = 1.5 * Math.PI / 180;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const label = id => BINDING[id].touch;
-// drawer chips: fixed label and state line in a fixed grid, so nothing moves when a state changes
 const CHIP_STATE = {
   range: d => d.range === 'low' ? 'LOW' : 'HIGH',
   centreLock: d => d.centreLocked ? 'Locked' : 'Open',
@@ -36,30 +25,26 @@ const CHIP_ON = {
 
 
 export class TouchControls {
-  // api: { input, canvas, hud, action(id), mode: 'auto' | 'on' | 'off', steer: 'stick' | 'tilt' }
   constructor(api) {
     this.api = api;
     this.input = api.input;
     this.mode = 'auto';
     this.steerMode = 'stick';
     this.visible = false;
-    this.c = {};                  // last written values
-    this.drawerIds = DRAWER.filter(hasControl);   // this car's controls only
-    this.pedals = {};             // name -> { el, fill, id }
+    this.c = {};
+    this.drawerIds = DRAWER.filter(hasControl);
+    this.pedals = {};
     this.stick = { id: null, x0: 0, y0: 0, v: 0 };
-    this.looks = new Map();       // pointerId -> { x, y } of fingers on the view
+    this.looks = new Map();
     this.pinch = 0;
     this.tilt = { v: 0, seen: false, asked: false };
     this.build();
     this.bindView();
 
-    // a finger makes touch the active device (keys or a pad take over again). After the tap, not on
-    // touch-down: the switch re-renders the menu, which would swallow the click under the finger.
     window.addEventListener('pointerup', e => { if (e.pointerType === 'touch') setTimeout(() => this.input.setDevice('touch'), 0); }, true);
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) this.input.device = 'touch';
   }
 
-  // ------------------------------------------------------------------ build
   build() {
     const hud = this.api.hud;
     const btn = (id, cls, inner, aria) => `<button type="button" class="tc-btn ${cls}" data-act="${id}" aria-label="${aria || label(id)}">${inner}</button>`;
@@ -132,7 +117,6 @@ export class TouchControls {
     }
   }
 
-  // ------------------------------------------------------------------ settings
   configure({ mode, steer }) {
     if (mode !== undefined) this.mode = mode;
     if (steer !== undefined && steer !== this.steerMode) {
@@ -168,30 +152,28 @@ export class TouchControls {
     this.c.stickX = this.c.thr = this.c.brk = this.c.clu = undefined;
   }
 
-  // ------------------------------------------------------------------ pointer handling
   onDown(e) {
     const t = e.target.closest('[data-act], [data-hold], [data-pedal], [data-drawer], .tc-steer');
     if (!t) return;
-    e.preventDefault();               // no focus, selection or emulated mouse events
+    e.preventDefault();
     this.input.setDevice('touch');
     if (this.steerMode === 'tilt' && !this.tilt.seen) this.startTilt();
     if (t.dataset.drawer !== undefined) {
       this.drawer.hidden = !this.drawer.hidden;
       this.drawerBtn.setAttribute('aria-expanded', !this.drawer.hidden);
       this.drawerBtn.classList.toggle('on', !this.drawer.hidden);
-      document.body.classList.toggle('tc-drawer-open', !this.drawer.hidden);   // toasts move below it
+      document.body.classList.toggle('tc-drawer-open', !this.drawer.hidden);
       buzz();
       return;
     }
     if (t.dataset.act) {
-      // buttons fire on touch-down: quicker than click, works while other fingers are down
       t.classList.add('on');
       setTimeout(() => t.classList.remove('on'), 140);
       buzz();
       this.api.action(t.dataset.act);
       return;
     }
-    try { t.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+    try { t.setPointerCapture(e.pointerId); } catch {}
     if (t.dataset.hold === 'handbrake') {
       this.hbId = e.pointerId; t.classList.add('on'); this.input.touch.handbrake = 1; buzz();
     } else if (t.dataset.hold === 'fire') {
@@ -248,7 +230,6 @@ export class TouchControls {
     this.knob.style.transform = `translateX(${((q / 50) * (this.stick.r || 64)).toFixed(1)}px)`;
   }
 
-  // bottom quarter of the pedal = 30 %, top quarter = full
   pedal(p, name, y) {
     const r = p.rect;
     const v = 0.3 + 0.7 * clamp((r.bottom - y - r.height * 0.15) / (r.height * 0.6), 0, 1);
@@ -264,13 +245,12 @@ export class TouchControls {
 
   scale() { return +getComputedStyle(this.api.hud.root).getPropertyValue('--s') || 1; }
 
-  // ------------------------------------------------------------------ the view: look around, pinch to zoom
   bindView() {
     const cv = this.api.canvas, m = this.input.mouse;
     cv.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'touch') return;
       e.preventDefault();
-      try { cv.setPointerCapture(e.pointerId); } catch { /* gone */ }
+      try { cv.setPointerCapture(e.pointerId); } catch {}
       this.looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.looks.size === 2) this.pinch = this.spread();
       m.down = true; m.lastMove = performance.now();
@@ -284,7 +264,7 @@ export class TouchControls {
       f.x = e.clientX; f.y = e.clientY;
       if (this.looks.size === 2) {
         const d = this.spread();
-        m.wheel -= (d - this.pinch) / 30;     // spread the fingers: closer
+        m.wheel -= (d - this.pinch) / 30;
         this.pinch = d;
       }
       m.lastMove = performance.now();
@@ -300,9 +280,6 @@ export class TouchControls {
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
 
-  // ------------------------------------------------------------------ tilt steering
-  // The device's roll in the screen plane, for any screen orientation. iOS asks for permission,
-  // which needs a tap (the menu switch or the first touch on the controls).
   startTilt() {
     if (!this.tiltBound) {
       this.tiltBound = true;
@@ -322,18 +299,16 @@ export class TouchControls {
     const ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b);
     const th = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
     const sx = ux * Math.cos(th) - uy * Math.sin(th), sy = ux * Math.sin(th) + uy * Math.cos(th);
-    if (Math.hypot(sx, sy) < 0.15) return;           // lying flat: no roll to read, keep the last value
-    const roll = -Math.atan2(sx, sy);                // turning the device clockwise steers right
+    if (Math.hypot(sx, sy) < 0.15) return;
+    const roll = -Math.atan2(sx, sy);
     const a = Math.abs(roll) < TILT_DEAD ? 0 : Math.sign(roll) * (Math.abs(roll) - TILT_DEAD);
     this.tilt.v = clamp(a / TILT_FULL, -1, 1);
   }
 
-  // ------------------------------------------------------------------ per frame
   update(dt, v, view) {
     if (!this.visible) return;
     const t = this.input.touch, c = this.c;
     if (this.steerMode === 'tilt') {
-      // a little smoothing: hand tremor and sensor noise
       t.steer += (this.tilt.v - t.steer) * (1 - Math.exp(-dt * 18));
       const q = Math.round(t.steer * 40);
       if (q !== c.tilt) { c.tilt = q; this.tiltBar.style.transform = `translateX(${q * 1.2}px)`; }
@@ -341,7 +316,6 @@ export class TouchControls {
     const d = v.drivetrain;
     const gun = !!v.turret;
     if (gun !== c.gun) { c.gun = gun; this.gunEl.hidden = !gun; }
-    // the clutch pedal only exists in the manual box with auto-clutch off
     const clutch = d.mode === 'manual' && !d.clutchAssist;
     if (clutch !== c.clutch) { c.clutch = clutch; this.pedals.clutch.el.hidden = !clutch; if (!clutch) t.clutch = 0; }
     if (!this.drawer.hidden) {
@@ -356,4 +330,4 @@ export class TouchControls {
   }
 }
 
-function buzz() { try { navigator.vibrate?.(8); } catch { /* not allowed */ } }
+function buzz() { try { navigator.vibrate?.(8); } catch {} }

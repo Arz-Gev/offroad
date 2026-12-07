@@ -1,21 +1,4 @@
-// Drivetrain: engine -> clutch (manual) / torque converter (auto) -> gearbox -> 2-speed transfer case
-// with lockable centre diff -> axle diffs (open, lockable or cam-type limited slip) -> 2 wheels per axle.
-//
-// Rotating bodies: 0 engine crank, 1 gearbox input (clutch disc / turbine), 2.. wheels, two per axle
-// from the front (left, right): FL FR RL RR on a 4x4, 1L 1R 2L 2R 3L 3R 4L 4R on an 8x8.
-// Couplings are velocity constraints solved with projected Gauss-Seidel each substep:
-//   gear: w_in = G * (s * mean(group 0) + (1 - s) * mean(group 1)): the open centre diff's kinematics, which
-//     split the torque s : 1 - s (P.drive.centreSplit, 0.5 unless the car says); open axle diffs give each
-//     wheel of an axle the same torque for free
-//   clutch / lockup clutch: w_e = w_in, impulse limited by clutch capacity
-//   centre lock: mean(group 0) = mean(group 1). Axles in one group are coupled rigidly (link rows: BTR-80
-//     axles 1 + 3 and 2 + 4, no diff between them)
-//   viscous coupling (P.drive.centre 'viscous', no lock): the same row, its torque limited by the prop
-//     shafts' speed difference
-//   axle lockers, limited-slip rows, brakes, park pawl, friction: more rows.
-// Torque sources (combustion, starter, torque converter, tyres) are applied explicitly.
-
-export const RPM = 30 / Math.PI; // rad/s -> rpm
+export const RPM = 30 / Math.PI;
 
 function table(t, x) {
   if (x <= t[0][0]) return t[0][1];
@@ -30,7 +13,6 @@ function table(t, x) {
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// torque converter characteristics vs speed ratio
 const TC_K = [[0, 1], [0.3, 1.02], [0.5, 1.07], [0.7, 1.17], [0.8, 1.3], [0.87, 1.55], [0.92, 2.0], [0.96, 3.0], [0.985, 5.5], [1, 9]];
 const TC_TR = [[0, 2.1], [0.2, 1.86], [0.4, 1.6], [0.6, 1.35], [0.8, 1.1], [0.87, 1.0], [1, 1.0]];
 
@@ -40,14 +22,6 @@ class Row {
   bound(b) { this.lo = -b; this.hi = b; return this; }
 }
 
-// The drive layout (P.drive.layout, per-axle driven / group / diff):
-//   'awd'      permanent all-wheel drive (default): every axle through a centre diff, `centre` 'open' (the
-//              driver can lock it) or 'viscous'; drive.rwd lists the axles a 2WD switch keeps ([] = none)
-//   'parttime' selectable 4WD without a centre diff (Jimny, Hilux): starts in 2WD (rear half); 4WD engages
-//              the front, which then turns with the rear
-//   'rwd' / 'fwd'  rear / front half of the axles only
-// An axle's own `driven` overrides the layout. A car without P.drive is the plain 4x4: front axle = group 0,
-// rear = group 1, open diffs, 2WD drives the rear axle.
 export function driveLayout(P) {
   const n = P.axles.length, D = P.drive || {}, layout = D.layout || 'awd';
   const front = i => i < n / 2;
@@ -59,15 +33,12 @@ export function driveLayout(P) {
   const rear = P.axles.map((a, i) => i).filter(i => !front(i));
   return {
     layout, axles,
-    // axles that stay driven in 2WD (empty: no 2WD switch)
     rwd: layout === 'parttime' ? rear : layout === 'awd' ? (D.rwd ?? [n - 1]) : [],
-    handbrake: D.handbrake ?? [n - 1],  // axles the handbrake holds (transmission brake behind them)
-    split: D.centreSplit ?? 0.5,        // group 0's share of the drive torque through the open centre diff
-    // 'open' (lockable) | 'viscous' (a viscous coupling, no lock) | 'locked' (part-time: no centre diff) |
-    // 'none' (one output driven: front- or rear-wheel drive)
+    handbrake: D.handbrake ?? [n - 1],
+    split: D.centreSplit ?? 0.5,
     centre: groups.size < 2 ? 'none' : layout === 'parttime' ? 'locked' : (D.centre || 'open'),
-    viscous: D.viscous ?? 0,            // viscous coupling: Nm per rpm of prop shaft slip
-    lockers: D.lockers !== false,       // axle lockers on the open axle diffs
+    viscous: D.viscous ?? 0,
+    lockers: D.lockers !== false,
   };
 }
 
@@ -76,10 +47,10 @@ const AUTO_SELECTOR = ['P', 'R', 'N', 'D'];
 export class Drivetrain {
   constructor(P) {
     this.P = P;
-    this.mode = 'auto';             // 'auto' | 'manual'
+    this.mode = 'auto';
     this.clutchAssist = true;
-    this.autoShift = false;         // manual-only cars (P.manualOnly) in "automatic": the gears are picked for you
-    this.manualGear = 0;            // -1 R, 0 N, 1..5
+    this.autoShift = false;
+    this.manualGear = 0;
     this.selector = 'D';
     this.autoGear = 1;
     this.range = 'high';
@@ -89,7 +60,7 @@ export class Drivetrain {
     this.nW = 2 * this.nA;
     this.nB = 2 + this.nW;
     this.locks = new Array(this.nA).fill(false);
-    this.rwd = this.layout.layout === 'parttime';   // 2WD: only the axles in layout.rwd driven (high range)
+    this.rwd = this.layout.layout === 'parttime';
 
     this.w = new Float64Array(this.nB);
     this.inv = new Float64Array(this.nB);
@@ -98,58 +69,54 @@ export class Drivetrain {
     this.stalled = false;
     this.starterTime = 0;
     this.crankTime = 0;
-    this.startGrace = 0;            // s after the engine catches with no stall check
+    this.startGrace = 0;
     this.cranking = false;
-    this.fire = 1;                  // share of cylinders firing: ramps 0 -> 1 as the engine catches
-    this.catchAt = 1;               // cranking time before the first cylinders fire (s)
-    this.sinceCatch = 10;           // s since it caught (start flare of the idle speed)
-    this.crankAng = 0;              // crank angle (rad), for the compression strokes while cranking
-    this.thr = 0.1;                 // effective (lagged) throttle
+    this.fire = 1;
+    this.catchAt = 1;
+    this.sinceCatch = 10;
+    this.crankAng = 0;
+    this.thr = 0.1;
     this.driverThrottle = 0;
     this.idleInt = 0;
     this.limiterCut = false;
-    this.clutchPedal = 0;           // 0 released (engaged), 1 pressed
+    this.clutchPedal = 0;
     this.lockup = 0;
     this.shift = null;
     this.sinceShift = 10;
     this.offTime = 10;
     this.blip = 0;
     this.pedalWas = 0; this.pedalRate = 0;
-    this.grind = 0;                 // >0 while gears grind (for audio)
+    this.grind = 0;
     this.message = null;
 
     this.Tcomb = 0;
     this.load = 0;
     this.engineAlpha = 0;
-    this.propTorque = new Array(this.nA).fill(0);   // pinion torque of each axle (Nm)
+    this.propTorque = new Array(this.nA).fill(0);
     this.wheelDrive = new Float64Array(this.nW);
-    this.axleDrive = new Float64Array(this.nA);     // drive torque into each axle diff (limited slip)
+    this.axleDrive = new Float64Array(this.nA);
     this.clutchSlip = 0;
 
     const B = this.nB, row = () => new Row(B);
     this.rows = {
       gear: row(), clutch: row(), center: row(), visc: row(), park: row(), hb: row(), hold: row(), efric: row(), ifric: row(),
-      hbAx: Array.from({ length: this.nA }, row),   // handbrake on several axles: one row per axle (see substep)
+      hbAx: Array.from({ length: this.nA }, row),
       lock: this.layout.axles.map(row), links: this.layout.axles.map(row),
       b: Array.from({ length: this.nW }, row), r: Array.from({ length: this.nW }, row),
     };
     this.active = [];
-    this.dw = new Float64Array(this.nW);   // driven wheels' weights in the centre diff input (sum 1)
-    // a car with only a manual box starts in it, shifting by itself, in 1st (the automatic's "D")
+    this.dw = new Float64Array(this.nW);
     if (P.manualOnly) { this.mode = 'manual'; this.autoShift = true; this.manualGear = 1; this.selector = 'N'; }
     this.updateInertia();
   }
 
-  // axle lockers of a 4x4 by name (HUD, menu, multiplayer): front = first axle, rear = last
   get frontLock() { return this.locks[0]; }
   set frontLock(v) { this.locks[0] = v; }
   get rearLock() { return this.locks[this.nA - 1]; }
   set rearLock(v) { this.locks[this.nA - 1] = v; }
-  // axles that take drive right now (2WD drops the others)
   isDriven(a) { const L = this.layout; return L.axles[a].driven && (!this.rwd || L.rwd.includes(a)); }
   get canLock() { return this.layout.lockers && this.layout.axles.some(a => a.driven && a.diff !== 'lsd'); }
   get canLockCentre() { return this.layout.centre === 'open'; }
-  // front and rear turn together: the driver's centre lock, or a part-time box in 4WD
   get centreLocked() { return this.centerLock || (this.layout.centre === 'locked' && !this.rwd); }
 
   updateInertia() {
@@ -161,7 +128,6 @@ export class Drivetrain {
 
   get rpm() { return this.w[0] * RPM; }
 
-  // ratio from gearbox input to the wheels (signed), 0 = neutral
   ratioFor(mode, gear) {
     const P = this.P;
     const tr = (this.range === 'low' ? P.transfer.low : P.transfer.high) * P.finalDrive;
@@ -182,7 +148,6 @@ export class Drivetrain {
     return 0;
   }
 
-  // mean speed of the driven wheels (= transfer case output / ratio)
   wheelMean() {
     const w = this.w;
     let s = 0, n = 0;
@@ -198,9 +163,6 @@ export class Drivetrain {
 
   say(msg) { this.message = { text: msg, t: 2.2 }; }
 
-  // ---------------------------------------------------------------- commands
-  // what the gearbox setting shows: a manual-only car (BTR-80) has no automatic, so 'auto' is the manual box
-  // with automatic gear selection (and the auto-clutch)
   get gearboxSetting() { return this.P.manualOnly ? (this.autoShift ? 'auto' : 'manual') : this.mode; }
   setGearbox(v) {
     if (!this.P.manualOnly) { if (this.mode !== v) this.toggleMode(); return; }
@@ -253,7 +215,6 @@ export class Drivetrain {
       else { this.rearLock = false; this.frontLock = false; this.say('Axle lockers off'); }
       return;
     }
-    // more axles: rear half -> all -> off
     const rear = this.locks.slice(n / 2).every(Boolean), all = this.locks.every(Boolean);
     if (!rear) { this.locks.fill(true, Math.ceil(n / 2)); this.say('Rear axle lockers ON'); }
     else if (!all) { this.locks.fill(true); this.say('All axle lockers ON'); }
@@ -266,7 +227,6 @@ export class Drivetrain {
       this.say('In gear: hold the clutch (Shift) or select neutral, then press I');
       return;
     }
-    // cranking time before it fires: catchMin + random catchSpread (player-tuned: 0.35-0.5 s)
     this.starterTime = 3; this.crankTime = 0; this.catchAt = (E0.catchMin ?? 0.35) + (E0.catchSpread ?? 0.15) * Math.random();
     this.say('Starting...');
   }
@@ -291,7 +251,6 @@ export class Drivetrain {
       this.shift = { phase: 'out', t: 0, target };
       return;
     }
-    // no assist: needs the clutch pedal, or a rev-matched clutchless shift
     if (this.clutchPedal > 0.6 || target === 0) { this.manualGear = target; this.sinceShift = 0; return; }
     const G = this.ratioFor('manual', target);
     const wIn = G * this.wheelMean();
@@ -301,7 +260,6 @@ export class Drivetrain {
     this.say('Grind! Use the clutch (Shift) or match revs');
   }
 
-  // ---------------------------------------------------------------- per step logic
   control(h, ctl, speed) {
     const P = this.P, E = P.engine;
     if (this.message) { this.message.t -= h; if (this.message.t <= 0) this.message = null; }
@@ -309,9 +267,6 @@ export class Drivetrain {
     this.sinceShift += h;
     const rpm = this.rpm;
 
-    // ---- engine state
-    // The starter turns the engine at ~200 rpm, unevenly (it slows on every compression stroke). After catchAt the
-    // first cylinders fire, more each revolution (fire ramps over ~0.35 s); it pulls away, flares (idle governor), settles.
     if (this.starterTime > 0) {
       this.starterTime -= h;
       this.crankTime += h;
@@ -332,7 +287,6 @@ export class Drivetrain {
     if (rpm > E.limiterRpm) this.limiterCut = true;
     else if (rpm < E.limiterRpm - 180) this.limiterCut = false;
 
-    // ---- transmission logic
     let throttle = ctl.throttle;
     if (this.mode === 'manual') { if (this.autoShift) this.autoShiftLogic(ctl, speed, h); throttle *= this.manualLogic(h, ctl); }
     else throttle *= this.autoLogic(h, ctl, speed);
@@ -340,14 +294,10 @@ export class Drivetrain {
     if (this.mode === 'auto') throttle = Math.max(throttle, this.blip);
     this.driverThrottle = ctl.throttle;
 
-    // ---- idle governor + throttle lag
     let idleThr = 0;
     if (this.running) {
-      // start flare: the idle valve opens wide, peak ~2100 rpm (player-tuned; recordings showed ~1500),
-      // settling to idle over ~3 s (hold 1.1 s, then tau 0.9 s)
       const sc = this.sinceCatch, flare = (E.startFlare ?? 1000) * (sc < 1.1 ? 1 : Math.exp(-(sc - 1.1) / 0.9));
       const err = E.idleRpm + flare - rpm;
-      // (no integral while the cylinders are still catching: it would wind up and overshoot the flare)
       if (rpm < E.idleRpm + flare + 500 && this.fire >= 1) this.idleInt = clamp(this.idleInt + err * h, -150, 500);
       else this.idleInt *= Math.exp(-h * 2);
       idleThr = clamp(0.1 + 0.0011 * err + 0.0009 * this.idleInt, 0, 0.55);
@@ -357,7 +307,6 @@ export class Drivetrain {
     this.thr += (target - this.thr) * Math.min(1, h / tau);
   }
 
-  // returns throttle multiplier (for shift cuts)
   manualLogic(h, ctl) {
     let cut = 1;
     const sh = this.shift;
@@ -381,15 +330,12 @@ export class Drivetrain {
       const rate = pedalTarget > this.clutchPedal ? 10 : (sh ? 6 : 3.2);
       this.clutchPedal += clamp(pedalTarget - this.clutchPedal, -rate * h, rate * h);
     } else {
-      // keyboard clutch: pressing is quick, releasing passes through the bite point smoothly
       const rate = pedalTarget > this.clutchPedal ? 9 : 1.9;
       this.clutchPedal += clamp(pedalTarget - this.clutchPedal, -rate * h, rate * h);
     }
     return cut;
   }
 
-  // manual box, automatic gear choice (manual-only cars): the automatic's schedule on engine rpm at the wheel
-  // (or ground) speed; 1 s between shifts. E / Q still shift by hand (the logic waits after that).
   autoShiftLogic(ctl, speed, h = 1 / 240) {
     const P = this.P, g = this.manualGear, top = P.manual.ratios.length;
     const acc = this._asV === undefined ? 0 : (speed - this._asV) / h;
@@ -401,8 +347,6 @@ export class Drivetrain {
     const t = ctl.throttle, sr = P.engine.shiftRpm || 4800, idle = P.engine.idleRpm;
     const up = idle + 500 + (sr - idle - 500) * Math.pow(t, 1.2);
     const down = idle + 150 + (0.6 * sr - idle - 150) * Math.pow(t, 1.5);
-    // would it still gain speed in the next gear? Resistance now = drive force - m a; the next gear pulls with
-    // the engine's full torque at its rpm (else a 30° climb in 1st low upshifts at the governor and bogs down)
     let pulling = ctl.throttle < 0.8 || g >= top;
     if (!pulling) {
       const m = this._mass || (this._mass = P.axles.reduce((a, x) => a + (x.mass || 0), P.bodyMass || 0) || 1);
@@ -417,14 +361,14 @@ export class Drivetrain {
   autoClutchTarget(ctl) {
     if (this.manualGear === 0) return 0;
     if (this.cranking) return 1;
-    if (!this.running) return 0;           // parked in gear: engine compression holds the truck
+    if (!this.running) return 0;
     const rpm = this.rpm;
     const lineRpm = Math.abs(this.ratioFor('manual', this.manualGear) * this.wheelMean()) * RPM;
     let e;
     if (lineRpm > 1050 && rpm > 850) e = 1;
     else if (ctl.brake > 0.1 && ctl.throttle < 0.05 && this.range === 'high') e = 0;
     else if (ctl.throttle > 0.02) e = smooth(800, 1500, rpm) * (0.35 + 0.65 * smooth(0, 0.25, ctl.throttle));
-    else if (this.range === 'low') e = smooth(560, 760, rpm);   // idle crawl in low range
+    else if (this.range === 'low') e = smooth(560, 760, rpm);
     else e = 0;
     if (rpm < 600) e = 0;
     return 0.8 - 0.6 * e;
@@ -455,7 +399,6 @@ export class Drivetrain {
       const wm = Math.min(wmWheels, wmGround * 1.25 + 0.5);
       const rpmAt = g => wm * Math.abs(this.ratioFor('auto', g)) * RPM;
       const lowR = this.range === 'low' ? 250 : 0;
-      // shift points follow the engine (shiftRpm: full-throttle upshift)
       const sr = P.engine.shiftRpm || 4800;
       const up = 1650 + lowR + (sr - 1650) * Math.pow(t, 1.3);
       const down = Math.max(1050 + (0.625 * sr - 1050) * Math.pow(t, 1.6), brk > 0.15 && !lowR ? 0.42 * sr : 0);
@@ -476,20 +419,14 @@ export class Drivetrain {
     return cut;
   }
 
-  // ---------------------------------------------------------------- substep integration
-  // tireT: torque from tyre on each wheel (Nm, + = accelerates forward rotation)
-  // rrT: rolling-resistance bound per wheel (Nm), brakeT: service brake torque per wheel, hbT: handbrake torque at rear axle
-  // holdT: standstill hold of the transmission brake on the transfer output (all driven wheels)
   substep(h, tireT, rrT, brakeT, hbT, holdT = 0) {
     const P = this.P, E = P.engine, w = this.w, inv = this.inv, R = this.rows;
     const rpm = w[0] * RPM;
     const w0Old = w[0];
 
-    // ---- explicit torques
     let Tc = 0;
     if (this.running && !this.limiterCut) Tc = this.thr * this.fire * table(E.torque, Math.max(rpm, 0));
     this.Tcomb = Tc;
-    // compression strokes (4 per revolution) of the cylinders not firing brake the crank and give the energy back: a cranking or stopping engine turns unevenly
     this.crankAng = (this.crankAng + w[0] * h) % (4 * Math.PI);
     if (this.fire < 1) Tc -= (E.compressionTorque ?? 120) * (1 - this.fire) * Math.sin(4 * this.crankAng) * clamp(1.5 - Math.abs(rpm) / 800, 0, 1);
     if (this.cranking) Tc += E.starterTorque * clamp(1 - rpm / (E.starterRpm ?? 420), 0, 1);
@@ -504,12 +441,9 @@ export class Drivetrain {
     const nW = this.nW, nA = this.nA, L = this.layout;
     for (let i = 0; i < nW; i++) w[2 + i] += h * tireT[i] * inv[2 + i];
 
-    // ---- constraint rows
     const A = this.active; A.length = 0;
     const sync = this.mode === 'auto' && this.shift?.sync;
     const G = sync ? 0 : this.currentRatio();
-    // driven wheels: the gear, park and hold rows act on the centre diff's input, which splits the torque
-    // split : 1 - split between the groups (2WD: all of it to the one that is left)
     let n0 = 0, n1 = 0;
     for (let a = 0; a < nA; a++) if (this.isDriven(a)) { if (L.axles[a].group === 0) n0 += 2; else n1 += 2; }
     const s = !n1 ? 1 : !n0 ? 0 : L.split, dw = this.dw;
@@ -534,14 +468,11 @@ export class Drivetrain {
       if (cap > 0) { const r = R.clutch.clear(); r.j[0] = 1; r.j[1] = -1; A.push(r.bound(cap * h)); } else R.clutch.lambda = 0;
       if (this.selector === 'P') A.push(spread(R.park, 1).bound(Infinity));
     }
-    // centre lock (the driver's, or a part-time box in 4WD): mean speed of group 0 = mean speed of group 1
-    // (driven axles only). The row's impulse is the torque (at the wheels) it moves between the groups.
     const lockC = this.centreLocked;
     const across = r => { r.clear(); for (let a = 0; a < nA; a++) if (this.isDriven(a)) { const v = L.axles[a].group === 0 ? 1 / n0 : -1 / n1; r.j[2 + 2 * a] = v; r.j[3 + 2 * a] = v; } return r; };
     if (lockC) {
       if (n0 && n1) A.push(across(R.center).bound(Infinity)); else R.center.lambda = 0;
     }
-    // viscous coupling: torque grows with the prop shafts' speed difference (wheel speeds x final drive)
     const visc = !lockC && L.centre === 'viscous' && n0 && n1;
     if (visc) {
       const r = across(R.visc);
@@ -550,7 +481,6 @@ export class Drivetrain {
       const fd = P.finalDrive;
       A.push(r.bound(L.viscous * Math.abs(dv) * fd * RPM * fd * h));
     } else R.visc.lambda = 0;
-    // axles on the same centre-diff output turn together (prop shafts, no diff between them)
     for (let a = 0; a < nA; a++) {
       const r = R.links[a];
       let b = -1;
@@ -559,7 +489,6 @@ export class Drivetrain {
       r.clear(); r.j[2 + 2 * b] = 0.5; r.j[3 + 2 * b] = 0.5; r.j[2 + 2 * a] = -0.5; r.j[3 + 2 * a] = -0.5;
       A.push(r.bound(Infinity));
     }
-    // axle diffs: locker (driver), or a cam-type limited slip whose friction follows the drive torque
     for (let a = 0; a < nA; a++) {
       const r = R.lock[a], ax = L.axles[a];
       const lsd = ax.diff === 'lsd' && this.isDriven(a);
@@ -569,8 +498,6 @@ export class Drivetrain {
     }
     const hbA = L.handbrake, hbMulti = hbA.length > 1;
     if (hbMulti) {
-      // several axles (BTR: every wheel's brake): each axle held on its own; one row on the mean of them all
-      // would let axles counter-rotate through the centre diff and hold nothing. The standstill hold joins in.
       R.hb.lambda = 0;
       for (let a = 0; a < nA; a++) {
         const r = R.hbAx[a];
@@ -590,7 +517,6 @@ export class Drivetrain {
       } else R.b[i].lambda = 0;
       const rr = R.r[i].clear(); rr.j[2 + i] = 1; A.push(rr.bound(rrT[i] * h));
     }
-    // engine friction + pumping losses (implicit Coulomb-style so a dead engine comes to rest cleanly)
     const thr = this.thr;
     let Tf = 12 + 0.0085 * Math.abs(rpm) + 1.2e-6 * rpm * rpm + (1 - thr) * (6 + 0.0105 * Math.abs(rpm));
     if (!this.running) Tf += 16;
@@ -625,7 +551,7 @@ export class Drivetrain {
 
   converter(we, wt) {
     const K0 = this.P.auto.stallK;
-    const visc = 0.06 * (we - wt);   // keeps a little coupling when both sides are nearly stopped
+    const visc = 0.06 * (we - wt);
     if (we >= wt) {
       const base = Math.max(we, 0);
       const sr = base > 1e-3 ? clamp(wt / base, -1, 1) : -1;
@@ -633,7 +559,6 @@ export class Drivetrain {
       const Tp = (base * RPM / K) ** 2 * (sr < 0 ? 1 - 0.6 * sr : 1) + visc;
       return { Tp, Tt: Tp * table(TC_TR, Math.max(sr, 0)) };
     }
-    // reverse flow (overrun / engine braking): turbine drives the pump
     const base = Math.max(wt, 0);
     const sr = base > 1e-3 ? clamp(we / base, -1, 1) : -1;
     const K = K0 * 1.25 * table(TC_K, Math.max(sr, 0));
@@ -648,7 +573,6 @@ export class Drivetrain {
       let k = 0;
       for (let b = 0; b < B; b++) k += j[b] * j[b] * inv[b];
       row.m = k > 0 ? 1 / k : 0;
-      // warm start
       const l = clamp(row.lambda, row.lo, row.hi);
       row.lambda = l;
       if (l !== 0) for (let b = 0; b < B; b++) w[b] += j[b] * inv[b] * l;

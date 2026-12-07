@@ -1,16 +1,5 @@
-// Keyboard + gamepad + touch input. Digital keys are ramped like real pedals so you can feather the throttle.
-// BINDINGS is the single source of truth: main.js dispatches the actions; the HUD hints and the menu's
-// controls page are generated from it. A car without some controls (vehicle/controls.js) sets them aside
-// with setCarControls: they don't run and aren't shown.
-// Discrete actions fire from the key/pad event (onAction), not the game loop. While the side panel is open,
-// uiHandler sees each key first (it may keep one) and gets the pad's buttons; the sticks and triggers still drive.
-
-// standard-mapping gamepad buttons
 export const PAD = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, LS: 10, RS: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 
-// keys: labels shown to the player. codes: KeyboardEvent.code values that fire the action.
-// pad: label of the gamepad control. button: pad button index that fires the action.
-// touch: label of the on-screen touch control (touch.js), shown in tips and toasts on phones and tablets.
 export const BINDINGS = [
   { id: 'throttle', group: 'Driving', label: 'Throttle', keys: ['W', '↑'], pad: 'RT', touch: 'Gas' },
   { id: 'brake', group: 'Driving', label: 'Brake', keys: ['S', '↓'], pad: 'LT', touch: 'Brake' },
@@ -42,7 +31,6 @@ export const BINDINGS = [
   { id: 'look', group: 'Camera & world', label: 'Look around · zoom', keys: ['Drag mouse', 'Wheel'], pad: 'R stick', touch: 'Drag · pinch' },
   { id: 'time', group: 'Camera & world', label: 'Time of day: jump to day, dusk, night', codes: ['KeyN'], keys: ['N'] },
 
-  // turret vehicles (BTR-80). fire and aim are held controls (read in Input.update), not dispatched actions
   { id: 'gunner', group: 'Turret', label: 'Gunner\'s sight on / off (click in it to aim with the mouse)', keys: ['Right mouse'], touch: 'Sight' },
   { id: 'fire', group: 'Turret', label: 'Fire (hold)', keys: ['Left mouse', 'Enter'], pad: 'R stick click', touch: 'Fire' },
   { id: 'aim', group: 'Turret', label: 'Turn the turret and the gun: arrows (W A S D drive), the numpad, or the mouse in the sight', keys: ['↑ ↓ ← →', 'Mouse'], alt: ['Num 8 2 4 6'], pad: 'R stick (in the sight)', touch: 'Drag' },
@@ -59,7 +47,6 @@ export const BINDINGS = [
 
 export const BINDING = Object.fromEntries(BINDINGS.map(b => [b.id, b]));
 
-// controls this car doesn't have (vehicle/controls.js); set once, before the HUD, touch and menu are built
 const MISSING = new Set();
 export function setCarControls(missing) { MISSING.clear(); for (const id of missing) MISSING.add(id); }
 export const hasControl = id => !MISSING.has(id);
@@ -70,15 +57,11 @@ for (const b of BINDINGS) {
   for (const c of b.codes || []) KEY_ACTION[c] = b.id;
   if (b.button !== undefined) PAD_ACTION[b.button] = b.id;
 }
-// The F row stays with the browser (F5 reload, F11 fullscreen, F12 devtools), except the bound F3.
-// Every other plain key is swallowed while driving: no page scroll (Space, arrows), no focus moves (Tab),
-// no single-key browser features such as Firefox quick find (/ and ').
 const BROWSER_KEY = /^F\d+$/;
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const padClass = l => ({ A: ' pad-a', B: ' pad-b', X: ' pad-x', Y: ' pad-y' })[l] || '';
 
-// keycap HTML for an action on the given device ('kb' | 'pad' | 'touch'). Falls back to the keyboard label.
 export function capsHTML(id, device = 'kb', { all = false } = {}) {
   const b = BINDING[id];
   if (!b) return '';
@@ -99,23 +82,22 @@ export function padCapHTML(id) {
 export class Input {
   constructor(el) {
     this.keys = new Set();
-    this.pressed = new Set();      // edge-triggered this frame (tests)
+    this.pressed = new Set();
     this.raw = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, analogSteer: false, fire: 0, aimX: 0, aimY: 0 };
     this.mouse = { dx: 0, dy: 0, wheel: 0, down: false, lastMove: 0, fire: false };
-    this.touch = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, fire: 0 };   // written by touch.js
-    this.gunner = false;           // in the gunner's sight (main.js): the mouse aims, LMB fires
-    this.turret = false;           // has a turret (main.js): the arrows turn it, W A S D drive
-    this.sightLock = null;         // () => request pointer lock for the sight (main.js)
-    this.device = 'kb';            // last used: 'kb' | 'pad' | 'touch'
-    this.onAction = null;          // (id, device) => void
-    this.onDevice = null;          // (device) => void
-    this.uiHandler = null;         // (event) => bool handled; set while a menu is open
+    this.touch = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, fire: 0 };
+    this.gunner = false;
+    this.turret = false;
+    this.sightLock = null;
+    this.device = 'kb';
+    this.onAction = null;
+    this.onDevice = null;
+    this.uiHandler = null;
     this.padPrev = {};
     this.padRepeat = {};
 
     window.addEventListener('keydown', e => {
       if (e.target?.matches?.('input[type=text], textarea, select')) return;
-      // let browser / OS shortcuts through. macOS sends no keyup for keys held while Cmd is down: drop held keys (stuck pedals)
       if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key === 'Meta') this.keys.clear(); return; }
       this.setDevice('kb');
       if (this.uiHandler && !e.repeat && this.uiHandler({ type: 'key', e })) { e.preventDefault(); return; }
@@ -130,11 +112,10 @@ export class Input {
     window.addEventListener('blur', () => this.keys.clear());
     el.addEventListener('mousedown', e => {
       e.preventDefault();
-      // right button: the gunner's sight; in it the left button fires once the pointer is locked (the first click only locks it)
       if (e.button === 2) { if (this.onAction) this.onAction('gunner', 'kb'); return; }
       if (this.gunner && e.button === 0) {
         if (document.pointerLockElement) { this.mouse.fire = true; return; }
-        this.sightLock?.();   // a drag aims meanwhile (and if the browser refuses the lock)
+        this.sightLock?.();
       }
       this.mouse.down = true; this.mouse.lastMove = performance.now();
     });
@@ -184,7 +165,6 @@ export class Input {
     let hb = this.down('Space') ? 1 : 0;
     r.analogSteer = false;
     if (this.device === 'touch') {
-      // analog; the steering gets the gamepad's speed curve
       const t = this.touch;
       thr = Math.max(thr, t.throttle); brk = Math.max(brk, t.brake);
       if (!lt && !rt) { steer = t.steer; r.analogSteer = true; }
@@ -201,7 +181,6 @@ export class Input {
       if (active) this.setDevice('pad');
       const edge = i => { const p = !!gp.buttons[i]?.pressed; const e = p && !this.padPrev[i]; this.padPrev[i] = p; return e; };
       if (this.uiHandler) {
-        // panel navigation: d-pad with key-repeat, A accept, B back, LB/RB sections
         const now = performance.now();
         const dir = (name, held) => {
           const st = this.padRepeat[name] || (this.padRepeat[name] = { on: false, next: 0 });
@@ -232,7 +211,6 @@ export class Input {
           if (gp.buttons[PAD.LB]?.pressed) clutch = 1;
           for (const i in PAD_ACTION) if (edge(+i) && this.onAction) this.onAction(PAD_ACTION[i], 'pad');
         }
-        // right stick looks around, or in the gunner's sight turns the turret (R3 held fires)
         if (this.gunner) {
           const rs = v => Math.abs(v) < 0.12 ? 0 : Math.sign(v) * Math.pow((Math.abs(v) - 0.12) / 0.88, 1.6);
           aimX += rs(gp.axes[2] || 0); aimY -= rs(gp.axes[3] || 0);
