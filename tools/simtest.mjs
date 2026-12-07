@@ -1,10 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams, paramsFromDef } from '../src/vehicle/carParams.js';
 import { CAR_IDS, carDef } from '../src/cars/index.js';
 import '../src/vehicle/model/index.js';
 import * as tuning from '../src/vehicle/tuning.js';
 import { Turret, trajectory } from '../src/vehicle/turret.js';
+import { frameTravel } from '../src/vehicle/gear.js';
 const { sanitize, applySetup, useCar } = tuning;
 await RAPIER.init();
 
@@ -440,6 +442,183 @@ if (want('btr') && !TUNED) {
     check('KPVT: velocity at 1000 m (B-32 ~770 m/s)', kp[1].v, 740, 800, { unit: ' m/s' });
     check('KPVT: time of flight to 1000 m', kp[1].t, 1.05, 1.25, { unit: ' s' });
     check('PKT: velocity at 500 m (~560 m/s)', pk[0].v, 530, 590, { unit: ' m/s' });
+  }
+  useCar('defender');
+}
+
+if (want('gear') && !TUNED) {
+  useCar('defender');
+  const PG = () => applySetup(makeCarParams('defender'), tuning.STOCK);
+  const Yv = new THREE.Vector3(0, 1, 0);
+  const shapeOf = p => {
+    if (!p.b) return [new RAPIER.Ball(p.r), p.wA, { x: 0, y: 0, z: 0, w: 1 }];
+    const d = p.wB.clone().sub(p.wA), len = d.length();
+    return [new RAPIER.Capsule(len / 2, p.r), p.wA.clone().add(p.wB).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Yv, d.normalize())];
+  };
+  const gapTo = (v, col) => {
+    let best = Infinity, name = '';
+    for (const p of v.gear.parts) {
+      const h = col.contactShape(...shapeOf(p), 1);
+      if (h && h.distance < best) { best = h.distance; name = `${p.ax.i ? 'rear' : 'front'} ${p.name}`; }
+    }
+    return [best, name];
+  };
+  const load = (v, ai, re) => v.gear.parts.reduce((s, p) => s + (p.ax.i === ai && re.test(p.name) ? p.load : 0), 0);
+  const depth = v => { let d = 0; for (let i = 0; i < v.gear.n; i++) { const c = v.gear.pool[i]; if (c.kind === 0 && c.fn > 0) d = Math.max(d, c.d); } return d; };
+  const loop = (v, world, secs, input, each) => {
+    for (let i = 0, n = Math.round(secs / H); i < n; i++) {
+      v.step(H, typeof input === 'function' ? input(i * H, v) : input);
+      each?.(i * H, v);
+      world.step();
+    }
+  };
+  const settleStats = (v, world, secs) => {
+    let vr = 0, wr = 0, n = 0, lo = Infinity, hi = -Infinity;
+    loop(v, world, secs, raw({ handbrake: 1 }), (t, veh) => {
+      vr += veh.vel.lengthSq(); wr += veh.angVel.lengthSq(); n++;
+      const g = veh.gear.parts.reduce((s, p) => s + p.load, 0);
+      lo = Math.min(lo, g); hi = Math.max(hi, g);
+    });
+    return { v: Math.sqrt(vr / n), w: Math.sqrt(wr / n), lo, hi };
+  };
+  const P0 = PG(), zf = P0.axles[0].z, zr = P0.axles[1].z, axleW = i => (P0.bodyMass * 9.81 * (i ? 1 - (P0.wheelbase / 2 - P0.com[2]) / P0.wheelbase : (P0.wheelbase / 2 - P0.com[2]) / P0.wheelbase) + P0.axles[i].mass * 9.81);
+
+  console.log('--- gear: flat ground, accelerate, turn and brake (the running gear stays clear)');
+  {
+    const world = makeWorld();
+    const v = new Vehicle(RAPIER, world, PG(), { position: { x: 0, y: 0.1, z: 500 } });
+    let peak = 0;
+    loop(v, world, 14, t => raw({ throttle: t < 8 ? 1 : 0, brake: t > 8 ? 1 : 0, steer: t > 4 && t < 7 ? 0.3 : 0 }), (t, veh) => { for (const p of veh.gear.parts) peak = Math.max(peak, p.load); });
+    check('flat: largest running gear load', peak, 0, 0, { unit: ' N' });
+  }
+
+  console.log('--- gear: dropped high-centred on the front diff (block between the front wheels)');
+  {
+    const world = makeWorld();
+    const top = 0.32, block = world.createCollider(RAPIER.ColliderDesc.cuboid(0.2, top / 2, 0.5).setTranslation(0.15, top / 2, zf));
+    world.step();
+    const v = new Vehicle(RAPIER, world, PG(), { position: { x: 0, y: 0.67, z: 0 } });
+    let worst = Infinity;
+    loop(v, world, 6, raw({ handbrake: 1 }), (t, veh) => { worst = Math.min(worst, gapTo(veh, block)[0]); });
+    const st = settleStats(v, world, 2);
+    const fl = v.wheels[0].FnAvg + v.wheels[1].FnAvg, diff = load(v, 0, /^Diff/);
+    console.log(`  info  front diff load ${(diff / 1000).toFixed(2)} kN, front axle weight ${(axleW(0) / 1000).toFixed(2)} kN, front tyres ${fl.toFixed(0)} N, front c ${v.axles[0].c.toFixed(3)}, rear tyres ${((v.wheels[2].FnAvg + v.wheels[3].FnAvg) / 1000).toFixed(2)} kN`);
+    check('high-centred: front tyres load', fl, 0, 50, { unit: ' N' });
+    check('high-centred: front diff carries the front axle weight', diff / axleW(0), 0.85, 1.15);
+    check('high-centred: deepest overlap with the block', -worst * 100, -5, 2.5, { unit: ' cm' });
+    check('high-centred at rest: body speed rms', st.v * 1000, 0, 2, { unit: ' mm/s' });
+    check('high-centred at rest: body rotation rms', st.w * 1000, 0, 2, { unit: ' mrad/s' });
+    check('high-centred at rest: running gear load swing', (st.hi - st.lo) / st.hi * 100, 0, 1, { unit: ' %' });
+  }
+
+  console.log('--- gear: driving onto a 30 cm ledge between the wheels, low range');
+  {
+    const world = makeWorld();
+    const zs = zf - 1.2, x0 = -0.08, x1 = 0.38, top = 0.30;
+    const pts = [];
+    for (const x of [x0, x1]) pts.push(x, 0, zs, x, top, zs - 2.5, x, top, zs - 9, x, 0, zs - 9);
+    const ledge = world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(pts)));
+    world.step();
+    const v = new Vehicle(RAPIER, world, PG(), { position: { x: 0, y: 0.1, z: 0 } });
+    const dl = v.drivetrain;
+    dl.range = 'low'; dl.centerLock = true; dl.frontLock = true; dl.rearLock = true;
+    loop(v, world, 1, raw());
+    let worst = Infinity, hang = 0, peakDiff = 0;
+    loop(v, world, 16, (t, veh) => raw({ throttle: veh.speed < 1.2 ? 0.6 : 0 }), (t, veh) => {
+      worst = Math.min(worst, gapTo(veh, ledge)[0]);
+      const fl = veh.wheels[0].FnAvg + veh.wheels[1].FnAvg, dl = load(veh, 0, /^Diff/);
+      peakDiff = Math.max(peakDiff, dl);
+      if (fl < 100 && dl > 0.8 * axleW(0)) hang += H;
+    });
+    console.log(`  info  front axle ${(zs - v.pos.z - zf).toFixed(2)} m along the ledge, speed ${kmh(v.speed)} km/h, peak diff load ${(peakDiff / 1000).toFixed(1)} kN`);
+    check('ledge: time with the front wheels hanging on the diff', hang, 2, 20, { unit: ' s' });
+    check('ledge: deepest overlap', -worst * 100, -5, 2.5, { unit: ' cm' });
+  }
+
+  console.log('--- gear: log under the rear trailing links');
+  {
+    const world = makeWorld();
+    const r = 0.22, zl = 0.95;
+    const log = world.createCollider(RAPIER.ColliderDesc.cylinder(0.55, r).setTranslation(0, r, zl).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }).setFriction(0.7));
+    world.step();
+    const v = new Vehicle(RAPIER, world, PG(), { position: { x: 0, y: 0.13, z: 0 } });
+    let worst = Infinity, who = '';
+    loop(v, world, 3, raw({ handbrake: 1 }), (t, veh) => { const [g, n] = gapTo(veh, log); if (g < worst) { worst = g; who = n; } });
+    const st = settleStats(v, world, 1);
+    const links = load(v, 1, /Trailing link|Link bush|prop/);
+    console.log(`  info  links ${(links / 1000).toFixed(2)} kN, rear tyres ${((v.wheels[2].FnAvg + v.wheels[3].FnAvg) / 1000).toFixed(2)} kN, deepest ${who}`);
+    check('log: rear links carry the truck', links, 3000, 30000, { unit: ' N' });
+    check('log: deepest overlap', -worst * 100, -5, 2, { unit: ' cm' });
+    check('log at rest: body speed rms', st.v * 1000, 0, 1, { unit: ' mm/s' });
+  }
+
+  console.log('--- gear: driving over a log between the axles, low range, all locked');
+  {
+    const world = makeWorld();
+    const r = 0.17, zl = zf - 2;
+    const log = world.createCollider(RAPIER.ColliderDesc.cylinder(1.5, r).setTranslation(0, r, zl).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }).setFriction(0.7));
+    world.step();
+    const v = new Vehicle(RAPIER, world, PG(), { position: { x: 0, y: 0.1, z: 0 } });
+    const d = v.drivetrain;
+    d.range = 'low'; d.centerLock = true; d.frontLock = true; d.rearLock = true;
+    loop(v, world, 1, raw());
+    let worst = Infinity, who = '', touched = new Set();
+    loop(v, world, 30, (t, veh) => raw({ throttle: veh.speed < 1 ? 0.6 : 0 }), (t, veh) => {
+      const [g, n] = gapTo(veh, log); if (g < worst) { worst = g; who = n; }
+      for (const p of veh.gear.parts) if (p.load > 0) touched.add(`${p.ax.i ? 'rear' : 'front'} ${p.name}`);
+    });
+    console.log(`  info  truck ${(zl - v.pos.z).toFixed(2)} m past the log, touched: ${[...touched].join(', ') || 'nothing'}; deepest ${who}`);
+    check('log crossing: deepest overlap', -worst * 100, -5, 3, { unit: ' cm' });
+    check('log crossing: running gear touched the log', touched.size, 1, 99);
+  }
+
+  for (const [label, kph, coast] of [['crawl, low range', 0, false], ['25 km/h, coasting', 25, true]]) {
+    console.log(`--- gear: diff scraping over a rock (${label})`);
+    const world = makeWorld();
+    const zk = -6, h = 0.27, base = 0.4, Rs = (base * base + h * h) / (2 * h), pts = [];
+    for (let i = 0; i <= 8; i++) {
+      const y = h * i / 8, rr = Math.sqrt(Math.max(0, Rs * Rs - (y - (h - Rs)) ** 2));
+      for (let k = 0; k < (i === 8 ? 1 : 16); k++) { const a = k / 16 * Math.PI * 2; pts.push(0.15 + Math.cos(a) * rr, y, zk + Math.sin(a) * rr); }
+    }
+    const rock = world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(pts)).setFriction(0.9));
+    world.step();
+    const v = new Vehicle(RAPIER, world, PG(), { position: { x: 0, y: 0.1, z: zk + (kph ? 20 : 4) } });
+    if (!kph) v.drivetrain.range = 'low';
+    loop(v, world, 1, raw());
+    let worst = Infinity, who = '', front = 0, rear = 0, deep = 0, coasting = false;
+    loop(v, world, kph ? 14 : 24, (t, veh) => {
+      if (kph && veh.speed >= kph / 3.6) coasting = true;
+      return raw({ throttle: coasting ? 0 : kph ? 0.6 : veh.speed < 1.2 ? 0.6 : 0 });
+    }, (t, veh) => {
+      const [g, n] = gapTo(veh, rock); if (g < worst) { worst = g; who = n; }
+      front = Math.max(front, load(veh, 0, /^Diff/)); rear = Math.max(rear, load(veh, 1, /^Diff/));
+      deep = Math.max(deep, depth(veh));
+    });
+    const after = v.gear.parts.reduce((s, p) => s + p.load, 0);
+    console.log(`  info  peak diff loads front ${(front / 1000).toFixed(1)} kN, rear ${(rear / 1000).toFixed(1)} kN, deepest ${who}, ${(zk - v.pos.z).toFixed(1)} m past, ${kmh(v.speed)} km/h`);
+    check(`rock (${label}): front diff touched`, front, 500, 1e6, { unit: ' N' });
+    check(`rock (${label}): rear diff touched`, rear, 500, 1e6, { unit: ' N' });
+    check(`rock (${label}): deepest overlap`, -worst * 100, -5, 3, { unit: ' cm' });
+    check(`rock (${label}): truck past the rock`, zk - v.pos.z, 3, 1000, { unit: ' m' });
+    check(`rock (${label}): running gear clear afterwards`, after, 0, 0, { unit: ' N' });
+  }
+
+  console.log('--- gear: frame stops an axle with more travel than the chassis has room for');
+  {
+    const Pf = PG();
+    const stockLimit = frameTravel(Pf, 0);
+    const s = JSON.parse(JSON.stringify(tuning.STOCK));
+    s.suspension.front.travel = 0.36;
+    const Pl = applySetup(makeCarParams('defender'), sanitize(s));
+    check('frame: front metal-to-metal travel (stock travel 0.24)', stockLimit, 0.241, 0.26, { unit: ' m' });
+    const world = makeWorld();
+    const v = new Vehicle(RAPIER, world, Pl, { position: { x: 0, y: 0.9, z: 0 } });
+    pitchTo(v, -6);
+    let cMax = 0, frame = 0;
+    loop(v, world, 5, raw({ brake: 1, handbrake: 1 }), (t, veh) => { cMax = Math.max(cMax, veh.axles[0].c); for (let i = 0; i < veh.gear.n; i++) if (veh.gear.pool[i].kind === 1 && veh.gear.pool[i].fn > 0) frame = Math.max(frame, veh.gear.pool[i].fn / 4); });
+    console.log(`  info  front axle rose to ${cMax.toFixed(3)} m (frame at ${stockLimit.toFixed(3)}), peak frame force ${(frame / 1000).toFixed(0)} kN`);
+    check('frame: drop onto the nose, front axle compression', cMax, +(stockLimit - 0.03).toFixed(3), +(stockLimit + 0.02).toFixed(3), { unit: ' m' });
+    check('frame: stands still after', Math.abs(v.vel.length()), 0, 0.01, { unit: ' m/s' });
   }
   useCar('defender');
 }

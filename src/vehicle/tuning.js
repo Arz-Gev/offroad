@@ -4,6 +4,7 @@ import { ENGINES, ROAD_ENGINES, engineFriction } from './engines.js';
 import { tireRadialStiffness, tyreRadius, tyreWidth } from './tire.js';
 import { axleShares, steerRefLength } from './suspension.js';
 import { driveLayout } from './drivetrain.js';
+import { gearUnderside, gearDrop } from './gear.js';
 
 const G = 9.81;
 const DEG = Math.PI / 180;
@@ -24,7 +25,7 @@ function stockSetup() {
   const names = P.colliderNames;
   const axle = a => ({ k: a.k, bump: a.bump, rebound: a.rebound, arb: a.arb, travel: a.travel });
   return {
-    v: 3,
+    v: 4,
     engine: { preset: P.engine.preset, torque: 1, revs: 0 },
     gearbox: {
       auto: [...P.auto.ratios], autoRev: P.auto.reverse,
@@ -120,6 +121,7 @@ function fill(base, s) {
       return { name: String(c.name || `Box ${i + 1}`).slice(0, 40), box };
     });
     if (!out.colliders.length) out.colliders = clone(base.colliders);
+    if (!(s.v >= 4)) for (const c of base.colliders) if (!out.colliders.some(o => o.name === c.name)) out.colliders.push(clone(c));
   }
   return out;
 }
@@ -261,10 +263,12 @@ export function geometry(P, pressF, pressR, pts0 = null) {
   const nA = P.axles.length, last = nA - 1, f = P.axles[0], r = P.axles[last], R = P.tire.radius;
   const zf = f.z, zr = r.z, gf = ride[0].groundY, gr = ride[last].groundY;
   const ground = z => gf + (z - zf) * (gr - gf) / (zr - zf);
-  const pts = (pts0 || colliderUnderside(P)).map(([z, y]) => [z, y - ground(z)]);
+  const pts = (pts0 || colliderUnderside(P)).map(([z, y]) => [z, y - ground(z)]), nBody = pts.length;
+  if (!pts0) for (const [z, y] of gearUnderside(P, a => a.droopY + staticCompression(P, a))) pts.push([z, y - ground(z)]);
   let app = 90, dep = 90, brk = 180, low = 9;
-  for (const [z, h] of pts) {
-    low = Math.min(low, h);
+  for (let i = 0; i < pts.length; i++) {
+    const [z, h] = pts[i];
+    if (i < nBody) low = Math.min(low, h);
     if (z < zf) app = Math.min(app, tangentAngle(zf - z, h, R, ride[0].hubH));
     else if (z > zr) dep = Math.min(dep, tangentAngle(z - zr, h, R, ride[last].hubH));
     else {
@@ -274,8 +278,7 @@ export function geometry(P, pressF, pressR, pts0 = null) {
       brk = Math.min(brk, tangentAngle(z - A0.z, h, R, ride[a].hubH) + tangentAngle(A1.z - z, h, R, ride[a + 1].hubH));
     }
   }
-  const beam = P.axles.map((a, i) => a.type === 'independent' ? Infinity : ride[i].hubH);
-  const diff = Math.min(...beam) - 0.135;
+  const diff = Math.min(...P.axles.map((a, i) => a.type === 'independent' ? Infinity : ride[i].hubH + (gearDrop(a) ?? -0.135)));
   const arch = P.axles.map(a => {
     if (P.archTop == null) return null;
     const bump = P.archTop - (a.droopY + a.travel + R);
