@@ -5,30 +5,9 @@ window.shot = async (name, ticks = 2) => {
   return (await fetch('http://127.0.0.1:5199/?name=' + name, { method: 'POST', body: url })).status;
 };
 
-window.laneDriver = (laneX, targetKmh, thrMax = 0.6) => (v) => {
-  const xErr = v.pos.x - laneX;
-  const wantYaw = Math.max(-0.5, Math.min(0.5, xErr * 0.3));
-  let e = v.yaw() - wantYaw; while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI;
-  const sp = v.speed * 3.6;
-  return { throttle: sp < targetKmh ? thrMax : 0, brake: sp > targetKmh + 4 ? 0.4 : 0, steer: Math.max(-1, Math.min(1, e * 3)), clutch: 0, handbrake: 0 };
-};
-window.runLane = (x, z, kmh, secs, setup, thr) => {
-  const g = window.game, t = { x, z, yaw: 0 };
-  g.placeVehicle(t.x, t.z, t.yaw);
-  setup && setup(g.vehicle.drivetrain, g.vehicle);
-  g.autopilot = laneDriver(t.x, kmh, thr);
-  const log = [];
-  for (let i = 0; i < secs * 60; i++) {
-    g.tick(1 / 60);
-    if (i % 60 === 0) log.push(`z${g.vehicle.pos.z.toFixed(1)} ${(g.vehicle.speed * 3.6).toFixed(1)}kmh ${g.vehicle.drivetrain.gearLabel()}`);
-  }
-  g.autopilot = null;
-  return log;
-};
-
-window.trailDriver = (kmh) => {
+window.trailDriver = (kmh, path) => {
   const curve = window.game.terrain.trailCurves[0];
-  const pts = curve.getSpacedPoints(2000), seg = curve.getLength() / 2000;
+  const pts = path ? Array.from(path.xs, (x, i) => ({ x, z: path.zs[i] })) : curve.getSpacedPoints(2000), seg = path ? path.step : curve.getLength() / 2000;
   return (v) => {
     let best = 0, bd = 1e9;
     for (let i = 0; i < pts.length; i += 2) { const d = (pts[i].x - v.pos.x) ** 2 + (pts[i].z - v.pos.z) ** 2; if (d < bd) { bd = d; best = i; } }
@@ -47,6 +26,8 @@ window.trailDriver = (kmh) => {
     return { throttle: sp < target ? 0.75 : 0, brake: sp > target + 6 ? 0.6 : 0, steer, clutch: 0, handbrake: 0, analogSteer: true };
   };
 };
+
+window.loopDriver = (kmh) => window.trailDriver(kmh, window.game.terrain.hollow.tracks.loop);
 
 window.roadDriver = (kmh, turn = 0) => {
   const st = { road: null, dir: 1, i: 0, n: 0 };
