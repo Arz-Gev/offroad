@@ -226,7 +226,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     };
     for (const w of terrain.water) {
       if (w.type === 'lake') add(disc(w.x, w.z, w.rx, w.rz, w.level, 10, 72, [w.x, w.z, 1 / w.rx, 1 / w.rz]), lakeMat);
-      else if (w.type === 'pool') add(disc(w.x, w.z, w.rx, w.rz, w.level, 4, 40, [0, 0, 0, 0]), mudMat);
+      else if (w.type === 'pool') add(disc(w.x, w.z, w.rx, w.rz, w.level, 4, 40, [0, 0, 0, 0]), w.clear ? lakeMat : mudMat);
       else if (w.type === 'stream') {
         const pts = w.pts, n = pts.length, lake = w.lake;
         const pos = [], flow = [], dir = [], idx = [];

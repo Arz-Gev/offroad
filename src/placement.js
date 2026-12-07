@@ -11,7 +11,7 @@ const NAMES = {
 };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
-export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn, onPlaced, say }) {
+export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, extras, streamer, map, spawn, onPlaced, say }) {
   const FOUND_KEY = `offroad.found.${map.id}.v1`;
   function trailSpot(x, z, back = 0, maxD = Infinity) {
     let best = null, bd = maxD * maxD;
@@ -89,6 +89,7 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
   const streamAround = (x, z) => {
     trees.updatePhysics(x, z);
     props.stream.update(x, z);
+    extras?.stream?.update(x, z);
     world.step();
   };
   const placeVehicle = (x, z, yaw, lift = 0.5) => {

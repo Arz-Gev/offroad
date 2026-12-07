@@ -1,7 +1,7 @@
 const args = Object.fromEntries(process.argv.slice(2).map(a => a.split('=')));
 const preset = args.preset || 'high', view = args.view || 'forest', frames = +(args.frames || 60);
 const port = process.env.CDP_PORT || 9341, url = (process.env.URL || 'http://localhost:5181/') + '?t=' + Date.now();
-const VIEWS = { meadow: ['Spawn', 13], forest: ['Pine forest', 13], ford: ['The ford', 13], lookout: ['Lookout', 13], forestNight: ['Pine forest', 23], drive: [null, 13] };
+const VIEWS = { meadow: ['Trail start', 13], forest: ['Pine forest', 13], ford: ['The ford', 13], lookout: ['Lookout', 13], forestNight: ['Pine forest', 23], drive: [null, 13] };
 const [tp, hour] = VIEWS[view];
 const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 const ws = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl);

@@ -138,7 +138,7 @@ float slabsAt(vec2 uv, out vec3 data) {
 }
 `;
 
-const BAKE_VERT = `
+export const BAKE_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -252,7 +252,7 @@ void main() {
   gl_FragColor = vec4(n.xy * 0.5 + 0.5, rough, ao);
 }`;
 
-const PHOTO_ALBEDO_FRAG = `
+export const PHOTO_ALBEDO_FRAG = `
 uniform sampler2D tA;
 uniform float uGain, uSat, uRecolor;
 uniform vec3 uTint;
@@ -266,7 +266,7 @@ void main() {
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uSat);
   gl_FragColor = vec4(c, a.a);
 }`;
-const PHOTO_NORMAL_FRAG = `
+export const PHOTO_NORMAL_FRAG = `
 uniform sampler2D tA, tN;
 uniform float uStrength, uRough;
 uniform vec2 uTexel;

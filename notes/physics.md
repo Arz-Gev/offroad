@@ -61,7 +61,7 @@
 | Sharp-edged ramps (`ramptest.mjs`, low, all locked, concrete) | approach 42°, departure 32°, breakover 39°; climbs 25–40° (dirt up to 38°). The rear overhang limits departure; bumpers scrape at the foot of 30°+ ramps |
 | Live retune (`retunetest.mjs`) | big tyre / lift / load / spring changes while parked: peak vertical accel ≤ 1.4 m/s², standing still after |
 | BTR-80 (simtest btr) | 0–60 24.4 s, top 80.3 km/h (real 80); 60→0 23 m; 30° from a run-up in 1st low; parked on 30° with the handbrake; 25° side slope holds; turning radius 13.6 m (real 13.2); 0.46 g at 40 km/h. Turret: 90° in 7.8 s, −4°…+60°; KPVT 600 rpm, 771 m/s |
-| Proving ground (drive it) | steps up to 45 cm and logs OK, 35° ramp OK, twister ±11° axle roll; the rock garden needs lockers and a line |
+| Proving ground (`parkdrive.mjs`) | all pass: basin at 8 m/s, whoops at 7 m/s (pitch ±18°), logs, both bridges, the 30° ramp up and down, the 35° rock face on three lines, the hill's 20-22° faces, the side slope (roll up to 31° where it runs off the hill's corner), steps both ways, twister, seesaw (tips +9.8° → −9.8°), the rock garden's line with or without lockers |
 | Trail junctions (`junction.mjs`) | steepest trail-centre slope 19.2° |
 
 Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st low opens the clutch and the truck rolls back; the automatic holds.
@@ -87,5 +87,6 @@ Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st 
 - `retunetest.mjs`: tyre size, lift and mass changed while parked and while driving.
 - `profile.mjs` (`LIST=1`): visible body against the collision boxes, with approach / departure / breakover angles. Run it after moving bodywork or colliders; it shows lower angles than the colliders because shackles and exhaust are left out on purpose.
 - `groundmatch.mjs`: collider against drawn ground (terrain and boulders).
+- `parkdrive.mjs [name,name...]` (CAR; needs the dev server and Chrome of `notes/rendering.md` → Measuring): an autopilot drives each proving-ground obstacle in the running game, low range where it matters. FAIL: stalled 6 s, rolled past 70° or out of time.
 - After terrain changes: `trailprofile.mjs [kmh=65] [trail|all]` (must list no crests that unload the truck), `junction.mjs`, `traillap.mjs`.
 - `terraintest.mjs`: a window's generation time, heights, surfaces, roads, water, sites. `mapimage.mjs out.png [pixelsPerMetre=1] [x0 z0 x1 z1]`: shaded relief of a map. `worldmap.mjs out.png [metresPerPixel=8] [x0 z0 x1 z1]`: the endless world over a large area.
