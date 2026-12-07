@@ -2,13 +2,6 @@
 <html><head><meta charset="utf-8"><title>Rig view</title>
 <style>html,body{margin:0;background:#8d97a0}canvas{display:block}</style></head>
 <body>
-<!-- Dev tool: a car model on its own, posed by a fake physics state, for checking the suspension rig and the
-     tyre deformation (underside / suspension screenshots).
-     http://localhost:5174/tools/rigview.html?car=btr80   then from CDP / Playwright:
-       pose({ c: [per wheel compression from full droop, m], steer: rad, pen: [per wheel tyre intrusion, m] })
-       hide('hull' | 'wheels' | 'turret', true|false), view([eye], [target], fov), turret(yaw, pitch),
-       measureArches() (the car's physics.archTop)
-     ?patch={json}: a variant of the car (merged into its file's definition), e.g. other axle types -->
 <script type="module">
 import * as THREE from 'three';
 import { buildModel } from '/src/vehicle/model/index.js';
@@ -34,14 +27,12 @@ const fill = new THREE.DirectionalLight(0xffffff, 0.9); fill.position.set(-4, -2
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x9a8a72, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.02, 200);
-// ?patch={"physics":{"axles":[{"type":"independent"}]}}: a variant of the car (deep-merged into a copy of its file)
 const merge = (a, b) => { for (const k in b) a[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge(a[k] || {}, b[k]) : Array.isArray(b[k]) ? b[k].map((x, i) => x && typeof x === 'object' ? merge({ ...(a[k]?.[i] || {}) }, x) : x) : b[k]; return a; };
 const def = q.get('patch') ? merge(JSON.parse(JSON.stringify(carDef(car))), JSON.parse(q.get('patch'))) : carDef(car);
 useCar(car);
 const P = q.get('patch') ? paramsFromDef(def) : applySetup(paramsFromDef(def), STOCK);
 const model = await buildModel(def);
 scene.add(model.root);
-// fake vehicle: just what VehicleView reads
 const nA = P.axles.length;
 const axles = P.axles.map((p, i) => ({ p, i, droopY: p.droopY, c: p.kinC0 ?? 0.1, phi: 0, ind: p.type === 'independent', kin: p.type === 'independent' ? cornerKin(P, p, P.tire.radius) : null }));
 const v = {
@@ -65,7 +56,6 @@ window.pose = ({ c, steer = 0, pen, spin = 0 } = {}) => {
     w.rayPen = null;
   });
   axles.forEach(a => { if (a.ind) a.c = (v.wheels[2 * a.i].c + v.wheels[2 * a.i + 1].c) / 2; });
-  // put the body so the most loaded tyre touches the ground plane
   let lowest = Infinity;
   v.wheels.forEach(w => { lowest = Math.min(lowest, w.axle.droopY + w.c - (P.tire.radius - (w.pen || 0))); });
   model.root.position.set(0, -lowest, 0);
@@ -80,7 +70,6 @@ const groups = {
   turret: () => model.turret ? [model.turret.yaw] : [],
 };
 window.hide = (what, h = true) => { for (const o of groups[what]()) o.visible = !h; return true; };
-// only corner i's suspension parts (and wheel), the rest hidden; -1 shows all
 window.isolate = i => {
   model.kits.find(k => k.corners)?.corners.forEach((cr, k) => {
     for (const n of ['armLow', 'armUp', 'barLow', 'barUp', 'shockEyeLo', 'shockRod', 'shockBody', 'shockEyeUp']) if (cr[n]) cr[n].grp.visible = i < 0 || k === i;
@@ -95,8 +84,6 @@ window.view = (eye, target, fov = 40) => {
   renderer.render(scene, camera); return true;
 };
 window.model = model; window.v = v; window.P = P; window.vview = vview; window.env = env; window.THREE = THREE;
-// the car's arch top (physics.archTop): the lowest body surface over each tyre, from rays straight up out of
-// the static tyre top across the tread and along the arch (body frame, the model at its static ride)
 window.measureArches = () => {
   model.root.position.set(0, 0, 0); model.root.quaternion.identity(); model.root.updateMatrixWorld(true);
   const targets = [];

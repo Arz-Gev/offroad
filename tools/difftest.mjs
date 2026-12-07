@@ -1,11 +1,3 @@
-// Torque split and the diffs on split grip, every car at its stock setup, full throttle from rest.
-//   node tools/difftest.mjs [car ...]       (default: all cars in src/cars/)
-// Traction control on, as the game starts; TC=0 switches it off (then the wheels on dirt spin up too).
-// The ice follows the car (ahead of its middle, or right of its centreline), so it stays under the same wheels.
-// split   full throttle from rest on dirt: the front axle's share of the drive torque (mean over 1-3 s)
-// front   the front axle on ice, the rear on dirt: speed after 4 s (open centre: the front spins and the
-//         rear gets no more than the front can take)
-// side    the right wheels on ice: speed after 4 s (open axle diffs: each axle's right wheel spins)
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -36,7 +28,7 @@ function drive(id, iceAt, secs, each) {
   v.tc = process.env.TC !== '0';
   const d = v.drivetrain;
   const inp = throttle => ({ throttle, brake: 0, steer: 0, clutch: 0, handbrake: 0 });
-  for (let i = 0; i < 240; i++) { v.step(H, inp(0)); w.step(); }   // settle
+  for (let i = 0; i < 240; i++) { v.step(H, inp(0)); w.step(); }
   if (d.mode === 'manual') d.manualGear = 1;
   for (let i = 0; i < secs / H; i++) { v.step(H, inp(1)); w.step(); each?.(i * H, v); }
   return v;
@@ -51,7 +43,6 @@ for (const id of cars) {
     for (let a = 0; a < nA; a++) { const T = d.axleDrive[a]; t += T; if (front(v, a)) f += T; }
   });
   const nA = makeCarParams(id).axles.length;
-  // ice ahead of the middle (the front half of the axles), or under the right wheels
   const front = drive(id, (p, v, rel) => rel(p, v.fwd) > 0, 4).speed * 3.6;
   const side = drive(id, (p, v, rel) => rel(p, v.right) > 0, 4).speed * 3.6;
   console.log(`${id.padEnd(9)} split ${(100 * f / t).toFixed(1)} % front${nA > 2 ? ' half' : ''}   front on ice ${front.toFixed(1)} km/h   right side on ice ${side.toFixed(1)} km/h`);

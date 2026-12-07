@@ -1,12 +1,7 @@
-// Keyboard steering assist: hold the steering key at speed on flat ground, per surface and assist mode.
-//   node tools/steerassist.mjs [surfaces] [modes] [speeds]    e.g. dirt,grass strong,light 60,90
-// Prints the grip estimate, the wheel angle the held key reaches, the lateral g it settles at, body slip,
-// front / rear slip angles, and spins / rollovers (4 s held, then 3 s released). FULL=1 floors the gas meanwhile.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
 import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
-// CAR=gclass|lancia: that car at its stock setup (default: params.js, the baselines)
 const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 import { SURFACES } from '../src/vehicle/tire.js';
 await RAPIER.init();
@@ -14,7 +9,7 @@ const H = 1 / 240;
 const surfs = (process.argv[2] || 'dirt,grass,mud,concrete').split(',');
 const modes = (process.argv[3] || 'strong,light,off').split(',');
 const speeds = (process.argv[4] || '40,60,90,110').split(',').map(Number);
-function keyRamp(st, key) { // same ramp as src/input.js
+function keyRamp(st, key) {
   const rate = key === 0 ? 3.2 : (Math.sign(key) !== Math.sign(st.s) && st.s !== 0 ? 4.5 : 2.0);
   st.s += Math.max(-rate * H, Math.min(rate * H, key - st.s));
   return st.s;
@@ -32,7 +27,6 @@ for (const surf of surfs) for (const mode of modes) for (const kmh of speeds) {
     const t = i * H, ph = t - 14;
     const key = ph > 0 && ph < 4 ? 1 : 0;
     const sp = v.speed * 3.6;
-    // FULL=1: W held to the floor while the steering key is held (the speed is reached first)
     const thr = ph > 0 && ph < 4 && process.env.FULL ? 1 : Math.max(0, Math.min(1, (kmh - sp) * 0.3 + 0.2));
     v.step(H, { throttle: thr, brake: 0, steer: keyRamp(st, key), clutch: 0, handbrake: 0, analogSteer: false });
     world.step();

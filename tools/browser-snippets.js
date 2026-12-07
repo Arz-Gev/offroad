@@ -1,9 +1,3 @@
-// Paste into the page console (or javascript_tool) after the game has loaded.
-// Lets you drive and capture frames without relying on requestAnimationFrame,
-// which a hidden browser pane / background tab throttles to ~0.
-
-// 1. Capture the canvas right after rendering and POST it to tools/shotserver.py (port 5199).
-//    Run the server first:  SHOT_DIR=/some/dir python3 tools/shotserver.py
 window.shot = async (name, ticks = 2) => {
   const g = window.game;
   for (let i = 0; i < ticks; i++) g.tick(1 / 60);
@@ -11,7 +5,6 @@ window.shot = async (name, ticks = 2) => {
   return (await fetch('http://127.0.0.1:5199/?name=' + name, { method: 'POST', body: url })).status;
 };
 
-// 2. Straight-line driver (along x = laneX, towards -z).
 window.laneDriver = (laneX, targetKmh, thrMax = 0.6) => (v) => {
   const xErr = v.pos.x - laneX;
   const wantYaw = Math.max(-0.5, Math.min(0.5, xErr * 0.3));
@@ -33,7 +26,6 @@ window.runLane = (x, z, kmh, secs, setup, thr) => {
   return log;
 };
 
-// 3. Pure-pursuit driver along the main trail loop that slows for corners (lateral ~0.35 g).
 window.trailDriver = (kmh) => {
   const curve = window.game.terrain.trailCurves[0];
   const pts = curve.getSpacedPoints(2000), seg = curve.getLength() / 2000;
@@ -55,11 +47,7 @@ window.trailDriver = (kmh) => {
     return { throttle: sp < target ? 0.75 : 0, brake: sp > target + 6 ? 0.6 : 0, steer, clutch: 0, handbrake: 0, analogSteer: true };
   };
 };
-// e.g. game.placeVehicle(0, 40, 0); game.autopilot = trailDriver(60); for (let i = 0; i < 1800; i++) game.tick(1/60);
 
-// 3b. Driver along the endless world's road network: follows the road it is on, at its end (a junction) takes the
-//     road that carries on straightest (turn > 0: the leftmost, < 0: the rightmost), slows for corners. Survives
-//     the window moving (it finds its road again in the new window's local coordinates).
 window.roadDriver = (kmh, turn = 0) => {
   const st = { road: null, dir: 1, i: 0, n: 0 };
   const near = (p, x, z, from, to) => { let b = from, bd = 1e18; for (let i = Math.max(0, from); i <= Math.min(p.xs.length - 1, to); i++) { const d = (p.xs[i] - x) ** 2 + (p.zs[i] - z) ** 2; if (d < bd) { bd = d; b = i; } } return [b, Math.sqrt(bd)]; };
@@ -78,7 +66,6 @@ window.roadDriver = (kmh, turn = 0) => {
     let p = st.road;
     [st.i] = near(p, v.pos.x, v.pos.z, st.i - 30, st.i + 30);
     const n = p.xs.length, la = Math.round(Math.max(8, Math.abs(v.speed) * 0.9) / 0.5);
-    // at the end of the road: the road leaving the same junction that carries on best
     if ((st.dir > 0 && st.i + 20 >= n - 1) || (st.dir < 0 && st.i - 20 <= 0)) {
       const ex = p.xs[st.dir > 0 ? n - 1 : 0], ez = p.zs[st.dir > 0 ? n - 1 : 0];
       const hx = v.fwd.x, hz = v.fwd.z;
@@ -89,7 +76,7 @@ window.roadDriver = (kmh, turn = 0) => {
           if (Math.hypot(q.xs[end] - ex, q.zs[end] - ez) > 12 || q.xs.length < 60) continue;
           const k = end + d * 30, ax = q.xs[k] - q.xs[end], az = q.zs[k] - q.zs[end], l = Math.hypot(ax, az) || 1;
           const straight = (ax * hx + az * hz) / l, side = (hx * az - hz * ax) / l;
-          const spur = window.game.terrain.roads?.find(r => r.path === q)?.spur;   // a spur ends at its site: a dead end
+          const spur = window.game.terrain.roads?.find(r => r.path === q)?.spur;
           const score = straight + turn * side + (Math.random() - 0.5) * 0.3 - (spur ? 3 : 0);
           if (score > bs) { bs = score; best = [q, end, d]; }
         }
@@ -112,5 +99,3 @@ window.roadDriver = (kmh, turn = 0) => {
     return { throttle: sp < target ? 0.8 : 0, brake: sp > target + 6 ? 0.6 : 0, steer, clutch: 0, handbrake: 0, analogSteer: true };
   };
 };
-
-// 4. Frame budget: game.timings holds smoothed ms per stage (physics, view, dust, audio, hud, render).

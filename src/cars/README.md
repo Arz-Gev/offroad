@@ -82,11 +82,11 @@ Variants (other axle types, another drive layout) without a new file: `carParams
 
 **No code for one car.** Shared code (`src/` outside the car files) never checks which car it is: no `if (car === 'x')`, `P.car === ...`, and no `nA === 2` standing in for "the Defender". A behaviour the shared code doesn't have yet (a diff, a suspension, a gearbox) becomes a data field with a default that leaves other cars unchanged, like `drive.layout`, `drive.centre: 'viscous'`, `axles[i].type`, `manualOnly`, `look.turret`. Prove it: `npm run simtest` output for the other cars is identical before and after (diff it). Describe the new field here and in DEVNOTES.md.
 
-Where a car's data lives besides its file: list and menu order in `index.js`; the engine in `src/vehicle/engines.js` (`ENGINES.<preset>`, a catalogue: one engine can sit in several cars); the model in `public/models/<id>.glb`; credits in the root `README.md`; traps and rejected options in DEVNOTES.md ("Cars"). Anything a car doesn't set comes from `src/vehicle/defaults.js`: ordinary parts, not another car's. Start the file from the closest car of the same kind.
+Where a car's data lives besides its file: list and menu order in `index.js`; the engine in `src/vehicle/engines.js` (`ENGINES.<preset>`, a catalogue: one engine can sit in several cars); the model in `public/models/<id>.glb`; credits in the root `CREDITS.md`; traps and rejected options in `notes/cars.md`. Anything a car doesn't set comes from `src/vehicle/defaults.js`: ordinary parts, not another car's. Start the file from the closest car of the same kind.
 
 ### 1. Real data
 
-Manufacturer pages, press releases, magazine tests, Wikipedia, carfolio, cars-data. Comment every number with its source or "estimate". A made-up car says so.
+Manufacturer pages, press releases, magazine tests, Wikipedia, carfolio, cars-data. Note every number's source, or "estimate", in `assets-src/<id>/README.md`. A made-up car says so.
 
 - **Masses**: `bodyMass` is sprung (kerb minus unsprung); an axle's `mass` is unsprung (axle or arms, wheels, brakes): off-roader beam axle 150–210 kg, car independent axle 80–90 kg.
 - **COM** `[0, height, z]`: z = −(front axle share − 0.5) × wheelbase (negative = towards the front). Height like the neighbours: off-roader 0.85–0.9 m, hatchback about 0.5 m.
@@ -104,11 +104,11 @@ Each axle's `type` as on the real car. Independent: `rcHeight` 0.05–0.15 m for
 - Springs `k`: static sag about 35–45 % of travel and 9–10 cm to the bump rubber (`node tools/suspcheck.mjs <id>`). A low car can go softer if stiffer springs make the floor hit crests (the Lancia stays at 51 %): decide by `traillap`, not the percentage.
 - Ride height is computed (`droopY` puts the ground at y 0 at static ride); `raise` lifts body and model (clearance, not travel).
 - Dampers `bump`, `rebound`: scale from a neighbour by √(k·m).
-- Anti-roll bars: front share of roll stiffness a bit above the front weight share (mild understeer; `suspcheck` prints both). Don't fix understeer with rear roll stiffness (DEVNOTES).
+- Anti-roll bars: front share of roll stiffness a bit above the front weight share (mild understeer; `suspcheck` prints both). Don't fix understeer with rear roll stiffness (`notes/physics.md`).
 
 ### 3. Model
 
-1. **Pick**: wheels separate or separable, up to ~400k triangles, PBR textures, an interior, an open licence (CC BY goes in the credits). Not SketchUp exports with merged parts, untextured models or game rips. Note rejected models in DEVNOTES so nobody downloads them again.
+1. **Pick**: wheels separate or separable, up to ~400k triangles, PBR textures, an interior, an open licence (CC BY goes in the credits). Not SketchUp exports with merged parts, untextured models or game rips. Note rejected models in `notes/cars.md` so nobody downloads them again.
 2. **Download** with the Sketchfab API: `GET https://api.sketchfab.com/v3/models/<uid>/download` returns a signed GLB link (header `Authorization: Token <key>`; locally the key is in `~/keys/sketchfab_api_key`). Keep the download in a scratch dir outside the repo.
 3. **Inspect**: `npx @gltf-transform/cli inspect car.glb`: units (metres?), which way is forward (the headlights), materials, LINES primitives.
 4. **Prepare**: `node tools/prepcar.mjs in.glb out.glb '{json}'` (deps in a scratch dir, see its header). It bakes the frame, splits the wheels (`wheel_*`, `hub_*`, `tire_*` with `tireMaterial`) and prints the body outline per 10 cm for the colliders.
@@ -138,7 +138,7 @@ Tools with `CAR=` use the stock setup.
 
 To open the game on the car, set `localStorage` `offroad.settings.v1` = `{"car":"<id>"}` before loading. Tab → Show physics shows boxes, suspension travel and tyre patches.
 
-Sources and measurements go in comments in the car's file, check bands in its `tests`. DEVNOTES.md ("Cars") gets only what someone changing the car would trip over: a trap, a rejected model or setting and why. Gaps left open go in TASKS.md ("Known gaps").
+The car's file takes no comments (project rule): sources and measurements go in `assets-src/<id>/README.md`, check bands in the file's `tests`. `notes/cars.md` gets only what someone changing the car would trip over: a trap, a rejected model or setting and why. Gaps left open go in `TASKS.md` (known gaps).
 
 Changing an existing car's axle types: retune the bars (an independent bar is N per m of left-right difference at the wheels, × track² for N·m/rad; a beam bar is N·m/rad already), rerun the checks, bump the setup `v` in `vehicle/tuning.js` and set the car's `suspensionV` to it, or players' saved setups keep the old springs, dampers and bars.
 

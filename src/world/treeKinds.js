@@ -1,7 +1,5 @@
 import { buildSpruce, buildPine, buildBirch, buildDead, buildApple, buildOak } from './foliage.js';
 
-// The tree variants, in the order the placement numbers them (worker: placement and ground data; trees.js: drawing;
-// each kind's wood: bark.js).
 export const TREE_KINDS = [
   { kind: 'spruce', build: () => buildSpruce(11, 17) },
   { kind: 'spruce', build: () => buildSpruce(23, 12.5) },

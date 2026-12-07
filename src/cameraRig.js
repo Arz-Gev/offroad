@@ -2,7 +2,6 @@ import * as THREE from 'three';
 
 export const CAM_MODES = ['chase', 'cockpit', 'hood', 'wheel', 'orbit', 'gunner'];
 export const CAM_NAMES = { chase: 'Chase camera', cockpit: 'Cockpit (first person)', hood: 'Hood camera', wheel: 'Wheel camera (front left)', orbit: 'Free orbit', gunner: "Gunner's sight" };
-// the cameras a vehicle has: the gunner's sight only with a turret
 export const camModesFor = model => (model.turret ? CAM_MODES : CAM_MODES.filter(m => m !== 'gunner'));
 const DEG = Math.PI / 180;
 
@@ -24,19 +23,16 @@ export class CameraRig {
     this.smoothPos = new THREE.Vector3();
     this.first = true;
     this.fov = 62;
-    this.gunnerFov = 23;   // the PP-61AM's 2.6x, 23° field; the wheel zooms out to 50°
+    this.gunnerFov = 23;
   }
 
   get label() { return CAM_NAMES[this.mode]; }
 
-  // the local frame moved by (dx, dz) (origin.js)
   shift(dx, dz) {
     for (const v of [this.head, this.smoothPos, this.cam.position]) { v.x -= dx; v.z -= dz; }
     this.cam.updateMatrixWorld();
   }
 
-  // the lowest the outside cameras go: above the ground, and above the water where there is any (a truck wading
-  // deep is watched from over the surface, not from the lake bed)
   floorAt(x, z, overGround, overWater) {
     return Math.max(this.terrain.heightAt(x, z) + overGround, (this.terrain.waterLevelAt?.(x, z) ?? -Infinity) + overWater);
   }
@@ -69,14 +65,13 @@ export class CameraRig {
       this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + m.dy * 0.004, -0.25, 1.1);
       if (idle) { this.orbitYaw *= Math.exp(-dt * 1.8); this.orbitPitch *= Math.exp(-dt * 1.8); }
       this.dist = THREE.MathUtils.clamp(this.dist * (1 + m.wheel * 0.08), 3.5, 24);
-      const target = _v2.set(0, model.chaseTarget ?? 1.25, 0).applyQuaternion(quat).add(pos);   // look-at height: per car (cars.js)
+      const target = _v2.set(0, model.chaseTarget ?? 1.25, 0).applyQuaternion(quat).add(pos);
       const yaw = this.camYaw + this.orbitYaw, pitch = 0.27 + this.orbitPitch;
       const d = this.dist;
       const desired = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(target);
       const gy = this.floorAt(desired.x, desired.z, 0.7, 0.35);
       if (desired.y < gy) desired.y = gy;
       if (this.first) this.smoothPos.copy(desired);
-      // a little vertical lag so bumps read without shaking the view
       const ky = 1 - Math.exp(-dt * 7), kh = 1 - Math.exp(-dt * 18);
       this.smoothPos.x += (desired.x - this.smoothPos.x) * kh;
       this.smoothPos.z += (desired.z - this.smoothPos.z) * kh;
@@ -89,7 +84,6 @@ export class CameraRig {
       if (idle) { this.lookYaw *= Math.exp(-dt * 1.5); this.lookPitch *= Math.exp(-dt * 1.5); }
       let eye;
       if (this.mode === 'cockpit') {
-        // head inertia: the head lags behind the body accelerations, sprung by the neck
         const inv = _q.copy(quat).invert();
         const a = _v2.copy(vehicle.accel).applyQuaternion(inv);
         const target = new THREE.Vector3(-a.x * 0.0032, -a.y * 0.0022, -a.z * 0.0036);
@@ -101,7 +95,6 @@ export class CameraRig {
         eye = model.driverEye.clone().add(this.head);
         near = 0.03;
       } else {
-        // on the bonnet, just behind the raised centre section
         eye = model.hoodEye ? model.hoodEye.clone() : new THREE.Vector3(0, 1.8, -1.0);
         near = 0.08; fov = this.fov - 2;
       }
@@ -109,12 +102,10 @@ export class CameraRig {
       _e.set(this.lookPitch - (this.mode === 'hood' ? 0.06 : 0.14), this.lookYaw, 0, 'YXZ');
       cam.quaternion.copy(quat).multiply(_q.setFromEuler(_e));
     } else if (this.mode === 'gunner' && model.turret) {
-      // the sight: on the turret roof, looking where the gun points (no stabiliser: it bounces with the hull)
       const T = model.turret;
       this.gunnerFov = THREE.MathUtils.clamp(this.gunnerFov * (1 + m.wheel * 0.12), 12, 50);
       T.sight.getWorldPosition(cam.position);
       T.pitch.getWorldQuaternion(cam.quaternion);
-      // boresighted at 600 m: the sight sits 0.3 m left of and above the bore, turn it in that little bit
       const off = _v2.copy(T.sight.position).sub(T.pitch.position);
       cam.quaternion.multiply(_q.setFromEuler(_e.set(-off.y / 600, off.x / 600, 0, "YXZ")));
       near = 0.05; fov = this.gunnerFov;
@@ -122,8 +113,6 @@ export class CameraRig {
       this.orbitYaw -= m.dx * 0.004;
       this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + m.dy * 0.003, -0.4, 0.8);
       this.dist = THREE.MathUtils.clamp(this.dist * (1 + m.wheel * 0.08), 3.5, 24);
-      // beside the front left wheel: the hub from the car's own track, front axle and tyre; the distance and the
-      // gap to the body follow the tyre's size (k = 1 on the Defender's)
       const P = vehicle.P, R = vehicle.R, k = R / 0.4;
       const hub = new THREE.Vector3(-P.track / 2, R + 0.02, P.axles[0].z);
       const yaw = -0.95 + this.orbitYaw, pitch = 0.1 + this.orbitPitch, d = 1.85 * k;

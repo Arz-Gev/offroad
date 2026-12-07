@@ -1,10 +1,3 @@
-// Hard landings on the real map: drops the truck at random spots level from 1 m over the highest ground
-// under its corners (R's fallback when every spot near it is blocked, and how R worked before Oct 8),
-// random yaw, or on its side (ROLL=90, from 0.5 m), and lets
-// it settle with the handbrake on for 5 s. A drop can only lose energy, so the report is the most energy the
-// body won back over its lowest so far (springs and tyres hand back a little, a kick hands back a lot), the
-// highest upward speed and spin, the peak tyre load and how it ended up. Worst spots first.
-//   node tools/resettest.mjs [count=60] [seed=1]      ROLL=90 on its side, CAR=btr80 another car
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
@@ -21,7 +14,7 @@ const roll = +(process.env.ROLL || 0) * Math.PI / 180;
 const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 
 const world = new RAPIER.World({ x: 0, y: -G, z: 0 }); world.timestep = H;
-const { terrain, win, spawn } = loadWindow();   // a window of the world (worldwindow.mjs: the start, or WX= / WZ=)
+const { terrain, win, spawn } = loadWindow();
 terrain.createCollider(RAPIER, world);
 const colliderSurface = new Map();
 const props = buildProps(RAPIER, world, terrain, colliderSurface, null, win);
@@ -61,8 +54,6 @@ for (let n = 0; n < count; n++) {
     maxUp = Math.max(maxUp, v.vel.y); maxW = Math.max(maxW, v.angVel.length());
     for (const w of v.wheels) if (w.FnAvg > worstFn) {
       worstFn = w.FnAvg;
-      // the wheel's tilt to the ground under it: angle between the wheel plane's up and the contact normal
-      // the wheel's tilt: angle between the wheel plane and the contact normal (0 = upright on the ground)
       worstAt = `wheel ${w.i} tilted ${(Math.asin(Math.min(1, Math.abs(w.n.dot(w.spinAxis)))) * 57.3).toFixed(0)}°, pen ${(w.pen * 100).toFixed(0)} cm`;
     }
   }

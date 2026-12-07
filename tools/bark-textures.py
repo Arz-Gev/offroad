@@ -1,14 +1,10 @@
-# Rebuilds public/bark/: the trunks' bark photos (CC0), each packed into two AVIFs, <kind>-a.avif (albedo rgb,
-# height a) and <kind>-n.avif (OpenGL normal rgb). Sources: Poly Haven and ambientCG scans; the birch, which neither
-# has, from assets-src/birch-bark/ (made tileable here, its height and normals taken from its shading).
-# Needs Pillow 11+ (AVIF) and numpy:  python tools/bark-textures.py [kind ...]
 import io, os, sys, zipfile, urllib.request
 import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 OUT = os.path.join(ROOT, 'public', 'bark')
-BARKS = {   # game bark -> source, size in the game (px; the metres each covers are in foliage.js BARK)
+BARKS = {
     'pine': ('polyhaven', 'pine_bark', (1024, 1024)),
     'spruce': ('ambientcg', 'Bark014', (1024, 1024)),
     'oak': ('polyhaven', 'jolcham_oak_bark_01', (768, 1536)),
@@ -26,7 +22,7 @@ def gray(im):
     if a.ndim == 3: a = a[..., 0]
     return a / (65535.0 if a.max() > 255 else 255.0)
 
-def stretch(h):   # the height to the full range
+def stretch(h):
     lo, hi = np.percentile(h, 0.5), np.percentile(h, 99.5)
     return np.clip((h - lo) / max(hi - lo, 1e-6), 0, 1)
 
@@ -39,10 +35,7 @@ def ambientcg(aid):
     get = lambda part: Image.open(io.BytesIO(z.read(f'{aid}_1K-JPG_{part}.jpg')))
     return get('Color').convert('RGB'), gray(get('Displacement')), get('NormalGL').convert('RGB')
 
-# ---- a picture made tileable: each pair of opposite edges overlapped and cut along the seam where they differ least
-# (image quilting), feathered over a few pixels
 def seam_cut(a, b):
-    # a, b: overlap strips (h, w, c) left / right of the cut; returns per-row cut position
     cost = ((a - b) ** 2).sum(-1)
     h, w = cost.shape
     acc = cost.copy()
@@ -59,12 +52,11 @@ def seam_cut(a, b):
     return cut
 
 def tile_x(img, ov):
-    # the right edge's strip laid over the left edge's, joined along the cheapest seam: width - ov, wraps seamlessly
     h, w, _ = img.shape
     left, right = img[:, :ov], img[:, w - ov:]
     cut = seam_cut(right, left)
     xs = np.arange(ov)[None, :]
-    k = np.clip((xs - cut[:, None]) / 6.0 + 0.5, 0, 1)[..., None]   # 0: the right strip, 1: the left
+    k = np.clip((xs - cut[:, None]) / 6.0 + 0.5, 0, 1)[..., None]
     out = img[:, :w - ov].copy()
     out[:, :ov] = right * (1 - k) + left * k
     return out
@@ -77,13 +69,10 @@ def local(name):
     src = Image.open(os.path.join(ROOT, 'assets-src', 'birch-bark', name)).convert('RGB')
     a = make_tileable(np.asarray(src).astype(np.float32) / 255.0)
     rgb = a
-    # height from the shading: the bark's dark marks and furrows lie deep. Large blotches of colour are not relief:
-    # the luminance minus its blur over ~60 px, plus a little of the blur
     lum = rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     blur = np.asarray(Image.fromarray((lum * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(30))).astype(np.float32) / 255.0
     h = stretch(np.clip((lum - blur) * 1.6 + 0.5 + (blur - blur.mean()) * 0.3, 0, 1))
     hs = np.asarray(Image.fromarray((h * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255.0
-    # normals (OpenGL: +y up in the picture) from the height, wrapping at the edges
     k = 5.0
     dx = (np.roll(hs, -1, 1) - np.roll(hs, 1, 1)) * 0.5 * k
     dy = (np.roll(hs, 1, 0) - np.roll(hs, -1, 0)) * 0.5 * k
@@ -99,7 +88,6 @@ for name, (src, sid, size) in BARKS.items():
     diff, h, nrm = polyhaven(sid) if src == 'polyhaven' else ambientcg(sid) if src == 'ambientcg' else local(sid)
     h = Image.fromarray((stretch(h) * 255 + 0.5).astype(np.uint8))
     diff, h, nrm = (im.resize(size, Image.LANCZOS) if im.size != size else im for im in (diff, h, nrm))
-    # (the normals renormalised after the resize)
     n = np.asarray(nrm).astype(np.float32) / 127.5 - 1
     n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-6)
     nrm = Image.fromarray(((n * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), 'RGB')

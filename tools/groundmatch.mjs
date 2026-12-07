@@ -1,10 +1,3 @@
-// Does the ground the tyres feel match the ground drawn? (tyre v2: the per-ray deformation is drawn from the
-// physics' ray hits, so a gap between collider and mesh shows as a tyre floating or sunk.)
-//   node tools/groundmatch.mjs
-// 1. terrain: Rapier ray casts on the heightfield collider vs terrain.surfaceHeight (the formula the level-0
-//    render triangles use, same diagonal) at random points over the whole map;
-// 2. boulders: the convex hull collider vs the drawn (displaced) mesh, top-down rays at random points over
-//    each rock: how far the hull sits above the mesh (a hull covers concave dips the mesh shows).
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { MAP_SIZE } from '../src/world/terrain.js';
@@ -13,7 +6,7 @@ import { loadWindow } from './worldwindow.mjs';
 
 await RAPIER.init();
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-const { terrain, win } = loadWindow();   // a window of the world (worldwindow.mjs: the start, or WX= / WZ=)
+const { terrain, win } = loadWindow();
 const tc = terrain.createCollider(RAPIER, world);
 const props = buildProps(RAPIER, world, terrain, new Map(), null, win);
 const stream = props.stream;
@@ -23,7 +16,6 @@ let rnd = 12345;
 const rand = () => ((rnd = (rnd * 1103515245 + 12345) >>> 0) / 4294967296);
 const ray = (x, y, z) => new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 });
 
-// ---- 1. terrain
 let max = 0, sum = 0, n = 0, worst = null;
 const half = MAP_SIZE / 2 - 1;
 for (let i = 0; i < 20000; i++) {
@@ -37,11 +29,10 @@ for (let i = 0; i < 20000; i++) {
 }
 console.log(`terrain  ${n} rays: mean |ray - drawn| ${(sum / n * 1000).toFixed(3)} mm, max ${(max * 1000).toFixed(3)} mm at (${worst[0].toFixed(2)}, ${worst[1].toFixed(2)})`);
 
-// ---- 2. boulders: every streamed hull in the world, the merged rock mesh for the drawn surface
 const hulls = [];
 for (const list of stream.items) for (const it of list) {
   if (typeof it.desc === 'function') it.desc = it.desc();
-  if (!it.desc?.shape.vertices) continue;   // huts (boxes)
+  if (!it.desc?.shape.vertices) continue;
   const c = world.createCollider(it.desc); c.verts = it.desc.shape.vertices; hulls.push(c);
 }
 world.step();
@@ -57,7 +48,6 @@ for (const c of pick) {
   const v = c.verts;
   for (let k = 0; k < v.length; k += 3) aabb.expandByPoint(new THREE.Vector3(v[k] + t.x, v[k + 1] + t.y, v[k + 2] + t.z));
   for (let s = 0; s < 8; s++) {
-    // inner 60% of the footprint: the top, where a tyre rides on a rock
     const x = THREE.MathUtils.lerp(aabb.min.x, aabb.max.x, 0.2 + 0.6 * rand());
     const z = THREE.MathUtils.lerp(aabb.min.z, aabb.max.z, 0.2 + 0.6 * rand());
     const top = aabb.max.y + 1;
@@ -65,7 +55,7 @@ for (const c of pick) {
     rc.set(new THREE.Vector3(x, top, z), new THREE.Vector3(0, -1, 0));
     const mh = rc.intersectObject(rockMesh, false)[0];
     if (!hit || !mh) { miss++; continue; }
-    const g = (top - hit.timeOfImpact) - mh.point.y;   // + = hull above the drawn rock
+    const g = (top - hit.timeOfImpact) - mh.point.y;
     if (g < -1e-3) below++;
     gaps.push(g);
   }

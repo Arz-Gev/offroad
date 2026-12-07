@@ -1,9 +1,3 @@
-// Tyre over an obstacle (tyre v2: the tyre wraps around rocks and edges). One front wheel of a car rolls
-// over a rock (a half-buried round boulder, cylinder across the path) or a square step, on flat dirt,
-// at a crawl and at speed. Reports, while that wheel is on the obstacle: the peak load, how many rays carry
-// it (how much of the tyre wraps round the obstacle), the contact normal's tilt (how early the wheel
-// starts to climb), time with the rim on the obstacle, and the body's peak vertical acceleration.
-//   node tools/tiretest.mjs [rock|step] [kmh] [psi]      CAR=btr80 for another car
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
@@ -17,15 +11,13 @@ const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H;
 const n = 100, N = n + 1;
 world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, new Float32Array(N * N), { x: 400, y: 1, z: 400 }).setFriction(0.8));
 const P = carParams();
-const xL = -P.track / 2, size = P.tire.radius / 0.42;   // under the left wheels; obstacles scale with the tyre
+const xL = -P.track / 2, size = P.tire.radius / 0.42;
 const zObs = -20;
 if (kind === 'rock') {
-  // a boulder 0.4 m across (x tyre size), sticking out 0.16 m: cylinder axis along x, centre below ground
   const r = 0.2 * size, top = 0.16 * size;
   world.createCollider(RAPIER.ColliderDesc.cylinder(0.3 * size, r).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 })
     .setTranslation(xL, top - r, zObs).setFriction(0.9));
 } else {
-  // a square step 0.15 m high (x tyre size), 1.2 m long, under the left wheels only
   const hgt = 0.15 * size;
   world.createCollider(RAPIER.ColliderDesc.cuboid(0.4 * size, hgt / 2, 0.6).setTranslation(xL, hgt / 2, zObs - 0.6).setFriction(0.9));
 }
@@ -50,7 +42,6 @@ for (let i = 0; i < 40 / H; i++) {
     peakFn = Math.max(peakFn, w.FnAvg);
     const rays = w.rayPen ? Array.from(w.rayPen).filter(x => x > 0.002).length : 0;
     peakRays = Math.max(peakRays, rays);
-    // tilt of the contact normal from the body's up, fore-aft (positive = pushing the wheel back and up)
     peakTilt = Math.max(peakTilt, Math.acos(Math.min(1, w.n.dot(v.up))) * 57.3);
     if (w.pen > rimLim) rimTime += H;
     maxPen = Math.max(maxPen, w.pen);

@@ -7,19 +7,11 @@ import { plainWoodMaterial, endGrainMaterial, woodLength } from './bark.js';
 import { BARK } from './foliage.js';
 import { ColliderStream } from './colliderStream.js';
 
-// Static obstacles with Rapier colliders: the boulders and outcrops (placed and shaped in the window bake,
-// windowBake.js) and the ruined huts at the world's hut sites. (Trees and fallen logs: trees.js.)
-// Per window: prepareWindow builds the meshes (not in the scene yet), applyWindow swaps them in and refills the
-// collider stream (colliders only within two 32 m chunks of the truck; a boulder's convex hull is built when it
-// first streams in).
-
 const strHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
-// bark: the wood's textures (bark.js makeBarkMaps); the tools in Node go without
 export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial, win, bark = null) {
   const group = new THREE.Group();
   const rockMat = rockMaterial || new THREE.MeshStandardMaterial({ color: 0xa8a49c, roughness: 0.88, vertexColors: true });
-  // the hut's beams: weathered, silver-grey hewn timber, the rings at their ends
   const beamMat = bark ? [plainWoodMaterial('beam', bark), endGrainMaterial(), endGrainMaterial()] : new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.95, map: makeBarkTexture() });
   const stream = new ColliderStream(RAPIER, world, colliderSurface);
   let cur = { meshes: [] };
@@ -57,8 +49,6 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
   return { group, stream, prepareWindow: prepare, applyWindow: apply, get rockMesh() { return cur.meshes.find(m => m.name === 'boulders'); } };
 }
 
-// A ruined stone hut: rubble walls with a doorway and a window, a gable end with a chimney, two roof beams (one
-// fallen) and stones around. Colliders per wall segment. out: { meshes, items } (the window being prepared)
 function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
   const { x: hx, z: hz, yaw } = site;
   const base = terrain.heightAt(hx, hz);
@@ -85,7 +75,6 @@ function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
     }
   };
   const W = 6.4, D = 4.6, T = 0.5, SEG = 0.55;
-  // a wall along local x (front / back) or z (sides), segment by segment with a ruined top
   const wall = (x0, z0, x1, z1, hFn) => {
     const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / SEG)), along = x1 !== x0;
     for (let k = 0; k < n; k++) {
@@ -96,17 +85,11 @@ function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
     }
   };
   const rough = () => (rnd() - 0.5) * 0.35;
-  // front (towards the trail) with a doorway, falling away towards the east corner
   wall(-W / 2, D / 2, W / 2, D / 2, (t, lx) => Math.abs(lx + 0.6) < 0.55 ? [0, 0] : [0, Math.max(0.3, 2.1 - Math.max(0, t - 0.55) * 3.2 + rough())]);
-  // back with a window
   wall(-W / 2, -D / 2, W / 2, -D / 2, (t, lx) => Math.abs(lx - 0.8) < 0.5 ? [0, 0.95] : [0, 2.0 + rough() * 0.8]);
-  // west gable: rises to the ridge, partly collapsed
   wall(-W / 2, -D / 2 + T / 2, -W / 2, D / 2 - T / 2, (t) => [0, Math.min(2.1 + (1 - Math.abs(t - 0.5) * 2) * 1.4, t > 0.75 ? 2.0 : 9) + rough() * 0.5]);
-  // east wall: mostly down to rubble height
   wall(W / 2, -D / 2 + T / 2, W / 2, D / 2 - T / 2, (t) => [0, 0.5 + t * 0.7 + rough()]);
-  // chimney stack at the west gable
   stone(-W / 2 - 0.15, -0.9, 0.9, 4.1, 0.9);
-  // rubble: fallen stones around the low walls
   for (let k = 0; k < 26; k++) {
     const a = rnd() * Math.PI * 2, r = 2.5 + rnd() * 2.8;
     const lx = Math.cos(a) * r * 1.3 + 1.2, lz = Math.sin(a) * r;
@@ -119,12 +102,11 @@ function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.name = 'hut';
   out.meshes.push(mesh);
-  // roof beams: one still spanning the gable to the front wall, one fallen inside (moss on its top, earth under it)
   const beam = (lx0, ly0, lz0, lx1, ly1, lz1, r, moss, soil) => {
     const [ax, az] = toWorld(lx0, lz0), [bx, bz] = toWorld(lx1, lz1);
     const a = new THREE.Vector3(ax, base + ly0, az), b = new THREE.Vector3(bx, base + ly1, bz);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q.clone().invert());   // (the world's up in the beam's frame)
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q.clone().invert());
     const m = new THREE.Mesh(woodLength(new THREE.CylinderGeometry(r, r * 1.1, a.distanceTo(b), 10), BARK.wood, up, moss, soil), beamMat);
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.quaternion.copy(q);

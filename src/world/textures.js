@@ -3,26 +3,9 @@ import { pp } from './origin.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { mulberry32 } from './noise.js';
 
-// Ground textures, and small procedural textures (tyres, bark).
-// Ground layers are baked on the GPU at startup into two texture arrays:
-//   albedo (rgb) + height (a)   and   normal (xy in rg) + roughness (b) + cavity AO (a).
-// Layers: 0 grass, 1 dirt track, 2 rock (the boulders and walls, materials.js), 3 mud, 4 gravel (shores, quarry,
-// scree), 5 forest floor (needles), 6 loose soil (slopes, verges), and two procedural rock structures (data, not
-// colour; terrainView.js colours them by the rock's kind): 7 blocks (a rock face: rows of blocks, one row per bed, each
-// block tilted its own way with bevelled edges, joints between them, water streaks) and 8 slabs (rock seen from
-// above: slabs between joints). Their rgb: tone, joint, streak; a: height. 9 cliff: an aerial rock photo tiled at
-// 30 m, the large shapes and colour blotches of the rock on Ultra ground shading.
-// They are photo-scanned CC0 textures from Poly Haven (public/ground/, packed by tools/ground-textures.py: albedo +
-// height in one AVIF, the normal map in another). The grass photo is recoloured to the meadow's green, keeping its
-// structure. Procedural recipes (periodic noise, so the tiles wrap) stand in if the photos fail to load.
-
 export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9 };
 export const LAYER_COUNT = 10;
-// world size (m) covered by one tile of each layer at its real size (blocks: 6 block widths by 8 beds, set by
-// terrainView.js). The ground stretches the meadow, track, gravel and soil photos further (terrainView setGround).
-// Snapped so each divides the pattern period (origin.js: no jump when the local frame moves)
 export const LAYER_TILE = [2.2, 2.6, 2.6, 2.2, 2.4, 2.4, 1.8, 1, 12, 30].map(pp);
-// photo layers: file name, roughness, normal strength, albedo gain and saturation
 const PHOTO = {
   0: { name: 'grass', rough: 0.92, nrm: 1.1, gain: 1.0, sat: 1.0, tint: [0.13, 0.2, 0.05], recolor: 0.85 },
   1: { name: 'dirt', rough: 0.82, nrm: 1.3, gain: 1.0, sat: 1.0 },
@@ -33,10 +16,8 @@ const PHOTO = {
   6: { name: 'soil', rough: 0.88, nrm: 1.3, gain: 1.0, sat: 1.0 },
   9: { name: 'cliff', rough: 0.84, nrm: 1.5, gain: 1.0, sat: 1.0 },
 };
-// procedural recipe for each layer (the photo layers' stand-ins; the rock structures always)
 const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2];
 
-// fetch and decode the photo layers (unpremultiplied: the alpha is height, not coverage); null if any fails
 export function loadGroundPhotos(base) {
   const get = async (f) => {
     const r = await fetch(`${base}ground/${f}`);
@@ -48,8 +29,7 @@ export function loadGroundPhotos(base) {
     .catch(e => { console.warn('ground photos unavailable, using the procedural layers', e); return null; });
 }
 
-export const NOISE_GLSL = /* glsl */`
-// ---- periodic noise toolkit (period in cells, integer)
+export const NOISE_GLSL = `
 vec2 hash22(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   p3 += dot(p3, p3.yzx + 33.33);
@@ -72,7 +52,6 @@ float pfbm(vec2 uv, float per, int oct) {
   }
   return s / n;
 }
-// periodic voronoi: x = distance to nearest point, y = edge distance, z = cell hash
 vec3 pvoronoi(vec2 uv, float per) {
   vec2 p = uv * per;
   vec2 i = floor(p), f = fract(p);
@@ -85,7 +64,6 @@ vec3 pvoronoi(vec2 uv, float per) {
     if (d < d1) { d2 = d1; d1 = d; h = hash12(mod(i + g, per) + 7.7); mr = r; mg = g; }
     else if (d < d2) d2 = d;
   }
-  // edge distance (second pass, Inigo Quilez)
   float md = 8.0;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
     vec2 g = mg + vec2(x, y);
@@ -95,14 +73,12 @@ vec3 pvoronoi(vec2 uv, float per) {
   }
   return vec3(sqrt(d1), md, h);
 }
-// scattered stones: returns (height, cell id) of round pebbles
 vec2 pebbles(vec2 uv, float per, float size) {
   vec3 v = pvoronoi(uv, per);
   float r = size * (0.55 + 0.45 * v.z);
   float h = clamp(1.0 - v.x / r, 0.0, 1.0);
   return vec2(sqrt(h) * (0.6 + 0.4 * v.z), v.z);
 }
-// grass blade streaks seen from above
 float blades(vec2 uv, float per, float seed) {
   vec2 p = uv * per;
   vec2 i = floor(p), f = fract(p);
@@ -123,33 +99,24 @@ float blades(vec2 uv, float per, float seed) {
 }
 `;
 
-// the rock structures (layers 8, 9) as functions of the tile uv: height (unclamped: the normal pass evaluates it at
-// float precision, 8 bits are too coarse for the blocks' gentle lean) and data (tone, joint, streak)
-export const STRUCT_GLSL = /* glsl */`
-// rock face: 8 beds (rows), 4-8 blocks each, joints wavy and staggered from row to row. Height unit 0.4 m, tile 12 m
+export const STRUCT_GLSL = `
 float blocksAt(vec2 uv, out vec3 data) {
   float ry = uv.y * 8.0, row = floor(ry), fy = fract(ry);
   float h1 = hash12(vec2(row, 3.7)), nb = floor(4.0 + h1 * 5.0);
   float ux = uv.x * nb + h1 * 7.0 + (pnoise(uv * 16.0, 16.0) - 0.5) * 0.3;
   float bi = mod(floor(ux), nb), fx = fract(ux);
   vec2 bh = hash22(vec2(bi, row) + 0.37);
-  // edge distances in metres (2 m joint spacing on average, 1.5 m beds)
   float ex = min(fx, 1.0 - fx) * 12.0 / nb, ey = min(fy, 1.0 - fy) * 1.5;
   float e = min(ex, ey);
   float bevel = sqrt(smoothstep(0.0, 0.2 + 0.25 * bh.x, ex)) * sqrt(smoothstep(0.0, 0.14 + 0.14 * bh.y, ey));
-  // each block leans its own way: a ramp of height across it
   float lean = (fx - 0.5) * (bh.x - 0.5) * 3.0 + (fy - 0.5) * (bh.y - 0.5) * 2.0;
   float sn = pfbm(uv, 24.0, 4);
-  // water streaks: long and thin, down the face (periodic: 40 across, 2 down)
   vec2 sp = vec2(uv.x * 40.0, uv.y * 2.0), si = floor(sp), sf = fract(sp), su = sf * sf * (3.0 - 2.0 * sf);
   vec2 P = vec2(40.0, 2.0);
   float streak = mix(mix(hash12(mod(si, P)), hash12(mod(si + vec2(1, 0), P)), su.x), mix(hash12(mod(si + vec2(0, 1), P)), hash12(mod(si + vec2(1, 1), P)), su.x), su.y);
   data = vec3(bh.y * 0.8 + sn * 0.2, 1.0 - smoothstep(0.0, 0.05, e), smoothstep(0.62, 0.9, streak) * (0.6 + 0.4 * fy));
   return 0.3 + 0.5 * bevel + lean * bevel + (sn - 0.5) * 0.25 * bevel;
 }
-// slabs ~3 m across (4 to the 12 m tile) between wavy joints, some of them closed (bigger, odd-shaped slabs), each
-// slab tilted, fine cracks: the dried mud's curled plates, small, and the rock from above (as much as the player's
-// sliders give, terrainView setRockLines). data: tone, joint (and cracks), the fine cracks alone. Height unit 0.3 m
 float slabsAt(vec2 uv, out vec3 data) {
   vec2 p = uv * 4.0 + (vec2(pnoise(uv * 8.0, 8.0), pnoise(uv * 8.0 + 0.5, 8.0)) - 0.5) * 0.5;
   vec2 i = floor(p), f = fract(p);
@@ -160,7 +127,6 @@ float slabsAt(vec2 uv, out vec3 data) {
     if (d < d1) { d2 = d1; c2 = c1; id2 = id; d1 = d; c1 = r; id = mod(i + g, 4.0); } else if (d < d2) { d2 = d; c2 = r; id2 = mod(i + g, 4.0); }
   }
   float e = dot(0.5 * (c1 + c2), normalize(c2 - c1)) * 3.0;
-  // a joint is open or closed by the pair of slabs it parts (the same either side of it)
   float open = step(0.32, hash12(id + id2 * 7.13 + 1.7)), eo = mix(9.0, e, open);
   vec2 ch = hash22(id + 11.3);
   float crack = smoothstep(0.02, 0.0, pvoronoi(uv + 0.37, 12.0).y) * smoothstep(0.45, 0.6, pfbm(uv + 0.2, 8.0, 3));
@@ -172,11 +138,11 @@ float slabsAt(vec2 uv, out vec3 data) {
 }
 `;
 
-const BAKE_VERT = /* glsl */`
+const BAKE_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-const ALBEDO_FRAG = /* glsl */`
+const ALBEDO_FRAG = `
 ${NOISE_GLSL}
 ${STRUCT_GLSL}
 uniform int uLayer;
@@ -186,7 +152,6 @@ void main() {
   vec2 uv = vUv;
   vec3 col; float h;
   if (uLayer == 0) {
-    // grass: mixed greens, dry tips, soil showing through
     float m = pfbm(uv, 4.0, 4), m2 = pfbm(uv + 0.31, 12.0, 3);
     float b1 = blades(uv, 48.0, 1.0), b2 = blades(uv, 64.0, 5.0), b3 = blades(uv, 90.0, 9.0);
     float bl = max(b1, max(b2 * 0.9, b3 * 0.8));
@@ -199,7 +164,6 @@ void main() {
     col *= 0.9 + 0.2 * hash12(floor(uv * 256.0));
     h = 0.35 + 0.5 * bl + 0.15 * m - gap * 0.3;
   } else if (uLayer == 1) {
-    // dirt track: compacted soil, fine gravel, a few larger stones, fine cracks
     float m = pfbm(uv, 3.0, 5), m2 = pfbm(uv + 0.5, 16.0, 3), m3 = pfbm(uv + 0.21, 40.0, 2);
     vec3 soil = mix(srgb(vec3(0.50, 0.40, 0.28)), srgb(vec3(0.64, 0.53, 0.38)), m);
     soil *= 0.88 + 0.24 * m2 + 0.1 * (m3 - 0.5);
@@ -213,7 +177,6 @@ void main() {
     col *= 1.0 - crack * 0.35;
     h = 0.4 + 0.12 * m + 0.15 * fine + 0.5 * big - crack * 0.15;
   } else if (uLayer == 2) {
-    // rock: layered, fractured, lichen and moss in the hollows
     float m = pfbm(uv, 2.0, 6), m2 = pfbm(uv + 0.2, 8.0, 4), m3 = pfbm(uv + 0.7, 32.0, 3);
     vec3 vor = pvoronoi(uv + vec2(m2 * 0.08), 4.0);
     float crack = smoothstep(0.022, 0.0, vor.y) * smoothstep(0.35, 0.6, pfbm(uv + 0.9, 6.0, 2));
@@ -228,7 +191,6 @@ void main() {
     col = base * (1.0 - crack * 0.5);
     h = 0.5 + 0.3 * (m - 0.5) + 0.12 * vor.x + 0.12 * m3 - crack * 0.3 + 0.05 * strata;
   } else if (uLayer == 3) {
-    // mud: dark wet soil with churned ridges and puddles (low height)
     float m = pfbm(uv, 3.0, 5), m2 = pfbm(uv + 0.4, 14.0, 3);
     float ridges = 0.5 + 0.5 * sin((uv.x + m * 0.3) * 6.2831 * 7.0);
     vec3 mud = mix(srgb(vec3(0.19, 0.14, 0.09)), srgb(vec3(0.33, 0.25, 0.16)), m * 0.7 + m2 * 0.3);
@@ -236,7 +198,6 @@ void main() {
     float wet = smoothstep(0.42, 0.3, h);
     col = mix(mud, mud * 0.55, wet);
   } else if (uLayer == 4) {
-    // sand / gravel: dense small stones on pale sand
     float m = pfbm(uv, 3.0, 4);
     vec2 a = pebbles(uv, 34.0, 0.42), b = pebbles(uv + 0.5, 70.0, 0.45), c = pebbles(uv + 0.21, 14.0, 0.3);
     vec3 sand = mix(srgb(vec3(0.47, 0.42, 0.33)), srgb(vec3(0.60, 0.54, 0.44)), m);
@@ -250,7 +211,6 @@ void main() {
   } else if (uLayer == 7) {
     vec3 d; h = slabsAt(uv, d); col = d;
   } else {
-    // forest floor: humus, needles, twigs, moss
     float m = pfbm(uv, 3.0, 5), m2 = pfbm(uv + 0.6, 12.0, 3);
     vec3 hum = mix(srgb(vec3(0.27, 0.20, 0.12)), srgb(vec3(0.41, 0.31, 0.18)), m);
     float n1 = blades(uv, 70.0, 3.0), n2 = blades(uv, 110.0, 11.0), tw = blades(uv, 14.0, 17.0);
@@ -264,7 +224,7 @@ void main() {
   gl_FragColor = vec4(col, clamp(h, 0.0, 1.0));
 }`;
 
-const NORMAL_FRAG = /* glsl */`
+const NORMAL_FRAG = `
 precision highp sampler2DArray;
 ${NOISE_GLSL}
 ${STRUCT_GLSL}
@@ -283,7 +243,6 @@ void main() {
   float hl = H(vec2(-1, 0)), hr = H(vec2(1, 0)), hd = H(vec2(0, -1)), hu = H(vec2(0, 1));
   float hc = H(vec2(0));
   vec3 n = normalize(vec3((hl - hr) * uStrength, (hd - hu) * uStrength, 1.0));
-  // cavity: lower than the neighbourhood -> occluded
   float avg = 0.0;
   for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; avg += H(vec2(cos(a), sin(a)) * 4.0); }
   avg /= 8.0;
@@ -293,23 +252,21 @@ void main() {
   gl_FragColor = vec4(n.xy * 0.5 + 0.5, rough, ao);
 }`;
 
-// photo layers: the images are the right way up (v up), the OpenGL normal map's green is +v
-const PHOTO_ALBEDO_FRAG = /* glsl */`
+const PHOTO_ALBEDO_FRAG = `
 uniform sampler2D tA;
 uniform float uGain, uSat, uRecolor;
 uniform vec3 uTint;
 varying vec2 vUv;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
-  vec4 a = texture2D(tA, vec2(vUv.x, 1.0 - vUv.y));   // sRGB texture: linear rgb; a = height
+  vec4 a = texture2D(tA, vec2(vUv.x, 1.0 - vUv.y));
   vec3 avg = textureLod(tA, vec2(0.5), 12.0).rgb;
-  // recolour: the tint, with the photo's light and dark (and a little of its own colour variation)
   vec3 c = mix(a.rgb, uTint * lum(a.rgb) / max(lum(avg), 1e-3) * mix(vec3(1.0), a.rgb / max(avg, vec3(1e-3)), 0.25), uRecolor);
   c *= uGain;
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uSat);
   gl_FragColor = vec4(c, a.a);
 }`;
-const PHOTO_NORMAL_FRAG = /* glsl */`
+const PHOTO_NORMAL_FRAG = `
 uniform sampler2D tA, tN;
 uniform float uStrength, uRough;
 uniform vec2 uTexel;
@@ -319,19 +276,16 @@ void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
   vec3 n = texture2D(tN, uv).xyz * 2.0 - 1.0;
   n = normalize(vec3(n.xy * uStrength, max(n.z, 0.05)));
-  // cavity: lower than the neighbourhood -> occluded (two radii)
   float hc = H(vec2(0.0)), avg = 0.0, avg2 = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = float(i) * 0.785398;
     avg += H(vec2(cos(a), sin(a)) * 3.0); avg2 += H(vec2(cos(a + 0.39), sin(a + 0.39)) * 12.0);
   }
   float ao = clamp(1.0 - max(avg / 8.0 - hc, 0.0) * 2.4 - max(avg2 / 8.0 - hc, 0.0) * 1.2, 0.3, 1.0);
-  // stones on top a little smoother than the dust between them
   float rough = clamp(uRough + (0.5 - hc) * 0.12, 0.3, 1.0);
   gl_FragColor = vec4(n.xy * 0.5 + 0.5, rough, ao);
 }`;
 
-// (the rock structures: texels per metre x the height unit / 2, per 512 texels)
 const STRENGTH = [2.2, 3.5, 5.0, 2.5, 4.0, 3.0, 8.5, 6.4];
 const ROUGH = [0.92, 0.9, 0.82, 0.78, 0.88, 0.95, 0.8, 0.8];
 
@@ -345,7 +299,7 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
     t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter;
   }
-  albedo.texture.colorSpace = THREE.SRGBColorSpace; // stored as sRGB (8-bit precision in the darks), decoded on sampling
+  albedo.texture.colorSpace = THREE.SRGBColorSpace;
   const aMat = new THREE.ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: ALBEDO_FRAG, uniforms: { uLayer: { value: 0 } }, depthTest: false, depthWrite: false });
   const nMat = new THREE.ShaderMaterial({
     vertexShader: BAKE_VERT, fragmentShader: NORMAL_FRAG, depthTest: false, depthWrite: false,
@@ -365,7 +319,7 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
   const bitmapTex = (img, srgb) => {
     const t = new THREE.Texture(img);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.flipY = false; t.generateMipmaps = srgb; t.minFilter = srgb ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;   // the albedo's last mip: its average
+    t.flipY = false; t.generateMipmaps = srgb; t.minFilter = srgb ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.needsUpdate = true; tex.push(t);
     return t;
@@ -394,8 +348,6 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
       renderer.setRenderTarget(normal, l); quad.render(renderer);
     }
   }
-  // each layer's average colour (its last mip), read back once: the terrain's far colours and tints use them as
-  // constants instead of a fetch per pixel
   const avgRT = new THREE.WebGLRenderTarget(16, 1, { depthBuffer: false });
   const avgMat = new THREE.ShaderMaterial({
     vertexShader: BAKE_VERT, depthTest: false, depthWrite: false, uniforms: { tSrc: { value: albedo.texture } },
@@ -415,8 +367,6 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
   return { albedo: albedo.texture, normal: normal.texture, avg, targets: [albedo, normal] };
 }
 
-// ---------------------------------------------------------------- small CPU textures
-
 function makeValueNoise(period, seed) {
   const rnd = mulberry32(seed);
   const v = new Float32Array(period * period);
@@ -432,7 +382,6 @@ function makeValueNoise(period, seed) {
   };
 }
 
-// fbm tileable over [0,1)^2
 function tileFbm(octaves, basePeriod, seed) {
   const layers = [];
   for (let o = 0; o < octaves; o++) layers.push(makeValueNoise(basePeriod << o, seed + o * 31));
@@ -447,7 +396,6 @@ function tileFbm(octaves, basePeriod, seed) {
   };
 }
 
-// painted straight into a DataTexture (a canvas would premultiply alpha and wreck the colour of low-alpha texels)
 function canvasTex(size, paint, { srgb = true } = {}) {
   const data = new Uint8Array(size * size * 4);
   paint(data, size);
@@ -471,7 +419,6 @@ function fill(data, size, fn) {
 }
 const cl = v => Math.max(0, Math.min(255, v));
 
-// Black rubber with subtle noise for tyres
 export function makeRubberTexture() {
   return canvasTex(256, (d, size) => {
     const n = tileFbm(4, 8, 61);
@@ -479,7 +426,6 @@ export function makeRubberTexture() {
   });
 }
 
-// Bark: vertical furrows (u wraps around the trunk, v runs up it); alpha = height for the normal
 export function makeBarkTexture(kind = 'conifer') {
   return canvasTex(256, (d, size) => {
     const n = tileFbm(5, 4, kind === 'birch' ? 91 : 71), n2 = tileFbm(3, 16, 73);
@@ -498,8 +444,6 @@ export function makeBarkTexture(kind = 'conifer') {
   });
 }
 
-// A log's end (the cylinder's cap: the disc fills the square): growth rings, weathered grey-brown and checked with
-// radial cracks, inside a rim of bark
 export function makeEndGrainTexture() {
   return canvasTex(256, (d, size) => {
     const n = tileFbm(4, 6, 17), n2 = tileFbm(3, 24, 19);
@@ -514,7 +458,7 @@ export function makeEndGrainTexture() {
         if (da > Math.PI) da = Math.PI * 2 - da;
         crack = Math.max(crack, (1 - Math.min(1, da * r / cw)) * Math.min(1, r * 2.5));
       }
-      const heart = Math.max(0, 1 - r * 3) * 18;   // the heart a little darker
+      const heart = Math.max(0, 1 - r * 3) * 18;
       const g = 118 + (n2(u, v) - 0.5) * 30 - ring * 34 - heart - crack * 80 - (r > 0.78 ? 14 : 0);
       return [cl(g + 12), cl(g + 2), cl(g - 12)];
     });

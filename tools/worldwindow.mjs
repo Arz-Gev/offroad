@@ -1,8 +1,3 @@
-// For the Node tools: a window of a map (src/world/maps/), built as the game builds it (terrain + baked data).
-//   const { world, terrain, win, spawn } = loadWindow();
-// MAP= picks the map (default: the game's default, the classic one: the baselines in DEVNOTES are on it). The endless
-// one: centred on the start; WX= / WZ= (world coordinates) for another place, SEED= for another world. Local
-// coordinates (the window's centre is 0, 0), as in the game.
 import { World } from '../src/world/worldgen.js';
 import { Terrain, WINDOW_STEP } from '../src/world/terrain.js';
 import { buildWindow } from '../src/world/windowWorker.js';
@@ -33,7 +28,6 @@ export function loadWindow(opts = {}) {
   return { world, terrain, win, spawn, ms: performance.now() - t0 };
 }
 
-// the longest road of the window that keeps inside it (for laps and profiles; endless maps)
 export function longestRoad(terrain, margin = 40) {
   let best = null, bl = 0;
   for (const r of terrain.roads) {
