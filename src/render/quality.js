@@ -1,14 +1,3 @@
-// Graphics presets. `dpr` caps the device pixel ratio before the player's resolution scale.
-// Rough frame times on an M1 Pro (visible Chrome window 1728x908 @2, meadow / forest / trail drive): low 5 / 7 / 5.5 ms,
-// medium 8 / 11 / 9, high 13 / 17.5 / 14, ultra 17 / 22.5 / 19. On High the clouds, volumetric fog, mist and depth of
-// field cost ~0.4-0.7 ms each, the ground shading ~1.5 ms.
-
-// The grass of the Grass and bushes levels: density (blades per m²), height and width (cm) as curves over the
-// distance in m (grass.js evalCurve), each level tuned by eye by the player on a flat test meadow. With the haze and
-// the ground's own colour following the land, grass, bushes, near trees and terrain detail end sooner than they
-// used to below Ultra (High: grass 196 -> 115 m, bushes 3.2 -> 2.2, near trees 50 -> 40 m, terrain 1.0 -> 0.85):
-// side by side no view changed, and it saved ~1-1.5 ms. Ultra keeps the full distances and the heavier ground
-// (terrainDetail 3, debris 'ultra'): quality first.
 const GRASS_ULTRA = {
   end: 300, smooth: false,
   density: [[0, 0.3], [0.5, 15], [1.6, 43], [3.6, 46], [11, 15], [28, 8.9], [57, 12], [108, 13], [172, 5.4], [299, 1.3]],
@@ -36,8 +25,6 @@ const GRASS_HIGH = {
 const grass = c => JSON.parse(JSON.stringify(c));
 
 export const QUALITY = {
-  // mobile (phones and tablets): no shadows, AO, grass or bushes (veg 'off'). dynamicDpr: pixel density moves
-  // between 1 and `dpr` to hold 45-60 fps (graphics.js, "dynamic resolution").
   mobile: {
     label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', ssao: 'off', gi: 'off', reflect: 'off',
     treeNear: 40, impostorShadows: false,
@@ -70,9 +57,6 @@ export const QUALITY = {
   },
 };
 
-// Sun shadow per level (render/cascadeShadow.js). The world: map texels per cascade, far: shadow distance (m),
-// splits: where cascades hand over (m from the camera). Texel size is about 2.4 * (cascade end distance) / map;
-// the filter is a tent over 5x5 texels, 3x3 past 10 cm texels. car: texels of the car's own sharp tile.
 export const SHADOWS = {
   off: null,
   low: { map: 1024, far: 90, cascades: 2, splits: [28], car: 512 },
@@ -81,8 +65,6 @@ export const SHADOWS = {
   ultra: { map: 3072, far: 260, cascades: 2, splits: [52], car: 2048 },
 };
 
-// Volumetric clouds per level (world/clouds.js): resolution of the cloud texture, steps along a ray. off: the
-// flat cloud layer of the sky dome instead.
 export const CLOUDS = {
   off: null,
   low: { scale: 0.25, steps: 28 },
@@ -91,8 +73,6 @@ export const CLOUDS = {
   ultra: { scale: 0.5, steps: 64 },
 };
 
-// Volumetric fog per level (render/volumetricFog.js): resolution, steps along a ray; it follows the clouds' level.
-// off: the analytic fog only.
 export const FOG = {
   off: null,
   low: null,
@@ -101,9 +81,6 @@ export const FOG = {
   ultra: { scale: 0.33, steps: 28 },
 };
 
-// The traced indirect light per level (render/giWorld.js, giScreen.js): height: the rows of the per-pixel pass (at most
-// half the frame's), slices and steps: its tracing on the screen, turns: frames between a probe's updates per level
-// of the probe grid.
 export const GI_LEVELS = {
   off: null,
   low: { height: 450, slices: 2, steps: 3, turns: [12, 24, 24] },
@@ -118,11 +95,8 @@ export const REFLECT_LEVELS = {
   ultra: { ssr: true, car: 128, every: 1 },
 };
 
-// Depth of field per level (render/pipeline.js): most taps of the half-res gather; it follows the clouds' level.
 export const DOF = { off: 0, low: 0, medium: 24, high: 48, ultra: 80 };
 
-// Every Graphics option is its own setting (prefix g). A preset writes its values into them; changing
-// one switches to 'custom', which reads them back.
 export function presetToGfx(q) {
   return {
     gDpr: q.dpr, gAA: q.taa ? 'taa' : q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gShadows: q.shadows, gSSAO: q.ssao, gGI: q.gi || 'off', gReflect: q.reflect || 'off', gBloom: q.bloom !== false,
@@ -135,25 +109,23 @@ export function gfxToQuality(g) {
     label: 'Custom', dpr: g.gDpr, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa', taa: g.gAA === 'taa',
     shadows: g.gShadows, ssao: g.gSSAO, gi: g.gGI, reflect: g.gReflect, bloom: g.gBloom,
     impostorShadows: g.gTreeShadows, terrainDetail: g.gTerrain, lodScale: g.gViewDist,
-    clouds: g.gShadows in CLOUDS ? g.gShadows : 'medium',   // the clouds follow the shadow level
+    clouds: g.gShadows in CLOUDS ? g.gShadows : 'medium',
     veg: g.gVeg, ...vegOf(g.gVeg),
   };
 }
 
-// Grass and bushes have their own preset (gVeg: 'off' | a quality level), like the shadows
 function vegOf(level) {
   const q = QUALITY[level] || QUALITY.high;
   return { grassCurve: q.grassCurve, bushes: q.bushes, bushHeight: q.bushHeight, bushDist: q.bushDist };
 }
 
-// 'auto': from the GPU name and the window's pixel count
 export function autoQuality(renderer) {
   let name = '';
   try {
     const gl = renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-  } catch { /* ignore */ }
+  } catch {}
   const n = name.toLowerCase();
   const px = window.innerWidth * window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) ** 2;
   let q = 'medium';
@@ -162,9 +134,7 @@ export function autoQuality(renderer) {
   else if (/apple m\d+/.test(n)) q = 'medium';
   else if (/nvidia|geforce|rtx|radeon rx|radeon pro/.test(n)) q = /rtx|rx [67]\d{3}|rx [6-9]\d00/.test(n) ? 'ultra' : 'high';
   else if (/intel|uhd|iris|adreno|mali|powervr/.test(n)) q = 'low';
-  // very large windows on a mid GPU: one step down
   if (px > 9e6 && q === 'high' && !/max|ultra/.test(n)) q = 'medium';
-  // phones and tablets (iPadOS reports a Mac: tell it by the touch screen)
   if (isMobileDevice()) q = 'mobile';
   return { preset: q, gpu: name };
 }

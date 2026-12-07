@@ -2,23 +2,11 @@ import * as THREE from 'three';
 import { ballisticStep, trajectory } from './vehicle/turret.js';
 import { SURFACES } from './vehicle/tire.js';
 
-// Gunnery: the turret's guns in the world. Each round is a point mass with drag flown at 240 Hz; the
-// stretch it covers in a step is ray cast in Rapier (our own hull excluded). Hits make dust, sparks or
-// splinters, push movable bodies, ricochet shallow hits on rock; rounds crossing water splash and stop.
-// Muzzle flash: photographed flames (DEVNOTES.md, "Muzzle flash") with two lights that stay in the scene
-// at intensity 0 between shots, so the lights hash never changes:
-//   - a wide spot from the gas ball, aimed along the bore and down. It stands in for the hull blocking
-//     the flash behind and beside the light, which a point light could only do with a cube shadow (one
-//     texture unit too many for the terrain shader, which already binds 14 of the 16)
-//   - a short-range point light for the barrel, turret front and hull roof under the muzzle
-// No shadows. By day they keep FLASH_DAY of their night strength.
-
 const MAX_ROUNDS = 400, MAX_TRACERS = 160, MAX_FX = 1600;
-const TRACER_BURN = 3.0;          // s (BZT tracer burns out at ~2 km)
-const FLASH_ROWS = 3, FLASH_FRONTS = 3;   // flames in public/fx/muzzle-side.png (rows of 4) and muzzle-front.png (2x2)
-// candela at full flash (KPVT; scaled by the weapon's `flash`): spot and near glow, ranges, daylight share
+const TRACER_BURN = 3.0;
+const FLASH_ROWS = 3, FLASH_FRONTS = 3;
 const FLASH_CD = 200, GLOW_CD = 3, FLASH_RANGE = 45, GLOW_RANGE = 3.5, FLASH_DAY = 0.12;
-const FLASH_ANGLE = 80 * Math.PI / 180;   // cone half-angle
+const FLASH_ANGLE = 80 * Math.PI / 180;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 const Z = new THREE.Vector3(0, 0, 1), AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0);
 const _qa = new THREE.Quaternion(), _qy = new THREE.Quaternion(), _qg = new THREE.Quaternion(), _t = new THREE.Vector3(), _t2 = new THREE.Vector3();
@@ -31,9 +19,6 @@ function flashTextures() {
   return (flashMaps = { side: load('muzzle-side.png'), front: load('muzzle-front.png') });
 }
 
-// one muzzle's flash: two quads placed in the vertex shader from uniforms
-//   kind 0: the flame strip, x 0..1 from the muzzle along the bore, y -1..1 across it, turned to the camera
-//   kind 1: the front view, a camera-facing quad just ahead of the muzzle, seen when looking down the bore
 class MuzzleFlash {
   constructor(scene) {
     const g = new THREE.BufferGeometry();
@@ -59,12 +44,12 @@ class MuzzleFlash {
             side = dot(side, side) > 1e-8 ? normalize(side) : vec3(0.0, 1.0, 0.0);
             P = uO + uA * (position.x * uLen) + side * (position.y * uWid * 0.5);
             vUv = vec2(position.x, position.y * uFlip * 0.5 + 0.5);
-            vW = sqrt(max(0.0, 1.0 - facing * facing));          // edge-on down the bore: the strip is a line, fade it
+            vW = sqrt(max(0.0, 1.0 - facing * facing));
           } else {
             vec3 r = normalize(cross(abs(V.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), V)), up = cross(V, r);
             float c = cos(uRot), s = sin(uRot);
             vec2 q = vec2(c * position.x - s * position.y, s * position.x + c * position.y);
-            float sz = uFront * (0.35 + 0.65 * facing);            // from the side only a small hot core at the muzzle
+            float sz = uFront * (0.35 + 0.65 * facing);
             P = uO + uA * (sz * 0.3) + (r * q.x + up * q.y) * sz;
             vUv = position.xy * 0.5 + 0.5;
             vW = 0.05 + 0.95 * facing * facing * facing;
@@ -79,10 +64,8 @@ class MuzzleFlash {
           if (vKind < 0.5) c = texture2D(tSide, vec2(vUv.x, (3.0 - uRow + vUv.y) * 0.25)).rgb;
           else {
             c = texture2D(tFront, (vUv + vec2(mod(uCell, 2.0), 1.0 - floor(uCell * 0.5))) * 0.5).rgb * uFrontI;
-            // seen from the side only the hot middle of the front view is left (no jets)
             c *= 1.0 - smoothstep(0.08, 0.35, length(vUv - 0.5)) * (1.0 - vW);
           }
-          // the photos clip to white in the core: keep that hot, and let the thinner parts fall off to orange
           float l = max(c.r, max(c.g, c.b));
           c = mix(vec3(1.0, 0.45, 0.12) * l, c, smoothstep(0.35, 0.95, l));
           gl_FragColor = vec4(c * uTint * (uI * vW * (0.35 + 0.9 * l * l)), 1.0);
@@ -94,7 +77,6 @@ class MuzzleFlash {
     scene.add(this.mesh);
     this.age = 0; this.frames = 0; this.on = false; this.peak = 0; this.last = -1;
   }
-  // a shot: new random flame. size = the weapon's `flash` (KPVT 0.9 -> a ~1.2 m flame)
   fire(anchor, size) {
     const u = this.u, rnd = Math.random;
     let row = Math.floor(rnd() * FLASH_ROWS);
@@ -110,8 +92,6 @@ class MuzzleFlash {
     this.anchor = anchor; this.size = size;
     this.age = 0; this.frames = 0; this.on = true;
   }
-  // per frame: follow the rendered muzzle. The flash lives ~1 ms, so the first frame after the shot shows
-  // it in full and later ones (high refresh rates) a fading remnant. Returns the light's brightness.
   update(dt, near = 1) {
     if (!this.on) return 0;
     if (this.frames > 0) this.age += dt;
@@ -121,7 +101,7 @@ class MuzzleFlash {
     this.frames++;
     const u = this.u;
     this.anchor.getWorldPosition(u.uO.value);
-    this.anchor.getWorldDirection(u.uA.value).negate();   // the muzzle looks down -z
+    this.anchor.getWorldDirection(u.uA.value).negate();
     u.uLen.value = this.len * grow; u.uWid.value = this.wid * grow; u.uFront.value = this.front * grow * (0.4 + 0.6 * near);
     u.uI.value = this.peak * k; u.uFrontI.value = 0.2 + 0.8 * near;
     this.mesh.visible = true;
@@ -129,9 +109,7 @@ class MuzzleFlash {
   }
 }
 
-// impact and smoke particles (own pool: hit feedback is gameplay, not the Dust option)
 class Fx {
-  // the local frame moved by (dx, dz) (origin.js)
   shift(dx, dz) { for (let i = 0; i < this.pos.length; i += 3) { this.pos[i] -= dx; this.pos[i + 2] -= dz; } }
   constructor(scene, additive) {
     const n = MAX_FX;
@@ -148,7 +126,7 @@ class Fx {
       uniforms: { uHalfH: { value: 360 }, uLight: { value: 1 } },
       vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying float vA; varying vec3 vC; uniform float uHalfH;
         void main() { vA = alpha; vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          vA *= smoothstep(3.0, 12.0, -mv.z);   // nothing big right in front of the camera (the sight is 2 m from the muzzle)
+          vA *= smoothstep(3.0, 12.0, -mv.z);
           gl_PointSize = max(1.5, size * projectionMatrix[1][1] * uHalfH / max(0.3, -mv.z)); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying float vA; varying vec3 vC; uniform float uLight;
         void main() { vec2 d = gl_PointCoord - 0.5; float r = dot(d, d) * 4.0; if (r > 1.0) discard;
@@ -187,7 +165,6 @@ class Fx {
 }
 
 export class Gunnery {
-  // api: { RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio }
   constructor(api) {
     Object.assign(this, api);
     this.v = api.vehicle;
@@ -197,7 +174,6 @@ export class Gunnery {
     this.rounds = [];
     this.hits = 0;
     this.lastHit = null;
-    // sight range marks: how far below the bore line each gun's round lands (rad)
     const D = [200, 400, 600, 800, 1000, 1200, 1500, 2000];
     this.marks = this.spec.weapons.map(w => trajectory(w, D).map(r => ({ d: r.d, a: Math.atan2(r.drop, r.d) })));
     const S = this.scene;
@@ -207,7 +183,7 @@ export class Gunnery {
     this.tracers.frustumCulled = false; this.tracers.count = 0;
     S.add(this.tracers);
     this.flashes = this.spec.weapons.map(() => new MuzzleFlash(S));
-    this.friendFlash = null;   // made on a friend's first shot
+    this.friendFlash = null;
     const warm = new THREE.Color(1, 0.62, 0.32);
     this.light = new THREE.SpotLight(warm, 0, FLASH_RANGE, FLASH_ANGLE, 0.5, 2);
     this.glow = new THREE.PointLight(warm, 0, GLOW_RANGE, 2);
@@ -220,8 +196,6 @@ export class Gunnery {
   setViewport(h) { this.sparks.mat.uniforms.uHalfH.value = h / 2; this.smoke.mat.uniforms.uHalfH.value = h / 2; }
 
 
-  // gun muzzle and barrel direction from a vehicle pose and the turret angles (at physics rate; the
-  // model's scene graph updates per frame only)
   muzzle(pos, quat, T, weapon, outP, outDir, outTrun) {
     const M = this.model.turret, w = this.spec.weapons[weapon];
     const muz = M[w.muzzle] || M.muzzle;
@@ -229,13 +203,11 @@ export class Gunnery {
     _qg.copy(_qy).multiply(_qa.setFromAxisAngle(AX, T.pitch));
     const trun = _t.copy(M.pitch.position).applyQuaternion(_qy).add(_t2.copy(M.yaw.position).applyQuaternion(quat)).add(pos);
     if (outTrun) outTrun.copy(trun);
-    // the PKT's muzzle sits in the cradle, the KPVT's in the recoiling barrel: both fixed in the gun frame
     outP.copy(muz.position).applyQuaternion(_qg).add(trun);
     outDir.set(0, 0, -1).applyQuaternion(_qg);
     return outP;
   }
 
-  // one physics step (before vehicle.step)
   step(h, fire) {
     const T = this.T, v = this.v;
     T.step(h, fire);
@@ -293,7 +265,6 @@ export class Gunnery {
       const n = _v2.set(hit.normal.x, hit.normal.y, hit.normal.z);
       const surf = this.surfaceAt(hit.collider, p) || SURFACES.dirt;
       const speed = Math.hypot(b.v.x, b.v.y, b.v.z);
-      // the round's momentum pushes a body that can move (friends' trucks, loose things)
       const rb = hit.collider.parent();
       if (rb && rb.isDynamic()) {
         const m = b.w.mass;
@@ -301,8 +272,7 @@ export class Gunnery {
       }
       this.hits++;
       this.lastHit = { x: p.x, y: p.y, z: p.z, surf: surf.name, speed, t: b.age };
-      // a shallow hit on rock or concrete ricochets (a third of the speed, scattered); else it stops
-      const cosI = -(b.v.x * n.x + b.v.y * n.y + b.v.z * n.z) / speed;   // sine of the angle to the surface
+      const cosI = -(b.v.x * n.x + b.v.y * n.y + b.v.z * n.z) / speed;
       const hard = surf === SURFACES.rock || surf === SURFACES.concrete;
       this.impact(p, n, surf, b.w, speed, hard && cosI < 0.2);
       if (hard && cosI < 0.2 && b.bounces < 2 && Math.random() < 0.7) {
@@ -356,20 +326,17 @@ export class Gunnery {
     this.audio?.impact?.('water', { x, y, z });
   }
 
-  // the local frame moved by (dx, dz) (origin.js): rounds in flight and the sparks and smoke follow
   shift(dx, dz) {
     for (const b of this.rounds) { b.p.x -= dx; b.p.z -= dz; b.prev.x -= dx; b.prev.z -= dz; }
     this.sparks.shift(dx, dz); this.smoke.shift(dx, dz);
   }
 
-  // per frame (camera: sets tracer width so they stay visible far away)
   update(dt, camera, light = 1, darkness = 0) {
     let n = 0;
     const cp = camera.position;
     for (const b of this.rounds) {
       if (!b.tracer || b.age > TRACER_BURN || n >= MAX_TRACERS) continue;
       const speed = b.v.length();
-      // a short bright dash, never reaching back into the muzzle
       const len = Math.min(speed * 0.009, Math.max(0, b.age * speed - 3));
       if (len < 0.5) continue;
       _v.copy(b.v).multiplyScalar(-1 / speed);
@@ -381,11 +348,9 @@ export class Gunnery {
     }
     this.tracers.count = n;
     if (n) this.tracers.instanceMatrix.needsUpdate = true;
-    // flashes at the rendered (interpolated) muzzles, and their light
     let li = 0, lf = null;
     this.flashes.forEach(f => {
       if (!f.on) return;
-      // in the gunner's sight the front view would fill the eyepiece: tone it down
       const near = Math.min(1, Math.max(0, (camera.position.distanceTo(f.u.uO.value) - 2) / 6));
       const k = f.update(dt, near) * f.size;
       if (k > li) { li = k; lf = f; }
@@ -393,7 +358,6 @@ export class Gunnery {
     if (this.friendFlash?.on) this.friendFlash.update(dt, 1);
     const L = this.light, G = this.glow;
     if (lf) {
-      // both sit in the gas ball a third along the flame; the spot looks along the bore, tilted ~40 deg down
       const u = lf.u, day = FLASH_DAY + (1 - FLASH_DAY) * darkness;
       L.position.copy(u.uO.value).addScaledVector(u.uA.value, u.uLen.value * 0.3);
       G.position.copy(L.position);
@@ -406,7 +370,6 @@ export class Gunnery {
     this.smoke.update(dt, light);
   }
 
-  // a friend's turret fired n rounds: flash + tracer here, no hits (their game owns them)
   friendShots(model, proxy, n) {
     const M = model.turret;
     if (!M) return;
@@ -416,7 +379,6 @@ export class Gunnery {
       M.muzzle.getWorldPosition(p); M.muzzle.getWorldDirection(d).negate();
       this.rounds.push({ p, prev: p.clone(), v: d.multiplyScalar(w.v0), w: { ...w, mass: 0, recoil: 0 }, tracer: true, age: 0, bounces: 9, ghost: true });
     }
-    // their flash (no light: ours is the only one, a second would change the lights hash)
     (this.friendFlash ||= new MuzzleFlash(this.scene)).fire(M.muzzle, w.flash);
     this.audio?.gunshot?.('far');
   }

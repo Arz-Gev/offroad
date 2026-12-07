@@ -1,0 +1,7 @@
+# Multiplayer (`multiplayer.js`)
+
+- **Transport**: Trystero (WebRTC; public Nostr relays only for introduction, `appId` `offroad-defender-arzgev`), lazy-loaded on first join. Rooms = `?room=<id>`; an invite link carries its map (`&map=`) and each map has its own rooms. No TURN server: peers behind symmetric NAT can't connect. The fix is a relay (Cloudflare Durable Object, or Trystero's `ws-relay`); Vercel can't host one.
+- **Model**: every player simulates only their own truck and sends a flat array (`S` layout) `SEND_HZ` times a second. The receiver keeps `BUF` snapshots, estimates clock offset as the smallest `now − senderTime` seen (creeping up slowly for drift), plays back `DELAY` behind, extrapolates up to `EXTRAP`.
+- **Friends' trucks** use the normal `VehicleView` through a proxy (`makeProxy`), without spot lights (a light per truck changes the lights hash) and without sound.
+- **Solid trucks** (setting `solidTrucks`; off = ghosts): the friend's collision boxes on a *dynamic* puppet body with their mass, gravity off, excluded from the heightfield, pulled to the network pose by a critically damped spring (snaps on a large error). A kinematic body was tried: hitting a parked friend stopped us dead and they felt nothing.
+- **Test**: two headless Chromes (own ports and `--user-data-dir`) on the same `?room=` URL, `localStorage` preloaded with `autoPause: false` and a name; `game.mp` exposes `peers`, `note`, `follow`.

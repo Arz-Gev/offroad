@@ -1,13 +1,5 @@
 import * as THREE from 'three';
 
-// The moving parts of a cabin, driven by the physics: steering wheel, gauge needles (speed, rpm, fuel,
-// temperature), gear lever (an H pattern, or the selector) and transfer lever (high / low). Every part is
-// optional: a model without gauges just has none.
-//
-// A procedural cabin hands its parts in directly (defender/interior.js). A downloaded model names its nodes
-// in the car's look.cockpit: { steeringWheel, gearLever, transferLever }; each turns about the axis that
-// follows from its own geometry (pivotFromNode).
-
 const _v = new THREE.Vector3();
 const dialRot = f => Math.PI * 0.75 - Math.PI * 1.5 * Math.min(Math.max(f, 0), 1.03);
 
@@ -40,9 +32,6 @@ export function cockpitKit(parts) {
   };
 }
 
-// A part of a downloaded model as a pivot: a group at the part's centre whose local z is the part's thin
-// axis (a steering wheel's column), pointing towards `towards` (the driver's eye), with the part's meshes
-// in it. `base`: pivot at the bottom of the part instead of its centre (a lever).
 export function pivotFromNode(node, parent, towards, { base = false } = {}) {
   node.updateMatrixWorld(true);
   const pts = [];
@@ -56,8 +45,6 @@ export function pivotFromNode(node, parent, towards, { base = false } = {}) {
   if (base) c.y = box.min.y;
   const axis = base ? new THREE.Vector3(1, 0, 0) : thinAxis(pts, box.getCenter(new THREE.Vector3()));
   if (towards && axis.dot(_v.subVectors(towards, c)) < 0) axis.negate();
-  // pivot: at the centre, local z along the axis (in `parent`'s frame, which the node's world matrices are in);
-  // turn: its child, so turn.rotation.z turns the part about the axis (cockpitKit sets it)
   const pivot = new THREE.Group(), turn = new THREE.Group();
   pivot.position.copy(c);
   pivot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
@@ -78,14 +65,12 @@ export function pivotFromNode(node, parent, towards, { base = false } = {}) {
   return turn;
 }
 
-// the direction of least spread of a point cloud (smallest eigenvector of its covariance)
 function thinAxis(pts, c) {
   const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (const p of pts) {
     const d = [p.x - c.x, p.y - c.y, p.z - c.z];
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[3 * i + j] += d[i] * d[j];
   }
-  // inverse iteration on C + eps: converges to the smallest eigenvalue's vector
   const M = new THREE.Matrix3().fromArray(C).transpose();
   const tr = C[0] + C[4] + C[8];
   for (let i = 0; i < 3; i++) M.elements[4 * i] += 1e-9 * tr;

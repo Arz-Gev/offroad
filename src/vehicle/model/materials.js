@@ -1,10 +1,6 @@
 import * as THREE from 'three';
 
-// Truck materials. Shared uniforms driven by VehicleView: uEnvSpec scales the specular environment
-// reflection (scene.environmentIntensity is low for the terrain, which leaves glass and clear coat dead),
-// uDirt scales the dirt. Shader patches are small injections into the stock MeshStandard/MeshPhysical programs.
-
-const NOISE = /* glsl */`
+const NOISE = `
 float tk_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float tk_noise(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -17,14 +13,13 @@ export const shared = {
   uEnvSpec: { value: 1.0 },
   uDirt: { value: 1.0 },
   uMudWet: { value: 0.0 },
-  uCabinAO: { value: 2.2 },   // the cabin's light against the materials' own `ao` (the light through the glass on every side)
-  uInside: { value: 0.0 },   // 1: the camera is in the cabin (VehicleView)
+  uCabinAO: { value: 2.2 },
+  uInside: { value: 0.0 },
 };
 
-// opts: dirt (0..1 how much this material collects dirt), env (use uEnvSpec), ao (cabin occlusion), grain
 function patch(mat, opts) {
-  const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, dirtTint = [0.26, 0.2, 0.14] } = opts;
-  const key = `tk-${dirt}-${env}-${ao}-${glass}-${grain}`;
+  const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, tread = 0, dirtTint = [0.26, 0.2, 0.14] } = opts;
+  const key = `tk-${dirt}-${env}-${ao}-${glass}-${grain}-${tread}`;
   mat.customProgramCacheKey = () => key;
   mat.userData.cabin = !!ao;
   mat.onBeforeCompile = (sh) => {
@@ -33,7 +28,7 @@ function patch(mat, opts) {
     sh.uniforms.uMudWet = shared.uMudWet;
     sh.uniforms.uCabinAO = shared.uCabinAO;
     sh.uniforms.uInside = shared.uInside;
-    const needPos = dirt > 0 || grain > 0;
+    const needPos = dirt > 0 || grain > 0 || tread > 0;
     if (needPos) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTkPos;\nvarying vec3 vTkNrm;')
@@ -55,13 +50,11 @@ float tkDirt;
   float n1 = tk_noise(p * vec3(3.1, 2.3, 3.1));
   float n2 = tk_noise(p * vec3(11.0, 4.0, 11.0) + 7.3);
   float streak = tk_noise(vec3(p.x * 9.0 + p.z * 9.0, p.y * 0.8, p.z * 2.0));
-  // splash from the tyres: lower body, worst near the bottom
   float lvl = min(uDirt, 1.0), cake = max(uDirt - 1.0, 0.0);
   float line = 0.25 + 0.25 * lvl + 0.9 * cake;
   float low = 1.0 - smoothstep(line, line + 0.42 + 0.16 * n1, p.y + 0.10 * streak);
   float arch = smoothstep(0.55 + 0.5 * lvl + 0.4 * cake, 0.4, length(vec2(abs(p.z) - 1.4, p.y - 0.38)) + 0.15 * n1);
   low = max(low, arch * (0.5 + 0.5 * lvl + 0.5 * cake));
-  // fine dust film on upward-facing surfaces
   float up = smoothstep(0.6, 0.95, normalize(vTkNrm).y) * smoothstep(0.35, 0.8, n2);
   tkDirt = clamp(low * (0.35 + 0.6 * n1 * n1 + 0.2 * n2) * (0.5 + 0.5 * lvl) * (1.0 + 1.2 * cake) + up * 0.18 * lvl, 0.0, 1.0) * min(1.0, ${dirt.toFixed(3)} * (1.0 + cake));
   float mw = uMudWet * smoothstep(0.2, 0.6, tkDirt);
@@ -75,7 +68,6 @@ float tkDirt;
 #endif`);
     }
     if (grain > 0) {
-      // fine moulded grain on plastics: object-space noise bump, faded out where it would alias
       frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   vec3 gp = vTkPos * 420.0;
@@ -94,7 +86,27 @@ float tkDirt;
   }
 }`);
     }
-    // scale reflections / occlusion after the environment has been sampled
+    if (tread > 0) {
+      frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  vec2 q = vTkPos.xz * ${(1 / 0.026).toFixed(3)};
+  vec2 cq = floor(q), f = fract(q) - 0.5;
+  float fl = mod(cq.x + cq.y, 2.0) < 1.0 ? 1.0 : -1.0;
+  vec2 rq = vec2(f.x + fl * f.y, f.y - fl * f.x) * 0.70710678;
+  float h = 1.0 - smoothstep(0.13, 0.2, length(vec2(rq.x * 0.5, rq.y * 2.1)));
+  float amp = ${(tread * 0.0011).toFixed(5)} * (1.0 - smoothstep(0.22, 0.55, length(fwidth(q))));
+  if (amp > 0.0) {
+    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+    float dhx = dFdx(h) * amp, dhy = dFdy(h) * amp;
+    vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+    float det = dot(dpx, r1) * faceDirection;
+    vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+    vec3 nn = abs(det) * normal - grad;
+    float ln = length(nn);
+    if (abs(det) > 1e-14 && ln > 1e-14) normal = nn / ln;
+  }
+}`);
+    }
     let post = '';
     if (env) post += `#ifndef ENV_LOCAL
 radiance *= uEnvSpec * ${(+env).toFixed(3)};
@@ -103,17 +115,10 @@ radiance *= uEnvSpec * ${(+env).toFixed(3)};
 #endif
 #endif
 `;
-    // (the cabin's light is the sky's, the land's and the bonnet's mixed through the glass: mostly white. In the sky's
-    // own blue the dark trim read navy)
     if (ao) post += `irradiance *= uCabinAO * ${(+ao).toFixed(3)}; iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7) * (uCabinAO * ${(+ao).toFixed(3)}); radiance *= uCabinAO * ${(+ao).toFixed(3)};\n`;
     if (post) frag = frag.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${post}`);
-    if (ao) frag = '#define GI_CABIN\n' + frag.replace('#include <lights_fragment_begin>', 'giCabin = 1.0;   // the cabin\'s light (render/gi.js)\n#include <lights_fragment_begin>');
+    if (ao) frag = '#define GI_CABIN\n' + frag.replace('#include <lights_fragment_begin>', '#ifdef GI_PARS\ngiCabin = 1.0;\n#endif\n#include <lights_fragment_begin>');
     if (glass) {
-      // A closed slab (two caps): drawing both attenuated the view twice (0.26^2 = 7%: opaque blue-black),
-      // so only the viewer-facing cap is drawn. Premultiplied output: the tint is attenuated by alpha,
-      // reflections are not; alpha rises at grazing angles (Fresnel). Seen from inside the cabin (uInside) the
-      // glass would mirror the dark cabin, which the light probe does not have: the sky it mirrored instead lay
-      // over the whole view as a grey veil, so in there the reflection all but goes and the glass stays clear.
       frag = frag
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (!gl_FrontFacing) discard;')
         .replace('#include <opaque_fragment>', `float tkNV = abs(dot(normalize(vViewPosition), normal));
@@ -140,26 +145,28 @@ const phys = (o, p = {}) => patch(new THREE.MeshPhysicalMaterial(o), p);
 
 export function createMaterials() {
   const m = {
-    // red with a clear coat; dirt on the lower panels. Low, sharp base specular (specularIntensity):
-    // a broad satin lobe washed the flat bonnet pink in the sun (hood view)
     paint: phys({ color: 0x9e150e, roughness: 0.4, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.04 }, { dirt: 0.75, env: 0.5 }),
-    // textured black plastic (flares, grille, trims, mirrors)
     black: std({ color: 0x161719, roughness: 0.7, metalness: 0.0 }, { dirt: 0.4, env: 1.0, grain: 0.5 }),
-    // black powder-coated steel (bumpers, rack, sliders)
     blackMetal: std({ color: 0x17181a, roughness: 0.58, metalness: 0.12 }, { dirt: 0.35, env: 0.8 }),
     chassis: std({ color: 0x1c1d1f, roughness: 0.8, metalness: 0.25 }, { dirt: 0.8 }),
     steel: std({ color: 0x151618, roughness: 0.45, metalness: 0.5 }, { dirt: 0.2, env: 1.2 }),
     zinc: std({ color: 0xa4a7ab, roughness: 0.3, metalness: 0.95 }, { env: 1.8 }),
+    chequer: std({ color: 0xb4b8bc, roughness: 0.4, metalness: 0.85 }, { dirt: 0.35, env: 1.3, tread: 1 }),
     chrome: std({ color: 0xd8dadc, roughness: 0.08, metalness: 1.0 }, { env: 1.8 }),
     yellow: std({ color: 0xd9a31a, roughness: 0.45, metalness: 0.1 }, { dirt: 0.6 }),
     rubber: std({ color: 0x111112, roughness: 0.9, metalness: 0.0 }, { dirt: 0.4 }),
+    galv: std({ color: 0x9a9fa3, roughness: 0.5, metalness: 0.85 }, { dirt: 0.3, env: 1.2 }),
+    axle: std({ color: 0x27292c, roughness: 0.5, metalness: 0.4 }, { dirt: 0.3, env: 1.0 }),
+    alloy: std({ color: 0x8c8f92, roughness: 0.62, metalness: 0.55 }, { dirt: 0.3, env: 1.0 }),
+    spring: std({ color: 0xe0ab18, roughness: 0.38, metalness: 0.1 }, { dirt: 0.3, env: 1.0 }),
+    caliper: std({ color: 0xb3150c, roughness: 0.35, metalness: 0.15 }, { dirt: 0.2, env: 1.0 }),
+    disc: std({ color: 0x7c7f82, roughness: 0.32, metalness: 0.9 }, { dirt: 0.2, env: 1.2 }),
+    exhaust: std({ color: 0x6e655d, roughness: 0.5, metalness: 0.75 }, { dirt: 0.25, env: 1.0 }),
     seal: std({ color: 0x0c0c0d, roughness: 0.6, metalness: 0.0 }, { env: 1.0 }),
     glass: std({ color: 0x0c1418, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true }, { env: 1.6, glass: true }),
     glassClear: std({ color: 0x0c1418, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true }, { env: 1.6, glass: true }),
     glassDark: std({ color: 0x06080a, roughness: 0.05, metalness: 0.0 }, { env: 1.6 }),
     mirror: std({ color: 0x646a70, roughness: 0.02, metalness: 1.0 }, { env: 2.0 }),
-    // interior (`ao` x uCabinAO: the cabin hides most of the sky, the glass on every side lets a good half back in;
-    // black trim is a dark grey, some 2-3 % of the light: at under 1 % the dash and wheel were a black hole in daylight)
     dash: std({ color: 0x2a2b2e, roughness: 0.74, metalness: 0.0 }, { ao: 0.5, grain: 0.4 }),
     dashSoft: std({ color: 0x333437, roughness: 0.88, metalness: 0.0 }, { ao: 0.5, grain: 0.25 }),
     seat: std({ color: 0x34363a, roughness: 0.95, metalness: 0.0 }, { ao: 0.5 }),
@@ -168,9 +175,9 @@ export function createMaterials() {
     carpet: std({ color: 0x18181a, roughness: 1.0, metalness: 0.0 }, { ao: 0.45 }),
     cabinPaint: phys({ color: 0x9c1710, roughness: 0.4, metalness: 0.0, clearcoat: 0.3, clearcoatRoughness: 0.2 }, { ao: 0.55 }),
     cabinMetal: std({ color: 0x8e9196, roughness: 0.35, metalness: 0.9 }, { ao: 0.6 }),
-    // lamp lenses (emissive driven by VehicleView)
-    headLens: std({ color: 0xc9cfd4, roughness: 0.08, metalness: 0.2, emissive: 0xfff1de, emissiveIntensity: 0 }, { env: 1.0 }),
+    headLens: std({ color: 0x7a8288, roughness: 0.06, metalness: 0.5, emissive: 0xfff1de, emissiveIntensity: 0 }, { env: 1.2 }),
     auxLens: std({ color: 0xb8bec4, roughness: 0.08, metalness: 0.2, emissive: 0xf2f6ff, emissiveIntensity: 0 }, { env: 1.0 }),
+    driveLens: std({ color: 0x8a9096, roughness: 0.1, metalness: 0.55, emissive: 0xf2f6ff, emissiveIntensity: 0 }, { env: 1.2 }),
     workLens: std({ color: 0xb8bec4, roughness: 0.1, metalness: 0.2, emissive: 0xffffff, emissiveIntensity: 0 }, { env: 1.0 }),
     sideLens: std({ color: 0xd6d9dc, roughness: 0.1, metalness: 0.1, emissive: 0xfff4e0, emissiveIntensity: 0 }, { env: 1.0 }),
     tail: std({ color: 0x4a0604, roughness: 0.22, emissive: 0xff1a08, emissiveIntensity: 0 }, { env: 1.0 }),
@@ -180,6 +187,7 @@ export function createMaterials() {
     beacon: std({ color: 0x8a4600, roughness: 0.15, emissive: 0xff8a10, emissiveIntensity: 0, transparent: false }, { env: 1.0 }),
     reflector: std({ color: 0x6a0c06, roughness: 0.3 }, { env: 1.0 }),
   };
+  m.driveLens.userData.noPair = true;
   return m;
 }
 

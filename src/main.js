@@ -51,14 +51,14 @@ import { Dust, Tracks } from './effects.js';
 import { Multiplayer, roomFromURL, mapFromURL } from './multiplayer.js';
 import './ui.css';
 
-installShaderPatches();     // before any material compiles
+installShaderPatches();
 
-const H = 1 / 240;          // physics step
+const H = 1 / 240;
 const MAX_STEPS = 16;
 
 async function main() {
   setLoading('Starting physics…', 0.08); await frame();
-  const groundPhotos = loadGroundPhotos(import.meta.env.BASE_URL);   // downloads while the world is generated
+  const groundPhotos = loadGroundPhotos(import.meta.env.BASE_URL);
   const leafPhoto = loadFoliagePhoto(import.meta.env.BASE_URL);
   await RAPIER.init();
 
@@ -68,7 +68,7 @@ async function main() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.NoToneMapping;     // done in the pipeline's composite pass
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   initSkyline(renderer);
 
@@ -80,16 +80,13 @@ async function main() {
   const settings = new Settings();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = H;
-  // the map (world/maps/): its first window of land; an endless one streams more in as the truck drives (the hooks
-  // are filled in once every system exists)
-  // (an invite link names its map: played for this session, the saved choice stays)
   const map = mapById(MAPS.some(m => m.id === mapFromURL()) ? mapFromURL() : settings.get('map'));
   const hooks = {};
   const { terrain, win: win0, spawn: spawnW, streamer, farLand, fallY } = await map.open({ hooks });
   if (win0.times) console.info('first window', win0.times);
   setOrigin(win0.ox, win0.oz);
   terrain.createCollider(RAPIER, world, GROUP_GROUND);
-  const SPAWN = { x: spawnW.x - ORIGIN.x, z: spawnW.z - ORIGIN.z, yaw: spawnW.yaw };   // local, in the first window
+  const SPAWN = { x: spawnW.x - ORIGIN.x, z: spawnW.z - ORIGIN.z, yaw: spawnW.yaw };
   const scenery = { parts: [], configure(q) { for (const p of this.parts) p.configure?.(q); }, update(dt, cam, focus) { for (const p of this.parts) p.update?.(dt, cam, focus); } };
   const env = new Environment(renderer, scene, pipeline);
   setLoading('Painting the ground…', 0.4); await frame();
@@ -111,23 +108,22 @@ async function main() {
   if (extras) scene.add(extras);
   setLoading('Growing the forest…', 0.58); await frame();
   const trees = buildTrees(RAPIER, world, colliderSurface, renderer, grass.shared.uWind, win0, await leafPhoto);
-  // the traced indirect light: probes through a model of the land and the trees, then per pixel (render/giWorld.js)
   const giWorld = new WorldGI(renderer);
   giWorld.setWindow(terrain, win0.trees, trees.kinds);
   env.fog.setGI(giWorld.uniforms);
-  pipeline.gi = { world: giWorld, screen: new ScreenGI(renderer, giWorld), env, focus: null, supported: SKYLINE.canFilter, enabled: false };   // (enabled by the quality level, graphics.js)
+  pipeline.gi = { world: giWorld, screen: new ScreenGI(renderer, giWorld), env, focus: null, supported: SKYLINE.canFilter, enabled: false };
   scene.add(trees.group);
   scenery.parts.push(trees);
   const undergrowth = buildUndergrowth(terrainView, trees.atlas, grass.shared.uWind);
   scene.add(undergrowth.group);
   scenery.parts.push(undergrowth);
-  const debris = buildDebris(terrain, terrainView);   // stones, leaves, cones and twigs on the ground
+  const debris = buildDebris(terrain, terrainView);
   scene.add(debris.group);
   scenery.parts.push(debris);
-  const life = buildLife(terrainView, env);   // pollen, butterflies, fireflies, birds, falling leaves
+  const life = buildLife(terrainView, env);
   scene.add(life.group);
   scenery.parts.push(life);
-  const weather = new Weather({ env, terrainView, water });   // showers, wet ground, rainbows
+  const weather = new Weather({ env, terrainView, water });
   scene.add(weather.group);
   scenery.parts.push(weather);
   trees.updatePhysics(SPAWN.x, SPAWN.z);
@@ -135,7 +131,7 @@ async function main() {
 
   setLoading('Building the truck…', 0.68); await frame();
   const car = settings.get('car');
-  useCar(car);   // before the panel is built: stock, ranges and saved setups are per car
+  useCar(car);
   const tuningApi = {};
   const tuning = new TuningPanel(tuningApi);
   const P = applySetup(makeCarParams(), tuning.setup);
@@ -146,14 +142,12 @@ async function main() {
   world.step();
   const model = await buildCarModel(car);
   scene.add(model.root);
-  // the car's box in its own frame (the root has not been moved yet): the dust's shadow of the truck
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
-  // (its floor shades the ground under it in the traced light: about a wheel's radius and a third above the tyres' bottoms)
   pipeline.gi.screen.setCars([{ root: model.root, c: carBox.c, half: carBox.half, clear: 1.3 * vehicle.P.tire.radius }]);
   pipeline.taa.setCars([{ root: model.root, c: carBox.c, half: carBox.half }]);
-  env.sun.shadow.setCar?.(model.root, camera);   // the car gets its own sharp sun shadow, the world a soft one
+  env.sun.shadow.setCar?.(model.root, camera);
   giSticky(model.root);
-  model.batch = batchByMaterial(model.root);   // one draw per material (after setCar: the batches take its layer)
+  model.batch = batchByMaterial(model.root);
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   const view = new VehicleView(model, vehicle);
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
@@ -164,13 +158,12 @@ async function main() {
   const d = vehicle.drivetrain;
 
 
-  setCarControls(missingControls(vehicle, model));   // before the HUD, touch and menu list controls
+  setCarControls(missingControls(vehicle, model));
 
   const rig = new CameraRig(camera, terrain);
   if (model.chaseDist) rig.dist = model.chaseDist;
   const input = new Input(canvas);
   const hud = new HUD();
-  // Toasts with the same key replace each other (key null: no grouping).
   const say = (key, html, kind = '', t) => hud.toast(html, { kind, t, key: key || html });
   const touch = new TouchControls({ input, canvas, hud, action: id => input.onAction(id) });
   hud.setDevice(input.device);
@@ -180,11 +173,11 @@ async function main() {
   carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
   carEnv.onFace = cam => { terrainView.captureLod(0.3); terrainView.update(0, cam); };
   carEnv.onDone = () => { terrainView.captureLod(1); terrainView.update(0, camera); };
-  weather.dust = dust;   // wet ground raises no dust
+  weather.dust = dust;
   dust.waterAt = (x, z) => terrain.waterLevelAt(x, z);
   const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio }) : null;
   const camModes = camModesFor(model);
-  input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed: drag to aim, Enter fires */ } };
+  input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const tracks = new Tracks(terrainView.material);
 
 
@@ -195,7 +188,7 @@ async function main() {
   const afterPlace = () => {
     prevPos.copy(vehicle.pos); curPos.copy(vehicle.pos); prevQ.copy(vehicle.quat); curQ.copy(vehicle.quat);
     rig.first = true;
-    pipeline.resetExposure = true;   // a cut to another place: the eye is adapted to it at once (also while paused)
+    pipeline.resetExposure = true;
     pipeline.gi.screen.cut = true;
     carEnv.cut();
     game.redraw = 3;
@@ -211,15 +204,12 @@ async function main() {
     map: map.id,
     RAPIER, world, scene, vehicle, view, settings,
     say: (key, html, kind) => hud.toast(html, { kind, key }),
-    placeNear: (x, z, yaw) => placeWorld(x, z, yaw),   // world coordinates
+    placeNear: (x, z, yaw) => placeWorld(x, z, yaw),
     friendShots: (p, n) => gunnery?.friendShots(p.model, p.proxy, n),
     changed: () => { if (menu.isOpen) menu.refresh(); },
   });
   game.mp = mp;
 
-  // ---------------------------------------------------------------- the next window of the world (streamer.js)
-  // prepare: the new window's textures, trees, rocks, huts, water and its ground collider, a step a frame; the
-  // collider is made ahead where it will lie once the frame has shifted (it matches the old ground where they meet)
   const _shiftM = new THREE.Matrix4();
   const dropJob = () => { if (hooks.job?.collider) world.removeCollider(hooks.job.collider, false); hooks.job = null; };
   hooks.prepare = (t, w) => {
@@ -228,7 +218,6 @@ async function main() {
     const job = hooks.job = { tv: terrainView.prepareWindow(t, w), tr: trees.prepareWindow(w), pr: props.prepareWindow(t, w), wa: water.prepareWindow(t, w), gr: grass.prepareWindow(w), gi: giWorld.prepareWindow(t, w.trees, trees.kinds), collider: null };
     return [...job.tv.steps, ...job.tr.steps, ...job.pr.steps, ...job.wa.steps, ...job.gr.steps, ...job.gi.steps, () => { job.collider = t.createCollider(RAPIER, world, GROUP_GROUND, dx, dz); }];
   };
-  // apply: swap it in and shift everything by (dx, dz) so the truck is near the centre again (origin.js)
   hooks.apply = (t, w, dx, dz) => {
     const job = hooks.job, T = [], t0 = performance.now(), lap = () => T.push(Math.round((performance.now() - t0) * 10) / 10);
     hooks.job = null;
@@ -238,7 +227,6 @@ async function main() {
     vehicle.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
     rig.shift(dx, dz); dust.shift(dx, dz); tracks.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz);
-    // the temporal passes reproject last frame's view: it moved with the world
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
@@ -246,14 +234,13 @@ async function main() {
     pipeline.taa.shift(_shiftM);
     env.sun.shadow.shift?.(dx, dz);
     setOrigin(w.ox, w.oz);
-    Object.assign(terrain, t);   // every system holds this one object: it now reads the new window
+    Object.assign(terrain, t);
     terrain.collider = job.collider;
     lap();
-    env.soften(); env.dirty = true;   // the land's average colour is the light probe's ground (render/gi.js)
+    env.soften(); env.dirty = true;
     terrainView.applyWindow(job.tv.next); lap(); trees.applyWindow(job.tr.next); lap(); props.applyWindow(job.pr.next); lap(); water.applyWindow(job.wa.next);
     grass.applyWindow(job.gr.next); lap();
     giWorld.applyWindow(job.gi.next); lap();
-    // the colliders round the truck, and a step so the scene queries see them (an almost zero one: nothing moves)
     trees.updatePhysics(vehicle.pos.x, vehicle.pos.z);
     props.stream.update(vehicle.pos.x, vehicle.pos.z);
     lap();
@@ -264,7 +251,6 @@ async function main() {
     game.redraw = 3;
   };
 
-  // ---------------------------------------------------------------- graphics quality
   let started = false;
   const gfx = createGraphics({ renderer, pipeline, env, scenery, settings, dust, life, weather, gunnery, game, say, started: () => started });
   const applyGraphics = gfx.apply;
@@ -273,23 +259,17 @@ async function main() {
   game.autoTune = gfx.tune;
   game.dynRes = gfx.dynRes; game.updateDynamicResolution = gfx.updateDynamicResolution;
 
-  // ---------------------------------------------------------------- settings -> game
-  // Every persisted setting is applied here (key, menu or startup). opts.silent: no toast.
   const k = id => capsHTML(id, input.device);
   const setHeadlights = (h, silent) => {
     view.lights.head = h;
     if (!silent) say('head', ['Headlights off', 'Low beam', 'High beam'][h]);
   };
-  // automatic headlights (env.night has hysteresis: fires once per crossing): on at dusk, off at dawn, whoever
-  // switched them on (lamps by day cost a shadow pass for no light); the switch works in between
   env.onNightChange = night => {
     if (night && view.lights.head === 0) setHeadlights(1, true);
     else if (!night && view.lights.head > 0) setHeadlights(0, true);
   };
   const TIME_NAMES = { day: 'Day', dusk: 'Dusk', night: 'Night' };
   const quickTime = h => QUICK_ORDER.find(q => Math.abs(QUICK_HOURS[q] - h) < 0.01);
-  // depth of field: off in the gunner's sight (the targets are far away)
-  // miniature strength levels: [largest blur, how fast it grows away from the truck]
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
   const DOF_AMOUNT = { off: 0, soft: 0.6, strong: 1.2, miniature: 2.0 };
   const MOTION_BLUR = { off: 0, light: 0.4, strong: 0.8 };
@@ -314,22 +294,20 @@ async function main() {
     },
     fov(v) { rig.fov = v; game.redraw = 3; },
     camera(v, o) {
-      if (!camModes.includes(v)) v = 'chase';   // gunner's sight on a car without a turret
+      if (!camModes.includes(v)) v = 'chase';
       rig.setMode(v);
-      pipeline.resetExposure = true;   // a cut, as a new place is (afterPlace)
+      pipeline.resetExposure = true;
       if (pipeline.gi) pipeline.gi.screen.cut = true;
       applyDof(); applyMotionBlur();
       if (v !== 'gunner' && document.pointerLockElement) document.exitPointerLock?.();
       if (!o.silent) say('camera', v === 'gunner' && input.device !== 'touch' && input.device !== 'pad' ? `${CAM_NAMES[v]} · click in it to aim with the mouse` : CAM_NAMES[v]);
     },
-    // the hour follows at once; the N key asks for the 2.5 s sweep
     time(v, o) {
-      if (o.flow) return;   // env.flow() already shows it
+      if (o.flow) return;
       env.setHour(v, { instant: !o.animate });
       if (o.startup) env.flush();
       if (!o.silent) say('time', TIME_NAMES[quickTime(v)] || env.hourText);
     },
-    // 100% is a gamma of 0.75 on the graded picture: the player found the grade a little light and picked that
     brightness(v) { pipeline.params.gamma = v * 0.75; game.redraw = 3; },
     miniBlur(v, o) { applyDof(); if (!o.silent) say('miniBlur', 'Miniature blur: ' + ['', 'light', 'medium', 'strong', 'extreme'][v]); },
     motionBlur(v, o) { applyMotionBlur(); if (!o.silent) say('motionBlur', { off: 'Motion blur off', light: 'Motion blur: light', strong: 'Motion blur: strong' }[v]); },
@@ -339,7 +317,7 @@ async function main() {
     muted(v, o) { audio.setMuted(v); refreshSound(); if (!o.silent) say('sound', v ? `Sound off · ${k('mute')} turns it on` : 'Sound on'); },
     volume(v) { audio.setVolume(v); },
     quality(v, o) {
-      if (v === 'auto' && !o.startup && !o.reset) gfx.startAutoTune(true);   // picked in the menu: re-measure
+      if (v === 'auto' && !o.startup && !o.reset) gfx.startAutoTune(true);
       applyGraphics();
     },
     ...Object.fromEntries(GFX_KEYS.map(key => [key, (v, o) => {
@@ -367,7 +345,6 @@ async function main() {
     game.redraw = 3;
   });
 
-  // ---------------------------------------------------------------- actions (keys, pad, menu)
   const changePressure = delta => {
     const before = vehicle.pressure;
     vehicle.setPressure(before + delta);
@@ -434,11 +411,7 @@ async function main() {
   input.onAction = id => { if (ACTIONS[id] && hasControl(id)) ACTIONS[id](); };
   game.action = id => input.onAction(id);
 
-  // ---------------------------------------------------------------- pause and the side panel
-  // Pausing is its own state: opening the panel (setting menuPause; closing it resumes), the pause button
-  // (HUD and panel), or the window losing focus (setting autoPause). Driving input or a click (not a drag) on the view
-  // resumes. With menuPause off the game runs behind the panel.
-  let menuHold = false;           // the pause came from opening the panel: closing it resumes
+  let menuHold = false;
   function setPaused(p) {
     menuHold = false;
     if (game.paused === p) return;
@@ -464,7 +437,7 @@ async function main() {
         case 'autoClutch': return d.clutchAssist;
         case 'arcadeAuto': return !!settings.get('arcadeAuto');
         case 'camera': return rig.mode;
-        case 'map': return map.id;   // (an invite link's map may differ from the saved one)
+        case 'map': return map.id;
         case 'timeQuick': return quickTime(settings.get('time')) || '';
         case 'sound': return !settings.get('muted');
         case 'pressureText': return fmtPressure(vehicle.pressure, settings.get('pressureUnit'));
@@ -485,8 +458,6 @@ async function main() {
         default: return settings.get(key);
       }
     },
-    // the live switches go through the same calls as their keys, so a refused change (range on the move)
-    // says why in a toast
     set(key, v) {
       const silent = { silent: true };
       if (key === 'sound') settings.set('muted', !v, silent);
@@ -501,7 +472,7 @@ async function main() {
       else if (key === 'abs') vehicle.abs = !!v;
       else if (key === 'timeQuick') settings.set('time', QUICK_HOURS[v], silent);
       else if (key === 'resetSettings') { settings.reset(); applyGraphics(); }
-    else if (key === 'menuPause') {   // takes effect at once: the panel is open
+    else if (key === 'menuPause') {
       settings.set(key, v, silent);
       if (!v && menuHold) setPaused(false);
       else if (v && !game.paused) { setPaused(true); menuHold = true; }
@@ -519,10 +490,8 @@ async function main() {
     },
     teleport,
     recover,
-    // a car or map picked in the menu: saved, then the game starts again with it
     restartWith(key, v) {
       settings.set(key, v, { silent: true });
-      // a map named by an invite link (multiplayer.js) gives way to the one picked
       const q = new URLSearchParams(location.search);
       if (key === 'map' && q.has('map')) { q.set('map', v); history.replaceState(null, '', `?${q}`); }
       location.reload();
@@ -542,7 +511,6 @@ async function main() {
   hud.onFullscreen = () => menu.runAction('fullscreen');
   hud.onResume = () => setPaused(false);
   hud.onPause = () => setPaused(true);
-  // a click on the view resumes; a drag only looks around (the paused view keeps drawing while the camera moves)
   let press = null;
   canvas.addEventListener('pointerdown', e => { press = game.paused ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; });
   canvas.addEventListener('pointermove', e => { if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) press = null; });
@@ -552,7 +520,6 @@ async function main() {
   window.addEventListener('blur', autoPause);
   document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
 
-  // ---------------------------------------------------------------- input devices
   input.onDevice = dev => { hud.setDevice(dev); touch.setDevice(dev); menu.renderDevice(); };
   window.addEventListener('gamepadconnected', e => {
     say('pad', `Controller connected · ${capsHTML('menu', 'pad')} menu`, 'good', 3.5);
@@ -560,7 +527,6 @@ async function main() {
   });
   window.addEventListener('gamepaddisconnected', () => { say('pad', 'Controller disconnected', 'warn', 3.5); input.setDevice('kb'); });
 
-  // ---------------------------------------------------------------- sound (needs a user gesture)
   let audioFailed = false, audioPending = null;
   function refreshSound() {
     hud.setSound(audioFailed ? 'error' : settings.get('muted') ? 'muted' : audio.ready && audio.state === 'running' ? 'on' : 'locked');
@@ -583,9 +549,7 @@ async function main() {
     applyGraphics();
   });
 
-  // ---------------------------------------------------------------- frame
   let acc = 0;
-  // the day goes by (setting timeFlow): the sun moves every frame (env.flow), the saved hour follows every 2 s
   const DAY_MINUTES = { slow: 48, normal: 24, fast: 8 };
   let flowSave = 0;
   function flowTime(dt) {
@@ -609,10 +573,9 @@ async function main() {
     input.gunner = gunnerView;
     input.turret = !!vehicle.turret;
     const raw = game.autopilot ? game.autopilot(vehicle, dt) : input.raw;
-    if (game.paused && (raw.throttle > 0.15 || raw.brake > 0.15 || Math.abs(raw.steer) > 0.15)) setPaused(false);   // driving resumes
+    if (game.paused && (raw.throttle > 0.15 || raw.brake > 0.15 || Math.abs(raw.steer) > 0.15)) setPaused(false);
     const paused = game.paused;
     const now = performance.now() / 1000;
-    // in the sight the mouse turns the turret (px -> rad by the field of view)
     if (gunnerView && !paused) {
       const k = (rig.gunnerFov * Math.PI / 180) / window.innerHeight;
       vehicle.turret.aim(input.mouse.dx * k, -input.mouse.dy * k, 0, 0, 0);
@@ -647,7 +610,6 @@ async function main() {
     }
     mark('physics');
     mp.update(paused ? 0 : dt, now - acc, { night: env.night, darkness: env.darkness, shadows: true });
-    // paused: render only on change, or while the camera moves and settles back (cameraRig: idle after 1.6 s)
     const m = input.mouse;
     if (m.down || m.dx || m.dy || m.wheel) lookUntil = performance.now() + 5000;
     const draw = !paused || game.redraw > 0 || env.active || performance.now() < lookUntil;
@@ -659,8 +621,7 @@ async function main() {
       view.update(rPos, rQ, paused ? 0 : dt, { night: env.night, darkness: env.darkness, shadows: true, inside: rig.mode === 'cockpit' });
       colliderView.update();
       rig.update(dt, input, rPos, rQ, vehicle, model);
-      pipeline.params.dofFocus = camera.position.distanceTo(rPos);   // the miniature depth of field focuses on the truck
-      // under a lake's or stream's surface (the cockpit and wheel cameras, when the truck wades deep)
+      pipeline.params.dofFocus = camera.position.distanceTo(rPos);
       const wl = terrain.waterLevelAt(camera.position.x, camera.position.z);
       pipeline.params.underwater = wl > -1e8 ? Math.min(1, Math.max(0, (wl - camera.position.y) / 0.1)) : 0;
       water.setUnder(pipeline.params.underwater > 0);
@@ -676,10 +637,6 @@ async function main() {
     if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused && dust.enabled) {
       dust.spawnFromVehicle(vehicle, dt);
-      // the light on the dust: the place's sky light and, where the sun reaches a puff, the sun (a cloud of dust
-      // takes the sun whatever its height: the beam, not the light on level ground); at night never under what the
-      // lamps would show of it
-      // (the traced light at the truck, read on the GPU, or the estimate)
       airLight(rPos.x, rPos.z, 0, dustAmb);
       const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, floor = 0.04 * env.darkness, sc = env.sun.color;
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
@@ -710,8 +667,6 @@ async function main() {
     input.endFrame();
   }
   game.tick = tick;
-  // tools (gfxbench, gfxprofile) drive the frames themselves: holdLoop stops the rAF loop, and frame() is one
-  // whole frame with the renderer's counters (draw calls, triangles) summed over all its passes
   game.holdLoop = false;
   game.frame = (dt = 1 / 60) => {
     const info = renderer.info, ar = info.autoReset;
@@ -723,7 +678,6 @@ async function main() {
   settings.applyAll({ startup: true });
   refreshSound();
 
-  // compile for the HDR target: the program variant depends on the output colour space
   const compileScene = () => {
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(pipeline.hdr);
@@ -732,25 +686,15 @@ async function main() {
     return p;
   };
   setLoading('Compiling shaders…', 0.86); await frame();
-  // Warm-up behind the loading screen. Lamps change the lights hash (shadow-casting head spot), so
-  // first a frame with every lamp on (compile + a real draw that builds the pipeline states and lamp
-  // shadow map; without it switching lamps on at night stalled ~200 ms), then the real state. The tick
-  // without drawing comes first so the compile sees the lights as they are.
   try {
     const ls = view.lights, head = ls.head, aux = ls.aux;
     ls.head = 1; ls.aux = model.lights.aux.length > 0;
     tick(1 / 60, false);
     view.update(rPos, rQ, 0, { night: true, shadows: true });
-    // what only shows at some hours or in some weather (rain, fireflies, ...) compiles now too, not when it first
-    // appears (compile skips hidden objects); their update() sets the visibility again on the next tick
     const shown = [];
     for (const g of [weather.group, life.group]) g.traverse(o => { shown.push([o, o.visible]); o.visible = true; });
     await Promise.race([compileScene(), new Promise(r => setTimeout(r, 6000))]);
     for (const [o, v] of shown) o.visible = v;
-    // a real draw of everything with the lamps on, at the high beam's reach, frustum culling off: the GPU builds
-    // its pipeline state for a material the first time it draws it into a target, so a lamp switched on where the
-    // first view had not looked (another wood, the quarry) stalled 130-220 ms (M1 Pro). The beam cookies upload
-    // now too. The eye-adaptation pass only runs at dusk and night: it compiles in the same frame
     ls.head = 2;
     tick(1 / 60, false);
     view.update(rPos, rQ, 0, { night: true, shadows: true });
@@ -773,7 +717,6 @@ async function main() {
   hideLoading();
   started = true;
 
-  // invite link: join the room and drive next to the first friend heard
   const inviteRoom = roomFromURL();
   if (inviteRoom) mp.join(inviteRoom, { follow: true }).then(() => say('mp', 'Joining your friends…', 'good', 4), e => { console.warn(e); say('mp', 'Could not join the room', 'warn'); });
 

@@ -1,7 +1,5 @@
 import { N, CELL, MAP_SIZE } from '../src/world/terrain.js';
 import { loadWindow } from './worldwindow.mjs';
-// Steepest slope on the road centrelines (cells within 1.6 m of a road) in a window of the world (worldwindow.mjs:
-// the start, or WX= / WZ=), plus the worst spots. The window's outer 40 m blend into the vista: left out.
 const { terrain: t, ms } = loadWindow();
 t.genMs = ms;
 const NN = N + 1, half = MAP_SIZE / 2;
@@ -15,7 +13,6 @@ for (let ix = 1; ix < N; ix++) for (let iz = 1; iz < N; iz++) {
   if (s > 0.3) spots.push([s, -half + ix * CELL, -half + iz * CELL]);
 }
 spots.sort((a, b) => b[0] - a[0]);
-// one entry per 10 m neighbourhood
 const worst = [];
 for (const s of spots) { if (worst.every(w => Math.hypot(w[1] - s[1], w[2] - s[2]) > 10)) worst.push(s); if (worst.length >= 8) break; }
 console.log('terrain gen', t.genMs.toFixed(0), 'ms');

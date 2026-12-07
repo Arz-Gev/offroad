@@ -9,12 +9,7 @@ import { hasControl } from './input.js';
 import { icon } from './icons.js';
 import './tuning.css';
 
-// Tuning (Tab): the Tuning section of the side panel (menu.js). Every change goes
-// straight into the physics (Vehicle.retune). Setup, saved setups and section state live in localStorage
-// (offroad.tuning.v1).
-
 const KEY_BASE = 'offroad.tuning.v1';
-// per car; saveKey keeps the key of setups saved before per-car storage
 const carKey = () => carDef(getCar()).saveKey ?? KEY_BASE + '.' + getCar();
 const DEG = Math.PI / 180;
 const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
@@ -28,11 +23,9 @@ const AXLES = [['front', 'F'], ['rear', 'R']];
 const GEAR_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 
 const infoBtn = hint => hint ? `<button type="button" class="tn-i" data-info aria-label="What is this?">${icon('info')}</button>` : '';
-// slider rows: [path, label, range key, format, hint]
 const sl = (path, label, range, fmt, hint, extra = {}) => ({ type: 'slider', path, label, range, fmt, hint, ...extra });
 
 export class TuningPanel {
-  // api: { vehicle, settings, colliderView, action(id), toast(html, kind, key), redraw() }
   constructor(api) {
     this.api = api;
     this.open = false;
@@ -44,12 +37,12 @@ export class TuningPanel {
         if (s.setups && typeof s.setups === 'object') for (const [n, x] of Object.entries(s.setups).slice(0, 40)) this.state.setups[String(n).slice(0, 40)] = sanitize(x);
         if (s.ui) Object.assign(this.state.ui, s.ui);
       }
-    } catch { /* corrupt: stock */ }
+    } catch {}
     this.stockP = makeCarParams();
-    this.runs = [];            // dyno results this session
+    this.runs = [];
     this.dirty = true;
     this.liveT = 0;
-    this.launch = null;        // in-game 0-100 timer
+    this.launch = null;
     this.lastLaunch = null;
   }
 
@@ -57,7 +50,6 @@ export class TuningPanel {
   get setup() { return this.state.setup; }
   save() { storage.set(carKey(), JSON.stringify(this.state)); }
 
-  // colliders: rebuild the chassis boxes too
   apply({ snap = false, colliders = true } = {}) {
     const v = this.v, s = this.setup;
     applySetup(v.P, s);
@@ -68,8 +60,6 @@ export class TuningPanel {
     this.api.redraw?.();
   }
 
-  // ------------------------------------------------------------------ DOM
-  // el: the panel's Tuning section
   attach(el) {
     this.el = el;
     el.innerHTML = `
@@ -90,7 +80,6 @@ export class TuningPanel {
     this.io = el.querySelector('.tn-io');
     this.pick = el.querySelector('.tn-pick');
     this.list = el.querySelector('.tn-list');
-    // the setups list closes on a press anywhere else
     document.addEventListener('pointerdown', e => { if (!this.list.hidden && !this.pick.contains(e.target)) this.showList(false); }, true);
     this.buildSections();
     this.renderSetups();
@@ -103,12 +92,10 @@ export class TuningPanel {
     });
   }
 
-  // section definitions: rows + a readout function
   sections() {
     const gearbox = this.api.settings.get('gearbox'), P = this.v.P;
     const box = gearbox === 'manual' || P.manualOnly ? 'manual' : 'auto';
     const ratios = this.setup.gearbox[box];
-    // suspension rows per half of the axles: front / rear on a 4x4, "1–2" / "3–4" on an 8x8
     const nA = P.axles.length, AX = nA === 2 ? AXLES : [['front', `1–${nA / 2}`], ['rear', `${nA / 2 + 1}–${nA}`]];
     return [
       { id: 'engine', title: 'Engine', rows: [
@@ -195,7 +182,6 @@ export class TuningPanel {
     }
     if (r.type === 'gears') return `<div class="tn-row"><div class="tn-gears"></div></div>`;
     if (r.type === 'live') {
-      // only the switches this car has (input.js hasControl)
       const sw = [['range', 'Low range', 'range'], ['centreLock', 'Centre lock', 'centreLock'], ['rearLock', 'Rear locker', 'lockers'],
         ['frontLock', 'Front locker', 'lockers'], ['traction', 'Traction ctl', 'traction'], ['abs', 'ABS', 'abs'], ['rwd', '2WD', 'rwd']].filter(([, , id]) => hasControl(id));
       return `<div class="tn-row"><div class="tn-l"><span>Driveline now</span></div><div class="tn-chips tn-live">
@@ -239,7 +225,6 @@ export class TuningPanel {
     }).join('') + `<div class="tn-btns"><button type="button" class="tn-b" data-act="boxdup">Duplicate</button><button type="button" class="tn-b" data-act="boxdel">Delete</button><button type="button" class="tn-b" data-act="boxone" data-tip="This box back to its stock size">Stock box</button></div>`;
   }
 
-  // the setups picker: the current one by name (Stock, a saved name, or Custom when it matches none)
   renderSetups() {
     const name = this.matchName() || 'Custom · not saved';
     const span = this.pick.querySelector('.tn-cur span');
@@ -264,7 +249,6 @@ export class TuningPanel {
     return '';
   }
 
-  // ------------------------------------------------------------------ events
   setValue(path, v) {
     if (!Number.isFinite(+v)) return;
     set(this.setup, path, +v);
@@ -284,7 +268,7 @@ export class TuningPanel {
     else if (t.dataset.boxK !== undefined) {
       const i = this.state.ui.sel, j = +t.dataset.boxK, box = this.setup.colliders[i].box;
       let v = +t.value;
-      if (j >= 3 && j <= 5) v /= 2;   // the slider shows the full size, the box stores half sizes
+      if (j >= 3 && j <= 5) v /= 2;
       box[j] = v;
       box[6] = Math.min(box[6], box[3] - 0.005, box[4] - 0.005, box[5] - 0.005);
       this.changed('colliders');
@@ -297,7 +281,7 @@ export class TuningPanel {
     const t = e.target.closest('button');
     if (!t || !this.el.contains(t)) return;
     const d = t.dataset, s = this.setup;
-    if (d.info !== undefined) return;                     // tooltip.js
+    if (d.info !== undefined) return;
     if (d.act === 'toggle') {
       const sec = t.closest('[data-sec]'), id = sec.dataset.sec;
       this.state.ui.sections[id] = !this.state.ui.sections[id];
@@ -323,7 +307,6 @@ export class TuningPanel {
       return;
     }
     if (d.del !== undefined) {
-      // a second click deletes (the first turns the x into a red Delete)
       const row = t.closest('.tn-optrow');
       if (!row.classList.contains('confirm')) { for (const r of this.list.querySelectorAll('.confirm')) r.classList.remove('confirm'); row.classList.add('confirm'); t.textContent = 'Delete'; return; }
       delete this.state.setups[d.del]; this.save(); this.renderSetups();
@@ -435,7 +418,6 @@ export class TuningPanel {
     this.io.querySelector('textarea').focus();
   }
 
-  // the panel shows or hides the Tuning section
   setOpen(open) {
     if (open === this.open) return;
     this.open = open;
@@ -443,7 +425,6 @@ export class TuningPanel {
     else if (this.el?.contains(document.activeElement)) document.activeElement.blur();
   }
 
-  // ------------------------------------------------------------------ readouts
   refresh(force = false) {
     if (!this.open || (!this.dirty && !force)) return;
     this.dirty = false;
@@ -502,7 +483,7 @@ export class TuningPanel {
       ['Gearing', s.tyres.size === STOCK.tyres.size ? 'stock' : `${pct(tyreRadius(s.tyres.size), tyreRadius(STOCK.tyres.size))} taller`],
       ['Arch room F', archTxt(arch[0])], ['Arch room R', archTxt(arch[arch.length - 1])],
     ]));
-    const rA = A.susp.length - 1;   // the rear: the last axle
+    const rA = A.susp.length - 1;
     ss('susp', `${s.suspension.lift ? '+' + cm(s.suspension.lift) + ' · ' : ''}${f2(A.susp[0].f)} / ${f2(A.susp[rA].f)} Hz`);
     const freq = i => `${f2(A.susp[i].f)} Hz <em class="${A.susp[i].f > S.susp[i].f + 0.005 ? 'up' : A.susp[i].f < S.susp[i].f - 0.005 ? 'dn' : ''}">${A.susp[i].f > S.susp[i].f + 0.005 ? 'stiffer' : A.susp[i].f < S.susp[i].f - 0.005 ? 'softer' : 'stock'}</em>`;
     const zeta = z => `${f2(z)} ${z < 0.25 ? '<span class="bad">bouncy</span>' : z < 0.4 ? '<span class="warn">soft</span>' : z > 0.9 ? '<span class="warn">harsh</span>' : ''}`;
@@ -546,7 +527,6 @@ export class TuningPanel {
       r.closest('.tn-row').querySelector('output').textContent = `${Math.round(val * 1000) / 10} cm`;
     }
     ss('measure', this.runs.length && this.runs[0].t100 ? `${f2(this.runs[0].t100)} s` : '');
-    // a section's "stock" button shows only once something in it differs from stock
     const SECT = { engine: ['engine'], trans: ['gearbox'], tyres: ['tyres'], susp: ['suspension'], brakes: ['brakes'], mass: ['mass'], steer: ['steering'], body: ['colliders'] };
     for (const [id, keys] of Object.entries(SECT)) {
       const n = el.querySelector(`[data-sec="${id}"]`);
@@ -562,7 +542,6 @@ export class TuningPanel {
     return this._defs[path];
   }
 
-  // driveline switches and the collider contact list, 5 times a second while open
   refreshLive() {
     const d = this.v.drivetrain, v = this.v, el = this.el;
     const st = { range: d.range === 'low', centreLock: d.centreLocked, rearLock: d.rearLock, frontLock: d.frontLock, traction: v.tc, abs: v.abs, rwd: d.rwd };
@@ -600,7 +579,6 @@ export class TuningPanel {
     g.fillStyle = '#8cc8ff'; const tx = `${Math.round(maxW / 1.1)} kW`; g.fillText(tx, W - g.measureText(tx).width - 4, 22);
   }
 
-  // ------------------------------------------------------------------ 0-100 measurement
   runDyno() {
     if (this.dynoBusy) return;
     const gearbox = this.api.settings.get('gearbox');
@@ -651,9 +629,7 @@ export class TuningPanel {
     list.innerHTML = this.runs.map((r, i) => `<div><i style="background:${cols[i]}"></i>${escapeHTML(r.label)} <b>${r.t100 ? f2(r.t100) + ' s' : '—'}</b></div>`).join('');
   }
 
-  // ------------------------------------------------------------------ per frame (cheap when closed)
   update(dt, vehicle, raw) {
-    // the [ ] keys change the tyre pressures: keep the setup (and its save) in step
     const ps = vehicle.pressures, ts = this.setup.tyres;
     if (ps[0] !== ts.pressF || ps[1] !== ts.pressR) { ts.pressF = ps[0]; ts.pressR = ps[1]; this.save(); this.dirty = true; }
     const kmh = vehicle.speed * 3.6;

@@ -1,12 +1,7 @@
-// High-speed yaw balance on flat ground: steady speed, a small fixed road-wheel angle, then lift off.
-//   node tools/yawtest.mjs [surface] [kmh] [deg] ['{"tune json"}']
-// Prints, every 0.5 s: lateral g, yaw rate vs the kinematic (no-slip) yaw rate, body slip angle,
-// front / rear axle slip angles. Rear slip > front slip = oversteer; slip angle growing after the lift = spin.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
 import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
-// CAR=gclass|lancia: that car at its stock setup (default: params.js, the baselines)
 const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 import { SURFACES } from '../src/vehicle/tire.js';
 await RAPIER.init();
@@ -44,9 +39,8 @@ for (let i = 0; i < 240 * 22; i++) {
   if (v.up.y < 0.4) { console.log('ROLLED'); break; }
   if (ph > -0.5 && Math.floor(ph * 2) !== lastPrint) {
     lastPrint = Math.floor(ph * 2);
-    const vx = v.vel.dot(v.fwd), vy = v.vel.dot(v.right), r = v.angVel.dot(v.up); // r > 0 = left turn
+    const vx = v.vel.dot(v.fwd), vy = v.vel.dot(v.right), r = v.angVel.dot(v.up);
     const beta = Math.atan2(vy, Math.abs(vx));
-    // slip angles from the contact points (positive = tyre pushed towards the inside of a right turn)
     const sa = w => Math.atan2(w.vcy, Math.abs(w.vcx)) * 57.3;
     const af = (sa(v.wheels[0]) + sa(v.wheels[1])) / 2, ar = (sa(v.wheels[2]) + sa(v.wheels[3])) / 2;
     const kin = -vx * Math.tan(v.steerAngle) / L * 57.3;

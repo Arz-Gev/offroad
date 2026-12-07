@@ -7,26 +7,15 @@ import { giVolumeGLSL } from './giWorld.js';
 import { atmosphereUniforms } from './shaderPatches.js';
 import { NO_SHADOW_MAP } from './cascadeShadow.js';
 
-// Volumetric fog: a haze lying in the low ground, lit by the sun (or the moon) through the sun's shadow map and
-// the clouds' shadows, so trees, hills and the truck cast shafts of light into it and broken cloud throws long
-// beams across the land. Raymarched per pixel at a fraction of the resolution (steps packed towards the camera,
-// a jittered start), blended over the frames (history reprojected by the ray's end point) and laid over the
-// scene in the composite with a depth-aware upsample: colour * transmittance + in-scattered light.
-// It is the near and middle distance only (up to `maxDist`); the far aerial perspective stays analytic in every
-// material's fog (shaderPatches.js).
-
-const MARCH_FRAG = /* glsl */`
+const MARCH_FRAG = `
 precision highp float;
 precision highp sampler3D;
 precision highp sampler2DShadow;
 ${CLOUD_GLSL}
 ${SKYLINE_GLSL}
 ${giVolumeGLSL()}
-uniform float uGIOn;   // the traced indirect light is on (setGI)
-uniform vec4 atmoSun, atmoAway, atmoSide, atmoToward;   // the far haze's colours (shaderPatches.js)
-// The colour the mist scatters towards the eye from all round: the far haze's own for this direction (towards the
-// sun's side of the horizon, across, away), so the mist near by and the haze behind it are one air. (Lit by its own
-// estimate it came out grey-blue under an orange dusk, and switching the fog changed the whole picture's colour.)
+uniform float uGIOn;
+uniform vec4 atmoSun, atmoAway, atmoSide, atmoToward;
 vec3 hazeColor(vec3 v) {
   vec2 hz = normalize(v.xz + vec2(1e-5)), sz = normalize(atmoSun.xz + vec2(1e-5));
   float a = dot(hz, sz), aw = a * a / (abs(a) + 0.15) * 1.15;
@@ -39,8 +28,8 @@ uniform sampler2DShadow tShadow;
 uniform mat4 uInvViewProj, uPrevViewProj, uShadowMat[2];
 uniform vec4 uCascade[2];
 uniform vec3 uCam, uFwd, uLightDir, uLightCol, uAmb;
-uniform vec4 uDens;      // x density at the floor (1/m), y falloff with height (1/m), z floor height (m), w wisps 0..1
-uniform vec4 uPhase;     // x forward lobe g, y its share, z back lobe g
+uniform vec4 uDens;
+uniform vec4 uPhase;
 uniform vec2 uWind;
 uniform float uFrame, uBlend, uSteps, uMaxDist, uShadowOn, uNear, uFar;
 uniform float uLampOn;
@@ -82,7 +71,6 @@ float sunVis(vec3 p, float vz) {
         vec4 c = uShadowMat[i] * vec4(p, 1.0);
         c.xyz /= c.w;
         if (c.x > 0.0 && c.x < 1.0 && c.y > 0.0 && c.y < 1.0 && c.z < 1.0) v = texture(tShadow, vec3(c.xy, c.z - 0.0004));
-        // the last cascade's far end fades to lit, so the shafts don't stop at a line
         if (i == 1 || uCascade[1].y < uCascade[1].x) v = mix(v, 1.0, smoothstep(uCascade[i].y * 0.8, uCascade[i].y, vz));
         break;
       }
@@ -95,20 +83,13 @@ void main() {
   float dz = texture2D(tDepth, vUv).r;
   vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 dir = normalize(wp.xyz / wp.w - uCam);
-  // distance to the scene along the ray (the sky: as far as the fog reaches)
   float tEnd = dz >= 0.99999 ? uMaxDist : min(linZ(dz) / max(dot(dir, uFwd), 1e-3), uMaxDist);
   float mu = dot(dir, uLightDir);
   float phase = mix(hg(mu, uPhase.z), hg(mu, uPhase.x), uPhase.y);
-  // a white-noise offset per pixel walking the golden ratio over the frames (the blend averages it evenly)
   float jit = fract(fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) + uFrame * 0.6180340);
-  // the clouds' shadow changes over kilometres: taken at two points of the ray and interpolated
-  // (and with it the land's far shadow, render/skyline.js: the sun behind a mountain)
   float cs0 = cloudShadow(uCam + dir * min(tEnd, 20.0)) * skylineShade(uCam + dir * min(tEnd, 20.0)), cs1 = cloudShadow(uCam + dir * tEnd) * skylineShade(uCam + dir * tEnd);
-  // the light the haze scatters from all round: the mean of the light arriving there, from the probes (giWorld.js)
-  // at the ray's two ends; without them one colour everywhere
   vec3 amb0 = hazeColor(dir), amb1 = amb0;
   if (uGIOn > 0.5) {
-    // as bright as the place is against open land (a wood, a hollow: dimmer)
     vec3 q0 = uCam + dir * min(tEnd, 12.0), q1 = uCam + dir * tEnd, gA; vec4 gY; vec2 gX;
     float open = max(giLum(uGIFallA), 1e-6);
     giVolume(q0, max(q0.y - giGround(q0.xz, 0.0), 0.0), gA, gY, gX); amb0 *= clamp(giLum(gA) / open, 0.12, 1.3);
@@ -118,7 +99,6 @@ void main() {
   float prev = 0.0;
   for (int i = 0; i < 48; i++) {
     if (float(i) >= uSteps) break;
-    // steps packed towards the camera (the shadows that matter are near)
     float f = (float(i) + jit) / uSteps, t = tEnd * f * f;
     float dt = t - prev; prev = t;
     vec3 p = uCam + dir * t;
@@ -130,10 +110,9 @@ void main() {
       Li += lampAt(p) * mix(hg(ml, uPhase.z), hg(ml, uPhase.x), uPhase.y);
     }
     float ext = exp(-sig * dt);
-    S += T * Li * (1.0 - ext);   // energy-conserving step (Hillaire): the light scattered in over dt, attenuated
+    S += T * Li * (1.0 - ext);
     T *= ext;
   }
-  // the last segment up to the end, without a new shadow sample
   {
     vec3 p = uCam + dir * tEnd;
     float sig = density(p), dt = tEnd - prev;
@@ -142,8 +121,6 @@ void main() {
     T *= ext;
   }
   vec4 res = vec4(S, T);
-  // temporal blend with the last frames at the same point (the ray's end); a changed path length (another
-  // transmittance) takes more of the new frame
   vec4 pp = uPrevViewProj * vec4(uCam + dir * tEnd, 1.0);
   vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
   if (uBlend < 1.0 && pp.w > 0.0 && all(greaterThan(puv, vec2(0.0))) && all(lessThan(puv, vec2(1.0)))) {
@@ -154,9 +131,7 @@ void main() {
   gl_FragColor = res;
 }`;
 
-// the upsample, for the composite: weights the four nearest fog texels by how close the depth each one marched to
-// is to this pixel's depth (no fog halo round the trees)
-export const FOG_APPLY_GLSL = /* glsl */`
+export const FOG_APPLY_GLSL = `
 uniform sampler2D tFog;
 uniform vec2 uFogSize, uNearFar;
 uniform float uFogOn;
@@ -181,7 +156,7 @@ export class VolumetricFog {
     this.enabled = false;
     this.scale = 0.25;
     this.steps = 24;
-    this.sun = null;          // the cascaded-shadow sun light (environment.js)
+    this.sun = null;
     this.lamp = null;
     const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.rts = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
@@ -189,8 +164,7 @@ export class VolumetricFog {
     this.width = 1; this.height = 1;
     this.prevViewProj = new THREE.Matrix4();
     this.wind = new THREE.Vector2();
-    this.gi = null; this.giOn = false;   // the traced light's probes (setGI) and whether they are in use (pipeline.js)
-    // the medium and its light (environment.js writes them per look): density, falloff, floor, wisps
+    this.gi = null; this.giOn = false;
     this.params = {
       density: 0, falloff: 0.02, floor: 0, wisps: 0.5, maxDist: 320,
       g: 0.62, forward: 0.6, back: -0.2,
@@ -218,7 +192,6 @@ export class VolumetricFog {
   get texture() { return this.rts[this.idx].texture; }
   setLamp(light) { this.lamp = light; }
   get active() { return this.enabled && this.params.density > 1e-6; }
-  // the traced indirect light's probes (giWorld.js WorldGI.uniforms): the haze is lit by them
   setGI(uniforms) { this.gi = uniforms; Object.assign(this.mat.uniforms, uniforms); }
 
   setSize(w, h) {
@@ -238,7 +211,6 @@ export class VolumetricFog {
     camera.getWorldDirection(u.uFwd.value);
     u.uNear.value = camera.near; u.uFar.value = camera.far;
     u.tDepth.value = depthTexture;
-    // the sun's world cascades (render/cascadeShadow.js)
     const sh = this.sun?.shadow, shadowOn = !!(this.sun?.castShadow && sh?.map && sh._cascadeData);
     u.uShadowOn.value = shadowOn ? 1 : 0;
     u.tShadow.value = shadowOn ? sh.map.depthTexture : NO_SHADOW_MAP;
@@ -247,7 +219,7 @@ export class VolumetricFog {
     u.uGIOn.value = this.gi && this.giOn ? 1 : 0;
     u.uDens.value.set(P.density, P.falloff, P.floor, P.wisps);
     u.uPhase.value.set(P.g, P.forward, P.back, 0);
-    u.uWind.value.set(mod(this.wind.x + ORIGIN.x, 60), mod(this.wind.y + ORIGIN.z, 60));   // tied to the world (origin.js)
+    u.uWind.value.set(mod(this.wind.x + ORIGIN.x, 60), mod(this.wind.y + ORIGIN.z, 60));
     u.uMaxDist.value = P.maxDist;
     u.uSteps.value = this.steps;
     u.uFrame.value = this.frame++ % 1024;

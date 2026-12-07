@@ -1,17 +1,3 @@
-// One floating tooltip for the whole UI (side panel, tuning, HUD buttons). It is overlaid (position: fixed),
-// so opening it never moves anything under it.
-//
-// A trigger is an element with data-tip="text" (a name: rail icons, icon buttons), or an (i) button
-// (data-info) whose row keeps its description in a hidden .pr-n / .tn-info, read when it opens (so a
-// description that changes, like the quality note, is always current).
-//   mouse   opens on hover after a short delay, and stays open while the pointer is on the trigger, inside
-//           the tooltip, or crossing the triangle between where it left the trigger and the tooltip's near
-//           edge (a "safe triangle": a diagonal move into the tooltip doesn't close it). A pointer resting
-//           in the triangle closes it after a moment.
-//   click   on an (i), or a tap: pins it open until a press anywhere else.
-// data-tip-pos="right" / "left" puts it beside the trigger (the panel's rail); default below, or above when
-// there is no room. Either way it flips when the window edge is in the way.
-
 let el, bodyEl, arrowEl;
 let cur = null, pinned = false, side = 'below';
 let pend = null, openT = 0, closeT = 0, exit = null, last = null;
@@ -39,7 +25,7 @@ export function installTooltips() {
   document.addEventListener('pointermove', onMove, { passive: true });
   document.addEventListener('pointerdown', onDown, true);
   document.addEventListener('click', onClick);
-  document.addEventListener('scroll', () => hideTip(), true);   // whatever scrolled may have moved the trigger
+  document.addEventListener('scroll', () => hideTip(), true);
   window.addEventListener('blur', () => hideTip());
   window.addEventListener('resize', () => hideTip());
 }
@@ -66,7 +52,6 @@ function show(t) {
   el.className = 'tipop ' + (isInfo(t) ? 'info' : 'label');
   bodyEl.textContent = txt;
   el.hidden = false;
-  // position: one layout read on open
   el.style.left = '0px'; el.style.top = '0px';
   const r = t.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, W = window.innerWidth, H = window.innerHeight, gap = 9;
   let x, y;
@@ -92,8 +77,8 @@ function onOver(e) {
   if (e.pointerType !== 'mouse') return;
   const t = triggerOf(e.target);
   if (!t || t === cur || t === pend || t.disabled) return;
-  if (pinned) return;                                    // a pinned tooltip waits for a press elsewhere
-  if (cur) { show(t); return; }                          // moving from one trigger to the next: no delay
+  if (pinned) return;
+  if (cur) { show(t); return; }
   clearTimeout(openT);
   pend = t;
   openT = setTimeout(() => show(t), isInfo(t) ? 160 : 380);
@@ -107,7 +92,6 @@ function onMove(e) {
   if (!cur || pinned) return;
   const tr = cur.getBoundingClientRect();
   if (inRect(tr, x, y)) { exit = [x, y]; stopClose(); return; }
-  // a name tooltip (rail, icon buttons) goes as soon as the pointer leaves its trigger
   if (!isInfo(cur)) { hideTip(); return; }
   const br = el.getBoundingClientRect();
   if (inRect(br, x, y)) { stopClose(); return; }
@@ -117,7 +101,7 @@ function onMove(e) {
         : side === 'left' ? [[br.right, br.top], [br.right, br.bottom]] : [[br.left, br.top], [br.left, br.bottom]];
     if (inTriangle([x, y], exit, near[0], near[1])) {
       stopClose();
-      closeT = setTimeout(hideTip, 450);                  // still on its way: wait, but not for ever
+      closeT = setTimeout(hideTip, 450);
       return;
     }
   }
@@ -134,7 +118,7 @@ function onDown(e) {
 function onClick(e) {
   const t = triggerOf(e.target);
   if (!t) return;
-  if (!isInfo(t)) { if (t === cur) hideTip(); return; }  // a named button does its job; its name goes
+  if (!isInfo(t)) { if (t === cur) hideTip(); return; }
   if (cur === t && pinned) { hideTip(); return; }
   show(t);
   pinned = true;

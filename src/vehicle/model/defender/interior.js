@@ -2,14 +2,8 @@ import * as THREE from 'three';
 import { D } from './dims.js';
 import { mesh, rbox, span, bar, pipe, extrudeProfile, plate, frame } from '../geom.js';
 
-// Defender cabin, left-hand drive. Laid out from the driver's eye (EYE): the dash top sits at the windscreen
-// base (~25° below the eye line), the instrument pod looks over the steering-wheel rim, the bonnet shows over
-// the dash, the header with visors and mirror closes the view.
-
 export const EYE = new THREE.Vector3(D.DX, 1.71, 0.03);
 
-// ---------------------------------------------------------------- gauges
-// 1024² canvas: speedo (top left), tacho (top right), fuel (bottom left), temp (bottom right)
 function gaugeTexture() {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 1024;
@@ -55,7 +49,6 @@ function gaugeTexture() {
   };
   dial(256, 256, 236, 160, 20, 4, 'km/h', 'DEFENDER', undefined);
   dial(768, 256, 236, 6, 1, 5, 'x1000 r/min', '', 5);
-  // fuel / temp: half arcs
   const small = (cx, cy, r, left, right, label, redLeft) => {
     g.save(); g.translate(cx, cy);
     g.fillStyle = '#0c0d10'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
@@ -81,7 +74,6 @@ function gaugeTexture() {
   return t;
 }
 
-// circle with its UVs mapped into one quadrant of the gauge texture
 function dialMesh(r, mat, qx, qy) {
   const geo = new THREE.CircleGeometry(r, 48);
   const uv = geo.attributes.uv;
@@ -97,9 +89,7 @@ export function buildInterior(mats, body) {
   const sides = [-1, 1];
   const dynamic = [];
 
-  // ---------------------------------------------------------------- dash
-  const DT = 1.40; // dash top (windscreen base)
-  // top shelf under the screen, with the classic bulkhead vent-flap levers
+  const DT = 1.40;
   add(span(-0.84, 0.84, DT - 0.035, DT, SCREEN - 0.005, -0.52, mats.dash, 0.012));
   for (const x of [-0.25, 0.25]) {
     add(span(x - 0.16, x + 0.16, DT, DT + 0.004, -0.66, -0.58, mats.dashSoft));
@@ -121,24 +111,20 @@ export function buildInterior(mats, body) {
     add(span(s * 0.065 - 0.05, s * 0.065 + 0.05, 1.15, 1.215, -0.425, -0.416, mats.seal));
     for (let k = 0; k < 4; k++) add(span(s * 0.065 - 0.047, s * 0.065 + 0.047, 1.157 + k * 0.016, 1.161 + k * 0.016, -0.418, -0.412, mats.dash));
   }
-  add(span(-0.09, 0.09, 1.06, 1.11, -0.425, -0.415, mats.seal));        // radio
+  add(span(-0.09, 0.09, 1.06, 1.11, -0.425, -0.415, mats.seal));
   add(span(-0.085, 0.085, 1.075, 1.095, -0.416, -0.413, mats.cabinMetal));
   for (const x of [-0.08, 0, 0.08]) add(mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.025, 14).rotateX(Math.PI / 2), mats.seatTrim, x, 0.985, -0.41));
-  for (let k = 0; k < 4; k++) add(rbox(0.024, 0.032, 0.015, 0.004, mats.seal, -0.27 + k * 0.034, 1.17, -0.445)); // rocker switches
+  for (let k = 0; k < 4; k++) add(rbox(0.024, 0.032, 0.015, 0.004, mats.seal, -0.27 + k * 0.034, 1.17, -0.445));
 
-  // ---------------------------------------------------------------- instrument pod
-  // the binnacle sits on the fascia's front edge, in front of the dash shelf (which would cut the lower half of
-  // the dials), between the rim top (21-25 deg below the eye line) and the wheel boss (35 deg); the face tilts back
-  // to face the eye
   const POD = new THREE.Vector3(DX, 1.405, -0.50);
   const pod = new THREE.Group();
   pod.position.copy(POD);
   pod.rotation.x = -Math.atan2(EYE.y + 0.02 - POD.y, EYE.z - POD.z);
   body.add(pod);
-  add(rbox(0.385, 0.15, 0.15, 0.035, mats.dash, 0, 0.0, -0.087), pod);             // housing (face 12 mm behind the dials)
-  add(span(-0.197, 0.197, 0.066, 0.084, -0.15, 0.062, mats.dash, 0.008), pod);     // hood
+  add(rbox(0.385, 0.15, 0.15, 0.035, mats.dash, 0, 0.0, -0.087), pod);
+  add(span(-0.197, 0.197, 0.066, 0.084, -0.15, 0.062, mats.dash, 0.008), pod);
   for (const s of sides) add(span(s * 0.178, s * 0.197, -0.06, 0.084, -0.05, 0.058, mats.dash, 0.006), pod);
-  add(span(-0.182, 0.182, -0.068, 0.07, -0.012, -0.004, mats.seal), pod);          // face plate
+  add(span(-0.182, 0.182, -0.068, 0.07, -0.012, -0.004, mats.seal), pod);
   const gaugeMat = new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55, metalness: 0, emissive: 0xfff4e6, emissiveIntensity: 0 });
   gaugeMat.emissiveMap = gaugeMat.map;
   const ringMat = mats.cabinMetal;
@@ -174,8 +160,7 @@ export function buildInterior(mats, body) {
     pod.add(w);
   }
 
-  // ---------------------------------------------------------------- steering
-  const tilt = 0.49; // wheel plane leans back 28° from vertical
+  const tilt = 0.49;
   const steeringWheel = new THREE.Group();
   steeringWheel.position.set(DX, 1.36, -0.36);
   steeringWheel.rotation.x = -tilt;
@@ -186,13 +171,11 @@ export function buildInterior(mats, body) {
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.0165, 12, 64), swMat);
   rim.castShadow = true;
   swRot.add(rim);
-  // grip bulges at 10 and 2
   for (const a of [Math.PI * 0.82, Math.PI * 0.18]) {
     const gp = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.0185, 10, 12, 0.5), swMat);
     gp.rotation.z = a - 0.25;
     swRot.add(gp);
   }
-  // three spokes (9, 3, 6 o'clock), dished towards the column
   for (const a of [Math.PI, 0, -Math.PI / 2]) {
     const len = 0.145;
     const sp = new THREE.Mesh(new THREE.BoxGeometry(len, a === -Math.PI / 2 ? 0.035 : 0.042, 0.012), mats.dash);
@@ -217,14 +200,13 @@ export function buildInterior(mats, body) {
     for (const s of sides) add(bar(hub.clone().addScaledVector(axis, -0.1).add(new THREE.Vector3(s * 0.035, 0.0, 0)).toArray(), hub.clone().addScaledVector(axis, -0.12).add(new THREE.Vector3(s * 0.15, 0.02, 0)).toArray(), 0.006, mats.seal, 6));
   }
 
-  // ---------------------------------------------------------------- floor, tunnel, levers, pedals
-  add(span(-0.16, 0.16, FLOOR, 0.99, -0.68, 0.14, mats.carpet, 0.05));   // transmission tunnel
+  add(span(-0.16, 0.16, FLOOR, 0.99, -0.68, 0.14, mats.carpet, 0.05));
   const gearLever = new THREE.Group();
   gearLever.position.set(-0.08, 0.99, -0.2);
   body.add(gearLever);
   gearLever.add(mesh(new THREE.CylinderGeometry(0.009, 0.012, 0.3, 10).translate(0, 0.15, 0), mats.cabinMetal));
   gearLever.add(mesh(new THREE.SphereGeometry(0.028, 16, 12), mats.seatTrim, 0, 0.31, 0));
-  add(mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.05, 16), mats.seal, -0.08, 1.0, -0.2));   // gaiter
+  add(mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.05, 16), mats.seal, -0.08, 1.0, -0.2));
   const transferLever = new THREE.Group();
   transferLever.position.set(0.04, 0.99, -0.1);
   body.add(transferLever);
@@ -239,16 +221,14 @@ export function buildInterior(mats, body) {
   }
   for (const x of [DX, -DX]) add(span(x - 0.24, x + 0.24, FLOOR, FLOOR + 0.008, -0.68, -0.2, mats.rubber, 0.003));
 
-  // ---------------------------------------------------------------- seats
-  // front: seat box across the cabin, two buckets, centre cubby
   add(span(-0.8, 0.8, FLOOR, 0.99, -0.12, 0.42, mats.cabinPaint, 0.01));
   const seat = (x, z, back = 0.21, head = true, w = 0.5) => {
-    add(span(x - w / 2, x + w / 2, 0.99, 1.13, z - 0.5, z + 0.04, mats.seat, 0.05));                 // cushion
-    for (const s of sides) add(span(x + s * (w / 2 - 0.05), x + s * (w / 2), 1.08, 1.17, z - 0.48, z + 0.02, mats.seat, 0.03)); // bolsters
+    add(span(x - w / 2, x + w / 2, 0.99, 1.13, z - 0.5, z + 0.04, mats.seat, 0.05));
+    for (const s of sides) add(span(x + s * (w / 2 - 0.05), x + s * (w / 2), 1.08, 1.17, z - 0.48, z + 0.02, mats.seat, 0.03));
     const bk = add(rbox(w, 0.64, 0.13, 0.05, mats.seat, x, 1.44, z + 0.13));
-    bk.rotation.x = back;   // + leans the top rearwards (towards +z)
+    bk.rotation.x = back;
     for (const s of sides) { const b = add(rbox(0.06, 0.6, 0.15, 0.03, mats.seat, x + s * (w / 2 - 0.03), 1.43, z + 0.14)); b.rotation.x = back; }
-    add(rbox(w - 0.1, 0.5, 0.03, 0.01, mats.seatTrim, x, 1.42, z + 0.215)).rotation.x = back; // seat back shell
+    add(rbox(w - 0.1, 0.5, 0.03, 0.01, mats.seatTrim, x, 1.42, z + 0.215)).rotation.x = back;
     if (head) {
       add(rbox(0.27, 0.17, 0.09, 0.04, mats.seat, x, 1.85, z + 0.26));
       for (const s of sides) add(bar([x + s * 0.06, 1.77, z + 0.25], [x + s * 0.06, 1.72, z + 0.24], 0.006, mats.cabinMetal, 6));
@@ -256,26 +236,28 @@ export function buildInterior(mats, body) {
   };
   seat(DX, 0.0);
   seat(-DX, 0.0);
-  add(rbox(0.3, 0.2, 0.42, 0.04, mats.dashSoft, 0, 1.08, 0.18));   // centre cubby / armrest
-  // rear bench (second row) on its box, rear wheel arch boxes, cargo floor
-  add(span(-0.8, 0.8, FLOOR, 0.98, 0.62, 1.15, mats.cabinPaint, 0.01));
-  add(span(-0.76, 0.76, 0.98, 1.11, 0.64, 1.14, mats.seat, 0.05));
+  add(rbox(0.3, 0.2, 0.42, 0.04, mats.dashSoft, 0, 1.08, 0.18));
+  add(span(-0.56, 0.56, FLOOR, 0.98, 0.62, 1.15, mats.cabinPaint, 0.01));
+  add(span(-0.555, 0.555, 0.98, 1.11, 0.64, 1.14, mats.seat, 0.05));
+  for (const s of sides) {
+    add(span(s * 0.55, s * 0.8, FLOOR, 0.98, 0.62, 0.88, mats.cabinPaint, 0.01));
+    add(span(s * 0.545, s * 0.76, 0.98, 1.11, 0.64, 0.92, mats.seat, 0.05));
+  }
   const rb = add(rbox(1.5, 0.6, 0.13, 0.05, mats.seat, 0, 1.41, 1.22));
   rb.rotation.x = 0.17;
   for (const x of [-0.5, 0, 0.5]) add(rbox(0.25, 0.15, 0.08, 0.035, mats.seat, x, 1.79, 1.3));
   for (const s of sides) {
-    add(span(s * 0.555, s * 0.86, 1.03, 1.1, 0.8, 2.0, mats.cabinPaint, 0.02));     // wheel arch housing
-    add(span(s * 0.555, s * 0.575, FLOOR, 1.1, 0.8, 2.0, mats.cabinPaint, 0.005));
-    add(span(s * 0.6, s * 0.84, 1.1, 1.16, 1.3, 2.2, mats.seat, 0.03));             // folded side bench
+    add(span(s * 0.555, s * 0.86, 1.03, 1.1, 0.8, 2.0, mats.cabinPaint, 0.02));
+    add(span(s * 0.535, s * 0.553, FLOOR, 1.1, 0.8, 2.0, mats.cabinPaint, 0.005));
+    add(span(s * 0.6, s * 0.84, 1.1, 1.16, 1.3, 2.2, mats.seat, 0.03));
   }
 
-  // ---------------------------------------------------------------- door cards, pillars, trims
   for (const s of sides) {
     const xi = s * (W - 0.05);
     add(span(xi - 0.012, xi + 0.012, 0.8, WAIST - 0.01, -0.665, 0.215, mats.dashSoft, 0.008));
-    add(span(xi, xi - s * 0.03, WAIST - 0.03, WAIST + 0.012, -0.67, 0.22, mats.dash, 0.01));   // capping
-    add(rbox(0.06, 0.05, 0.36, 0.02, mats.dash, xi - s * 0.035, 1.12, -0.18));                // armrest
-    add(bar([xi - s * 0.02, 1.2, -0.42], [xi - s * 0.02, 1.2, -0.2], 0.01, mats.seal, 6));     // pull
+    add(span(xi, xi - s * 0.03, WAIST - 0.03, WAIST + 0.012, -0.67, 0.22, mats.dash, 0.01));
+    add(rbox(0.06, 0.05, 0.36, 0.02, mats.dash, xi - s * 0.035, 1.12, -0.18));
+    add(bar([xi - s * 0.02, 1.2, -0.42], [xi - s * 0.02, 1.2, -0.2], 0.01, mats.seal, 6));
     add(mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.015, 14).rotateZ(Math.PI / 2), mats.cabinMetal, xi - s * 0.02, 1.27, -0.05));
     add(bar([xi - s * 0.03, 1.27, -0.05], [xi - s * 0.03, 1.22, 0.02], 0.006, mats.cabinMetal, 6));
     add(rbox(0.02, 0.03, 0.09, 0.008, mats.cabinMetal, xi - s * 0.02, 1.3, -0.5));
@@ -289,7 +271,6 @@ export function buildInterior(mats, body) {
     add(pipe([[xb - s * 0.02, 1.88, -0.32], [xb - s * 0.05, 1.86, -0.3], [xb - s * 0.05, 1.86, -0.1], [xb - s * 0.02, 1.88, -0.08]], 0.009, mats.seatTrim, 0.02, 6));
   }
 
-  // ---------------------------------------------------------------- headliner, header, visors, mirror
   {
     const hy = EAVE - 0.01;
     const xw = WG * D.tumble(hy) - 0.04;
@@ -305,7 +286,6 @@ export function buildInterior(mats, body) {
       v.rotation.x = 0.12;
       add(bar([x - 0.2, hy - 0.06, zH + 0.06], [x - 0.2, hy - 0.072, zH + 0.12], 0.006, mats.cabinMetal, 6));
     }
-    // interior mirror on a stem from the header, turned towards the driver
     const mg = new THREE.Group();
     mg.position.set(0, hy - 0.095, zH + 0.05);
     mg.rotation.set(-0.08, -0.28, 0);

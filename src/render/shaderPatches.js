@@ -4,35 +4,16 @@ import { cloudUniforms } from '../world/clouds.js';
 import { installGI } from './gi.js';
 import { installSkyline } from './skyline.js';
 
-// Global shader-chunk patches, installed once before any material compiles.
-// 1. Atmosphere: three's fog chunks become exponential height fog plus aerial perspective, coloured by
-//    view direction (horizon colour towards / across / away from the sun, Mie glow) so distant hills fade
-//    into the sky. The parameters are shared plain-object vec4 uniforms (see ATMO): UniformsUtils.clone()
-//    keeps plain objects by reference (it copies Vector4s), so one write reaches every material.
-// 2. Lights: point and spot lights skip shadow lookups and the BRDF where they contribute nothing
-//    (off, outside the cone, out of range). Without it every lit pixel paid for all the truck's lamps
-//    even by day (~5 ms at 3360x1890 on an M1 Pro).
-// 3. Indirect light (gi.js): the sky, the ground's bounce and the canopy's scatter, by place.
-
 export const ATMO = {
-  // xyz: direction towards the sun (or the moon at night), w: height-fog falloff (1/m)
   atmoSun: { x: 0, y: 1, z: 0, w: 0.02 },
-  // rgb: horizon colour away from the sun, w: height-fog reference height (m)
   atmoAway: { x: 0.5, y: 0.6, z: 0.7, w: 0 },
-  // rgb: horizon colour at 90 deg to the sun, w: haze density (1/m), the aerial perspective
   atmoSide: { x: 0.5, y: 0.6, z: 0.7, w: 0.0003 },
-  // rgb: horizon colour towards the sun, w: maximum fog opacity
   atmoToward: { x: 0.6, y: 0.6, z: 0.6, w: 1 },
-  // rgb: Mie glow colour around the sun, w: anisotropy g
   atmoGlow: { x: 0, y: 0, z: 0, w: 0.7 },
-  // valley mist (dawn, dusk, night): x density at the floor (1/m), y falloff (1/m), z floor height (m)
   atmoMist: { x: 0, y: 0.11, z: -6, w: 0 },
-  // the land beyond the window fades away: x haze density (1/m) along the part of a view ray outside the window's
-  // square, y the window's half size (m), z the vista's half size (m: it is all haze before its edge)
   atmoVista: { x: 0, y: 512, z: 4096, w: 0 },
 };
 
-// uniforms to add to custom ShaderMaterials that use fog
 export function atmosphereUniforms() {
   const u = {};
   for (const k in ATMO) u[k] = { value: ATMO[k] };
@@ -41,22 +22,21 @@ export function atmosphereUniforms() {
 
 export const setVec4 = (o, x, y, z, w) => { o.x = x; o.y = y; o.z = z; if (w !== undefined) o.w = w; };
 
-const FOG_PARS_VERTEX = /* glsl */`
+const FOG_PARS_VERTEX = `
 #ifdef USE_FOG
 	varying float vFogDepth;
 	varying vec3 vFogWorldDir;
 #endif
 `;
 
-const FOG_VERTEX = /* glsl */`
+const FOG_VERTEX = `
 #ifdef USE_FOG
 	vFogDepth = - mvPosition.z;
-	// camera-to-vertex offset in world space (the view matrix is rigid: its inverse rotation is the transpose)
 	vFogWorldDir = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;
 #endif
 `;
 
-const FOG_PARS_FRAGMENT = /* glsl */`
+const FOG_PARS_FRAGMENT = `
 #ifdef USE_FOG
 	uniform vec3 fogColor;
 	varying float vFogDepth;
@@ -70,8 +50,7 @@ const FOG_PARS_FRAGMENT = /* glsl */`
 		uniform vec4 atmoGlow;
 		uniform vec4 atmoMist;
 		uniform vec4 atmoVista;
-		float atmoMistShare = 0.0;   // the valley mist's part of the last atmoFogFactor (whitens atmoFogColor)
-		// fog opacity and colour for a camera-relative world offset d
+		float atmoMistShare = 0.0;
 		float atmoFogFactor( vec3 d ) {
 			float dist = length( d );
 			float b = atmoSun.w;
@@ -79,7 +58,6 @@ const FOG_PARS_FRAGMENT = /* glsl */`
 			float dy = clamp( d.y * b, - 40.0, 40.0 );
 			float hf = abs( dy ) > 1e-3 ? ( 1.0 - exp( - dy ) ) / dy : 1.0 - 0.5 * dy;
 			float od = dist * ( min( dens0 * hf, 0.2 ) + atmoSide.w );
-			// valley mist: a second, shallow layer lying in the low ground (its density is capped at the floor's)
 			if ( atmoMist.x > 0.0 ) {
 				float b2 = atmoMist.y;
 				float dy2 = clamp( d.y * b2, - 40.0, 40.0 );
@@ -88,16 +66,11 @@ const FOG_PARS_FRAGMENT = /* glsl */`
 				od += odm;
 				atmoMistShare = odm / max( od, 1e-6 );
 			}
-			// beyond the map's edge: haze along the stretch of the ray outside the square, whatever its height (so
-			// far peaks fade too), growing from nothing at the edge
 			float edgeF = 0.0;
 			if ( atmoVista.x > 0.0 ) {
 				vec2 ad = abs( d.xz ) + 1e-4;
 				vec2 te = ( atmoVista.y - cameraPosition.xz * sign( d.xz ) ) / ad;
 				od += atmoVista.x * dist * ( 1.0 - clamp( min( te.x, te.y ), 0.0, 1.0 ) );
-				// the vista ends at its own square (half size z, round the window, so 3.2+ km from the camera): the land
-				// is all haze before it does, by the distance from the camera (the square moves with the window), so
-				// from high ground the world sinks into the haze instead of stopping
 				if ( atmoVista.z > 0.0 ) edgeF = smoothstep( atmoVista.z * 0.6, atmoVista.z * 0.78, length( d.xz ) );
 			}
 			return mix( min( 1.0 - exp( - od ), atmoToward.w ), 1.0, edgeF );
@@ -106,14 +79,12 @@ const FOG_PARS_FRAGMENT = /* glsl */`
 			vec2 hz = normalize( v.xz + vec2( 1e-5 ) );
 			vec2 sz = normalize( atmoSun.xz + vec2( 1e-5 ) );
 			float a = dot( hz, sz );
-			// (eased through the side: straight mixes met there in a crease, a vertical line across a dusk haze)
 			float aw = a * a / ( abs( a ) + 0.15 ) * 1.15;
 			vec3 col = a > 0.0 ? mix( atmoSide.rgb, atmoToward.rgb, aw ) : mix( atmoSide.rgb, atmoAway.rgb, aw );
 			float g = atmoGlow.w;
 			float mu = dot( v, atmoSun.xyz );
 			float hg = ( 1.0 - g * g ) / pow( max( 1.0 + g * g - 2.0 * g * mu, 1e-4 ), 1.5 );
 			col += atmoGlow.rgb * hg * 0.0795775;
-			// mist is pale: the horizon's colour, mostly washed to white, glowing a little more towards the sun
 			float l = dot( col, vec3( 0.2126, 0.7152, 0.0722 ) );
 			return mix( col, vec3( l ) * vec3( 1.04, 1.0, 0.96 ) * ( 1.0 + 0.25 * max( a, 0.0 ) ), atmoMistShare * 0.7 );
 		}
@@ -124,7 +95,7 @@ const FOG_PARS_FRAGMENT = /* glsl */`
 #endif
 `;
 
-const FOG_FRAGMENT = /* glsl */`
+const FOG_FRAGMENT = `
 #ifdef USE_FOG
 	#ifdef FOG_EXP2
 		{
@@ -152,23 +123,20 @@ export function installShaderPatches() {
   installCascadeShadowChunks();
   installGI();
   installSkyline();
-  // built-in materials with fog get the shared atmosphere uniforms
   for (const k in THREE.ShaderLib) {
     const u = THREE.ShaderLib[k].uniforms;
     if (u && 'fogDensity' in u) Object.assign(u, atmosphereUniforms());
-    if (u && 'directionalLights' in u) Object.assign(u, cloudUniforms());   // cloud shadows (getSunShadow)
+    if (u && 'directionalLights' in u) Object.assign(u, cloudUniforms());
   }
   THREE.UniformsLib.lights = { ...THREE.UniformsLib.lights, ...cloudUniforms() };
   THREE.UniformsLib.fog = { ...THREE.UniformsLib.fog, ...atmosphereUniforms() };
 
-  // lights: skip lamps that contribute nothing to this pixel
   let lf = C.lights_fragment_begin;
   const pointRE = /(\t\tgetPointLightInfo\( pointLight, geometryPosition, directLight \);\n)([\s\S]*?)(\t\tRE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);\n)/;
   const spotRE = /(\t\tgetSpotLightInfo\( spotLight, geometryPosition, directLight \);\n)([\s\S]*?)(\t\tRE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);\n)/;
   const wrap = (m, a, body, re) => `${a}\t\tif ( directLight.visible ) {\n${body}${re}\t\t}\n`;
   if (pointRE.test(lf) && spotRE.test(lf)) {
     lf = lf.replace(pointRE, wrap).replace(spotRE, wrap);
-    // #define/#undef inside the spot block stay balanced: both are inside the braces
     C.lights_fragment_begin = lf;
   } else {
     console.warn('shaderPatches: lights_fragment_begin layout changed, light skipping disabled');

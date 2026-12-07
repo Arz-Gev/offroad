@@ -3,14 +3,8 @@ import { Terrain } from './terrain.js';
 import { bakeWindow, windowData } from './windowBake.js';
 import { TREE_KINDS } from './treeKinds.js';
 
-// Builds windows of the world off the main thread: { type: 'init', seed } answers { type: 'spawn' }; { type: 'window',
-// id, ox, oz } answers { type: 'window', id, win } (the window's terrain and baked data, arrays transferred). The
-// World keeps its roads, regions and rock shapes cached between windows, so the next window only works out what
-// is new.
-
 let world = null, dims = null;
 
-// (only in a worker: tools import buildWindow from Node)
 if (typeof self !== 'undefined') self.onmessage = (e) => {
   const m = e.data;
   try {
@@ -22,7 +16,6 @@ if (typeof self !== 'undefined') self.onmessage = (e) => {
       const { win, transfer } = buildWindow(world, dims, m.ox, m.oz);
       self.postMessage({ type: 'window', id: m.id, win }, transfer);
     } else if (m.type === 'sites') {
-      // the sites (huts, quarries, lookouts, lakes) within r of a point, absolute: for the locations list
       const out = [];
       for (const r of world.regionsIn(m.x - m.r, m.z - m.r, m.x + m.r, m.z + m.r)) for (const s of r.sites) {
         if (Math.hypot(s.x - m.x, s.z - m.z) < m.r) out.push({ type: s.type, x: s.x, z: s.z, id: s.id });
@@ -34,7 +27,6 @@ if (typeof self !== 'undefined') self.onmessage = (e) => {
   }
 };
 
-// a window as plain data (also used directly by tools in Node)
 export function buildWindow(world, dims, ox, oz) {
   const t0 = performance.now();
   const t = new Terrain(world, ox, oz);

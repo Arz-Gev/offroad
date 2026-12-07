@@ -1,42 +1,16 @@
 import * as THREE from 'three';
 import { CLOUD_GLSL } from '../world/clouds.js';
 
-// Sun shadow in one depth atlas, in two parts:
-// - the world (terrain, trees, rocks, props): 1-2 cascades with explicit splits (render/quality.js SHADOWS) and a
-//   smooth filter, so tree shadows are soft like real ones (the sun is a disc: the further the caster is
-//   from the ground, the softer the edge, and leaves are metres up);
-// - the player's car: its own small, sharp tile that follows the car (setCar: its meshes go on CAR_LAYER, nothing
-//   else is drawn into the tile and the car is in no world cascade), so the contact shadow under the car and its
-//   shadow on itself stay crisp. The shader multiplies it in only where the point projects (along the light) onto
-//   the car's bounding sphere.
-// The world cascades fit like three's SunLightShadow (bounding sphere per frustum slice, texel snapping, fade
-// band), with the count, splits and atlas layout configurable; a drop-in LightShadow. The texel grid of each tile
-// turns with the sun about a point that follows the camera (the car's tile: the car), not about the world's origin:
-// there, a few hundred metres away, a sun moving with the day swept the grid ~2 cm a frame, so every edge was drawn
-// anew every frame and the sun dapples in the woods blinked.
-//
-// three's WebGLShadowMap tests every object's layers against the *view* camera, not the shadow camera, so the
-// shadow pass sets the view camera's layers per tile (attach): world tiles see layers 0 and SHADOW_LAYER (the
-// shadow-only proxies, trees.js), the nearest also NEAR_SHADOW_LAYER (small things: the shrubs), the car tile CAR_LAYER only, the
-// lamps' shadows 0 and SHADOW_LAYER.
-//
-// The shader side comes from installCascadeShadowChunks(): MAX_CASCADES slots are always declared (the last one
-// is the car's); unused ones carry an empty depth range and draw nothing. The `w` of each cascade vec4 is its
-// texel size in metres, which scales the depth bias and normal offset per cascade and picks its filter.
-
-// For a shader with a sampler2DShadow of its own while there is no shadow map (shadows off, the first frame): a depth
-// texture that compares. three's stand-in for a null one is never uploaded, so the sampler sat on a colour texture
-// and the whole draw failed (dust and pollen drew nothing with the shadows off).
 export const NO_SHADOW_MAP = new THREE.DepthTexture(1, 1);
 NO_SHADOW_MAP.compareFunction = THREE.LessEqualCompare;
 NO_SHADOW_MAP.needsUpdate = true;
 
-export const CAR_LAYER = 2;      // the player's car: drawn by the view camera and into the car's tile only
-export const SHADOW_LAYER = 1;   // shadow-only proxies: drawn into the shadow maps only
-export const NEAR_SHADOW_LAYER = 3;   // shadow-only proxies of small things: drawn into the nearest cascade only
+export const CAR_LAYER = 2;
+export const SHADOW_LAYER = 1;
+export const NEAR_SHADOW_LAYER = 3;
 const WORLD_MASK = 1 | (1 << SHADOW_LAYER), CAR_MASK = 1 << CAR_LAYER, NEAR_MASK = WORLD_MASK | (1 << NEAR_SHADOW_LAYER);
-const WORLD_MAX = 2;                       // world cascades
-const CAR = WORLD_MAX;                     // the car's slot
+const WORLD_MAX = 2;
+const CAR = WORLD_MAX;
 export const MAX_CASCADES = WORLD_MAX + 1;
 
 const _lightOrientation = new THREE.Matrix4();
@@ -53,10 +27,6 @@ const _corners = Array.from({ length: 8 }, () => new THREE.Vector3());
 const _sun = [], _rest = [];
 const _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3(), _p = new THREE.Vector3();
 
-// The filter: a tent over 5x5 texels (the near cascade, the car) or 3x3 (cascades with texels over TENT3_TEXEL),
-// each from a few hardware-filtered compares with the weights worked out per sample (Castano's optimised PCF): a
-// smooth edge without bands, a lone lit texel under the leaves a round soft spot. The tile inset keeps the filter
-// inside its tile.
 const TENT3_TEXEL = 0.1;
 const INSET = 3;
 
@@ -65,11 +35,9 @@ export class CascadedSunShadow extends THREE.LightShadow {
     super(new THREE.OrthographicCamera(-5, 5, 5, -5, 0.5, 500));
     this.isSunLightShadow = true;
     this.mapSize.set(2048, 2048);
-    // world cascades and the view distances (m) where each hands over to the next
     this.cascades = 2;
     this.splits = [48];
-    this.fade = 0.12;   // fraction of a cascade's depth range that blends into the next one
-    // the car's tile: texels per side, the car's root (setCar), its bounding sphere (centre in the root's space)
+    this.fade = 0.12;
     this.car = { map: 1024, focus: null, center: new THREE.Vector3(), half: 4 };
 
     this._cameras = [];
@@ -77,7 +45,7 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this._frustums = [];
     this._cascadeData = [];
     this._viewports = [];
-    this._pivots = [];      // per tile: the grid point the grid turns about, and its texel size
+    this._pivots = [];
     for (let i = 0; i < MAX_CASCADES; i++) {
       this._cameras.push(new THREE.OrthographicCamera());
       this._matrices.push(new THREE.Matrix4());
@@ -92,9 +60,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this.configure({ map: 2048, cascades: 2, splits: [48], car: 1024, far: 170 });
   }
 
-  // S: a SHADOWS preset (render/quality.js): { map, cascades, splits, car, far }. The atlas holds the world
-  // tiles side by side and then the car's, a fraction of a tile (car / map) wide. A new layout drops the map
-  // (WebGLShadowMap makes a new one on the next frame).
   configure(S) {
     this.cascades = THREE.MathUtils.clamp(S.cascades | 0, 1, WORLD_MAX);
     this.splits = S.splits.slice(0, this.cascades - 1);
@@ -108,8 +73,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this.camera.far = S.far;
   }
 
-  // the player's car: its meshes go on CAR_LAYER (out of the world cascades, into the car's tile); the view
-  // camera must see that layer
   setCar(root, camera) {
     camera.layers.enable(CAR_LAYER);
     root.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) o.layers.set(CAR_LAYER); });
@@ -120,11 +83,8 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this.car.half = sphere.radius + 0.3;
   }
 
-  // the uniform arrays always hold every slot; WebGLShadowMap draws all of them (an unused one draws nothing,
-  // getCamera gives it no layers)
   getViewportCount() { return MAX_CASCADES; }
 
-  // wrap the shadow map render: the lamps first (world layers), then the sun, which picks the layers per tile
   attach(renderer) {
     const sm = renderer.shadowMap, render = sm.render;
     sm.render = (lights, scene, camera) => {
@@ -146,8 +106,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     };
   }
 
-  // the atlas as WebGLShadowMap would make it (depth texture with compare), but a one-channel colour attachment:
-  // nothing reads the colour, and RGBA cost ~0.2-0.4 ms of bandwidth a frame (63 MB at High)
   _makeMap(renderer) {
     const w = this.mapSize.x * this._frameExtents.x, h = this.mapSize.y * this._frameExtents.y;
     const map = new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat });
@@ -160,7 +118,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this.map = map;
   }
 
-  // WebGLShadowMap asks for each tile's camera right before drawing the tile: set the layers it draws
   getCamera(i = 0) {
     if (this._rendering) this._viewCamera.layers.mask = i === CAR ? (this.car.focus ? CAR_MASK : 0) : i === 0 ? NEAR_MASK : i < this.cascades ? WORLD_MASK : 0;
     return this._cameras[i];
@@ -172,7 +129,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     if (viewCamera === undefined) return;
     const n = this.cascades, mw = this.mapSize.x, mh = this.mapSize.y;
 
-    // world tiles inset so the filter cannot read across tiles
     const insetX = INSET / mw, insetY = INSET / mh;
     for (let i = 0; i < WORLD_MAX; i++) this._viewports[i].set(i + insetX, insetY, 1 - 2 * insetX, 1 - 2 * insetY);
     const resX = mw * (1 - 2 * insetX), resY = mh * (1 - 2 * insetY);
@@ -192,7 +148,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     _lightOrientation.lookAt(_center.set(0, 0, 0), _lightDir, _up);
     _viewToLight.copy(_lightOrientation).transpose().multiply(viewCamera.matrixWorld);
 
-    // view frustum corners in light space (the rotation keeps distances, so fitting and snapping work here)
     const zNear = viewCamera.reversedDepth ? 1 : -1;
     const invProj = viewCamera.projectionMatrixInverse;
     let globalMaxZ = -Infinity;
@@ -205,7 +160,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
       fc.applyMatrix4(_viewToLight);
       globalMaxZ = Math.max(globalMaxZ, nc.z, fc.z);
     }
-    // raise the ceiling one shadow range towards the light so casters outside the view still cast into it
     globalMaxZ += vFar;
     const shadowNear = camera.near;
 
@@ -213,13 +167,11 @@ export class CascadedSunShadow extends THREE.LightShadow {
       const data = this._cascadeData[i];
       if (i >= n) { data.set(1e10, -1e10, 1e10, 1); continue; }
 
-      // each cascade also covers the fade band of the previous one so both can be sampled while blending
       const begin = i === 0 ? vNear : this._cascadeData[i - 1].z;
       const end = edges[i + 1];
       const fadeStart = end - this.fade * (end - edges[i]);
       data.set(i === 0 ? -1e10 : begin, end, fadeStart, 1);
 
-      // bounding sphere of the slice: rotation stable
       const a0 = (begin - vNear) / (vFar - vNear), a1 = (end - vNear) / (vFar - vNear);
       _center.set(0, 0, 0);
       for (let j = 0; j < 4; j++) {
@@ -235,11 +187,10 @@ export class CascadedSunShadow extends THREE.LightShadow {
       }
       let radius = Math.sqrt(r2);
 
-      // snap to the texel grid: no shimmering when the camera moves (the radius in steps, so the texel holds)
       radius = Math.ceil(radius * 16) / 16 / (1 - 1 / resolution);
       const tx = 2 * radius / resX, ty = 2 * radius / resY;
       this._snap(i, _center, tx, ty, viewCamera.matrixWorld);
-      data.w = 2 * radius / resolution;   // texel size in metres
+      data.w = 2 * radius / resolution;
 
       _center.z = globalMaxZ + shadowNear;
       _center.applyMatrix4(_lightOrientation);
@@ -248,8 +199,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this._updateCar();
   }
 
-  // the car's tile: centred on the car's bounding sphere, the light's direction, snapped to its texels.
-  // Its cascade vec4: the sphere's centre and radius in atlas texels, texel size in metres
   _updateCar() {
     const car = this.car, data = this._cascadeData[CAR];
     const tile = car.map / this.mapSize.x, inset = INSET / this.mapSize.x;
@@ -266,16 +215,12 @@ export class CascadedSunShadow extends THREE.LightShadow {
     data.set((vp.x + vp.z / 2) / this._frameExtents.x * w, (vp.y + vp.w / 2) / this._frameExtents.y * h, res / 2, texel);
   }
 
-  // the world moved by (-dx, -dz) (origin.js): the grids with it, or every shadow's edge jumps within its texel
   shift(dx, dz) { for (const pv of this._pivots) { pv.p.x -= dx; pv.p.z -= dz; } }
 
-  // c (light space) onto tile i's texel grid, which goes through its pivot (world): then the pivot moves along that
-  // same grid to the grid point nearest `at` (the camera, the car), so the grid only turns with the sun about what
-  // is close by, and nothing shifts when the pivot moves
   _snap(i, c, tx, ty, at) {
     const pv = this._pivots[i];
     _lightOrientation.extractBasis(_ax, _ay, _az);
-    if (pv.t !== tx) { pv.t = tx; pv.p.setFromMatrixPosition(at); }   // a new texel size: any grid
+    if (pv.t !== tx) { pv.t = tx; pv.p.setFromMatrixPosition(at); }
     const px = pv.p.dot(_ax), py = pv.p.dot(_ay);
     c.x = px + Math.round((c.x - px) / tx) * tx;
     c.y = py + Math.round((c.y - py) / ty) * ty;
@@ -283,7 +228,6 @@ export class CascadedSunShadow extends THREE.LightShadow {
     pv.p.addScaledVector(_ax, Math.round(_v.dot(_ax) / tx) * tx).addScaledVector(_ay, Math.round(_v.dot(_ay) / ty) * ty).addScaledVector(_az, _v.dot(_az));
   }
 
-  // an orthographic camera at `pos` looking along the light, `half` metres to each side
   _place(i, pos, half, near, far) {
     const cam = this._cameras[i], camera = this.camera;
     cam.position.copy(pos);
@@ -299,12 +243,7 @@ export class CascadedSunShadow extends THREE.LightShadow {
   }
 }
 
-// getSunShadow with per-cascade texel-scaled bias, normal offset and filter radius, and the car's tile:
-//   shadow.bias        depth bias in texels of the cascade (a fixed NDC bias was ~15 cm in the near cascade)
-//   shadow.normalBias  offset along the surface normal in texels, scaled by sin(angle to the light)
-// The filter is a tent over 5x5 or 3x3 texels (above): no noise, no bands (three's 5-tap rotated Vogel disk is
-// noisy when wide).
-const GET_SUN_SHADOW = /* glsl */`
+const GET_SUN_SHADOW = `
 		${CLOUD_GLSL}
 		float sunPCF( sampler2DShadow shadowMap, vec2 mapSize, vec4 coord, float bias, bool wide ) {
 			coord.xyz /= coord.w;
@@ -342,7 +281,6 @@ const GET_SUN_SHADOW = /* glsl */`
 		) {
 
 			vec3 worldPos = vSunShadowWorldPosition.xyz;
-			// materials without a vertex normal (the terrain computes its own) give a zero vector: treat it as up
 			float nLen = length( vSunShadowWorldNormal );
 			vec3 worldNormal = nLen > 1e-4 ? vSunShadowWorldNormal / nLen : vec3( 0.0, 1.0, 0.0 );
 			float viewDepth = vSunShadowWorldPosition.w;
@@ -351,17 +289,14 @@ const GET_SUN_SHADOW = /* glsl */`
 
 			float shadow = 1.0;
 
-			// world cascades, back to front so each fade band blends with the shadow of the cascade behind it
 			for ( int i = ${WORLD_MAX - 1}; i >= 0; i -- ) {
 
-				// ( begin, end, fade start ) view depths and the texel size of the cascade
 				vec4 cascade = sunShadowCascade[ cascadeOffset + i ];
 
 				if ( viewDepth >= cascade.x && viewDepth < cascade.y ) {
 
 					mat4 m = sunShadowMatrix[ cascadeOffset + i ];
 					float texel = cascade.w;
-					// the third matrix row is the light axis scaled by 1 / depth range
 					vec3 zRow = vec3( m[ 0 ][ 2 ], m[ 1 ][ 2 ], m[ 2 ][ 2 ] );
 					float zLen = max( length( zRow ), 1e-8 );
 					float ndl = dot( worldNormal, zRow / zLen );
@@ -383,7 +318,6 @@ const GET_SUN_SHADOW = /* glsl */`
 			}
 
 			#if defined( SHADOWMAP_TYPE_PCF )
-			// the car's tile, only where the point projects (along the light) onto the car's bounding sphere
 			{
 				vec4 car = sunShadowCascade[ cascadeOffset + ${CAR} ];
 				mat4 m = sunShadowMatrix[ cascadeOffset + ${CAR} ];
@@ -403,14 +337,13 @@ const GET_SUN_SHADOW = /* glsl */`
 
 			float cloud = cloudShadow( worldPos );
 			#ifdef GI_PARS
-			giCloud = cloud;   // the ground's bounce dims under the cloud too (gi.js)
+			giCloud = cloud;
 			#endif
 			return mix( 1.0, shadow, sunLightShadow.shadowIntensity ) * cloud;
 
 		}`;
 
 let installed = false;
-// Call once before any material compiles.
 export function installCascadeShadowChunks() {
   if (installed) return true;
   installed = true;

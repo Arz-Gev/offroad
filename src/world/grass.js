@@ -5,34 +5,14 @@ import { PAT, PAT_GLSL, PAT_PERIOD, ppf } from './origin.js';
 import { WIND_FIELD_GLSL, windUniforms } from './wind.js';
 import { LEAF_PARS, leafLightsBegin } from './leafLight.js';
 
-// GPU grass: blades placed procedurally in the vertex shader on a camera-centred grid of world cells; each cell's
-// blade is hashed from the cell index, so blades never swim as the grid follows the camera. Tiles (16-32 m) are
-// frustum culled on the CPU. Thinning with distance: a tile's instances are in bit-reversed Morton order, so any
-// leading part of the list is spread evenly (first quarter = one blade per 2x2 cells, ...); a far tile draws only
-// the first few, the blades that stay keep their places, a coarse blade is jittered over its block (no lattice),
-// and blades at the edge of the drawn share shrink to nothing (no popping). Density from the terrain's surface and
-// ground-data maps; heights from the physics heightfield with the same triangle split. Wind gusts, wheels push
-// blades aside, tyre tracks flatten them, a few far blades are wild flowers.
-// Close up a blade is three narrow ones out of one root, fanned and bent their own ways (SPLIT), covering what the
-// one wide blade of the width curve does; they close into it before NEAR (wide flat triangles read as cut paper).
-// Segments per blade by its own distance (SEGS): PR #19's WebGPU buckets; a tile is drawn with what its closest
-// blade needs, and a blade that needs fewer puts the extra vertices on its coarser shape's edges. An instance is BATCH blades: an instance of one 3-vertex blade left
-// most of the GPU's vertex lanes idle (the grass cost 4x as much). Tiles with no grass under them are skipped.
-
 const HALF = MAP_SIZE / 2, NN = N + 1;
-const CLOSE = 14, NEAR = 30;   // m: where the next, coarser set of segments takes over
-const SPLIT = [17, NEAR - 1];  // m: the three narrow blades close into one over this stretch
-const SEGS = [[4, 2, 2], [2, 1, 1], [1]];   // per set: segments of the middle blade and of the two beside it
-const BATCH = 8;               // blades per instance
-// the grass curves (density, height, width over the distance) are sampled at CURVE_N + 1 distances,
-// d = CURVE_MAX * (i / CURVE_N)^2: closer together near the camera, where the detail is
+const CLOSE = 14, NEAR = 30;
+const SPLIT = [17, NEAR - 1];
+const SEGS = [[4, 2, 2], [2, 1, 1], [1]];
+const BATCH = 8;
 const CURVE_N = 64, CURVE_MAX = 300;
 const curveD = i => CURVE_MAX * (i / CURVE_N) ** 2;
 
-// a curve is a list of [distance m, value] points: straight lines between them, or a smooth curve that
-// never overshoots the points (monotone cubic) when `smooth`; flat before the first and after the last
-// point. It is interpolated in the space the presets were drawn in (√distance across, log value up;
-// both plain when `lin`).
 function evalCurve(pts, d, smooth, logY = false, lin = false) {
   const n = pts.length;
   if (d <= pts[0][0]) return pts[0][1];
@@ -47,7 +27,7 @@ function evalCurve(pts, d, smooth, logY = false, lin = false) {
   if (!smooth || n < 3) v = y(i) + (y(i + 1) - y(i)) * t;
   else {
     const sl = k => (y(k + 1) - y(k)) / (x(k + 1) - x(k));
-    const m = k => {   // Fritsch-Carlson tangent at point k
+    const m = k => {
       if (k === 0) return sl(0);
       if (k === n - 1) return sl(n - 2);
       const a = sl(k - 1), b = sl(k);
@@ -60,8 +40,6 @@ function evalCurve(pts, d, smooth, logY = false, lin = false) {
 }
 
 function bladeGeometry(parts) {
-  // BATCH blades of parts.length narrow ones; aBlade: x = side (-1, 1, or 0 at the tip), y = t along the blade
-  // (0 root .. 1 tip), z = which of the instance's blades, w = which of its narrow ones (0: the middle)
   const v = [], idx = [];
   let nverts = 0;
   for (let j = 0; j < BATCH; j++) parts.forEach((segments, w) => {
@@ -79,36 +57,34 @@ function bladeGeometry(parts) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('aBlade', new THREE.Float32BufferAttribute(v, 4));
   g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(nverts * 3), 3));
-  // a normal attribute (values unused, the shader computes them): without one three compiles the
-  // material FLAT_SHADED and ignores the vertex normals
   g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(nverts * 3), 3));
   g.setIndex(idx);
   return g;
 }
 
-const COMMON_GLSL = /* glsl */`
+const COMMON_GLSL = `
 uniform highp sampler2D tHeight;
 uniform sampler2D tSplat, tNoise, tTrack;
-uniform highp sampler2DArray tGround;   // layer 0: the ground data, 1: the land data (terrainView.js)
-uniform vec4 uMap;      // half, cell, NN, size
-uniform vec4 uGrid;     // base cell x, base cell z, spacing (m), unused
-uniform vec4 uLod;      // log2(cells per tile side), unused, grass distance (m), flower chance
-uniform vec2 uFieldFar;  // undergrowth.js FIELDS
+uniform highp sampler2DArray tGround;
+uniform vec4 uMap;
+uniform vec4 uGrid;
+uniform vec4 uLod;
+uniform vec2 uFieldFar;
 uniform vec4 uFieldLav, uFieldPop;
-uniform vec2 uRad;      // fade out start, end (m)
-uniform vec4 uCurve[65];  // per sampled distance (CURVE_N + 1): share of the grid drawn, height (m), width (m)
-uniform vec4 uWind;     // dir x, dir z, strength, time
+uniform vec2 uRad;
+uniform vec4 uCurve[65];
+uniform vec4 uWind;
 ${WIND_FIELD_GLSL}
-uniform vec4 uPush[5];  // xyz, radius
-uniform vec4 uTrackP;   // origin x, z, size
-uniform vec3 uCellPat;  // the pattern frame in cells (origin.js): offset x, z, period
+uniform vec4 uPush[5];
+uniform vec4 uTrackP;
+uniform vec3 uCellPat;
 ${PAT_GLSL}attribute vec4 aBlade;
 varying vec3 vGCol;
 varying vec3 vGFace;
 varying float vGAO;
-varying float vGOpen;   // the open sky over the blade (the ground data's canopy shade; render/gi.js)
+varying float vGOpen;
 varying vec3 vGPos;
-varying vec2 vGRib;     // across the blade (-1 .. 1), how far it is split
+varying vec2 vGRib;
 vec2 gHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 float gHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
 float groundAt(vec2 xz) {
@@ -117,9 +93,6 @@ float groundAt(vec2 xz) {
   float h00 = gHgt(i), h10 = gHgt(i + ivec2(1, 0)), h01 = gHgt(i + ivec2(0, 1)), h11 = gHgt(i + ivec2(1, 1));
   return t.x + t.y <= 1.0 ? h00 + (h10 - h00) * t.x + (h01 - h00) * t.y : h11 + (h01 - h11) * (1.0 - t.x) + (h10 - h11) * (1.0 - t.y);
 }
-// the blade at (side, t along it): position, lighting normal (mostly up: reads like a lawn), colour, AO;
-// head.r < 0: no flower
-// leaf: 0 a straight taper (far off), 1 a blade's outline: full along most of it, then drawn to the point
 void gShape(float sd, float tb, vec3 base, vec3 side, vec2 bend, float ht, float wd, float leaf, vec3 col, vec3 head,
             out vec3 p, out vec3 n, out vec3 c, out float ao) {
   p = base + side * sd * wd * 0.5 * mix(1.0 - tb * 0.85, 1.0 - tb * tb * 0.85, leaf)
@@ -153,15 +126,12 @@ export function buildGrass(terrainView, opts = {}) {
     uCurve: { value: Array.from({ length: CURVE_N + 1 }, () => new THREE.Vector4(1, 0.5, 0.07, 0)) },
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
-  mat.defines = { TK_THIN: '', GI_LOCAL: '', GI_FAST: '', ...(terrainView.floatLinear ? { FLOAT_LINEAR: '' } : {}) };   // TK_THIN: lamps light both faces (lamps.js)
+  mat.defines = { TK_THIN: '', GI_LOCAL: '', GI_FAST: '', ...(terrainView.floatLinear ? { FLOAT_LINEAR: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + COMMON_GLSL)
       .replace('#include <beginnormal_vertex>', `
-// instance -> cell in the tile: bit pair p (from the top) of the instance index is bit p of the cell's
-// x and z, so every leading part of the list is spread evenly; leading zero pairs = the size of the
-// block this blade stands for (it is jittered over that block)
 int gn = int(uLod.x);
 uint gi = uint(gl_InstanceID) * ${BATCH}u + uint(aBlade.z), ux = 0u, uz = 0u;
 int lead = 0; bool seen = false;
@@ -172,23 +142,19 @@ for (int p = 0; p < 10; p++) {
   if (!seen && (bx | bz) == 0u) lead++; else seen = true;
 }
 float gk = exp2(uLod.x);
-vec2 aTile = modelMatrix[3].xz;   // the tile index rides in the mesh position (see below)
+vec2 aTile = modelMatrix[3].xz;
 vec2 cellIdx = uGrid.xy + aTile * gk + vec2(float(ux), float(uz));
-// the hash's cell: in the pattern frame (the window's shifts are whole cells), wrapped at its period
 vec2 cellH = mod(cellIdx + uCellPat.xy, uCellPat.z);
 vec2 hA = gHash22(cellH), hB = gHash22(cellH + 17.17);
-vec2 bq = (cellH + hA * exp2(float(lead))) * uGrid.z;   // the blade's place in the pattern frame
+vec2 bq = (cellH + hA * exp2(float(lead))) * uGrid.z;
 vec2 bxz = (cellIdx + hA * exp2(float(lead))) * uGrid.z;
 float dCam = distance(bxz, cameraPosition.xz);
 float cu = sqrt(clamp(dCam / ${CURVE_MAX.toFixed(1)}, 0.0, 1.0)) * ${CURVE_N.toFixed(1)};
 int ci = int(min(cu, ${(CURVE_N - 1).toFixed(1)}));
 vec4 cv = mix(uCurve[ci], uCurve[ci + 1], cu - float(ci));
-// the share of the grid drawn at full size at this distance; the next 35 % of that grow in from nothing
-// as the share rises (so a blade never pops), the rest isn't drawn
 float keep = cv.x;
 float rank = (float(gi) + 0.5) / (gk * gk);
 float fade = (1.0 - smoothstep(uRad.x, uRad.y, dCam)) * clamp((keep * 1.35 - rank) / (keep * 0.35), 0.0, 1.0);
-// density (precomputed: grass surfaces, slope, clearings, canopy) -- most culled blades stop here
 vec4 gdv = textureLod(tGround, vec3((bxz + uMap.x + 0.5) / (uMap.w + 1.0), 0.0), 0.0);
 float dens = gdv.a;
 float inMap = step(max(abs(bxz.x), abs(bxz.y)), uMap.x - 1.0);
@@ -205,15 +171,11 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   #else
   float gy = groundAt(bxz);
   #endif
-  // tyre tracks flatten the grass; on the trails (the strip between the ruts, the verges) it is short
   float track = textureLod(tTrack, (bxz - uTrackP.xy) / uTrackP.z + 0.5, 0.0).r;
   float trailK = textureLod(tSplat, ((bxz + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0).r;
-  // the land's lushness (terrainView.js): taller, deeper green down the drainage lines and in hollows, short and
-  // golden on dry ridges and sunny slopes
   float lsh = textureLod(tGround, vec3((bxz + uMap.x + 0.5) / (uMap.w + 1.0), 1.0), 0.0).r;
   float tall = (0.45 + 0.95 * nz.g * nz.g) * (0.7 + 0.6 * lsh);
   float flower = step(hC.x, uLod.w * smoothstep(12.0, 30.0, dCam)) * step(0.5, nz.b + 0.2);
-  // far away, the flower fields (undergrowth.js FIELDS: too small to draw as plants there) ride on the grass tips
   vec3 fieldHead = vec3(-1.0);
   float ff = smoothstep(uFieldFar.x, uFieldFar.y, dCam);
   if (ff > 0.0) {
@@ -224,11 +186,10 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
     if (hC.x < lav * 0.85) { flower = 1.0; fieldHead = vec3(0.34, 0.2, 0.72); }
     else if (hC.x < (lav + pop) * 0.85) { flower = 1.0; fieldHead = vec3(0.8, 0.07, 0.03); }
   }
-  float hD = cv.y, wD = cv.z;   // the height and width curves at this distance
+  float hD = cv.y, wD = cv.z;
   float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.75) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.8 : 1.0);
   float wd = wD * (0.7 + 0.6 * hC.y) * fade;
   float ang = hA.x * 6.2831853;
-  // the narrow blades: the middle one the tallest, the two beside it lower, out of either side of the same root
   vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1), out2 = vec2(0.0);
   if (gPart > 0) {
     ang += (gPart == 1 ? 1.0 : -1.0) * (0.5 + 0.7 * hS.x) * split;
@@ -239,10 +200,9 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   vec2 rootOff = out2 * wd * 0.3;
   wd *= gPart == 0 ? mix(1.0, 0.44, split) : 0.38 * split;
   vec2 facing = vec2(cos(ang), sin(ang));
-  // bend: natural lean + travelling wind gusts + pushed by the wheels
   vec2 bend = (hC - 0.5) * 0.5 + out2 * 0.42;
   float t = uWind.w;
-  float gust = windGust(bq, t);   // the same gusts as the bushes and the trees (wind.js)
+  float gust = windGust(bq, t);
   float sway = sin(t * (1.6 + hA.y) + bq.x * 0.35 + bq.y * 0.2) * 0.12;
   bend += uWind.xy * uWind.z * (gust * 0.62 - 0.1 + sway * (0.5 + 0.6 * gust));
   float squash = 1.0;
@@ -257,11 +217,7 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   float bl = length(bend);
   if (bl > 1.4) bend *= 1.4 / bl;
   vec3 side = vec3(-facing.y, 0.0, facing.x);
-  // the blade's own facing is added to the lighting normal in the fragment shader, turned towards the sun
-  // (flipping the whole normal on back faces, as three does for DoubleSide, pointed it down: half the blades
-  // came out black)
   vGFace = mat3(viewMatrix) * (vec3(facing.x, 0.0, facing.y) * 0.45);
-  // colour: patch tint, per-blade variation, darker roots, lighter dry tips (gShape); flowers get a coloured head
   vec3 lush = vec3(0.085, 0.16, 0.05), dry = vec3(0.25, 0.25, 0.10), deep = vec3(0.045, 0.105, 0.04);
   vec3 col = mix(lush, deep, clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
   col = mix(col, dry, clamp(smoothstep(0.55, 0.85, nz.b) * 0.35 + smoothstep(0.5, 0.12, lsh) * 0.75, 0.0, 1.0) + hB.x * 0.12);
@@ -271,11 +227,8 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
     : fc < 0.86 ? vec3(0.85, 0.42, 0.58) : vec3(0.3, 0.42, 0.9);
   if (fieldHead.r >= 0.0) head = fieldHead;
   if (gPart > 0) head = vec3(-1.0);
-  // the narrow ones differ a little, one in ten is straw
   vec3 colN = hS.x > 0.9 ? mix(dry, vec3(0.34, 0.3, 0.16), 0.5) : col * (0.82 + 0.36 * hS.x);
   col = mix(col, colN, split);
-  // this blade's segments; a vertex its shape doesn't have goes on the shape's edge, between the vertices
-  // below and above it (the tip: side 0)
   float segs = dCam < ${CLOSE.toFixed(1)} ? (gPart == 0 ? ${SEGS[0][0].toFixed(1)} : ${SEGS[0][1].toFixed(1)}) : dCam < ${NEAR.toFixed(1)} ? (gPart == 0 ? ${SEGS[1][0].toFixed(1)} : ${SEGS[1][1].toFixed(1)}) : 1.0;
   float tf = aBlade.y * segs, j = min(floor(tf), segs - 1.0), f = tf - j;
   vec3 base = vec3(bxz.x + rootOff.x, gy - 0.02, bxz.y + rootOff.y);
@@ -295,8 +248,6 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
       .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec3 vGFace;\nvarying float vGAO;\nvarying float vGOpen;\nvarying vec3 vGPos;\nvarying vec2 vGRib;\nuniform float uDew;\n' + LEAF_PARS)
       .replace('#include <normal_fragment_begin>', `
 float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
-// thin, translucent blades: whichever face we see is lit like the face towards the sun (lit by its own
-// face's sign, grass with the sun behind it goes dark olive)
 #if NUM_SUN_LIGHTS > 0
 float gSide = dot(vGFace, sunLights[0].direction) < 0.0 ? -1.0 : 1.0;
 #else
@@ -306,23 +257,17 @@ vec3 normal = normalize(normalize(vNormal) + vGFace * gSide);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
 diffuseColor.rgb = vGCol;
-// folded along its middle: a dark crease, one half a little darker than the other
 diffuseColor.rgb *= 1.0 + vGRib.y * (0.2 * abs(vGRib.x) - 0.14 + 0.1 * vGRib.x);
 giLocal = vec4(0.085, 0.15, 0.045, vGOpen);
 #if NUM_SUN_LIGHTS > 0
-// the hot spot: with the sun at the viewer's back every blade shows its sunlit side and hides its shadow,
-// so a meadow is at its brightest; against the sun the specular sheen lights it instead
 float gOpp = dot(normalize(vViewPosition), sunLights[0].direction);
 diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vGAO; reflectedLight.indirectSpecular *= vGAO * 0.35;')
-      // the sun on the blades and through them (leafLight.js), less of it down among them
       .replace('#include <lights_fragment_begin>', 'float gTip = clamp((vGAO - 0.6) / 0.4, 0.0, 1.0);\nleafSelf = mix(0.35, 1.0, smoothstep(0.0, 0.8, gTip)); leafThrough = 1.1;\n' + leafLightsBegin())
       .replace('#include <opaque_fragment>', `
 #if NUM_SUN_LIGHTS > 0
 {
-  // dew in the morning (and drops after rain): tiny mirrors scattered over the blades, each turned its own way, so
-  // the sunlit ones glint as the view moves
   float gDist = length(vViewPosition);
   if (uDew > 0.01 && gDist < 16.0) {
     vec3 q = floor(vGPos * 45.0);
@@ -341,7 +286,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
   };
   mat.customProgramCacheKey = () => 'grass-v11';
 
-  // tiles: a pool of meshes, each with a geometry per set of segments (what the tile's closest blade needs)
   const tiles = [];
   const makeGeo = base => {
     const g = new THREE.InstancedBufferGeometry();
@@ -360,12 +304,11 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
       m.frustumCulled = false;
       m.receiveShadow = true;
       m.castShadow = false;
-      m.renderOrder = 1;   // after the other opaque objects (between the timer's markers)
+      m.renderOrder = 1;
       m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false;
       group.add(m);
       tiles.push(m);
     }
-    // the tile index (a, b) rides in the mesh position: the shader reads it from modelMatrix
     tiles.forEach((m, i) => {
       m.userData.tile = i < T * T ? [i % T, Math.floor(i / T)] : null;
       if (m.userData.tile) { m.position.set(m.userData.tile[0], 0, m.userData.tile[1]); m.updateMatrix(); m.matrixWorld.copy(m.matrix); }
@@ -373,8 +316,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     });
   };
 
-  // GPU time of the grass (the tuner's readout): a timer query from an empty marker mesh drawn just
-  // before the tiles to one just after them (renderOrder 0.9 / 1 / 1.1)
   let timer = null;
   function makeTimer(renderer) {
     const gl = renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -404,10 +345,7 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     return t;
   }
 
-  // the largest grass density over 2^l x 2^l m blocks (l = 0..10), to skip tiles with no grass under them (made again
-  // for each window)
   let densMax = [];
-  // from a ground-data map (RGBA, w x w): its alpha's max pyramid
   const buildDens = (D, W) => {
     const out = [];
     let w = W, cur = new Uint8Array(W * W);
@@ -425,7 +363,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     return out;
   };
   densMax = buildDens(terrainView.groundData, terrainView.groundN);
-  // any grass in the world box? (the shader samples the 1 m density map bilinearly at the blade)
   const hasGrass = (x0, z0, x1, z1) => {
     let a = Math.floor(x0 + HALF), b = Math.floor(z0 + HALF), c = Math.floor(x1 + HALF) + 1, d = Math.floor(z1 + HALF) + 1;
     let l = 0;
@@ -442,32 +379,26 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
   const api = {
     group, shared, uniforms, lay,
     get tiles() { return tiles; },
-    // a new window (main.js): its density pyramid (windowBake.js), swapped in with the window
     prepareWindow(w) { return { next: { dens: w.grassDens || buildDens(w.groundData, w.groundN) }, steps: [] }; },
     applyWindow(next) { densMax = next.dens; },
-    sent: 0,   // blades sent last frame
-    // the GPU timer for the tuner (null if the browser has no timer queries); ms: smoothed grass time
+    sent: 0,
     setTiming(renderer, on) {
       if (on && !timer) { timer = makeTimer(renderer); if (timer) group.add(...timer.markers); }
       else if (!on && timer) { group.remove(...timer.markers); timer = null; }
       return timer;
     },
     configure(q) {
-      // q.grassCurve: the level's curves or the player's own (grass editor)
       const c = q.grassCurve;
       if (!c) { enabled = group.visible = false; return; }
       const R = Math.min(CURVE_MAX, Math.max(10, c.end));
       const dens = d => Math.max(0, evalCurve(c.density, Math.min(d, R), c.smooth, true, c.lin));
-      // the grid is as fine as the densest point of the curve; elsewhere a share of it is drawn
       let dMax = 0;
       for (let i = 0; i <= CURVE_N; i++) if (curveD(i) <= R) dMax = Math.max(dMax, dens(curveD(i)));
       enabled = q.vegetation !== false && dMax > 0.01;
       group.visible = enabled;
       if (!enabled) return;
-      let s = 1 / Math.sqrt(dMax);   // m between blades at the densest point
+      let s = 1 / Math.sqrt(dMax);
       const n = Math.max(4, Math.min(9, Math.floor(Math.log2(32 / s)))), k = 2 ** n;
-      // snapped so a tile (k cells) divides the window's step (256 m): the grid and its thinning stay put on the
-      // ground when the frame shifts (origin.js)
       s = 256 / (k * Math.max(1, Math.round(256 / (k * s))));
       const tile = k * s, h = Math.ceil(R / tile), T = 2 * h + 1;
       const share = new Float32Array(CURVE_N + 1);
@@ -482,7 +413,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
       uniforms.uLod.value.set(n, 0, R, 0.035);
       uniforms.uRad.value.set(R * 0.85, R);
     },
-    // the largest share of the grid any distance in [d0, d1] draws (a tile draws that many instances)
     maxShare(d0, d1) {
       const sh = lay.share, u = d => Math.sqrt(Math.min(d, CURVE_MAX) / CURVE_MAX) * CURVE_N;
       const at = d => { const x = u(d), i = Math.min(Math.floor(x), CURVE_N - 1); return sh[i] + (sh[i + 1] - sh[i]) * (x - i); };
@@ -492,17 +422,15 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     },
     update(dt, camera, focus) {
       time += dt;
-      shared.uWind.value.w = time;   // shared with the trees and the undergrowth: runs with the grass off too
+      shared.uWind.value.w = time;
       if (!enabled) return;
       pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(pv);
       const cx = camera.position.x, cz = camera.position.z, cy = camera.position.y;
       const { k, tile, h, T, R } = lay;
       let sent = 0;
-      // tile (0, 0) of the T x T block around the camera's tile; tiles are world-aligned
       const ti = Math.floor(cx / tile) - h, tj = Math.floor(cz / tile) - h;
       uniforms.uGrid.value.x = ti * k; uniforms.uGrid.value.y = tj * k;
-      // the pattern frame in whole cells (PAT is a multiple of 256 m, a whole number of cells)
       const pc = Math.round(PAT_PERIOD / lay.s);
       uniforms.uCellPat.value.set(Math.round(PAT.value.x / lay.s) % pc, Math.round(PAT.value.y / lay.s) % pc, pc);
       for (const m of tiles) {
@@ -515,7 +443,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
         box.min.set(x0, cy - 80, z0); box.max.set(x1, cy + 40, z1);
         m.visible = frustum.intersectsBox(box);
         if (!m.visible) continue;
-        // draw the largest share any point of the tile needs; the shader drops what each blade's own distance doesn't
         const g = m.userData.geos[d < CLOSE ? 0 : d < NEAR ? 1 : 2];
         m.geometry = g;
         const blades = Math.min(k * k, Math.ceil(k * k * Math.min(1, api.maxShare(d, Math.min(dFar, R)) * 1.35)) + 4);
@@ -525,7 +452,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
       api.sent = sent;
       timer?.poll();
     },
-    // wheels push the grass aside (world positions, radius in m)
     setPushers(list) {
       const P = shared.uPush.value;
       for (let i = 0; i < 5; i++) { const p = list[i]; if (p) P[i].set(p.x, p.y, p.z, p.r); else P[i].set(0, -1e5, 0, 0); }

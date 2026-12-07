@@ -3,8 +3,6 @@ import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, REFLECT_LEVELS, autoQual
 import { storage } from './settings.js';
 import { setSkylinePerPixel } from './render/skyline.js';
 
-// Graphics settings -> renderer: the preset or Custom values, resolution, dynamic resolution (Mobile) and Auto
-// quality by measurement. ctx: { renderer, pipeline, env, scenery, settings, dust, life, weather, gunnery, game, say, started() }.
 export const GFX_KEYS = Object.keys(presetToGfx(QUALITY.high));
 
 export function createGraphics(ctx) {
@@ -32,16 +30,15 @@ export function createGraphics(ctx) {
     applyResolution();
     const S = SHADOWS[q.shadows], sh = env.sun.shadow;
     env.sun.castShadow = !!S;
-    setSkylinePerPixel(!!S);   // the land's far shadow: per pixel with the sun's shadows, else one value for the view
-    if (S && sh.configure) sh.configure(S);   // render/cascadeShadow.js
-    else if (S) {                              // three's own two cascades
+    setSkylinePerPixel(!!S);
+    if (S && sh.configure) sh.configure(S);
+    else if (S) {
       if (sh.mapSize.x !== S.map) {
         sh.mapSize.set(S.map, S.map);
         if (sh.map) { sh.map.depthTexture?.dispose(); sh.map.dispose(); sh.map = null; }
       }
       sh.camera.far = S.far;
     }
-    // the traced indirect light (needs filtered float textures: SKYLINE.canFilter)
     const gi = pipeline.gi, G = GI_LEVELS[q.gi] || null;
     if (gi) {
       gi.enabled = !!G && gi.supported;
@@ -70,8 +67,6 @@ export function createGraphics(ctx) {
     game.redraw = 3;
   }
 
-  // Dynamic resolution (presets with dynamicDpr: Mobile). Starts at 100 % density, steps 12.5 % every
-  // 2.5 s: up at ~60 fps, down below 45. A step up that falls under 50 goes back and is barred for 1 min.
   const dynRes = { t: 0, n: 0, skip: 1, ceil: Infinity, ceilUntil: 0, raised: false };
   const DYN_STEP = 0.125, DYN_MIN = 1;
   function updateDynamicResolution(dt, paused) {
@@ -81,7 +76,7 @@ export function createGraphics(ctx) {
     if (R.t < 2.5) return;
     const fps = R.n / R.t, now = performance.now();
     R.t = R.n = 0;
-    if (R.skip > 0) { R.skip--; return; }               // the window after a change holds its hitch
+    if (R.skip > 0) { R.skip--; return; }
     const max = Math.min(q.dpr, window.devicePixelRatio || 1);
     if (now > R.ceilUntil) R.ceil = Infinity;
     let next = gfx.dyn;
@@ -93,7 +88,6 @@ export function createGraphics(ctx) {
     if (next !== gfx.dyn) { gfx.dyn = next; R.skip = 1; applyResolution(); }
   }
 
-  // Auto quality by measurement (not on phones). Algorithm and thresholds: DEVNOTES.md, "Auto quality".
   const AUTO_LADDER = ['low', 'medium', 'high', 'ultra'], AUTO_KEY = 'offroad.autoQuality.v1';
   const autoSig = `${gfx.auto.gpu}|${Math.round(screen.width * screen.height * (window.devicePixelRatio || 1) ** 2 / 1e5)}`;
   const autoSaved = () => { try { return JSON.parse(storage.get(AUTO_KEY) || '{}'); } catch { return {}; } };
@@ -107,7 +101,7 @@ export function createGraphics(ctx) {
     if (!tune.on) return;
     if (!fresh && AUTO_LADDER.includes(saved)) {
       gfx.auto.preset = saved; tune.measured = true;
-      tune.ceil = AUTO_LADDER.indexOf(saved);            // measured: only step down from here
+      tune.ceil = AUTO_LADDER.indexOf(saved);
     } else gfx.auto.preset = gfx.auto.guess;
   }
   function saveAutoTune() {
@@ -123,11 +117,11 @@ export function createGraphics(ctx) {
     tune.dts.push(dt);
     if (tune.t < 4) return;
     const s = tune.dts.slice().sort((a, b) => a - b), fps = 1 / s[s.length >> 1];
-    if (tune.t < 7 && fps >= 40) return;          // under 40 fps: decide after 1 s
+    if (tune.t < 7 && fps >= 40) return;
     tune.t = 0; tune.dts.length = 0;
     const i = AUTO_LADDER.indexOf(gfx.auto.preset);
     let next = i;
-    if (tune.raised && fps < 50) { next = i - 1; tune.ceil = next; }   // step up didn't hold
+    if (tune.raised && fps < 50) { next = i - 1; tune.ceil = next; }
     else if (fps < 45 && i > 0) { next = i - 1; tune.ceil = next; }
     else if (fps >= 57 && i < tune.ceil) next = i + 1;
     tune.raised = next > i;
@@ -139,7 +133,6 @@ export function createGraphics(ctx) {
   }
   startAutoTune(false);
 
-  // the note under Quality in the menu
   function qualityNote() {
     const sel = settings.get('quality'), auto = QUALITY[gfx.auto.preset].label;
     const dyn = gfx.q?.dynamicDpr ? ` Pixel density adjusts itself between 100 and 150 % to hold 45–60 fps (now ${Math.round(Math.min(gfx.dyn, window.devicePixelRatio || 1) * 100)} %).` : '';
