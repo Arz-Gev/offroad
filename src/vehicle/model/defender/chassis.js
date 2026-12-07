@@ -12,7 +12,7 @@ export const RG = {
     armPivot: [0.34, 0.43, -0.40],
     armX: 0.33,
     panhard: [-0.34, 0.48, -1.507],
-    panhardAxle: [0.40, 0.01, -0.11],
+    panhardAxle: [0.40, 0.01, -0.094],
     dropArm: [-0.425, 0.68, -1.82],
     bumpX: 0.34,
   },
@@ -82,7 +82,6 @@ export function buildChassis(mats, add) {
     quiet(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.072, 14).rotateZ(Math.PI / 2), mats.rubber, s * F.armPivot[0], F.armPivot[1], F.armPivot[2]));
     quiet(bar([s * F.armPivot[0] - 0.05, F.armPivot[1], F.armPivot[2]], [s * F.armPivot[0] + 0.05, F.armPivot[1], F.armPivot[2]], 0.008, mats.zinc, 6));
     add(span(s * (RX - 0.035), s * (RX + 0.035), 0.625, 0.64, fz - 0.07, fz, G));
-    quiet(mesh(new THREE.CylinderGeometry(0.024, 0.034, 0.03, 12), mats.rubber, s * RX, 0.61, fz - 0.035));
   }
   {
     const [x, y, z] = F.panhard;
@@ -122,7 +121,6 @@ export function buildChassis(mats, add) {
     add(span(s * (bx - 0.03), s * (bx + 0.03), by + 0.005, 0.585, bz - 0.025, bz + 0.025, G));
     quiet(mesh(new THREE.SphereGeometry(0.017, 12, 8), mats.blackMetal, s * bx, by, bz));
     add(span(s * (RX - 0.035), s * (RX + 0.035), 0.565, 0.58, rz - 0.035, rz + 0.035, G));
-    quiet(mesh(new THREE.CylinderGeometry(0.024, 0.034, 0.03, 12), mats.rubber, s * RX, 0.55, rz));
   }
 
   {

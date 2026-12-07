@@ -9,7 +9,7 @@ export function batchByMaterial(root) {
   root.updateMatrixWorld(true);
   const groups = new Map();
   root.traverse(o => {
-    if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh) return;
+    if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.dynamic) return;
     const m = o.material, geo = o.geometry;
     if (Array.isArray(m) || m.transparent || o.customDepthMaterial || o.customDistanceMaterial) return;
     if (Object.keys(geo.morphAttributes).length || geo.drawRange.start !== 0 || geo.drawRange.count !== Infinity) return;
