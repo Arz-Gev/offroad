@@ -42,6 +42,7 @@
 - **Static colliders cost even when far or disabled** (~0.12 µs per collider per 240 Hz step); only removal helps, hence `ColliderStream` (32 m chunks, ±2 around the truck).
 - Terrain features narrower than ~2 grid cells (0.5 m) alias into washboard bumps on diagonal trails. Keep features wide.
 - Trail junctions: blend the trails' smoothed heights by weight, and compute the end corrections **before** mutating the array (a bug left a 2 m cliff).
+- **Shaping drops and tilts for the Defender** (found building the Hollow): off a drop on cross-tilted ground it rolls over unless the tilt eases to ~8° at the lip and the landing tilts the same way; a 0.7 m drop with a 47° face noses in at ~25 km/h, 35° faces don't; a landing has to be at least as long as the flight; a dome's steepest face is about 1.5 × height / radius.
 
 ## Baselines
 
@@ -61,8 +62,8 @@
 | Sharp-edged ramps (`ramptest.mjs`, low, all locked, concrete) | approach 42°, departure 32°, breakover 39°; climbs 25–40° (dirt up to 38°). The rear overhang limits departure; bumpers scrape at the foot of 30°+ ramps |
 | Live retune (`retunetest.mjs`) | big tyre / lift / load / spring changes while parked: peak vertical accel ≤ 1.4 m/s², standing still after |
 | BTR-80 (simtest btr) | 0–60 24.4 s, top 80.3 km/h (real 80); 60→0 23 m; 30° from a run-up in 1st low; parked on 30° with the handbrake; 25° side slope holds; turning radius 13.6 m (real 13.2); 0.46 g at 40 km/h. Turret: 90° in 7.8 s, −4°…+60°; KPVT 600 rpm, 771 m/s |
-| Proving ground (drive it) | steps up to 45 cm and logs OK, 35° ramp OK, twister ±11° axle roll; the rock garden needs lockers and a line |
-| Trail junctions (`junction.mjs`) | steepest trail-centre slope 19.2° |
+| The Hollow (drive it) | steps 0.5 / 0.8 / 0.9 m clean at 40–50 km/h (bumpers touch at 20–30); whoops clean at 30–55; slabs 16° and 20° ridden at 25–45 with 22–29° body roll, off their drops at 52; tabletop and double land at 30–45 with bumper touches; whaleback crawls end to end and across at 5–12, not along a flank; dune, wall and stair top out in low on stock tyres, the chute (35–42°) doesn't |
+| Trail junctions (`junction.mjs`, the Hollow excluded) | steepest trail-centre slope 19.2° |
 
 Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st low opens the clutch and the truck rolls back; the automatic holds.
 

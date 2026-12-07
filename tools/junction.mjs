@@ -8,6 +8,7 @@ for (let ix = 1; ix < N; ix++) for (let iz = 1; iz < N; iz++) {
   const i = ix * NN + iz;
   const d = t.trailDist[i];
   if (d > 1.6 || Math.min(ix, iz, N - ix, N - iz) < 80) continue;
+  if (t.hollow && t.hollow.inside(-half + ix * CELL, -half + iz * CELL)) continue;
   const gx = (t.heights[i + NN] - t.heights[i - NN]) / (2 * CELL), gz = (t.heights[i + 1] - t.heights[i - 1]) / (2 * CELL);
   const s = Math.hypot(gx, gz);
   if (s > 0.3) spots.push([s, -half + ix * CELL, -half + iz * CELL]);

@@ -1,0 +1,40 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+import { ClassicTerrain } from '../src/world/maps/classic/terrain.js';
+import { bakeClassic } from '../src/world/maps/classic/bake.js';
+import { TREE_KINDS } from '../src/world/treeKinds.js';
+
+const ref = process.argv[2] || '617fd59';
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placecheck-'));
+execSync(`git -C "${root}" archive ${ref} src | tar -x -C "${dir}"`);
+fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
+const dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
+const bake = (T, B) => { const t = new T(7); return { t, win: B(t, dims) }; };
+const now = bake(ClassicTerrain, bakeClassic);
+const old = bake((await import(`${dir}/src/world/maps/classic/terrain.js`)).ClassicTerrain, (await import(`${dir}/src/world/maps/classic/bake.js`)).bakeClassic);
+fs.rmSync(dir, { recursive: true, force: true });
+
+const inside = now.t.hollow.inside;
+const rows = (arr, n, keep) => { const out = []; for (let i = 0; i < arr.length; i += n) { const r = Array.from(arr.subarray(i, i + n)); if (keep(r)) out.push(r.join(',')); } return out; };
+const out = r => !inside(r[0], r[2]);
+const logOut = r => { const dx = Math.sin(r[3]) * r[6] / 2, dz = Math.cos(r[3]) * r[6] / 2; return !inside(r[0], r[2]) && !inside(r[0] + dx, r[2] + dz) && !inside(r[0] - dx, r[2] - dz); };
+const rocks = (w, keep) => w.rocks.hulls.filter(h => keep(h.x, h.z)).map(h => [h.x, h.y, h.z, ...h.pts].join(','));
+const same = (name, a, b) => {
+  const A = a.slice().sort(), B = b.slice().sort(), sa = new Set(A), sb = new Set(B);
+  const miss = A.filter(r => !sb.has(r)), extra = B.filter(r => !sa.has(r));
+  console.log(`${name}: ${A.length} before, ${B.length} now, ${miss.length} missing, ${extra.length} extra`);
+  for (const r of [...miss.slice(0, 3).map(r => '  - ' + r.slice(0, 90)), ...extra.slice(0, 3).map(r => '  + ' + r.slice(0, 90))]) console.log(r);
+  return !miss.length && !extra.length;
+};
+let ok = true;
+ok = same('trees outside the Hollow', rows(old.win.trees, 7, out), rows(now.win.trees, 7, out)) && ok;
+ok = same('logs outside the Hollow', rows(old.win.logs, 7, logOut), rows(now.win.logs, 7, logOut)) && ok;
+ok = same('rocks outside the Hollow', rocks(old.win, (x, z) => !inside(x, z)), rocks(now.win, (x, z) => !inside(x, z))) && ok;
+const hs = w => w.sites.find(s => s.type === 'hut').seed;
+console.log('hut seed', hs(old.win) === hs(now.win) ? 'same' : 'DIFFERENT'); ok = ok && hs(old.win) === hs(now.win);
+console.log(`inside the Hollow: ${rows(now.win.trees, 7, r => !out(r)).length} trees, ${rows(now.win.logs, 7, r => !logOut(r)).length} logs, ${now.win.rocks.hulls.filter(h => inside(h.x, h.z)).length} rocks`);
+console.log(ok ? 'IDENTICAL outside the Hollow' : 'DIFFERENT');
+process.exit(ok ? 0 : 1);
