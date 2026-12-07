@@ -160,15 +160,17 @@ const nameOfMat = m => matName.get(m) || (m.userData?.uniforms?.uProf ? 'tyre' :
 const kitAxles = model.kits.filter(k => k.axle).map(k => k.axle);
 const axleIndexOf = o => { const z = o.position.z; let best = 0; P.axles.forEach((a, i) => { if (Math.abs(a.z - z) < Math.abs(P.axles[best].z - z)) best = i; }); return best; };
 
-const K = 6, mats = meshes.map(() => []);
+const EXTREME = [a => [a.travel, a.travel], () => [0, 0], a => [0, a.travel], a => [a.travel, 0]];
+const K = 6 + EXTREME.length, mats = meshes.map(() => []);
 for (let k = 0; k < K; k++) {
   const r = (j) => ((k + 1) * 0.6180339887 * (j + 1.3)) % 1;
-  applyPose({ st: (r(0) * 2 - 1) * lock0, h: P.axles.map((_, i) => [r(1 + i) * 0.2 - 0.02, r(3 + i) * 0.2]), spin: r(5) * 6, ty: 0 });
+  const h = k < 6 ? P.axles.map((_, i) => [r(1 + i) * 0.2 - 0.02, r(3 + i) * 0.2]) : P.axles.map(a => EXTREME[k - 6](a));
+  applyPose({ st: (r(0) * 2 - 1) * lock0, h, spin: r(5) * 6, ty: 0 });
   model.root.updateMatrixWorld(true);
   meshes.forEach((m, i) => mats[i].push(m.matrixWorld.clone()));
 }
 const closeM = (a, b, tol = 2e-5) => { for (let i = 0; i < 16; i++) if (Math.abs(a.elements[i] - b.elements[i]) > tol) return false; return true; };
-const isStatic = i => mats[i].every(m => closeM(m, mats[i][0]));
+const isStatic = i => !meshes[i].userData.dynamic && mats[i].every(m => closeM(m, mats[i][0]));
 const groups = [];
 const meshGid = meshes.map((m, i) => {
   if (isStatic(i)) {
@@ -294,6 +296,17 @@ function compAABB(C) {
 }
 function ensureWorld(C) {
   if (C.pid === poseId || (C.static && C.pid >= 0)) return;
+  if (C.mesh.userData.dynamic) {
+    const g = C.mesh.geometry, pos = g.attributes.position, idx = g.index;
+    for (let i = 0; i < C.m; i++) for (let c = 0; c < 3; c++) {
+      const vi = idx ? idx.getX(3 * C.orig[i] + c) : 3 * C.orig[i] + c, o = 9 * i + 3 * c;
+      C.tl[o] = pos.getX(vi); C.tl[o + 1] = pos.getY(vi); C.tl[o + 2] = pos.getZ(vi);
+    }
+    const lo = C.lc.map((c, j) => c - C.le[j]), hi = C.lc.map((c, j) => c + C.le[j]);
+    for (let i = 0; i < 9 * C.m; i += 3) for (let j = 0; j < 3; j++) { const x = C.tl[i + j]; if (x < lo[j]) lo[j] = x; if (x > hi[j]) hi[j] = x; }
+    C.lc = lo.map((l, j) => (l + hi[j]) / 2); C.le = lo.map((l, j) => (hi[j] - l) / 2);
+    C.sTri = null;
+  }
   transformTris(C.tl, C.tw, C.mesh.matrixWorld.elements);
   refit(C.bvh, C.tw);
   C.pid = C.static ? 1e9 : poseId;
