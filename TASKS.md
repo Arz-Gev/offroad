@@ -24,7 +24,7 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 
 ## Known gaps (not asked for)
 
-- Tuning: tyres rubbing the arches are drawn, not simulated as a stop; tyre width doesn't change grip.
+- Tuning: tyres rubbing the arches are drawn, not simulated as a stop; tyre width doesn't change grip. Cargo and roof gear show on the Defender only, and friends' trucks show none (the masses aren't sent).
 - Imported cars: cockpits have no working gauges.
 - BTR-80: no 30 mm BTR-82A turret, no damage model, no swimming; the muzzle flash light casts no shadows.
 - Multiplayer: friends' trucks have no engine sound and no headlight beams; friends on some mobile or work networks can't connect (needs a relay).

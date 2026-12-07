@@ -188,6 +188,7 @@ export function applySetup(P, s) {
   P.steer.maxAngle = s.steering.lock * DEG; P.steer.ratio = s.steering.ratio;
   const m = s.mass, ms0 = B.bodyMass;
   P.bodyMass = ms0 + m.cargo + m.roof;
+  P.payload = { cargo: m.cargo, roof: m.roof };
   const sc0 = [SPRUNG_COM[0], SPRUNG_COM[1] + m.comY, SPRUNG_COM[2]];
   const CARGO = B.load.cargo, ROOF = B.load.roof;
   const sprung = [0, 1, 2].map(j => (ms0 * sc0[j] + m.cargo * CARGO[j] + m.roof * ROOF[j]) / P.bodyMass);
