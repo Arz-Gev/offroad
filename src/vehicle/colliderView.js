@@ -8,7 +8,41 @@ const COL = {
   tyre: new THREE.Color(0.85, 0.9, 0.95),
   ok: new THREE.Color(0.43, 0.86, 0.55),
   stop: new THREE.Color(1.0, 0.7, 0.28),
+  gear: new THREE.Color(0.95, 0.85, 0.35),
+  frame: new THREE.Color(0.75, 0.55, 1.0),
 };
+const RING = 16;
+const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _ax = new THREE.Vector3(), _pt = new THREE.Vector3();
+
+function gearOutline(pos, col, k, A, B, r, c) {
+  const put = (x, y, z) => { pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z; col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; k++; };
+  const len = _ax.subVectors(B, A).length();
+  if (len < 1e-6) _ax.set(1, 0, 0); else _ax.multiplyScalar(1 / len);
+  _e1.set(Math.abs(_ax.y) < 0.9 ? 0 : 1, Math.abs(_ax.y) < 0.9 ? 1 : 0, 0).cross(_ax).normalize();
+  _e2.crossVectors(_ax, _e1);
+  const arc = (o, u, w, a0, a1, n) => {
+    for (let i = 0; i < n; i++) {
+      for (const a of [a0 + (a1 - a0) * i / n, a0 + (a1 - a0) * (i + 1) / n]) {
+        _pt.copy(o).addScaledVector(u, Math.cos(a) * r).addScaledVector(w, Math.sin(a) * r);
+        put(_pt.x, _pt.y, _pt.z);
+      }
+    }
+  };
+  if (len < 1e-6) {
+    arc(A, _ax, _e1, 0, Math.PI * 2, RING); arc(A, _e1, _e2, 0, Math.PI * 2, RING); arc(A, _ax, _e2, 0, Math.PI * 2, RING);
+    return k;
+  }
+  arc(A, _e1, _e2, 0, Math.PI * 2, RING); arc(B, _e1, _e2, 0, Math.PI * 2, RING);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, dx = (Math.cos(a) * _e1.x + Math.sin(a) * _e2.x) * r, dy = (Math.cos(a) * _e1.y + Math.sin(a) * _e2.y) * r, dz = (Math.cos(a) * _e1.z + Math.sin(a) * _e2.z) * r;
+    put(A.x + dx, A.y + dy, A.z + dz); put(B.x + dx, B.y + dy, B.z + dz);
+  }
+  _ax.negate();
+  arc(A, _e1, _ax, 0, Math.PI, RING / 2); arc(A, _e2, _ax, 0, Math.PI, RING / 2);
+  _ax.negate();
+  arc(B, _e1, _ax, 0, Math.PI, RING / 2); arc(B, _e2, _ax, 0, Math.PI, RING / 2);
+  return k;
+}
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const _p = new THREE.Vector3(), _cq = new THREE.Quaternion();
 
@@ -129,6 +163,21 @@ export class ColliderView {
       this.world.add(d);
       return d;
     });
+    const nG = this.v.gear.parts.length * (RING * 8 + 8);
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, nG) * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    gg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Math.max(1, nG) * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    gg.setDrawRange(0, 0);
+    const gm = lineMat(0xffffff, 0.95); gm.vertexColors = true;
+    this.gearLines = onTop(new THREE.LineSegments(gg, gm));
+    this.phys.add(this.gearLines);
+    const fp = [];
+    for (const [cx, cy, cz, hx, hy, hz] of this.v.P.frame || []) {
+      const e = new THREE.EdgesGeometry(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz)).translate(cx, cy, cz).attributes.position.array;
+      fp.push(...e);
+    }
+    this.frameLines = onTop(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)), lineMat(COL.frame, 0.5)));
+    this.susp.add(this.frameLines);
     this.dots = onTop(new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 10, 8), fillMat(COL.hit, 0.95), 48));
     this.dots.count = 0;
     this.world.add(this.dots);
@@ -157,7 +206,7 @@ export class ColliderView {
       l.quaternion.setFromAxisAngle(Z, ax.phi);
       l.scale.setScalar(P.track / 2);
     });
-    if (phys) this.updateContacts();
+    if (phys) { this.updateContacts(); this.updateGear(); }
     const R = v.R;
     v.wheels.forEach((w, i) => {
       const ax = w.axle, ap = ax.p, o = this.wheels[i];
@@ -208,6 +257,7 @@ export class ColliderView {
       const k = touchPoints(world, cols[i], p => { if (n < 48) this.dots.setMatrixAt(n++, _m.makeTranslation(p.x, p.y, p.z)); });
       if (k > 0) this.touching.add(i);
     }
+    v.gear.touches(p => { if (n < 48) this.dots.setMatrixAt(n++, _m.makeTranslation(p.x, p.y, p.z)); });
     this.contacts = n;
     this.dots.count = n;
     this.dots.instanceMatrix.needsUpdate = true;
@@ -218,6 +268,15 @@ export class ColliderView {
       b.fill.material.color.copy(c);
       b.fill.material.opacity = hit ? 0.28 : sel ? 0.2 : 0.06;
     });
+  }
+
+  updateGear() {
+    const g = this.gearLines.geometry, pos = g.attributes.position.array, col = g.attributes.color.array;
+    let k = 0;
+    for (const p of this.v.gear.parts) k = gearOutline(pos, col, k, p.A, p.b ? p.B : p.A, p.r, p.load > 0 ? COL.hit : COL.gear);
+    g.setDrawRange(0, k);
+    g.attributes.position.needsUpdate = true;
+    g.attributes.color.needsUpdate = true;
   }
 
   dispose() {

@@ -30,6 +30,8 @@
 - **Traction control** (`vehicle.tc`, Y) brakes any wheel faster than the ground under it so open diffs send torque to wheels with grip; full authority below ~30 km/h. Its cap scales with `P.brakes.front` (a fixed cap let eight spinning BTR wheels sit on a 30° ramp forever). Rolling backwards with wheels driven forwards counts as wheelspin, so TC brakes them and the vehicle slides on: gradient tests climb from a run-up, like real ones.
 - **Auto upshift** uses `min(wheel speed, ground speed)` (else it upshifts while the wheels spin in the rock garden). Manual-only cars (`P.manualOnly`) get `autoShift`: at full throttle it upshifts only if the next gear still accelerates (else a 30° climb in 1st low shifted at the governor and bogged).
 - **Driveline losses** `P.tire.hubDragV` (BTR: hub reductions, eight wheel drives): without it the BTR ran to its governor well past its real top speed.
+- **Running gear contacts** (`gear.js`; car data `axles[i].gear`, `frame`): axle parts are balls and capsules in the axle frame (`link`: axle point to chassis point; `steer`: ends turn with the knuckle about the tilted kingpin), not Rapier colliders. Each step they are queried (heightfields sampled in JS from the collider's own heights, everything else with `contactShape`), and a penalty contact (spring-damper, bristle friction with `SURFACES[].steel`) acts on the axle heave and roll in the substeps; the in-plane force and the pitch / yaw moments go to the body, a link's force splits by lever rule between axle and chassis pivot. A collider on the body moved with the axle (like the wheel side cylinders) pushes the whole truck instead of the axle: high-centred, the springs would droop and the body ride on the rock.
+- **Frame stop**: axle parts against the body-frame `frame` boxes are an internal contact (axle down, body up), the metal-to-metal limit when `travel` is set beyond the room under the chassis. `frameTravel(P, axle)` gives it (static, no roll); stock travel stops a few mm before it.
 
 ## Traps
 
@@ -42,6 +44,8 @@
 - **Static colliders cost even when far or disabled** (~0.12 µs per collider per 240 Hz step); only removal helps, hence `ColliderStream` (32 m chunks, ±2 around the truck).
 - Terrain features narrower than ~2 grid cells (0.5 m) alias into washboard bumps on diagonal trails. Keep features wide.
 - Trail junctions: blend the trails' smoothed heights by weight, and compute the end corrections **before** mutating the array (a bug left a 2 m cliff).
+- Rapier treats a heightfield as a thin surface in `contactShape`: a part below the ground gets a downward normal and is pushed further in. That's why `gear.js` samples heightfields itself (`hfGap`, the same triangle split as Rapier, matches its rays to µm); `castShape` on a heightfield costs ~15 µs, too slow per part.
+- Balanced on one diff the truck rocks slowly in roll for a few seconds (the support is a 20 cm line): that's the setup, not contact jitter.
 
 ## Baselines
 
@@ -58,10 +62,11 @@
 | Steady cornering (`handling.mjs`) | dirt ~0.59 g, grass ~0.50 g, ~8.5° roll, no wheel lift. Concrete: 0.79 g, but a keyboard slalom rolls it over (static stability factor ≈ 0.87) |
 | High-speed yaw (`yawtest.mjs dirt 90 3`) | fixed road-wheel angle, then lift off: body slip stays under ~8° and shrinks; no spin at 1–5°, 60–110 km/h on dirt, grass, concrete |
 | Trail lap (`traillap.mjs 60 0.45 90`) | 52.8 km/h mean, any wheel off ground 1.6 %, vertical accel rms 2.02 m/s², max roll 8.3°, no rollovers |
-| Sharp-edged ramps (`ramptest.mjs`, low, all locked, concrete) | approach 42°, departure 32°, breakover 39°; climbs 25–40° (dirt up to 38°). The rear overhang limits departure; bumpers scrape at the foot of 30°+ ramps |
+| Sharp-edged ramps (`ramptest.mjs`, low, all locked, concrete) | approach 42°, departure 30° (tow hitch), breakover 39°; climbs 25–40° (dirt up to 38°). Bumpers and hitch scrape at the foot of 30°+ ramps, a radius arm and the belly at the crest of 35°+ |
+| Running gear (simtest gear) | front diff clearance 19.5 cm, rear 20.9; high-centred on the front diff it carries the front axle (front tyres 0 N); overlap with rocks, logs and ledges under 2.5 cm; metal stop at 0.245 m (front) / 0.262 m (rear) of travel |
 | Live retune (`retunetest.mjs`) | big tyre / lift / load / spring changes while parked: peak vertical accel ≤ 1.4 m/s², standing still after |
 | BTR-80 (simtest btr) | 0–60 24.4 s, top 80.3 km/h (real 80); 60→0 23 m; 30° from a run-up in 1st low; parked on 30° with the handbrake; 25° side slope holds; turning radius 13.6 m (real 13.2); 0.46 g at 40 km/h. Turret: 90° in 7.8 s, −4°…+60°; KPVT 600 rpm, 771 m/s |
-| Proving ground (drive it) | steps up to 45 cm and logs OK, 35° ramp OK, twister ±11° axle roll; the rock garden needs lockers and a line |
+| Proving ground (drive it) | steps up to 35 cm and logs OK; the 45 cm block hangs the stock truck on its radius arms and trailing links (+10 cm lift or 35" tyres scrape over); 35° ramp OK, twister ±11° axle roll; the rock garden needs lockers and a line |
 | Trail junctions (`junction.mjs`) | steepest trail-centre slope 19.2° |
 
 Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st low opens the clutch and the truck rolls back; the automatic holds.
@@ -70,7 +75,7 @@ Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st 
 
 `CAR=<id>` picks the car where it says so. Tools that load land take `MAP=classic|endless` (default classic, the baselines are on it; endless: `WX=` / `WZ=` world coordinates, `SEED=`).
 
-- `npm run simtest [settle|accel|brake|slope|climb|turn|manual|cars|btr|layouts|suspension]`: exit 1 on any FAIL. `VERBOSE=1` prints traces; `TUNE='{json}'` runs a tuning setup and prints only (the bands are the stock truck's).
+- `npm run simtest [settle|accel|brake|slope|climb|turn|manual|cars|btr|layouts|suspension|gear]`: exit 1 on any FAIL. `VERBOSE=1` prints traces; `TUNE='{json}'` runs a tuning setup and prints only (the bands are the stock truck's).
 - `traillap.mjs [kmh=60] [cornerG=0.45] [secs=90] [analog|digital]` (CAR): the main trail with a pure-pursuit driver: bounce, wheel lift, roll, rollovers. `digital` is keyboard steering.
 - `handling.mjs [surface]` (CAR): full lock at 30–60 km/h, then slaloms: lateral g, yaw rate, roll, lightest wheel, rollovers.
 - `yawtest.mjs [surface] [kmh] [deg] ['{tune json}']` (CAR): a fixed road-wheel angle, then lift off. Rear slip > front slip = oversteer; slip growing after the lift = spin.
@@ -85,7 +90,7 @@ Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st 
 - `suspcheck.mjs [car ...]`: no simulation: sag, room to the bump rubber, heave frequency, front roll share.
 - `dyno.mjs [v8,td5,...]` (`TUNE=`): 0–100 per engine, auto and manual, next to the panel's estimate. `cardyno.mjs [car,...]`: 0–100 and static ride per car.
 - `retunetest.mjs`: tyre size, lift and mass changed while parked and while driving.
-- `profile.mjs` (`LIST=1`): visible body against the collision boxes, with approach / departure / breakover angles. Run it after moving bodywork or colliders; it shows lower angles than the colliders because shackles and exhaust are left out on purpose.
+- `profile.mjs` (`LIST=1`): visible body against the collision boxes, with approach / departure / breakover angles. Run it after moving bodywork or colliders; it shows lower angles than the colliders because the D-ring shackles are left out on purpose, and it draws the body only (no axles).
 - `groundmatch.mjs`: collider against drawn ground (terrain and boulders).
 - After terrain changes: `trailprofile.mjs [kmh=65] [trail|all]` (must list no crests that unload the truck), `junction.mjs`, `traillap.mjs`.
 - `terraintest.mjs`: a window's generation time, heights, surfaces, roads, water, sites. `mapimage.mjs out.png [pixelsPerMetre=1] [x0 z0 x1 z1]`: shaded relief of a map. `worldmap.mjs out.png [metresPerPixel=8] [x0 z0 x1 z1]`: the endless world over a large area.

@@ -48,6 +48,10 @@ function climb(deg, colliders, names) {
       let pt = null;
       if (touchPoints(w, c, p => { pt = pt || p.clone(); }) > 0 && !touched.has(names[i])) touched.set(names[i], { first: t, z: v.pos.z, pt });
     });
+    for (const p of v.gear.parts) {
+      const name = `${p.ax.i ? 'rear' : 'front'} ${p.name.toLowerCase()}`;
+      if (p.load > 0 && !touched.has(name)) touched.set(name, { first: t, z: v.pos.z, pt: p.wA.clone() });
+    }
     maxY = Math.max(maxY, v.pos.y);
     if (v.pos.z < -rise / Math.tan(deg * Math.PI / 180) - 5 && v.pos.y > rise - 0.3) { top = true; break; }
     if (Math.abs(v.speed) < 0.05) stuckT += H; else stuckT = 0;

@@ -2,6 +2,7 @@ import { STOCK, ENGINE_ORDER, RANGES, TYRE_SIZES, TYRE_WIDTHS, sanitize, clone, 
 import { ENGINES } from './vehicle/engines.js';
 import { tyreRadius } from './vehicle/tire.js';
 import { makeCarParams } from './vehicle/carParams.js';
+import { frameTravel } from './vehicle/gear.js';
 import { getCar, carDef } from './cars/index.js';
 import { storage } from './settings.js';
 import { escapeHTML, fmtPressure } from './hud.js';
@@ -47,6 +48,10 @@ export class TuningPanel {
   }
 
   get v() { return this.api.vehicle; }
+  frameNote(ax, travel) {
+    const P = this.v.P, f = frameTravel(P, ax === 'front' ? 0 : P.axles.length - 1);
+    return f < travel - 0.0005 ? ` · frame stops it at ${cm(f)}` : '';
+  }
   get setup() { return this.state.setup; }
   save() { storage.set(carKey(), JSON.stringify(this.state)); }
 
@@ -125,7 +130,7 @@ export class TuningPanel {
         { type: 'suspview' },
         sl('suspension.lift', 'Lift', 'suspension.lift', v => (v ? '+' : '') + cm(v), 'Longer springs: more ground clearance and room in the arches, higher centre of mass.'),
         ...['k', 'bump', 'rebound', 'arb', 'travel'].flatMap(k => AX.map(([ax, n]) => sl(`suspension.${ax}.${k}`, `${{ k: 'Spring', bump: 'Bump damping', rebound: 'Rebound damping', arb: 'Anti-roll bar', travel: 'Bump travel' }[k]} ${n}`, 'suspension.' + k,
-          v => (k === 'travel' ? cm(v) : `${kN(v)}${k === 'k' ? 'N/m' : k === 'arb' ? 'N·m/rad' : 'N·s/m'}`) + ` · ${pct(v, STOCK.suspension[ax][k])}`,
+          v => (k === 'travel' ? cm(v) + this.frameNote(ax, v) : `${kN(v)}${k === 'k' ? 'N/m' : k === 'arb' ? 'N·m/rad' : 'N·s/m'}`) + ` · ${pct(v, STOCK.suspension[ax][k])}`,
           ax === 'front' ? { k: 'Stiffer: less roll and pitch, harsher on bumps, less articulation.', bump: 'Damping on the way up (compression).', rebound: 'Damping on the way down: too little and the truck keeps bouncing.', arb: 'Roll stiffness only; 0 = disconnected (max articulation).', travel: 'How far the axle can rise before the hard stop.' }[k] : ''))),
       ] },
       { id: 'brakes', title: 'Brakes', rows: [
