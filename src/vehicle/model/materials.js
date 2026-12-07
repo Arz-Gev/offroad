@@ -175,6 +175,9 @@ export function createMaterials() {
     reverse: std({ color: 0xb4b8bc, roughness: 0.18, emissive: 0xffffff, emissiveIntensity: 0 }, { env: 1.0 }),
     beacon: std({ color: 0x8a4600, roughness: 0.15, emissive: 0xff8a10, emissiveIntensity: 0, transparent: false }, { env: 1.0 }),
     reflector: std({ color: 0x6a0c06, roughness: 0.3 }, { env: 1.0 }),
+    olive: std({ color: 0x4a5130, roughness: 0.55, metalness: 0.15 }, { dirt: 0.35, env: 0.8 }),
+    oliveCab: std({ color: 0x4a5130, roughness: 0.6, metalness: 0.1 }, { ao: 0.5 }),
+    orange: std({ color: 0xd9531e, roughness: 0.62, metalness: 0.0 }, { dirt: 0.35, env: 0.8 }),
   };
   m.driveLens.userData.noPair = true;
   return m;

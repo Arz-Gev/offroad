@@ -4,11 +4,13 @@ import { steelWheel } from '../wheels.js';
 import { buildExterior } from './body.js';
 import { buildInterior } from './interior.js';
 import { defenderAxle } from './axles.js';
+import { buildLoad } from './load.js';
 
 export function defenderBody(mats) {
   const body = new THREE.Group();
   const ext = buildExterior(mats, body);
   const cab = buildInterior(mats, body);
+  const load = buildLoad(mats, body);
 
   const spare = steelWheel(mats, 1, false);
   spare.steer.position.set(0, 1.17, 2.33 + 0.245);
@@ -35,6 +37,6 @@ export function defenderBody(mats) {
         const P = v.P, sp = spare.steer, wx = P.tire.width / 0.27, spS = P.tire.radius / 0.42;
         if (sp.scale.y !== spS || sp.scale.x !== wx) { sp.scale.set(wx, spS, spS); sp.position.z = 2.33 + 0.11 + 0.135 * wx; }
       },
-    }],
+    }, load.kit],
   };
 }
