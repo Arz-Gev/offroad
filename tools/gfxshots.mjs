@@ -7,8 +7,8 @@ const out = args.out || 'shots';
 fs.mkdirSync(out, { recursive: true });
 
 const VIEWS = {
-  meadow: { tp: 'Spawn', hour: 13 },
-  car: { tp: 'Spawn', hour: 16, orbit: [2.3, 0.1, 6] },
+  meadow: { tp: 'Start', hour: 13 },
+  car: { tp: 'Start', hour: 16, orbit: [2.3, 0.1, 6] },
   forest: { tp: 'Pine forest', hour: 13 },
   forestCockpit: { tp: 'Pine forest', hour: 13, cam: 'cockpit' },
   hood: { tp: 'Pine forest', hour: 13, cam: 'hood' },
@@ -18,12 +18,12 @@ const VIEWS = {
   forestNight: { tp: 'Pine forest', hour: 23, lights: 1 },
   forestNightCockpit: { tp: 'Pine forest', hour: 23, lights: 1, cam: 'cockpit' },
   forestNightHigh: { tp: 'Pine forest', hour: 23, lights: 2 },
-  nightLow: { tp: 'Spawn', hour: 23, lights: 1 },
-  nightLowCockpit: { tp: 'Spawn', hour: 23, lights: 1, cam: 'cockpit' },
-  nightHigh: { tp: 'Spawn', hour: 23, lights: 2 },
+  nightLow: { tp: 'Start', hour: 23, lights: 1 },
+  nightLowCockpit: { tp: 'Start', hour: 23, lights: 1, cam: 'cockpit' },
+  nightHigh: { tp: 'Start', hour: 23, lights: 2 },
   lake: { tp: 'Lake shore', hour: 10 },
-  hill: { tp: 'The big hill', hour: 15.5 },
-  morning: { tp: 'Spawn', hour: 7.5 },
+  hill: { tp: 'Rock knolls', hour: 15.5 },
+  morning: { tp: 'Start', hour: 7.5 },
   dusk: { tp: 'Ruined hut', hour: 19.6 },
 };
 

@@ -2,10 +2,19 @@ import * as THREE from 'three';
 import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp } from '../../noise.js';
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
 
-export const SPAWN = { x: 0, z: 46, yaw: 0 };
-export const PAD = { x0: -80, x1: -12, z0: -38, z1: 52 };
-export const LANES = { A: -22, B: -33, C: -44, D: -55, E: -66 };
-export const HILL = { x: 72, z: -30, r: 52, h: 24 };
+export const SPAWN = { x: -40, z: 38, yaw: -Math.PI / 2 };
+export const PLAINS = { x: -5, z: 25, rx: 265, rz: 255 };
+export const SWELLS = [{ x: -110, z: -75, r: 80, h: 9 }, { x: 80, z: 115, r: 70, h: 7 }, { x: 75, z: -105, r: 55, h: 5 }, { x: -95, z: 140, r: 60, h: 6 },
+  { x: -185, z: -115, r: 70, h: 7 }, { x: 172, z: 105, r: 65, h: 6 }, { x: -40, z: -182, r: 55, h: 4.5 }, { x: 120, z: 215, r: 55, h: 5 }];
+export const SPOTS = {
+  knolls: { x: -258, z: -112, r: 24 },
+  garden: { x: -246, z: -48, len: 40 },
+  gully: { x0: 172, z0: 242, x1: 236, z1: 172 },
+  dunes: { x: -140, z: 272, rx: 42, rz: 26 },
+  wallow: { x: -40, z: -228, rx: 15, rz: 9, depth: 0.6 },
+  whoops: { x0: 2, z0: 235, x1: -78, z1: 228 },
+  crest: { x0: -212, z0: 80, x1: -215, z1: 30 },
+};
 
 export const POI = {
   lake: { x: 300, z: 70, rx: 82, rz: 58 },
@@ -18,12 +27,13 @@ export const POI = {
 };
 
 export const TRAILS = [
-  { closed: true, pts: [[0, 50], [0, -20], [15, -70], [60, -108], [112, -100], [136, -42], [132, 28], [110, 78], [60, 105], [15, 92], [0, 72]] },
-  { closed: false, pts: [[0, -20], [-40, -62], [-100, -84], [-134, -30], [-132, 60], [-100, 112], [-40, 126], [15, 92]] },
-  { closed: false, maxGrade: 16, pts: [[112, -100], [168, -160], [222, -214], [268, -238], [322, -214], [372, -150], [404, -60], [412, 40], [396, 140], [338, 198],
+  { closed: true, wide: 2.4, pts: [[-215, 10], [-210, -22], [-200, -60], [-170, -140], [-90, -185], [0, -178], [60, -185], [110, -192], [175, -162], [195, -95],
+    [185, -10], [165, 70], [160, 150], [105, 215], [10, 235], [-90, 225], [-170, 170], [-210, 90]] },
+  { closed: false, wide: 2.4, pts: [[-215, 10], [-130, 28], [-40, 38], [50, 30], [130, 8], [185, -10]] },
+  { closed: false, maxGrade: 16, pts: [[175, -162], [222, -214], [268, -238], [322, -214], [372, -150], [404, -60], [412, 40], [396, 140], [338, 198],
     [262, 238], [196, 300], [120, 338], [30, 352], [-70, 340], [-170, 318], [-236, 300], [-286, 314], [-324, 302], [-354, 258], [-372, 170],
-    [-390, 60], [-388, -40], [-356, -128], [-282, -146], [-220, -196], [-160, -268], [-80, -312], [0, -296], [56, -246], [92, -180], [112, -100]] },
-  { closed: false, maxGrade: 16, pts: [[-134, -30], [-190, -24], [-250, -10], [-310, 10], [-389, 30]] },
+    [-390, 60], [-388, -40], [-356, -128], [-282, -146], [-220, -196], [-160, -268], [-80, -312], [0, -296], [56, -246], [60, -185]] },
+  { closed: false, maxGrade: 16, pts: [[-210, -22], [-250, -10], [-310, 10], [-389, 30]] },
   { closed: false, maxGrade: 15, pts: spiralPts() },
 ];
 function spiralPts() {
@@ -51,19 +61,27 @@ export class ClassicTerrain extends Terrain {
     this.n4 = makeSimplex2D(s + 37); this.n5 = makeSimplex2D(s + 51); this.n6 = makeSimplex2D(s + 67);
   }
 
+  plain(x, z, base) {
+    let h = base * 0.45 + fbm(this.n1, x * 0.0045 + 7.3, z * 0.0045, 3) * 5 + fbm(this.n4, x * 0.013, z * 0.013, 2) * 1.0;
+    for (const s of SWELLS) {
+      const d = Math.hypot(x - s.x, z - s.z);
+      if (d < s.r) { const t = smoothstep(s.r, 0, d); h += s.h * t * t * (3 - 2 * t); }
+    }
+    return h;
+  }
+
   coarse(x, z) {
     const { n1, n2, n3, n4, n5, n6 } = this;
     const r = Math.hypot(x, z), rb = Math.max(Math.abs(x), Math.abs(z));
-    const wCore = smoothstep(200, 140, r);
+    const ep = Math.hypot((x - PLAINS.x) / PLAINS.rx, (z - PLAINS.z) / PLAINS.rz);
+    const wCore = smoothstep(1.18, 0.9, ep);
     const base = r < 1400 ? fbm(n1, x * 0.0055, z * 0.0055, 4) * 10 : 0;
-    let core = base;
+    const lk = POI.lake, el = Math.hypot((x - lk.x) / lk.rx, (z - lk.z) / lk.rz);
+    this._lakeW = el < 1.4 ? smoothstep(1.35, 0.8, el) : 0;
+    let core = 0;
     if (wCore > 0) {
-      const dh = Math.hypot(x - HILL.x, z - HILL.z);
-      if (dh < HILL.r) {
-        const hs = smoothstep(HILL.r, HILL.r * 0.18, dh);
-        core += HILL.h * hs * hs * (0.85 + 0.15 * ridged(n2, x * 0.02, z * 0.02, 2));
-      }
-      if (wCore >= 1) { this._lakeW = 0; return core; }
+      core = this.plain(x, z, base);
+      if (wCore >= 1) return core;
     }
     let outer = base + (fbm(n4, x * 0.0028, z * 0.0028, 3) * 18 + fbm(n5, x * 0.009, z * 0.009, 2) * 5) * (1 - smoothstep(900, 1600, r));
     const ring = smoothstep(150, 200, r) * smoothstep(290, 220, r);
@@ -88,8 +106,6 @@ export class ClassicTerrain extends Terrain {
       const pit = smoothstep(1.15, 0.85, eq);
       outer -= q.depth * (Math.floor(pit * 3) / 3 * 0.5 + pit * 0.5);
     }
-    const lk = POI.lake, el = Math.hypot((x - lk.x) / lk.rx, (z - lk.z) / lk.rz);
-    this._lakeW = el < 1.4 ? smoothstep(1.35, 0.8, el) : 0;
     return wCore > 0 ? lerp(outer, core, wCore) : outer;
   }
 
@@ -193,30 +209,13 @@ export class ClassicTerrain extends Terrain {
       this.stampEllipse(hu.x, hu.z, 11, 11, (x, z, i, e) => { H[i] = lerp(H[i], hh, smoothstep(1.45, 0.8, e)); });
     }
 
-    const coreH = (x, z) => this.coarse(x, z) + this.mid(x, z) + this.fine(x, z);
-    const padH = coreH((PAD.x0 + PAD.x1) / 2, (PAD.z0 + PAD.z1) / 2);
-    this.padH = padH;
-    const spawnH = coreH(SPAWN.x, SPAWN.z);
-    this.stampRect(PAD.x0 - 16, PAD.x1 + 16, PAD.z0 - 16, PAD.z1 + 16, (x, z, i) => {
-      const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1);
-      const dPad = Math.hypot(dx, dz);
-      const wPad = smoothstep(14, 0, dPad);
-      const small = fbm(this.n3, x * 0.22, z * 0.22, 2) * 0.05;
-      H[i] = lerp(H[i], padH + small, wPad);
-      if (dPad === 0) this.surface[i] = SURF.dirt;
-    });
-    this.stampEllipse(SPAWN.x, SPAWN.z, 22, 22, (x, z, i) => {
-      const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1);
-      const wPad = smoothstep(14, 0, Math.hypot(dx, dz));
-      H[i] = lerp(H[i], spawnH, smoothstep(22, 8, Math.hypot(x - SPAWN.x, z - SPAWN.z)) * (1 - wPad));
-    });
-
     this.buildTrails();
 
     this.carveStream();
 
-    const mp = this.trailCurves[0].getPointAt(0.085);
-    const muds = [{ x: mp.x, z: mp.z, rx: 7, rz: 11, depth: 0.32 }, { x: LANES.E, z: 28, rx: 5, rz: 9, depth: 0.55 }];
+    this.buildSpots();
+
+    const muds = [SPOTS.wallow];
     this.muds = muds;
     for (const m of muds) this.stampEllipse(m.x, m.z, m.rx, m.rz, (x, z, i, e) => {
       const w = smoothstep(1.3, 0.6, e);
@@ -225,6 +224,7 @@ export class ClassicTerrain extends Terrain {
     }, 4);
 
     this.smoothTrailBeds();
+    this.buildTrackFeatures();
 
     for (const m of muds) {
       let lo = 1e9, rim = 1e9;
@@ -233,8 +233,6 @@ export class ClassicTerrain extends Terrain {
       const level = Math.min(lo + 0.12, rim - 0.03);
       if (level > lo + 0.03) this.water.push({ type: 'pool', x: m.x, z: m.z, rx: m.rx * 0.95, rz: m.rz * 0.95, level, muddy: true });
     }
-
-    this.buildLanes();
 
     const q = POI.quarry;
     for (let ix = 1; ix < N; ix++) {
@@ -332,7 +330,7 @@ export class ClassicTerrain extends Terrain {
     const trailSamples = [];
     const dist = new Float32Array(NN * NN).fill(1e9), th = new Float32Array(NN * NN);
     const wsum = new Float32Array(NN * NN), hsum = new Float32Array(NN * NN), wmax = new Float32Array(NN * NN);
-    const touchedAll = [];
+    const touchedAll = [], wideAt = new Uint8Array(NN * NN);
     for (let ti = 0; ti < TRAILS.length; ti++) {
       const t = TRAILS[ti];
       const pts = t.pts.map(([x, z]) => new THREE.Vector3(x, 0, z));
@@ -342,7 +340,7 @@ export class ClassicTerrain extends Terrain {
       const sp = curve.getSpacedPoints(ns);
       this.trailCurves.push(curve);
       let hs = sp.map(p => this.heightAt(p.x, p.z));
-      const passes = ti < 2 ? 4 : 6, W = ti < 2 ? 18 : 30;
+      const passes = ti < 2 ? 4 : 6, W = 30, wide = t.wide || 1;
       for (let pass = 0; pass < passes; pass++) {
         const o = new Array(hs.length);
         for (let k = 0; k < hs.length; k++) {
@@ -395,7 +393,7 @@ export class ClassicTerrain extends Terrain {
         }
       }
       trailSamples.push({ sp, hs });
-      const R = 6, touched = [];
+      const R = 6 * wide, touched = [];
       for (let k = 0; k < sp.length - 1; k++) {
         const a = sp[k], b = sp[k + 1];
         const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - R + half) / CELL)), ix1 = Math.min(N, Math.ceil((Math.max(a.x, b.x) + R + half) / CELL));
@@ -407,7 +405,7 @@ export class ClassicTerrain extends Terrain {
             const z = -half + iz * CELL;
             let u = ((x - a.x) * abx + (z - a.z) * abz) / ab2;
             u = Math.max(0, Math.min(1, u));
-            const d = Math.hypot(x - (a.x + abx * u), z - (a.z + abz * u));
+            const d = Math.hypot(x - (a.x + abx * u), z - (a.z + abz * u)) / wide;
             const i = ix * NN + iz;
             if (d < dist[i]) {
               if (dist[i] === 1e9) touched.push(i);
@@ -423,7 +421,8 @@ export class ClassicTerrain extends Terrain {
           if (wsum[i] === 0) touchedAll.push(i);
           wsum[i] += 1e-3 + w; hsum[i] += (1e-3 + w) * th[i];
           if (w > wmax[i]) wmax[i] = w;
-          if (d < this.trailDist[i]) this.trailDist[i] = d;
+          if (wide > 1) { wideAt[i] = 1; if (Math.max(0.55, d) < this.trailDist[i]) this.trailDist[i] = Math.max(0.55, d); }
+          else if (d < this.trailDist[i]) { this.trailDist[i] = d; wideAt[i] = 0; }
         }
         dist[i] = 1e9;
       }
@@ -435,7 +434,7 @@ export class ClassicTerrain extends Terrain {
       const dmin = this.trailDist[i], wm = wmax[i];
       H[i] = lerp(H[i], hsum[i] / wsum[i], wm);
       const rut = Math.exp(-(((dmin - 0.8) / 0.34) ** 2));
-      detail[k] = wm * (-0.055 * rut + 0.02 * Math.exp(-((dmin / 0.5) ** 2)) + fbm(this.n2, x * 0.25, z * 0.25, 2) * 0.03);
+      detail[k] = wideAt[i] ? wm * fbm(this.n2, x * 0.25, z * 0.25, 2) * 0.025 : wm * (-0.055 * rut + 0.02 * Math.exp(-((dmin / 0.5) ** 2)) + fbm(this.n2, x * 0.25, z * 0.25, 2) * 0.03);
       weight[k] = wm;
       H[i] += detail[k];
       if (dmin < 2.7) this.surface[i] = SURF.dirt;
@@ -483,39 +482,59 @@ export class ClassicTerrain extends Terrain {
     for (let k = 0; k < list.length; k++) { const i = list[k]; H[i] = lerp(H[i], out[k], weight[k]) + detail[k]; }
   }
 
-  buildLanes() {
-    const H = this.heights;
+  buildSpots() {
+    const H = this.heights, rnd = mulberry32(31);
+    const kn = SPOTS.knolls;
     for (let k = 0; k < 8; k++) {
-      const z = 36 - k * 3.6;
-      const side = k % 2 === 0 ? -1 : 1;
-      this.stampEllipse(LANES.A + side * 0.8, z, 2.4, 2.4, (x, zz, i) => {
-        const r2 = ((x - (LANES.A + side * 0.8)) ** 2 + (zz - z) ** 2);
-        H[i] += 0.5 * Math.exp(-r2 / (2 * 0.85 * 0.85));
+      const a = rnd() * Math.PI * 2, d = rnd() * kn.r, bx = kn.x + Math.cos(a) * d, bz = kn.z + Math.sin(a) * d;
+      const r = 8 + rnd() * 7, h = 2 + rnd() * 2.8;
+      this.stampEllipse(bx, bz, r, r, (x, z, i, e) => {
+        const t = smoothstep(1, 0.05, e);
+        if (t <= 0) return;
+        const rough = 0.75 + 0.5 * ridged(this.n5, x * 0.18, z * 0.18, 2);
+        H[i] += h * Math.pow(t, 1.3) * rough;
+        if (t > 0.18) this.surface[i] = SURF.rock;
       });
     }
-    this.stampRect(LANES.A - 3.5, LANES.A + 3.5, -22, 4, (x, z, i) => {
-      const edge = smoothstep(3.5, 2.5, Math.abs(x - LANES.A)) * smoothstep(-22, -19, z) * smoothstep(4, 1, z);
-      H[i] += edge * 0.22 * (1 - Math.cos((z + 22) / 4.2 * Math.PI * 2)) * 0.5;
+    const g = SPOTS.gully, gx = g.x1 - g.x0, gz = g.z1 - g.z0, gl = Math.hypot(gx, gz);
+    const gmx = (g.x0 + g.x1) / 2, gmz = (g.z0 + g.z1) / 2;
+    this.stampEllipse(gmx, gmz, gl / 2 + 14, gl / 2 + 14, (x, z, i) => {
+      const u = ((x - g.x0) * gx + (z - g.z0) * gz) / (gl * gl);
+      const lat = Math.abs((x - g.x0) * gz - (z - g.z0) * gx) / gl;
+      const along = smoothstep(-0.08, 0.12, u) * smoothstep(1.08, 0.88, u);
+      const wig = 1.5 * this.n2(u * 4, 3.1);
+      const cut = 5.5 * smoothstep(9, 2.5, Math.abs(lat + wig)) * along;
+      if (cut > 0) H[i] -= cut;
     });
-    this.stampRect(LANES.D - 5, LANES.D + 5, -30, 42, (x, z, i) => {
-      const lat = smoothstep(4.2, 3.0, Math.abs(x - LANES.D));
-      const t20 = Math.tan(20 * Math.PI / 180), t30 = Math.tan(30 * Math.PI / 180), t35 = Math.tan(35 * Math.PI / 180);
-      let r = 0;
-      if (z <= 36 && z > 28) r = (36 - z) * t20;
-      else if (z <= 28 && z > 21) r = 8 * t20;
-      else if (z <= 21 && z > 21 - 8 * t20 / t30) r = 8 * t20 - (21 - z) * t30;
-      const climbTop = 3.4;
-      const z0 = 6;
-      if (z <= z0 && z > z0 - climbTop / t35) r = Math.max(r, (z0 - z) * t35);
-      else if (z <= z0 - climbTop / t35 && z > -14) r = Math.max(r, climbTop);
-      else if (z <= -14 && z > -14 - climbTop / 0.25) r = Math.max(r, climbTop - (-14 - z) * 0.25);
-      H[i] += r * lat;
+    const dn = SPOTS.dunes;
+    this.stampEllipse(dn.x, dn.z, dn.rx, dn.rz, (x, z, i, e) => {
+      const w = smoothstep(1.25, 0.75, e);
+      if (w <= 0) return;
+      const ph = x * 0.13 + z * 0.05 + 1.6 * this.n3(x * 0.02, z * 0.02);
+      const ridge = Math.pow(0.5 + 0.5 * Math.sin(ph), 2.2);
+      H[i] += w * (0.8 + 2.6 * ridge);
+      if (e < 1.05) this.surface[i] = SURF.sand;
+    }, 4);
+  }
+
+  buildTrackFeatures() {
+    const H = this.heights, td = this.trailDist;
+    const along = (sp, cb) => {
+      const sx = sp.x1 - sp.x0, sz = sp.z1 - sp.z0, L = Math.hypot(sx, sz);
+      this.stampRect(Math.min(sp.x0, sp.x1) - 24, Math.max(sp.x0, sp.x1) + 24, Math.min(sp.z0, sp.z1) - 24, Math.max(sp.z0, sp.z1) + 24, (x, z, i) => {
+        const s = ((x - sp.x0) * sx + (z - sp.z0) * sz) / L;
+        if (s < 0 || s > L) return;
+        const lat = Math.abs((x - sp.x0) * sz - (z - sp.z0) * sx) / L;
+        cb(s, L, lat, i);
+      });
+    };
+    along(SPOTS.whoops, (s, L, lat, i) => {
+      const w = smoothstep(3.6, 2.6, td[i]) * smoothstep(0, 6, s) * smoothstep(L, L - 6, s);
+      if (w > 0) H[i] += w * 0.22 * (0.5 - 0.5 * Math.cos(s / 14 * Math.PI * 2));
     });
-    this.stampRect(LANES.E - 6, LANES.E + 6, -24, 14, (x, z, i) => {
-      const along = smoothstep(14, 9, z) * smoothstep(-24, -19, z);
-      const lat = smoothstep(5.5, 3.5, Math.abs(x - LANES.E));
-      const t = Math.tan(19 * Math.PI / 180);
-      H[i] += along * lat * (x - (LANES.E - 4)) * t * 0.9;
+    along(SPOTS.crest, (s, L, lat, i) => {
+      const w = smoothstep(22, 10, lat);
+      if (w > 0) H[i] += w * 1.2 * Math.pow(Math.sin(s / L * Math.PI), 2);
     });
   }
 

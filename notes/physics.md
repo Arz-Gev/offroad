@@ -67,7 +67,7 @@
 | Running gear (simtest gear) | front diff clearance 19.5 cm, rear 20.9; high-centred on the front diff it carries the front axle (front tyres 0 N); overlap with rocks, logs and ledges under 2.5 cm; metal stop at 0.245 m (front) / 0.262 m (rear) of travel |
 | Live retune (`retunetest.mjs`) | big tyre / lift / load / spring changes while parked: peak vertical accel ≤ 1.4 m/s², standing still after |
 | BTR-80 (simtest btr) | 0–60 24.4 s, top 80.3 km/h (real 80); 60→0 23 m; 30° from a run-up in 1st low; parked on 30° with the handbrake; 25° side slope holds; turning radius 13.6 m (real 13.2); 0.46 g at 40 km/h. Turret: 90° in 7.8 s, −4°…+60°; KPVT 600 rpm, 771 m/s |
-| Proving ground (drive it) | steps up to 35 cm and logs OK; the 45 cm block hangs the stock truck on its radius arms and trailing links (+10 cm lift or 35" tyres scrape over); 35° ramp OK, twister ±11° axle roll; the rock garden needs lockers and a line |
+| Classic speed loop (`MAP=classic node tools/traillap.mjs 130 0.5 90`) | stock Defender laps with no rollover, mean ~74 km/h; the whoops and the crest are sized so the autopilot stays on the track at ~95 km/h |
 | Trail junctions (`junction.mjs`) | steepest trail-centre slope 19.2° |
 
 Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st low opens the clutch and the truck rolls back; the automatic holds.

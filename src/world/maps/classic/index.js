@@ -1,6 +1,5 @@
-import { ClassicTerrain, SPAWN, LANES, HILL, POI } from './terrain.js';
+import { ClassicTerrain, SPAWN, SPOTS, POI } from './terrain.js';
 import { bakeClassic } from './bake.js';
-import { buildProvingGround } from './provingGround.js';
 import { TREE_KINDS } from '../../treeKinds.js';
 
 export const classic = {
@@ -11,15 +10,15 @@ export const classic = {
     const win = bakeClassic(terrain, dims);
     return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
   },
-  extras: ({ RAPIER, world, terrain, colliderSurface }) => buildProvingGround(RAPIER, world, terrain, colliderSurface),
   places: (terrain, trailSpot) => [
-    { name: 'Spawn', tag: 'Trail', title: 'Spawn', desc: 'Start of the trail loop: ruts, a mud hole and a branch towards the hills.', x: SPAWN.x, z: SPAWN.z, yaw: 0 },
-    { name: 'Axle twister', tag: 'Proving ground · lane A', title: 'Axle twister and whoops', desc: 'Offset humps that lift one wheel at a time. Watch the axle articulation.', x: LANES.A, z: 47, yaw: 0 },
-    { name: 'Steps and logs', tag: 'Proving ground · lane B', title: 'Steps and logs', desc: 'Ledges from 15 to 45 cm, then logs. Low range and a slow approach.', x: LANES.B, z: 47, yaw: 0 },
-    { name: 'Rock garden', tag: 'Proving ground · lane C', title: 'Rock garden', desc: 'Boulders. Needs low range, lockers and a careful line.', x: LANES.C, z: 47, yaw: 0 },
-    { name: 'Ramps', tag: 'Proving ground · lane D', title: 'Ramps 20° / 30° / 35°', desc: 'Climbs in low range. The steepest needs the centre diff locked.', x: LANES.D, z: 47, yaw: 0 },
-    { name: 'Mud and off-camber', tag: 'Proving ground · lane E', title: 'Mud and off-camber', desc: 'A deep mud hole and a side slope. Air down and keep momentum.', x: LANES.E, z: 47, yaw: 0 },
-    { name: 'The big hill', tag: 'Hill', title: 'The big hill', desc: 'A long climb with views over the whole map.', x: HILL.x - 52, z: HILL.z + 8, yaw: -Math.PI / 2 },
+    { name: 'Start', tag: 'Plains', title: 'The long straight', desc: 'A wide gravel straight across the plains, 400 m end to end. Flat out.', x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw },
+    { name: 'Speed loop', tag: 'Plains', title: 'Speed loop', desc: 'A 1.5 km gravel loop round the plains over long rolling swells.', ...trailSpot(-200, -60, 0) },
+    { name: 'Whoops', tag: 'Speed loop · south', title: 'Whoops', desc: 'Eight even bumps across the loop. Find the speed where the truck skims them.', ...trailSpot(SPOTS.whoops.x0 + 20, SPOTS.whoops.z0 + 2, 0) },
+    { name: 'Crest', tag: 'Speed loop · west', title: 'Blind crest', desc: 'A sharp rise on the west side of the loop. Fast enough and all four wheels leave the ground.', ...trailSpot(SPOTS.crest.x0 + 2, SPOTS.crest.z0 + 40, 0) },
+    { name: 'Rock knolls', tag: 'Plains edge · west', title: 'Rock knolls and garden', desc: 'Steep rock humps and a strip of boulders. Low range and lockers.', x: SPOTS.garden.x + 22, z: SPOTS.garden.z + 6, yaw: Math.PI / 2 },
+    { name: 'Gully', tag: 'Plains edge · south-east', title: 'The gully', desc: 'A dry ravine about 4.5 m deep with steep sides. Cross it, or drive along its bed.', x: 150, z: 205, yaw: -Math.PI * 0.75 },
+    { name: 'Dunes', tag: 'Plains edge · south', title: 'Sand dunes', desc: 'A patch of soft sand ridges. Keep momentum.', x: SPOTS.dunes.x + 50, z: SPOTS.dunes.z - 30, yaw: Math.atan2(50, -30) },
+    { name: 'Mud wallow', tag: 'Plains edge · north', title: 'Mud wallow', desc: 'A deep muddy pool off the loop.', x: SPOTS.wallow.x, z: SPOTS.wallow.z + 32, yaw: 0 },
     { name: 'Lake shore', tag: 'Outer loop · east', title: 'Lake shore', desc: 'A sandy beach on the lake. Splash through the shallows along the shore.', x: 386, z: 44, yaw: Math.atan2(-(POI.lake.x - 386), -(POI.lake.z - 44)) },
     { name: 'The ford', tag: 'Outer loop · north-east', title: 'The ford', desc: 'The trail crosses the stream: 30 cm of water over gravel. Keep it slow and steady.', ...trailSpot(POI.ford.x, POI.ford.z, 35) },
     { name: 'Ruined hut', tag: 'Outer loop · south', title: 'Ruined hut', desc: 'An old stone hut in the meadows, off the long southern straight.', ...trailSpot(POI.hut.x, POI.hut.z, 40) },

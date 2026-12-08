@@ -13,14 +13,14 @@ const port = process.env.CDP_PORT || 9341;
 const url = (process.env.URL || 'http://localhost:5181/') + '?t=' + Date.now() + (process.env.PARAMS ? '&' + process.env.PARAMS : '');
 
 const VIEWS = {
-  meadow: { tp: 'Spawn', hour: 13 },
+  meadow: { tp: 'Start', hour: 13 },
   forest: { tp: 'Pine forest', hour: 13 },
   forestCockpit: { tp: 'Pine forest', hour: 13, cam: 'cockpit' },
   lake: { tp: 'Lake shore', hour: 13 },
   ford: { tp: 'The ford', hour: 13 },
   hut: { tp: 'Ruined hut', hour: 18.25 },
   lookout: { tp: 'Lookout', hour: 13 },
-  hill: { tp: 'The big hill', hour: 10 },
+  hill: { tp: 'Rock knolls', hour: 10 },
   forestNight: { tp: 'Pine forest', hour: 23, lights: 2 },
   drive: { trail: 0.0, kmh: 50, hour: 13 },
   donut: { trail: 0.0, kmh: 0, hour: 17, donut: true },
