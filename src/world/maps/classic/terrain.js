@@ -3,17 +3,17 @@ import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp } from '../../
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
 
 export const HUB = { x: 0, z: 20, r: 32 };
-export const SPAWN = { x: 0, z: 26, yaw: 0 };
+export const SPAWN = { x: 9, z: 34, yaw: 0 };
 export const HILL = { x: -30, z: -170, r: 108, h: 48 };
 export const FOREST = { x0: -255, x1: -62, z0: -75, z1: 160 };
 export const MUDZONE = { x: -8, z: 160, r: 95 };
 export const POND = { x: 6, z: 158, rx: 24, rz: 15 };
 export const MUD_HOLES = [
   { x: -22, z: 118, rx: 6, rz: 9, depth: 0.3 }, { x: -40, z: 168, rx: 7, rz: 10, depth: 0.5 },
-  { x: -12, z: 215, rx: 8, rz: 7, depth: 0.7 }, { x: 44, z: 178, rx: 6, rz: 9, depth: 0.4 },
-  { x: 30, z: 112, rx: 6, rz: 8, depth: 0.55 },
+  { x: -12, z: 215, rx: 8, rz: 7, depth: 0.7 }, { x: 34, z: 178, rx: 6, rz: 9, depth: 0.4 },
+  { x: 27, z: 114, rx: 6, rz: 8, depth: 0.55 },
 ];
-export const SPLASHES = [{ x: -38, z: 194, rx: 9, rz: 7, depth: 0.55 }, { x: 47, z: 138, rx: 7, rz: 9, depth: 0.45 }];
+export const SPLASHES = [{ x: -38, z: 194, rx: 9, rz: 7, depth: 0.55 }, { x: 36, z: 138, rx: 7, rz: 9, depth: 0.45 }];
 
 export const POI = {
   lake: { x: 300, z: 70, rx: 82, rz: 58 },
@@ -26,9 +26,9 @@ export const POI = {
 };
 
 export const TRAILS = [
-  { name: 'speed', closed: true, hw: 6.5, smooth: 70, passes: 6, maxGrade: 7, bank: true, pts: [[50, 120], [50, 40], [50, -60], [62, -125], [100, -168], [150, -174], [182, -135], [186, -60], [168, -10], [150, 30], [168, 75], [180, 120], [155, 160], [105, 168], [65, 152]] },
+  { name: 'speed', closed: true, hw: 6.5, shoulder: 12, smooth: 70, passes: 6, maxGrade: 7, bank: true, pts: [[50, 120], [50, 40], [50, -60], [62, -125], [100, -168], [150, -174], [182, -135], [186, -60], [168, -10], [150, 30], [168, 75], [180, 120], [158, 162], [112, 172], [72, 150]] },
   { name: 'forest', closed: true, hw: 2.1, smooth: 14, passes: 4, pts: [[-58, 28], [-80, 10], [-98, -22], [-126, -48], [-160, -52], [-190, -30], [-204, 8], [-184, 46], [-210, 82], [-198, 124], [-160, 146], [-122, 128], [-132, 92], [-104, 70], [-78, 52]] },
-  { name: 'mud', closed: true, hw: 3.2, smooth: 16, passes: 4, pts: [[0, 82], [-22, 118], [-42, 150], [-40, 168], [-38, 194], [-12, 215], [18, 222], [44, 200], [44, 178], [47, 138], [30, 112], [14, 92]] },
+  { name: 'mud', closed: true, hw: 3.2, smooth: 16, passes: 4, pts: [[0, 82], [-22, 118], [-42, 150], [-40, 168], [-38, 194], [-12, 215], [18, 222], [36, 200], [34, 178], [36, 138], [26, 112], [14, 92]] },
   { name: 'outer', closed: false, maxGrade: 16, pts: [[140, -186], [180, -198], [222, -214], [268, -238], [322, -214], [372, -150], [404, -60], [412, 40], [396, 140], [338, 198],
     [262, 238], [196, 300], [120, 338], [30, 352], [-70, 340], [-170, 318], [-236, 300], [-286, 314], [-324, 302], [-354, 258], [-372, 170],
     [-390, 60], [-388, -40], [-356, -128], [-282, -146], [-220, -196], [-160, -268], [-80, -312], [0, -296], [56, -246], [100, -204], [140, -186]] },
@@ -434,7 +434,7 @@ export class ClassicTerrain extends Terrain {
         for (let k = 0; k < m; k++) { let sum = 0; for (let j = -20; j <= 20; j++) sum += bank[(k + j + m) % m]; o[k] = sum / 41; }
         bank.set(o);
       }
-      const R = hw + 3.3, touched = [], off = hw - 2.7;
+      const sh = t.shoulder || 3.1, R = hw + sh + 0.8, touched = [], off = hw - 2.7, wide = off > 0 ? 1.2 : 0;
       for (let k = 0; k < sp.length - 1; k++) {
         const a = sp[k], b = sp[k + 1];
         const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - R + half) / CELL)), ix1 = Math.min(N, Math.ceil((Math.max(a.x, b.x) + R + half) / CELL));
@@ -447,7 +447,7 @@ export class ClassicTerrain extends Terrain {
             let u = ((x - a.x) * abx + (z - a.z) * abz) / ab2;
             u = Math.max(0, Math.min(1, u));
             const px = a.x + abx * u, pz = a.z + abz * u;
-            const d = Math.max(0, Math.hypot(x - px, z - pz) - off);
+            const d = Math.max(wide, Math.hypot(x - px, z - pz) - off);
             const i = ix * NN + iz;
             if (d < dist[i]) {
               if (dist[i] === 1e9) touched.push(i);
@@ -461,8 +461,8 @@ export class ClassicTerrain extends Terrain {
       for (const i of touched) {
         const d = dist[i];
         if (rock[i] && d < 3.4) rockLane[i] = 1;
-        if (d <= 6) {
-          const w = smoothstep(5.5, 2.4, d);
+        if (d <= 2.9 + sh) {
+          const w = smoothstep(2.4 + sh, 2.4, d);
           if (wsum[i] === 0) touchedAll.push(i);
           wsum[i] += 1e-3 + w; hsum[i] += (1e-3 + w) * th[i];
           if (w > wmax[i]) wmax[i] = w;
