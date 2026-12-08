@@ -386,28 +386,28 @@ export function buildLoad(M, body) {
     list.push({ kg, parts });
   };
 
-  const F = 0.781, J = 1.161;
+  const F = 0.781, J = 1.176;
   const tall = { L: 0.6, D: 0.4, H: 0.45, lid: 0.075 }, flat = { L: 0.6, D: 0.4, H: 0.19, lid: 0.06, beads: [0.25] };
   item(cargo, 14, at(bag(I, { W: 0.26, H: 0.28, L: 0.62, body: I.fabric, trim: I.dark }), 0.695, J, 1.62));
   item(cargo, 12, at(bag(I, { W: 0.25, H: 0.26, L: 0.42, body: I.dark, trim: I.red, k: 0.08 }), -0.695, J, 1.53));
-  item(cargo, 45, at(fridge(I), -0.325, F, 1.945));
-  item(cargo, 24, at(jerry(I, 'WATER'), -0.4325, F, 1.4425));
+  item(cargo, 45, at(fridge(I), -0.31, F, 1.945));
+  item(cargo, 24, at(jerry(I, 'WATER'), -0.3925, F, 1.4425));
   {
     const belt = new THREE.Group();
-    loop(belt, -0.523, -0.17, 1.262, 1.623, F + 0.3, 0.02, 0.035, 0.003, I.strap);
-    item(cargo, 24, at(jerry(I, 'WATER'), -0.2605, F, 1.4425), belt);
+    loop(belt, -0.483, -0.13, 1.262, 1.623, F + 0.3, 0.02, 0.035, 0.003, I.strap);
+    item(cargo, 24, at(jerry(I, 'WATER'), -0.2205, F, 1.4425), belt);
   }
   item(cargo, 11, at(bag(I, { W: 0.25, H: 0.27, L: 0.46, body: I.dark, trim: I.fabric }), -0.695, J, 2.005));
-  item(cargo, 36, at(zcase(I, { ...tall, word: 'KITCHEN' }), 0.205, F, 1.605), caseStrap(I, 0.205, 1.725, 0.6, F, F + 0.45));
+  item(cargo, 36, at(zcase(I, { ...tall, word: 'KITCHEN' }), 0.175, F, 1.605), caseStrap(I, 0.175, 1.725, 0.6, F, F + 0.45));
   item(cargo, 11, at(gasBottle(I), 0.695, J, 2.08));
   item(cargo, 38, at(toolbox(I), 0.19, F, 1.285));
-  item(cargo, 75, at(zcase(I, { ...tall, word: 'SPARES' }), 0.205, F, 2.055), caseStrap(I, 0.205, 2.175, 0.6, F, F + 0.45));
+  item(cargo, 75, at(zcase(I, { ...tall, word: 'SPARES' }), 0.175, F, 2.055), caseStrap(I, 0.175, 2.175, 0.6, F, F + 0.45));
   const T2 = F + 0.471;
-  for (const x of [-0.4325, -0.2605]) item(cargo, 17, at(orient(ammo(I), Z, Y), x, T2, 1.455));
+  for (const x of [-0.3925, -0.2205]) item(cargo, 17, at(orient(ammo(I), Z, Y), x, T2, 1.455));
   const C2 = F + 0.456;
-  item(cargo, 45, at(zcase(I, { ...flat, word: 'TOOLS' }), 0.205, C2, 1.605), caseStrap(I, 0.205, 1.485, 0.6, F, C2 + 0.19));
-  item(cargo, 41, at(tank(I), -0.325, F + 0.455, 1.95));
-  item(cargo, 56, at(zcase(I, { ...flat, word: 'SPARES' }), 0.205, C2, 2.055), caseStrap(I, 0.205, 1.935, 0.6, F, C2 + 0.19));
+  item(cargo, 45, at(zcase(I, { ...flat, word: 'TOOLS' }), 0.175, C2, 1.605), caseStrap(I, 0.175, 1.485, 0.6, F, C2 + 0.19));
+  item(cargo, 41, at(tank(I), -0.31, F + 0.455, 1.95));
+  item(cargo, 56, at(zcase(I, { ...flat, word: 'SPARES' }), 0.175, C2, 2.055), caseStrap(I, 0.175, 1.935, 0.6, F, C2 + 0.19));
 
   const lay = (yb, cx, cz, h) => at(orient(jerry(I, 'WATER'), Y, [h, 0, 0]), cx - 0.235 * h, yb + 0.0825, cz);
   const layer = (yb, ammoY) => {

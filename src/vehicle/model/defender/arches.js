@@ -2,17 +2,16 @@ import * as THREE from 'three';
 import { D } from './dims.js';
 import { mesh } from '../geom.js';
 
-const crown = () => {
-  const t = D.ARCH_TOP;
+const crown = (t = D.ARCH_TOP) => {
   return [[0.430, t - 0.100], [0.405, t - 0.058], [0.356, t - 0.024], [0.27, t - 0.004], [0.15, t], [0.0, t],
     [-0.15, t], [-0.25, t - 0.004], [-0.33, t - 0.021], [-0.385, t - 0.052], [-0.42, t - 0.100]];
 };
-const legOut = y => 0.430 + 0.12 * (D.ARCH_TOP - 0.100 - y);
-const legIn = y => -0.42 - 0.34 * (D.ARCH_TOP - 0.100 - y);
+const legOut = (y, t = D.ARCH_TOP) => 0.430 + 0.12 * (t - 0.100 - y);
+const legIn = (y, t = D.ARCH_TOP) => -0.42 - 0.34 * (t - 0.100 - y);
 
-export function archOutline(zc, o, yOut, yIn, n = 56) {
-  const yl = D.ARCH_TOP - 0.100;
-  const ctl = [[legOut(yOut), yOut], [legOut((yOut + yl) / 2), (yOut + yl) / 2], ...crown(), [legIn((yIn + yl) / 2), (yIn + yl) / 2], [legIn(yIn), yIn]];
+export function archOutline(zc, o, yOut, yIn, n = 56, t = D.ARCH_TOP) {
+  const yl = t - 0.100;
+  const ctl = [[legOut(yOut, t), yOut], [legOut((yOut + yl) / 2, t), (yOut + yl) / 2], ...crown(t), [legIn((yIn + yl) / 2, t), (yIn + yl) / 2], [legIn(yIn, t), yIn]];
   const curve = new THREE.CatmullRomCurve3(ctl.map(([u, y]) => new THREE.Vector3(u, y, 0)), false, 'centripetal');
   const pts = curve.getSpacedPoints(n).map(p => [zc + o * p.x, p.y]);
   return o < 0 ? pts.reverse() : pts;

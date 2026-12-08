@@ -7,6 +7,7 @@ import '../src/vehicle/model/index.js';
 import * as tuning from '../src/vehicle/tuning.js';
 import { Turret, trajectory } from '../src/vehicle/turret.js';
 import { frameTravel } from '../src/vehicle/gear.js';
+import { tyreRoom } from '../src/vehicle/tyreRoom.js';
 const { sanitize, applySetup, useCar } = tuning;
 await RAPIER.init();
 
@@ -619,6 +620,85 @@ if (want('gear') && !TUNED) {
     console.log(`  info  front axle rose to ${cMax.toFixed(3)} m (frame at ${stockLimit.toFixed(3)}), peak frame force ${(frame / 1000).toFixed(0)} kN`);
     check('frame: drop onto the nose, front axle compression', cMax, +(stockLimit - 0.03).toFixed(3), +(stockLimit + 0.02).toFixed(3), { unit: ' m' });
     check('frame: stands still after', Math.abs(v.vel.length()), 0, 0.01, { unit: ' m/s' });
+  }
+  useCar('defender');
+}
+
+if (want('tyres') && !TUNED) {
+  useCar('defender');
+  const DG = 180 / Math.PI;
+  const setup = ({ size, width, lift = 0, travel, lock } = {}) => {
+    const s = tuning.clone(tuning.STOCK);
+    if (size) { s.tyres.size = size; s.tyres.width = width; }
+    s.suspension.lift = lift;
+    if (travel) s.suspension.front.travel = s.suspension.rear.travel = travel;
+    if (lock) s.steering.lock = lock;
+    return applySetup(makeCarParams('defender'), sanitize(s));
+  };
+  const loop = (v, world, secs, input, each) => {
+    for (let i = 0, n = Math.round(secs / H); i < n; i++) {
+      v.step(H, typeof input === 'function' ? input(i * H, v) : input);
+      each?.(i * H, v);
+      world.step();
+    }
+  };
+
+  console.log('--- tyres: room in the wheel arches, stock');
+  {
+    const P = setup(), room = tyreRoom(P), ride = tuning.staticRide(P), lim = {};
+    let worst = 0;
+    for (const ai of [0, 1]) for (const s of [-1, 1]) worst = Math.max(worst, room.depth(ai, s, P.axles[ai].droopY + ride[ai].c, 0, 0, true));
+    room.rack(0, P.axles[0].droopY + ride[0].c, 0, P.steer.maxAngle, lim);
+    const atRide = Math.min(-lim.lo, lim.hi) * DG;
+    room.rack(0, P.axles[0].droopY + P.axles[0].travel, 0, P.steer.maxAngle, lim);
+    const atBump = Math.min(-lim.lo, lim.hi) * DG;
+    console.log(`  info  stock lock ${(P.steer.maxAngle * DG).toFixed(1)} deg, tyre-limited lock at ride ${atRide.toFixed(1)}, at full bump ${atBump.toFixed(1)}`);
+    check('tyres: stock wheels clear of the body at ride height', worst * 1000, 0, 0, { unit: ' mm' });
+    check('tyres: stock lock at ride height', atRide, 34, 36, { unit: ' deg' });
+    check('tyres: stock lock at full bump', atBump, 20, 32, { unit: ' deg' });
+  }
+
+  console.log('--- tyres: 38x13.5 at stock height, 0.36 m travel, dropped onto the nose');
+  {
+    const P = setup({ size: 38, width: 13.5, travel: 0.36 }), room = tyreRoom(P);
+    let cT = 0;
+    while (cT < 0.4 && room.depth(0, 1, P.axles[0].droopY + cT, 0, 0, true) <= 0) cT += 0.001;
+    const world = makeWorld();
+    const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.9, z: 0 } });
+    pitchTo(v, -6);
+    let cMax = 0, fMax = 0, rub = 0, deep = 0;
+    loop(v, world, 5, raw({ brake: 1, handbrake: 1 }), (t, veh) => {
+      const a = veh.axles[0];
+      cMax = Math.max(cMax, a.c);
+      for (let i = 0; i < 2; i++) { fMax = Math.max(fMax, veh.stops.fn[i]); rub = Math.max(rub, veh.stops.rub[i]); }
+      for (const w of veh.wheels.slice(0, 2)) deep = Math.max(deep, room.depth(0, w.side, a.droopY + a.c, a.phi, w.steer, true));
+    });
+    console.log(`  info  tyre meets the arch at front compression ${cT.toFixed(3)} m (frame ${frameTravel(P, 0).toFixed(3)} m), axle rose to ${cMax.toFixed(3)} m, peak tyre stop ${(fMax / 1000).toFixed(0)} kN`);
+    check('tyres: big tyres stop the axle at the arch', cMax, +(cT - 0.03).toFixed(3), +(cT + 0.01).toFixed(3), { unit: ' m' });
+    check('tyres: deepest tyre overlap with the body', deep * 1000, 0, 15, { unit: ' mm' });
+    check('tyres: rubbing tyre drags', rub, 1, 1e6, { unit: ' N m' });
+    check('tyres: stands still after', v.vel.length(), 0, 0.01, { unit: ' m/s' });
+  }
+
+  console.log('--- tyres: 38x13.5 with 48 deg lock, full lock at walking pace');
+  {
+    const P = setup({ size: 38, width: 13.5, lock: 48 }), room = tyreRoom(P), ride = tuning.staticRide(P), lim = {};
+    room.rack(0, P.axles[0].droopY + ride[0].c, 0, P.steer.maxAngle, lim);
+    const world = makeWorld();
+    const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.1, z: 0 } });
+    v.drivetrain.range = 'low';
+    loop(v, world, 1, raw());
+    let st = 0, body = 0;
+    loop(v, world, 10, (t, veh) => raw({ steer: 1, throttle: veh.speed < 1.5 ? 0.5 : 0 }), (t, veh) => {
+      const a = veh.axles[0];
+      for (const w of veh.wheels.slice(0, 2)) {
+        st = Math.max(st, Math.abs(w.steer));
+        body = Math.max(body, room.depth(0, w.side, a.droopY + a.c, a.phi, w.steer, true));
+      }
+    });
+    console.log(`  info  tyre-limited lock at ride ${(lim.hi * DG).toFixed(1)} deg (set 48), widest wheel ${(st * DG).toFixed(1)} deg, deepest overlap ${(body * 1000).toFixed(1)} mm`);
+    check('tyres: 48 deg lock cut where big tyres touch', lim.hi * DG, 5, 30, { unit: ' deg' });
+    check('tyres: deepest tyre overlap at full lock', body * 1000, 0, 5, { unit: ' mm' });
   }
   useCar('defender');
 }

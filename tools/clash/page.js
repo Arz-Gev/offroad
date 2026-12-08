@@ -89,6 +89,8 @@ const { paramsFromDef } = await import('/src/vehicle/carParams.js');
 const { useCar, applySetup, STOCK, RANGES, staticRide, clone } = await import('/src/vehicle/tuning.js');
 const { ackermann, steerRefLength } = await import('/src/vehicle/suspension.js');
 const { VehicleView } = await import('/src/vehicle/vehicleView.js');
+const { tyreRoom } = await import('/src/vehicle/tyreRoom.js');
+const { framePen } = await import('/src/vehicle/gear.js');
 
 const DEG = Math.PI / 180;
 const def = carDef(car);
@@ -496,6 +498,38 @@ function initStatic() {
   setPose(restPose());
 }
 
+const PEN_OK = 0.002, physCache = new Map(), physLim = {};
+function physFor(ty, lift) {
+  const L = Math.ceil(lift * 100 - 1e-6) / 100, key = ty + '|' + L;
+  let e = physCache.get(key);
+  if (!e) {
+    const st = clone(setup);
+    st.tyres.size = TYRES[ty][0]; st.tyres.width = TYRES[ty][1]; st.suspension.lift = L;
+    const Q = applySetup(paramsFromDef(def), st);
+    e = { Q, room: tyreRoom(Q) };
+    physCache.set(key, e);
+  }
+  return e;
+}
+function physOK(p) {
+  let lift = 0;
+  for (const [hL, hR] of p.h) lift = Math.max(lift, -Math.min(hL, hR));
+  const { Q, room } = physFor(p.ty, lift);
+  for (let i = 0; i < nA; i++) {
+    const ap = Q.axles[i];
+    if (ap.type === 'independent') continue;
+    const [hL, hR] = p.h[i], Y = droop0[i] + (hL + hR) / 2, phi = Math.asin(Math.max(-1, Math.min(1, (hR - hL) / ap.springTrack)));
+    if (framePen(Q, i, Y, phi) > PEN_OK) return false;
+    if (!room) continue;
+    const ack = ap.steered ? ackermann(Q, i, p.st, L0) : [0, 0], rs = Math.sign(ap.z) * -(ap.rollSteer || 0) * phi;
+    if (room.depth(i, -1, Y, phi, ack[0] + rs, true) > PEN_OK || room.depth(i, 1, Y, phi, ack[1] + rs, true) > PEN_OK) return false;
+    if (ap.steered) {
+      room.rack(i, Y, phi, Math.abs(p.st), physLim);
+      if (p.st > physLim.hi + 1e-4 || p.st < physLim.lo - 1e-4) return false;
+    }
+  }
+  return true;
+}
 function domainOK(hL, hR) {
   const lift = Math.max(0, -Math.min(hL, hR));
   return lift <= LIFT + 1e-9 && Math.max(hL, hR) + lift <= TRAVEL[1] + 1e-9 && Math.min(hL, hR) >= -LIFT - 1e-9;
@@ -528,7 +562,8 @@ function plan(o = {}) {
     const n = Math.max(...P.axles.map((a, i) => (steered[i] ? Hs.length * Ss.length : Hs.length)));
     for (let j = 0; j < n; j++) {
       const h = P.axles.map((a, i) => { const idx = steered[i] ? Math.floor(j / Ss.length) % Hs.length : (j * 7 + i * 3) % Hs.length; return Hs[idx].slice(); });
-      jobs.push({ p: { st: Ss[j % Ss.length], h, spin: spin(), ty }, wheelOnly });
+      const p = { st: Ss[j % Ss.length], h, spin: spin(), ty };
+      if (physOK(p)) jobs.push({ p, wheelOnly });
     }
   };
   add(H, S, 0, false);
@@ -537,7 +572,9 @@ function plan(o = {}) {
     const st = (halton(i, 2) * 2 - 1) * steerMax;
     const h = P.axles.map((_, ax) => [-LIFT + halton(i, [3, 7, 11, 13][ax % 4]) * (TRAVEL[1] + LIFT), -LIFT + halton(i, [5, 17, 19, 23][ax % 4]) * (TRAVEL[1] + LIFT)]);
     if (!h.every(([a, b]) => domainOK(a, b))) continue;
-    jobs.push({ p: { st, h, spin: spin(), ty: 0 }, wheelOnly: false });
+    const p = { st, h, spin: spin(), ty: 0 };
+    if (!physOK(p)) continue;
+    jobs.push({ p, wheelOnly: false });
     n++;
   }
   jobAt = 0;
@@ -583,7 +620,7 @@ function feasible(p, stock) {
     if (stock && (Math.min(hL, hR) < -1e-9 || Math.max(hL, hR) > travel0[i] + 1e-9)) return false;
   }
   if (Math.abs(p.st) > (stock ? lock0 : steerMax) + 1e-9) return false;
-  return true;
+  return physOK(p);
 }
 
 function refineOne(f, stock) {

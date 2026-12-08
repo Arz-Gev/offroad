@@ -70,6 +70,26 @@ export function gearUnderside(P, axleY) {
   return pts;
 }
 
+export function framePen(P, ai, Y, phi) {
+  const ap = P.axles[ai];
+  if (ap.type === 'independent' || !P.frame?.length) return 0;
+  const c = Math.cos(phi), s = Math.sin(phi);
+  let worst = 0;
+  for (const p of gearParts(ap)) {
+    if (p.kind === 'link' || p.steer != null) continue;
+    for (let i = 0; i <= p.n; i++) {
+      const q = p.b ? _p.lerpVectors(p.a, p.b, p.n ? i / p.n : 0) : _p.copy(p.a);
+      const x = q.x * c - q.y * s, y = q.x * s + q.y * c + Y, z = q.z + ap.z;
+      for (const [cx, cy, cz, hx, hy, hz] of P.frame) {
+        const dx = Math.abs(x - cx) - hx, dy = Math.abs(y - cy) - hy, dz = Math.abs(z - cz) - hz;
+        const out = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0)), d = (out > 0 ? out : Math.max(dx, dy, dz)) - p.r;
+        if (-d > worst) worst = -d;
+      }
+    }
+  }
+  return worst;
+}
+
 const contact = () => ({ ax: null, part: null, kind: GROUND, aw: 1, bw: 0, d: 0, k: K, k2: K2, c: CN, mu: 0, u: null, other: null, fn: 0,
   P: new V3(), n: new V3(), Ea: new V3(), Eb: new V3(), rA: new V3(), rot: new V3(), vB: new V3(), vG: new V3(), F: new V3() });
 
@@ -300,9 +320,10 @@ export class Gear {
   }
 
   forces(hs) {
-    if (!this.n) return;
-    const v = this.v, up = v.up, back = v.back, com = v.com, F = this.F, T = this.T;
+    const v = this.v;
     for (const ax of v.axles) { ax.gFu = 0; ax.gM = 0; }
+    if (!this.n) return;
+    const up = v.up, back = v.back, com = v.com, F = this.F, T = this.T;
     for (let i = 0; i < this.n; i++) {
       const c = this.pool[i], ax = c.ax, n = c.n;
       const vr = this.relVel(c, up), vn = vr.dot(n);

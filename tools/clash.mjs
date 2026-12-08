@@ -67,13 +67,13 @@ const LEAF = [
   ['chassis', /v8|1\.10, 1\.16|0\.69, 0\.705|0\.45, 0\.705|0\.73, -1\.55|latheZ\(\[\[0, -0\.85|0\.67, -0\.34|0\.67, z|0\.575, 0\.12|0\.69, 0\.14|RG\.transfer|-0\.07, 0\.445/, 'engine/gearbox'],
   ['chassis', /mats\.exhaust|const E = |, E, |box\(-0\.2|mats\.rubber, -0\.24/, 'exhaust'], ['chassis', /0\.52, 0\.60, 2\.0|0\.39, 0\.65|0\.643, 0\.651/, 'fuel tank'],
   ['chassis', /-RI, RI, 0\.64|-RO, RO, 0\.58|-0\.33, -0\.27|0\.575, -0\.30/, 'crossmember'], ['chassis', /s \* 0\.86/, 'outrigger'], ['chassis', /ARCH_R \+ 0\.606/, 'rear bracket'],
-  ['body', /add\(roofP\)/, 'wheel-arch liner'], ['body', /add\(lip\)/, 'wheel-arch lip'], ['body', /add\(wall\)/, 'inner wheel-arch wall'], ['body', /\.\.\.AF, \[FRONT|nose, \[SCREEN/, 'front wing'],
+  ['body', /add\(roofP\)/, 'wheel-arch liner'], ['body', /add\(lip\)/, 'wheel-arch lip'], ['body', /add\(wall\)/, 'inner wheel-arch wall'], ['body', /\.\.\.AFh?, \[FRONT|nose, \[SCREEN|\.\.\.AF, \.\.\.AFh/, 'front wing'],
   ['body', /\.\.\.AR,|add\(p\);/, 'rear body side'], ['body', /D\.FLOOR - 0\.012, z0/, 'floor pan'], ['body', /mats\.carpet/, 'floor'], ['body', /flareGeometry|mesh\(geo, mats\.black\)/, 'wheel-arch flare'],
   ['body', /flareBolts/, 'flare bolt'], ['body', /SILL - 0\.004/, 'sill'], ['body', /0\.79, 0\.799/, 'front underpanel'], ['body', /add\(beam\)|add\(deck\)/, 'front bumper'],
   ['body', /AZ \+ 0\.0[23]/, 'A-bar'], ['body', /0\.545, z0/, 'rock slider'],
   ['body', /add\(extrudeProfile\(\[$/, 'front wing'], ['axles', /tube\(0\.0055/, 'brake hose'], ['interior', /0\.255, 0\.96|-0\.665, 0\.215/, 'cabin side trim'],
-  ['interior', /0\.62, 1\.15|0\.64, 1\.14|0\.62, 0\.88|0\.64, 0\.92/, 'seat box'], ['interior', /1\.03, 1\.1, 0\.8, 2\.0/, 'rear wheel-box top'], ['interior', /FLOOR, 1\.1, 0\.8, 2\.0/, 'rear wheel-box wall'],
-  ['interior', /1\.1, 1\.16, 1\.3, 2\.2/, 'rear bench'], ['interior', /0\.99, REAR - 0\.06/, 'rear side trim'],
+  ['interior', /0\.62, 0\.89|0\.89, 1\.15|0\.64, 1\.14|0\.62, 0\.88|0\.64, 0\.92/, 'seat box'], ['interior', /1\.055, 1\.115, 0\.8, 2\.0/, 'rear wheel-box top'], ['interior', /FLOOR, 1\.115, 0\.8, 2\.0/, 'rear wheel-box wall'],
+  ['interior', /1\.115, 1\.175, 1\.3, 2\.2/, 'rear bench'], ['interior', /0\.99, REAR - 0\.06/, 'rear side trim'],
 ];
 const CONTEXT = [[/buildChassis/, 'chassis'], [/buildInterior/, 'interior'], [/buildExterior/, 'body'], [/defenderAxle/, 'axle']];
 function describe(l) {
