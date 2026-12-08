@@ -374,7 +374,7 @@ export function defenderAxle(root, mats, P, ai, wheels) {
     }
   }
   const hoses = (front
-    ? [...sides.map(s => [V(s * 0.36, 0.745, ap.z - 0.12), V(s * 0.4, 0.06, -0.085)]), [V(-0.26, 0.86, ap.z + 0.06), V(-0.2, 0.07, 0)]]
+    ? [...sides.map(s => [V(s * 0.405, 0.745, ap.z - 0.11), V(s * 0.405, 0.06, -0.085)]), [V(-0.2, 0.86, ap.z - 0.03), V(-0.2, 0.07, 0)]]
     : [[V(-0.06, 0.74, ap.z - 0.18), V(-0.07, 0.05, -0.03)], [V(-0.2, 0.745, ap.z + 0.12), V(-0.2, 0.07, 0)]])
     .map(([chassis, axleEnd]) => ({ mesh: tube(0.0055, M.rubber, 6), chassis, axleEnd }));
 
