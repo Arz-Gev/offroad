@@ -5,11 +5,11 @@ import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N
 export const ROAD = [[-252, -40], [-206, -124], [-172, -204], [-100, -250], [-10, -236], [62, -196], [96, -128], [92, -48], [106, 30], [150, 112],
   [186, 208], [150, 280], [60, 304], [-30, 274], [-96, 216], [-166, 112], [-232, 52]];
 export const PEAKS = [
-  { name: 'crown', x: -60, z: -104, h: 100, r: 175, a: 1.35, rot: 0.6, p: 1.35, rough: 0.4 },
+  { name: 'crown', x: -60, z: -104, h: 100, r: 175, a: 1.35, rot: 0.6, p: 1.35, rough: 0.4, steep: 0.95 },
   { name: 'butte', x: 186, z: -60, h: 50, r: 70, a: 1.5, rot: -0.9, p: 0.55, rough: 0.3, steep: 1.6 },
   { name: 'dome', x: 80, z: 196, h: 44, r: 140, a: 1.25, rot: 0.3, p: 1.7, rough: 0.08 },
   { name: 'knoll', x: 236, z: 206, h: 30, r: 66, a: 1.3, rot: 1.2, p: 1.3, rough: 0.15 },
-  { name: 'horn', x: -112, z: 70, h: 48, r: 78, a: 1.6, rot: -0.4, p: 1.0, rough: 0.35 },
+  { name: 'horn', x: -112, z: 70, h: 48, r: 78, a: 1.6, rot: -0.4, p: 1.0, rough: 0.35, steep: 1.1 },
 ];
 export const RIDGES = [
   { name: 'saw', a: [-344, 26], b: [-250, 196], h: 56, w: 60, p: 0.85, rough: 0.5, steep: 1.4 },
@@ -131,12 +131,12 @@ export class ClassicTerrain extends Terrain {
     const talus = new Float32Array(n * n);
     for (let i = i0; i <= i1; i++) for (let j = i0; j <= i1; j++) {
       const x = -half + i * step, z = -half + j * step;
-      let t = 0.9;
+      let t = 0.66;
       for (const k of PEAKS) if (k.steep) t = Math.max(t, k.steep * smoothstep(k.r * 1.1, k.r * 0.6, Math.hypot(x - k.x, z - k.z)));
       for (const r of RIDGES) if (r.steep) t = Math.max(t, r.steep * smoothstep(r.w * 2.2, r.w * 1.2, Math.hypot(x - (r.a[0] + r.b[0]) / 2, z - (r.a[1] + r.b[1]) / 2) - Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / 2));
       talus[i * n + j] = t * step * (0.85 + 0.3 * (0.5 + 0.5 * this.n3(x * 0.02, z * 0.02)));
     }
-    for (let it = 0; it < 70; it++) {
+    for (let it = 0; it < 260; it++) {
       for (let i = i0; i <= i1; i++) for (let j = i0; j <= i1; j++) {
         const a = i * n + j, T = talus[a];
         for (const b of [a + n, a + 1]) {
