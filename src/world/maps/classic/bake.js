@@ -49,6 +49,10 @@ const ROCK_REGIONS = [
   ...STREAM.slice(0, 4).map(([x, z]) => ({ x, z, r0: 50, r1: 90, k: 1 })),
 ];
 
+const SPOT_CLEAR = [[SPOTS.knolls.x, SPOTS.knolls.z, SPOTS.knolls.r + 30], [SPOTS.garden.x, SPOTS.garden.z - SPOTS.garden.len / 2, 40],
+  [(SPOTS.gully.x0 + SPOTS.gully.x1) / 2, (SPOTS.gully.z0 + SPOTS.gully.z1) / 2, 60], [SPOTS.dunes.x, SPOTS.dunes.z, 60], [SPOTS.wallow.x, SPOTS.wallow.z, 30]];
+const nearSpot = (x, z) => SPOT_CLEAR.some(([sx, sz, r]) => Math.hypot(x - sx, z - sz) < r);
+
 function placeTrees(terrain, dims) {
   const rnd = rng(777);
   const nForest = makeSimplex2D(5), nKind = makeSimplex2D(9);
@@ -77,7 +81,7 @@ function placeTrees(terrain, dims) {
     const p = smoothstep(0.28, 0.8, dens) * 0.72 + 0.008;
     if (rnd() > p) continue;
     if (terrain.isTrail(x, z, 7.5)) continue;
-    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 30) continue;
+    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 30 || nearSpot(x, z)) continue;
     if (Math.hypot((x - lake.x) / (lake.rx + 6), (z - lake.z) / (lake.rz + 6)) < 1.05) continue;
     if (Math.hypot((x - q.x) / (q.rx + 4), (z - q.z) / (q.rz + 4)) < 1) continue;
     if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 16) continue;
@@ -107,7 +111,7 @@ function placeTrees(terrain, dims) {
     const ok = (x, z, clear) => {
       if (Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) return false;
       if (forestDens(x, z) > 0.22 || terrain.isTrail(x, z, clear + 2)) return false;
-      if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 28) return false;
+      if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 28 || nearSpot(x, z)) return false;
       if (Math.hypot((x - lake.x) / (lake.rx + 10), (z - lake.z) / (lake.rz + 10)) < 1.05) return false;
       if (Math.hypot((x - q.x) / (q.rx + 6), (z - q.z) / (q.rz + 6)) < 1) return false;
       if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 18) return false;
