@@ -4,30 +4,13 @@ import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF, FAR_N } from '../../terrain.js';
 import { makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData } from '../../windowBake.js';
-import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
+import { SPAWN, POI, PEAKS, RIDGES, STREAM } from './terrain.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
 
 const RESHAPED = { x0: 195, x1: HALF, z0: -HALF, z1: 72 };
-const PLACED_TREES = 
-  'qGp1A9gPVFVVVbWqqlSB/0FVVdWqqqpKqlUrwAO1qqpadV1VVapSVet5UL2qqqqqqqpVRamqCgKgqqqqqqraVhVV2hID0FpVq6pXVUVVhQO0qmq1taoqVJUIqqqqqmpXFV'
-  + 'UljqCqqqpqlaq0R6uqWo2qGnEWSFVXVVUNXkGtanVVqwq7IKiqalVRAlRVVVVVFakIVVVtVaWqFEFVVVW1qlJWJVRVVVVVtaomRVVVVW0LFVp1VVW1qqpUrKqqXyWquqqq'
-  + 'qhStqqqqqkpQVa2qqrqhWlVV1VpVKlXVqrZVVZWqqqpVlSVVVVXVqmaqqqqqVVVVKYdaVV1VVP0DVas1VKs+qqqqqqqqHgBVdaVWA1BVrTpVVQ1UVbVqbSGhqqqqVoCoqq'
-  + 'qtWgNAVVXVWlVgqFq3CyBV1arCVlV1wVNVlf1fVXNtzbfuq/r/v1pd9fmrqupnVVVVtXuqqlb5qqqqqqr+r6paeVRVZarqqgJVVbVCVVVVVRVg1aoKqLWqVlVAtaqqqoCq'
-  + 'qqoqQKuqqqoCVVVVqaqqCqraKlVBqqqqqkoFglZVVVXVaquqqqqqqqpaJaqq6qquCqCqrlK1AGBZpaqqAOCRqqqqKECCqqoqAFRImAeg1DY/EAUUbPsXgAB4/isFFADA5v'
-  + '+nEgFhgD8AAIB/8M8wqCDA/z+//78HnAEA8///8+/noR4MDMD7P7//wzMAY4AB+O+/2f/YYw8A2AYMvL/z7zcaAPgHewAwft/9v///zQ0HbEUDBgNg7//3/v9//APP/w8f'
-  + 'AAyO4f//DR8D4J9/+ABgtofB/u3Z+4M37P8/BP7t/djY/Ph/Bo79/zcobO/3///v//4/8P///2MAe////////x/4/////wG8///////ad9v/+897//////7//6v/v34=';
-const PLACED_ROCKS = '7Wt725rV2mrb2lr7+lZT22qnirZ9tbWmuq+++m4=';
 const reshaped = (x, z) => x >= RESHAPED.x0 && x <= RESHAPED.x1 && z >= RESHAPED.z0 && z <= RESHAPED.z1;
-function asPlaced(placed) {
-  const b = atob(placed);
-  let i = 0;
-  return (x, z, now) => {
-    if (!reshaped(x, z)) return now;
-    const k = i++;
-    return ((b.charCodeAt(k >> 3) >> (k & 7)) & 1) === 1;
-  };
-}
+const asPlaced = () => (x, z, now) => now;
 
 function rng(seed) {
   const r = () => {
@@ -42,7 +25,8 @@ function rng(seed) {
 }
 
 const ROCK_REGIONS = [
-  { x: HILL.x, z: HILL.z, r0: HILL.r * 0.9, r1: HILL.r * 1.5, k: 0 },
+  ...PEAKS.filter(k => k.rough > 0.25).map(k => ({ x: k.x, z: k.z, r0: k.r * 0.8, r1: k.r * 1.3, k: 0 })),
+  ...RIDGES.filter(g => g.rough > 0.25).map(g => ({ x: (g.a[0] + g.b[0]) / 2, z: (g.a[1] + g.b[1]) / 2, r0: 90, r1: 140, k: 0 })),
   { x: POI.peak.x, z: POI.peak.z, r0: POI.peak.r * 0.8, r1: POI.peak.r * 1.25, k: 1 / 3 },
   { x: POI.quarry.x, z: POI.quarry.z, r0: 70, r1: 110, k: 2 / 3 },
   { x: POI.forest.x, z: POI.forest.z, r0: 90, r1: 160, k: 1 },
@@ -60,11 +44,11 @@ function placeTrees(terrain, dims) {
     dens += smoothstep(-160, -260, z) * smoothstep(320, 200, Math.abs(x + 40)) * 0.75;
     dens -= smoothstep(220, 320, z) * smoothstep(-250, -120, x) * 0.3;
     dens += smoothstep(420, 470, Math.max(Math.abs(x), Math.abs(z))) * 0.4;
-    if (Math.hypot(x, z) < 170) dens = dens * 0.7 - 0.08;
+    dens -= 0.7 * smoothstep(0.55, 0.1, terrain.valleyAt(x, z));
     return dens;
   };
   const nrm = new THREE.Vector3();
-  const was = asPlaced(PLACED_TREES);
+  const was = asPlaced();
   const forestFit = (x, z) => {
     if (terrain.waterLevelAt(x, z) > -1e8) return false;
     const sid = terrain.surfaceId(x, z);
@@ -77,7 +61,6 @@ function placeTrees(terrain, dims) {
     const p = smoothstep(0.28, 0.8, dens) * 0.72 + 0.008;
     if (rnd() > p) continue;
     if (terrain.isTrail(x, z, 7.5)) continue;
-    if (x > PAD.x0 - 10 && x < PAD.x1 + 10 && z > PAD.z0 - 10 && z < PAD.z1 + 10) continue;
     if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 30) continue;
     if (Math.hypot((x - lake.x) / (lake.rx + 6), (z - lake.z) / (lake.rz + 6)) < 1.05) continue;
     if (Math.hypot((x - q.x) / (q.rx + 4), (z - q.z) / (q.rz + 4)) < 1) continue;
@@ -108,7 +91,6 @@ function placeTrees(terrain, dims) {
     const ok = (x, z, clear) => {
       if (Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) return false;
       if (forestDens(x, z) > 0.22 || terrain.isTrail(x, z, clear + 2)) return false;
-      if (x > PAD.x0 - 14 && x < PAD.x1 + 14 && z > PAD.z0 - 14 && z < PAD.z1 + 14) return false;
       if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 28) return false;
       if (Math.hypot((x - lake.x) / (lake.rx + 10), (z - lake.z) / (lake.rz + 10)) < 1.05) return false;
       if (Math.hypot((x - q.x) / (q.rx + 6), (z - q.z) / (q.rz + 6)) < 1) return false;
@@ -149,7 +131,7 @@ function placeTrees(terrain, dims) {
       if (terrain.isTrail(px, pz, 6) || Math.abs(px) > HALF - 20 || Math.abs(pz) > HALF - 20) ok = false;
       else if (terrain.waterLevelAt(px, pz) > -1e8) dry = false;
     }
-    if (!ok || !was(x, z, dry) || (x > PAD.x0 - 10 && x < PAD.x1 + 10 && z > PAD.z0 - 10 && z < PAD.z1 + 10) || Math.hypot(x - POI.hut.x, z - POI.hut.z) < 14) continue;
+    if (!ok || !was(x, z, dry) || Math.hypot(x - POI.hut.x, z - POI.hut.z) < 14) continue;
     const r = 0.14 + rnd() * 0.16 * (L / 6);
     const flat = Math.abs(terrain.surfaceHeight(x + dx, z + dz) - terrain.surfaceHeight(x - dx, z - dz)) <= L * 0.45;
     if (!was(x, z, flat)) continue;
@@ -169,7 +151,7 @@ function placeRocks(terrain) {
   const noise = makeSimplex2D(99);
   const _v = new THREE.Vector3();
   const geos = [], hulls = [];
-  const was = asPlaced(PLACED_ROCKS);
+  const was = asPlaced();
   const dry = (x, z) => terrain.waterLevelAt(x, z) < -1e8;
   const addRock = (x, z, r, flat = 0.75, sink = 0.3, stands = true) => {
     let g = new THREE.IcosahedronGeometry(1, r > 0.9 ? 3 : 2);
@@ -222,14 +204,10 @@ function placeRocks(terrain) {
     g.translate(x, cy, z);
     geos.push(g);
   };
-  const clear = (x, z, m) => !terrain.isTrail(x, z, m) && !(x > PAD.x0 - m && x < PAD.x1 + m && z > PAD.z0 - m && z < PAD.z1 + m)
+  const clear = (x, z, m) => !terrain.isTrail(x, z, m)
     && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 25 && Math.hypot(x - POI.hut.x, z - POI.hut.z) > 14 && was(x, z, dry(x, z));
   const slopeAt = (x, z) => Math.hypot(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z), terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1)) / 2;
 
-  for (let k = 0; k < 46; k++) {
-    const z = 40 - rnd() * 62, x = LANES.C + (rnd() - 0.5) * 6.4;
-    addRock(x, z, 0.28 + rnd() * rnd() * 0.62, 0.66, 0.38);
-  }
   let placed = 0;
   for (let tries = 0; tries < 9000 && placed < 260; tries++) {
     const x = (rnd() - 0.5) * (MAP_SIZE - 40), z = (rnd() - 0.5) * (MAP_SIZE - 40);
