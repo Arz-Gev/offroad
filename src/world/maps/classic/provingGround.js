@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { SURFACES } from '../../../vehicle/tire.js';
 import { makeBarkTexture } from '../../textures.js';
+import { plainWoodMaterial, endGrainMaterial, woodLength } from '../../bark.js';
+import { BARK } from '../../foliage.js';
 import { LANES } from './terrain.js';
 
-export function buildProvingGround(RAPIER, world, terrain, colliderSurface) {
+export function buildProvingGround(RAPIER, world, terrain, colliderSurface, bark = null) {
   const group = new THREE.Group();
   group.name = 'proving ground';
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 0.9 });
@@ -19,13 +21,12 @@ export function buildProvingGround(RAPIER, world, terrain, colliderSurface) {
     const col = world.createCollider(RAPIER.ColliderDesc.cuboid(hx, (h + 0.4) / 2, hz).setTranslation(m.position.x, m.position.y, m.position.z).setFriction(0.95));
     colliderSurface.set(col.handle, SURFACES.concrete);
   });
-  const bark = makeBarkTexture();
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x8a7258, map: bark, roughness: 0.9 });
+  const logMat = bark ? [plainWoodMaterial('log', bark), endGrainMaterial(), endGrainMaterial()] : new THREE.MeshStandardMaterial({ color: 0x8a7258, map: makeBarkTexture(), roughness: 0.9 });
   [0.12, 0.2, 0.28].forEach((r, k) => {
     const z = 2 - k * 7.5;
     const y = terrain.heightAt(LANES.B, z) + r * 0.85;
     const len = 6;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, len, 16), logMat);
+    const m = new THREE.Mesh(woodLength(new THREE.CylinderGeometry(r, r * 1.08, len, 16), BARK.spruce, new THREE.Vector3(1, 0, 0), 0.25, 0.7), logMat);
     m.rotation.z = Math.PI / 2;
     m.rotation.y = (k - 1) * 0.12;
     m.position.set(LANES.B, y, z);

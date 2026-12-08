@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { MAP_SIZE } from './terrain.js';
 import { SURFACES } from '../vehicle/tire.js';
-import { makeFoliageAtlas } from './foliage.js';
+import { makeFoliageAtlas, BARK } from './foliage.js';
 import { TREE_KINDS } from './treeKinds.js';
 import { PAT_GLSL, PAT, PAT_PERIOD } from './origin.js';
 
 export const SUB_FADE = [220, 260];
-import { makeBarkTexture } from './textures.js';
+import { makeBarkMaps, woodOf, woodMaterial, patchBark, plainWoodMaterial, endGrainMaterial, woodLength, BARK_BAKE_VERT, BARK_BAKE_FRAG } from './bark.js';
 import { ColliderStream } from './colliderStream.js';
 import { SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { CLOUD } from './clouds.js';
@@ -48,12 +48,6 @@ varying float vTreeDist;
 float ditherHash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 
-const ROOT = 0.45;
-function rootDown(geo) {
-  const P = geo.attributes.position, UV = geo.attributes.uv;
-  for (let i = 0; i < P.count; i++) if (P.getY(i) < 0.01) { P.setY(i, -ROOT); UV.setY(i, UV.getY(i) - ROOT / 1.2); }
-}
-
 const TINT_GLSL = `
 vec3 treeTint(vec2 at) {
   vec3 q = fract(vec3(floor(mod(at, ${PAT_PERIOD.toFixed(1)}) * 2.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -67,6 +61,7 @@ function patchTreeMaterial(mat, kind, uniforms, opts = {}) {
     Object.assign(sh.uniforms, uniforms);
     const lift = opts.height !== undefined;
     if (lift) sh.uniforms.uTreeH = { value: opts.height };
+    if (opts.wood) patchBark(sh, opts.wood);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + WIND_GLSL + FADE_GLSL + (lift ? 'uniform float uTreeH;\nvarying float vTreeLift;\n' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -105,7 +100,7 @@ ${LEAF_PATH_GLSL}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= ${LEAF_SKY.toFixed(2)} * (0.68 + 0.32 * vLeaf.y * vLeaf.y); reflectedLight.indirectSpecular *= 0.6;`);
     }
   };
-  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v8';
+  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v9';
 }
 
 function shadowCrown(geo, scale = 1.35) {
@@ -185,7 +180,7 @@ function bakeImpostors(renderer, variants) {
     for (let r = 0; r < rows; r++) {
       const v = variants[r];
       const mats = [
-        new THREE.ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, side: THREE.DoubleSide, uniforms: { tMap: { value: v.barkTex }, uMode: { value: mode }, uAlphaTest: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } } }),
+        new THREE.ShaderMaterial({ vertexShader: BARK_BAKE_VERT, fragmentShader: BARK_BAKE_FRAG, side: THREE.DoubleSide, defines: { ...v.wood.defines }, uniforms: { ...v.wood.uniforms, tMap: { value: v.wood.map }, uMode: { value: mode }, uTint: { value: v.wood.tint } } }),
         new THREE.ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, side: THREE.DoubleSide, uniforms: { tMap: { value: v.atlas }, uMode: { value: mode }, uAlphaTest: { value: 0.45 }, uTint: { value: new THREE.Color(1, 1, 1) } }, vertexColors: !!v.geo.crown.attributes.color }),
       ];
       const t = new THREE.Mesh(v.geo.trunk, mats[0]), c = new THREE.Mesh(v.geo.crown, mats[1]);
@@ -212,20 +207,18 @@ function bakeImpostors(renderer, variants) {
   return { albedo: albedo.texture, normal: normal.texture, rows };
 }
 
-export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform, win, leafPhoto = null) {
+export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform, win, leafPhoto = null, bark = makeBarkMaps(null)) {
   const group = new THREE.Group(); group.name = 'trees';
   const atlas = makeFoliageAtlas(leafPhoto);
-  const barkC = makeBarkTexture('conifer'), barkB = makeBarkTexture('birch');
-  barkC.wrapS = barkC.wrapT = barkB.wrapS = barkB.wrapT = THREE.RepeatWrapping;
-  const variants = TREE_KINDS.map(k => ({ kind: k.kind, geo: k.build(), barkTex: k.bark === 'birch' ? barkB : barkC }));
-  for (const v of variants) { v.atlas = atlas; v.impW = impostorWidth(v); rootDown(v.geo.trunk); }
+  const variants = TREE_KINDS.map(k => ({ kind: k.kind, geo: k.build(), wood: woodOf(k.kind, bark) }));
+  for (const v of variants) { v.atlas = atlas; v.impW = impostorWidth(v); }
 
   const fade = { value: new THREE.Vector2(43, 50) };
   const viewPos = { value: new THREE.Vector3() };
   const uniformsT = { uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, ...windUniforms() };
   const near = variants.map((v, i) => {
-    const trunkMat = new THREE.MeshStandardMaterial({ map: v.barkTex, roughness: 0.92, metalness: 0, color: v.kind === 'birch' ? 0xe8e4dc : v.kind === 'apple' ? 0x8a7468 : v.kind === 'oak' ? 0x9a8c7c : 0xb8a898 });
-    patchTreeMaterial(trunkMat, 'trunk', uniformsT, { height: v.geo.height });
+    const trunkMat = woodMaterial(v.wood);
+    patchTreeMaterial(trunkMat, 'trunk', uniformsT, { height: v.geo.height, wood: v.wood });
     const crownMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: v.kind === 'birch' ? 0xf0ffe0 : 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
     crownMat.defines = { TK_THIN: '', GI_LEAF: '' };
     patchTreeMaterial(crownMat, 'crown', uniformsT, { translucent: true, crown: crownOf(v.kind, v.geo), height: v.geo.height });
@@ -257,8 +250,10 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
   impMat.defines = { TK_THIN: '', GI_LEAF: '' };
   const heights = variants.map(v => v.geo.height * 1.04), widths = variants.map(v => v.impW);
   const softs = variants.map(v => v.kind === 'apple' || v.kind === 'oak' ? 0.6 : 0);
+  const WOOD_SUN = { spruce: 0.25, pine: 0.9, birch: 0.75, dead: 1, apple: 0.55, oak: 0.45 };
+  const woodSun = variants.map(v => WOOD_SUN[v.kind] ?? 1);
   const subFade = { value: new THREE.Vector2(SUB_FADE[0], SUB_FADE[1]) };
-  const impUniforms = { tImpN: { value: imp.normal }, uImpRows: { value: imp.rows }, uImpH: { value: heights }, uImpW: { value: widths }, uImpSoft: { value: softs }, uImpCrown: { value: variants.map(v => { const c = crownOf(v.kind, v.geo); return new THREE.Vector4(c.cy, c.rx, c.ry, c.sigma); }) }, uImpThrough: { value: variants.map(v => crownOf(v.kind, v.geo).through) }, uImpSun: { value: CLOUD.sun }, uFade: fade, uViewPos: viewPos, uSubFade: subFade, uWind: windUniform, uPat: PAT, ...windUniforms() };
+  const impUniforms = { tImpN: { value: imp.normal }, uImpRows: { value: imp.rows }, uImpH: { value: heights }, uImpW: { value: widths }, uImpSoft: { value: softs }, uImpCrown: { value: variants.map(v => { const c = crownOf(v.kind, v.geo); return new THREE.Vector4(c.cy, c.rx, c.ry, c.sigma); }) }, uImpThrough: { value: variants.map(v => crownOf(v.kind, v.geo).through) }, uImpWood: { value: woodSun }, uImpSun: { value: CLOUD.sun }, uFade: fade, uViewPos: viewPos, uSubFade: subFade, uWind: windUniform, uPat: PAT, ...windUniforms() };
   const IMP_VERT = `
 attribute float aVar;
 attribute float aSub;
@@ -270,6 +265,7 @@ uniform float uImpW[${variants.length}];
 uniform float uImpSoft[${variants.length}];
 uniform vec4 uImpCrown[${variants.length}];
 uniform float uImpThrough[${variants.length}];
+uniform float uImpWood[${variants.length}];
 uniform vec4 uImpSun;
 uniform vec4 uWind;
 uniform vec2 uPat;
@@ -286,6 +282,7 @@ varying float vImpYaw;
 varying float vTreeDist;
 varying vec3 vImpRound;
 varying float vImpSoft;
+varying float vImpWood;
 varying float vImpLift;
 `;
   const patchImp = (m, depth) => {
@@ -308,6 +305,7 @@ float H = uImpH[int(aVar)] * isc * (aSub > 0.5 ? 1.0 + 0.22 * subK : 1.0);
 vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x));
 vImpYaw = yaw;
 vImpSoft = uImpSoft[int(aVar)];
+vImpWood = uImpWood[int(aVar)];
 vTint = treeTint(ip.xz + uPat);
 vImpLift = smoothstep(0.25, 0.9, position.y);
 {
@@ -356,6 +354,7 @@ varying float vImpYaw;
 varying float vTreeDist;
 varying vec3 vImpRound;
 varying float vImpSoft;
+varying float vImpWood;
 varying float vImpLift;
 varying float vSubKeep;
 varying vec3 vImpL;
@@ -380,12 +379,12 @@ vec3 nonPerturbedNormal = normal;`)
   vec2 lq = vec2(vImpPos.x / lr.x, (vImpPos.y - vImpCrown.x) / lr.y);
   float lz = sqrt(max(0.0, 1.0 - dot(lq, lq))) * lr.z;
   leafSelf = exp(-vImpCrown.w * leafPath(vec3(vImpPos.xy, lz), vImpL, vec3(0.0, vImpCrown.x, 0.0), lr));
-  leafK = smoothstep(-1.15, -0.9, lq.y); leafThrough = vImpPos.z;
+  leafK = smoothstep(-1.15, -0.9, lq.y); leafThrough = vImpPos.z; woodShade = vImpWood;
 }
 ` + leafLightsBegin())
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(1.0, ${(LEAF_SKY * 0.9).toFixed(2)}, leafK);`);
     };
-    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v10';
+    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v11';
   };
   patchImp(impMat, false);
   const impDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: imp.albedo, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -393,13 +392,8 @@ vec3 nonPerturbedNormal = normal;`)
   const mtx = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
   const LOG_LEN = [4.2, 6.5, 9.0];
-  const logMat = new THREE.MeshStandardMaterial({ map: barkC, roughness: 0.95, metalness: 0, color: 0x9a8a7a });
-  const logGeos = LOG_LEN.map((L) => {
-    const g = new THREE.CylinderGeometry(1, 1.06, L, 10, 1, false).rotateX(Math.PI / 2);
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * L / 1.2);
-    return g;
-  });
+  const logMats = [plainWoodMaterial('log', bark), endGrainMaterial(), endGrainMaterial()];
+  const logGeos = LOG_LEN.map((L) => woodLength(new THREE.CylinderGeometry(1, 1.06, L, 16, 1, false).rotateX(Math.PI / 2), BARK.spruce, new THREE.Vector3(0, 1, 0)));
   const logStream = new ColliderStream(RAPIER, world, colliderSurface);
   const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -444,7 +438,7 @@ vec3 nonPerturbedNormal = normal;`)
       const L7 = w.logs, nl = L7.length / 7, counts = [0, 0, 0];
       for (let i = 0; i < nl; i++) counts[L7[i * 7 + 6]]++;
       const logMeshes = logGeos.map((g, k) => {
-        const m = new THREE.InstancedMesh(g, logMat, Math.max(1, counts[k]));
+        const m = new THREE.InstancedMesh(g, logMats, Math.max(1, counts[k]));
         m.count = 0; m.castShadow = true; m.receiveShadow = true;
         return m;
       });

@@ -10,6 +10,7 @@ import { loadGroundPhotos } from './world/textures.js';
 import { buildGrass } from './world/grass.js';
 import { buildTrees } from './world/trees.js';
 import { loadFoliagePhoto } from './world/foliage.js';
+import { loadBarkPhotos, makeBarkMaps } from './world/bark.js';
 import { buildWater } from './world/water.js';
 import { buildUndergrowth } from './world/undergrowth.js';
 import { buildDebris } from './world/debris.js';
@@ -58,6 +59,7 @@ async function main() {
   setLoading('Starting physics…', 0.08); await frame();
   const groundPhotos = loadGroundPhotos(import.meta.env.BASE_URL);
   const leafPhoto = loadFoliagePhoto(import.meta.env.BASE_URL);
+  const barkPhotos = loadBarkPhotos(import.meta.env.BASE_URL);
   await RAPIER.init();
 
   const canvas = document.getElementById('c');
@@ -100,12 +102,13 @@ async function main() {
 
   setLoading('Placing rocks and trees…', 0.5); await frame();
   const colliderSurface = new Map();
-  const props = buildProps(RAPIER, world, terrain, colliderSurface, makeRockMaterial(terrainView.layers, { vertexColors: true }), win0);
+  const bark = makeBarkMaps(await barkPhotos);
+  const props = buildProps(RAPIER, world, terrain, colliderSurface, makeRockMaterial(terrainView.layers, { vertexColors: true }), win0, bark);
   scene.add(props.group);
-  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface });
+  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface, bark });
   if (extras) scene.add(extras);
   setLoading('Growing the forest…', 0.58); await frame();
-  const trees = buildTrees(RAPIER, world, colliderSurface, renderer, grass.shared.uWind, win0, await leafPhoto);
+  const trees = buildTrees(RAPIER, world, colliderSurface, renderer, grass.shared.uWind, win0, await leafPhoto, bark);
   const giWorld = new WorldGI(renderer);
   giWorld.setWindow(terrain, win0.trees, trees.kinds);
   env.fog.setGI(giWorld.uniforms);
