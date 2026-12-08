@@ -4,7 +4,7 @@ import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF, FAR_N } from '../../terrain.js';
 import { makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData } from '../../windowBake.js';
-import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
+import { HUB, POI, HILL, STREAM, FOREST, MUDZONE } from './terrain.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
 
@@ -60,9 +60,12 @@ function placeTrees(terrain, dims) {
     dens += smoothstep(-160, -260, z) * smoothstep(320, 200, Math.abs(x + 40)) * 0.75;
     dens -= smoothstep(220, 320, z) * smoothstep(-250, -120, x) * 0.3;
     dens += smoothstep(420, 470, Math.max(Math.abs(x), Math.abs(z))) * 0.4;
-    if (Math.hypot(x, z) < 170) dens = dens * 0.7 - 0.08;
-    return dens;
+    const fx = Math.max(FOREST.x0 - x, 0, x - FOREST.x1), fz = Math.max(FOREST.z0 - z, 0, z - FOREST.z1);
+    const wf = smoothstep(24, 0, Math.hypot(fx, fz));
+    if (Math.hypot(x, z) < 240) dens = dens * 0.7 - 0.08 - 0.25 * smoothstep(MUDZONE.r, MUDZONE.r * 0.6, Math.hypot(x - MUDZONE.x, z - MUDZONE.z));
+    return dens + wf * (0.75 + 0.3 * fbm(nForest, x * 0.03, z * 0.03, 2));
   };
+  const inForest = (x, z) => x > FOREST.x0 && x < FOREST.x1 && z > FOREST.z0 && z < FOREST.z1;
   const nrm = new THREE.Vector3();
   const was = asPlaced(PLACED_TREES);
   const forestFit = (x, z) => {
@@ -76,9 +79,8 @@ function placeTrees(terrain, dims) {
     const dens = forestDens(x, z);
     const p = smoothstep(0.28, 0.8, dens) * 0.72 + 0.008;
     if (rnd() > p) continue;
-    if (terrain.isTrail(x, z, 7.5)) continue;
-    if (x > PAD.x0 - 10 && x < PAD.x1 + 10 && z > PAD.z0 - 10 && z < PAD.z1 + 10) continue;
-    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 30) continue;
+    if (terrain.isTrail(x, z, inForest(x, z) ? 4.6 : 7.5)) continue;
+    if (Math.hypot(x - HUB.x, z - HUB.z) < HUB.r + 6) continue;
     if (Math.hypot((x - lake.x) / (lake.rx + 6), (z - lake.z) / (lake.rz + 6)) < 1.05) continue;
     if (Math.hypot((x - q.x) / (q.rx + 4), (z - q.z) / (q.rz + 4)) < 1) continue;
     if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 16) continue;
@@ -108,8 +110,7 @@ function placeTrees(terrain, dims) {
     const ok = (x, z, clear) => {
       if (Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) return false;
       if (forestDens(x, z) > 0.22 || terrain.isTrail(x, z, clear + 2)) return false;
-      if (x > PAD.x0 - 14 && x < PAD.x1 + 14 && z > PAD.z0 - 14 && z < PAD.z1 + 14) return false;
-      if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 28) return false;
+      if (Math.hypot(x - HUB.x, z - HUB.z) < HUB.r + 6) return false;
       if (Math.hypot((x - lake.x) / (lake.rx + 10), (z - lake.z) / (lake.rz + 10)) < 1.05) return false;
       if (Math.hypot((x - q.x) / (q.rx + 6), (z - q.z) / (q.rz + 6)) < 1) return false;
       if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 18) return false;
@@ -149,7 +150,7 @@ function placeTrees(terrain, dims) {
       if (terrain.isTrail(px, pz, 6) || Math.abs(px) > HALF - 20 || Math.abs(pz) > HALF - 20) ok = false;
       else if (terrain.waterLevelAt(px, pz) > -1e8) dry = false;
     }
-    if (!ok || !was(x, z, dry) || (x > PAD.x0 - 10 && x < PAD.x1 + 10 && z > PAD.z0 - 10 && z < PAD.z1 + 10) || Math.hypot(x - POI.hut.x, z - POI.hut.z) < 14) continue;
+    if (!ok || !was(x, z, dry) || Math.hypot(x - HUB.x, z - HUB.z) < HUB.r + 4 || Math.hypot(x - POI.hut.x, z - POI.hut.z) < 14) continue;
     const r = 0.14 + rnd() * 0.16 * (L / 6);
     const flat = Math.abs(terrain.surfaceHeight(x + dx, z + dz) - terrain.surfaceHeight(x - dx, z - dz)) <= L * 0.45;
     if (!was(x, z, flat)) continue;
@@ -222,13 +223,17 @@ function placeRocks(terrain) {
     g.translate(x, cy, z);
     geos.push(g);
   };
-  const clear = (x, z, m) => !terrain.isTrail(x, z, m) && !(x > PAD.x0 - m && x < PAD.x1 + m && z > PAD.z0 - m && z < PAD.z1 + m)
-    && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 25 && Math.hypot(x - POI.hut.x, z - POI.hut.z) > 14 && was(x, z, dry(x, z));
+  const clear = (x, z, m) => !terrain.isTrail(x, z, m)
+    && Math.hypot(x - HUB.x, z - HUB.z) > HUB.r + 4 && Math.hypot(x - POI.hut.x, z - POI.hut.z) > 14 && was(x, z, dry(x, z));
   const slopeAt = (x, z) => Math.hypot(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z), terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1)) / 2;
 
-  for (let k = 0; k < 46; k++) {
-    const z = 40 - rnd() * 62, x = LANES.C + (rnd() - 0.5) * 6.4;
-    addRock(x, z, 0.28 + rnd() * rnd() * 0.62, 0.66, 0.38);
+  for (let k = 0; k < 140; k++) {
+    const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * HILL.r * 0.75;
+    const x = HILL.x + Math.cos(a) * d, z = HILL.z + Math.sin(a) * d;
+    if (!clear(x, z, 5)) continue;
+    const r = 0.5 + rnd() * rnd() * 2.2;
+    addRock(x, z, r, 0.6 + rnd() * 0.3, 0.35);
+    if (rnd() < 0.4) addRock(x + (rnd() - 0.5) * r * 3, z + (rnd() - 0.5) * r * 3, r * 0.5, 0.7, 0.35);
   }
   let placed = 0;
   for (let tries = 0; tries < 9000 && placed < 260; tries++) {
