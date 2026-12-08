@@ -21,7 +21,7 @@ export const AXIS = { x0: -112, z0: 34, ax: 0.9777, az: 0.2100 };
 export const toLocal = (x, z) => { const dx = x - AXIS.x0, dz = z - AXIS.z0; return [dx * AXIS.ax + dz * AXIS.az, dx * AXIS.az - dz * AXIS.ax]; };
 export const toWorld = (u, v) => [AXIS.x0 + u * AXIS.ax + v * AXIS.az, AXIS.z0 + u * AXIS.az - v * AXIS.ax];
 
-export const OVERLOOK = { x: -10.5, z: 41, yaw: 1.08, h: 3.8 };
+export const OVERLOOK = { x: -10.5, z: 41, yaw: 1.66, h: 2.85 };
 export const POND = { x: -107, z: -17, rx: 12.5, rz: 12, level: -6.0, depth: 1.25 };
 export const SUMMIT = toWorld(30, -2.5);
 export const BOX = { x0: -146, x1: 8, z0: -94, z1: 136 };
@@ -41,10 +41,10 @@ export function hollowPlaces(t) {
   const local = (u, v, face) => { const [x, z] = toWorld(u, v); return { x, z, yaw: face }; };
   const up = Math.atan2(AXIS.az, -AXIS.ax);
   return [
-    { name: 'Spawn', tag: 'The Hollow', title: 'The Overlook', desc: 'A knoll under an oak with the whole Hollow below.', x: OVERLOOK.x, z: OVERLOOK.z, yaw: OVERLOOK.yaw },
+    { name: 'Spawn', tag: 'The Hollow', title: 'The Overlook', desc: 'A flat spot by an oak above the steps, with the Hollow below.', x: OVERLOOK.x, z: OVERLOOK.z, yaw: OVERLOOK.yaw },
     { name: 'The steps', tag: 'The Hollow · loop', title: 'The steps', desc: 'Three rock steps down to the brook, the last one into the ford. Best at 40.', ...onLoop(F.steps.s0 - 8) },
     { name: 'The whoops', tag: 'The Hollow · loop', title: 'The whoops', desc: 'A long run of whoops along the north bank, with offset humps beside it.', ...onLoop(F.whoops.s0 - 10) },
-    { name: 'Tabletop and double', tag: 'The Hollow · loop', title: 'Tabletop and double', desc: 'A tabletop and a double on the west straight past the pond.', ...onLoop(F.table.s0 - 15) },
+    { name: 'The tabletops', tag: 'The Hollow · loop', title: 'The tabletops', desc: 'Two tabletops past the pond: one on the west straight, a bigger one on the climb.', ...onLoop(F.table.s0 - 15) },
     { name: 'The slabs', tag: 'The Hollow · loop', title: 'The slabs', desc: 'Two tilted sandstone slabs in a row, the second steeper, each ending in a drop.', ...onLoop(F.slabs.s0 - 8) },
     { name: 'The scarp', tag: 'The Hollow · ridge', title: 'The scarp', desc: 'Five ways up the ridge: sand, a rock slab, ledges, a washed-out gully and an easy ramp.', ...local(32, 33.5, up) },
     { name: 'The summit', tag: 'The Hollow · ridge', title: 'The summit', desc: 'The top of the ridge under the lone pine.', ...local(30, -1.4, Math.atan2(-AXIS.ax, -AXIS.az)) },
@@ -56,7 +56,7 @@ export function hollowPlaces(t) {
 const HC = [[-14, 1.5], [-6, 2.6], [0, 4.0], [14, 8.8], [30, 13.5], [48, 12.0], [66, 9.5], [84, 6.6], [98, 4.4], [112, 3.2]];
 const HS = [[-6, 1.5], [6, 2.2], [30, 3.8], [55, 4.2], [75, 3.8], [92, 3.4], [104, 3.2]];
 const HF = [[-10, -5.6], [0, -5.6], [30, -4.1], [50, -2.7], [70, -0.9], [86, 0.5], [100, 2.2]];
-const RU = [[0, 11], [14, 11], [24, 9], [52, 9], [62, 11], [90, 11], [100, 9]];
+const RU = [[0, 11], [14, 11], [24, 9], [53, 9], [54.5, 10], [62.5, 10], [64, 11], [90, 11], [100, 9]];
 const WS = [[0, 7], [22, 6.5], [29, 5], [33, 5], [38, 6.5], [100, 7]];
 const RL = [[1, 11.4], [16, 11.4], [18.5, 6], [22.5, 6], [25, 9.8], [34, 9.8], [36.5, 6.5], [38.5, 6.5], [41, 16], [50, 16], [52, 8.5], [53, 8.5], [55, 11.4], [62, 11.4], [64, 8.5], [66, 9.5], [86, 10], [100, 10]];
 const DIP = [[-14, 6], [6, 9], [30, 10.5], [66, 9.5], [90, 7], [112, 5]];
@@ -68,6 +68,7 @@ export const CLIMBS = [
   { id: 'ramp', name: 'East ramp', u0: 66, u1: 82, surf: 'dirt' },
 ];
 const climbAt = u => CLIMBS.find(l => u >= l.u0 && u <= l.u1);
+const chuteG = (() => { const n = 200, sh = t => Math.min(1, t / 0.12, (1 - t) / 0.35) * (t > 0.42 && t < 0.55 ? 1.15 : 1), c = [0]; for (let i = 1; i <= n; i++) c.push(c[i - 1] + sh((i - 0.5) / n)); return t => { const f = Math.max(0, Math.min(1, t)) * n, i = Math.min(n - 1, Math.floor(f)); return (c[i] + (c[i + 1] - c[i]) * (f - i)) / c[n]; }; })();
 const stairG = t => { const n = 6, f = t * n, i = Math.min(n - 1, Math.floor(f)), q = f - i; return (i + (q < 0.8 ? q / 0.8 * 0.64 : 0.64 + (q - 0.8) / 0.2 * 0.36)) / n; };
 
 function ridgeHeight(u, v, nz) {
@@ -94,6 +95,7 @@ function ridgeHeight(u, v, nz) {
   }
   let g = t;
   if (lane && lane.id === 'stair') g = t <= 1 ? stairG(t) : t;
+  if (lane && lane.id === 'chute') g = t <= 1 ? chuteG(t) : t;
   let h = top - (top - hf) * g;
   if (lane && lane.id === 'chute' && t > 0.05 && t < 0.95) {
     const uc = (lane.u0 + lane.u1) / 2, k = Math.floor(t * 5), sgn = k % 2 ? 1 : -1, ct = (k + 0.5) / 5;
@@ -134,17 +136,17 @@ const W33 = u => toWorld(u, -33);
 const arc = (cx, cz, r, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + r * Math.cos(a), cz + r * Math.sin(a)]; });
 const HD = Math.atan2(AXIS.az, AXIS.ax);
 export const LOOP = [
-  [-16, 60], [-17, 50], [-19.5, 40], [-21.6, 31], [-23.8, 21.5], [-26.3, 12], [-29, 3.5], [-34, -4], [-43, -8.5], [-55, -11.5],
+  [-17.4, 60], [-17.9, 50], [-19.5, 40], [-21.6, 31], [-23.8, 21.5], [-26.3, 12], ...arc(-52.1, 16, 26, -0.257, -1.327, 6), [-55, -11.5],
   [-68, -15.5], [-81, -19.5], [-94, -24], [-106, -28.5], [-117, -28], [-124, -20], [-126, -7], [-125, 6], [-122, 18], [-119.5, 30],
-  [-118, 41], ...arc(-102, 53.6, 16, Math.PI, Math.PI / 2 + HD, 6), W33(36), W33(62), ...arc(-30, 71.1, 14, Math.PI / 2 + HD, 0, 6),
+  [-118, 41], ...arc(-102, 53.6, 16, Math.PI, Math.PI / 2 + HD, 6), W33(36), W33(60), ...arc(-32.5, 71.1, 14, Math.PI / 2 + HD, 0, 6),
 ];
 export const TRACKS = {
   shelf: { w: 4.6, pts: [toWorld(84, 15.5), ...[78, 70, 60, 52, 40, 31, 22, 12, 5].map(u => toWorld(u, pl(u, RU) + pl(u, WS) * 0.5)), toWorld(-3, 8), [-120.3, 34]] },
   crest: { w: 4.2, pts: [[-118, 46.5], [-112.5, 43], toWorld(8, -2.6), ...[18, 30, 42, 54, 66, 78].map(u => toWorld(u, -1.2)), [-33, 57], [-28.5, 62.5], [-22.5, 65.5], [-18, 66.5]] },
-  ford: { w: 4.6, pts: [[-66, -14.5], [-62, -4], [-56.5, 8], [-51.5, 18]] },
+  ford: { w: 4.6, pts: [[-66, -14.5], [-62, -4], [-56.5, 8], [-53.5, 14]] },
   grove: { w: 4.2, pts: [[-74, -17.5], [-70, -36], [-76, -50], [-88, -46.5], [-98, -56], [-108, -47], [-106, -37.5], [-102, -27]] },
   link: { w: 4.6, pts: [[-1.5, 45], [-6, 43.3], [-10.5, 41.2], [-14.5, 41.3], [-18.4, 42.6]] },
-  beach: { w: 4.6, pts: [[-137, -12], [-131.5, -16.5], [-125.5, -22]] },
+  beach: { w: 4.6, pts: [[-137, -12], [-132, -14.5], [-127.3, -16.8]] },
   north: { w: 4.6, pts: [[-41, -61], [-41, -48], [-43, -34], [-45, -9]] },
   south: { w: 4.6, pts: [[-130, 75], [-123.5, 70.5], [-117.5, 66]] },
 };
@@ -152,12 +154,13 @@ export const BROOK = [[-19, 3], [-24, 3.6], [-29, 2.7], [-33.5, 8], ...[[69, 33.
 const BROOK_W = [[0, 1.2], [10, 1.6], [16, 2.0], [30, 2.4], [40, 2.8], [70, 3.2], [90, 4.0], [100, 6.0]];
 
 export const FEATURES = {
-  steps: { at: [-16.2, 58], top: 3.8, face: 47, ford: 8, seq: [{ tread: 2.5, drop: 0.5, land: 9, ang: 4 }, { tread: 9, drop: 0.8, land: 11, ang: 5 }, { tread: 9, drop: 0.9, land: 11, ang: 10 }] },
-  whoops: { from: [-46, -9.5], to: [-98, -26], lam: 4.6, amp: 0.19 },
+  steps: { at: [-16.2, 58], top: 3.8, face: 47, ford: 7, seq: [{ tread: 2.5, drop: 0.5, land: 9, ang: 3 }, { tread: 5.5, drop: 0.6, land: 12, ang: 4 }, { tread: 2.5, drop: 0.6, land: 15, ang: 4 }] },
+  whoops: { from: [-50.2, -10.3], to: [-82.7, -20.1], lam: [8, 10], amp: [0.24, 0.37] },
   twister: { side: 8.5, lam: 4.6, amp: 0.36 },
-  table: { at: [-126, -9], up: 1.6, kick: 16, top: 5, land: 15 },
-  double: { at: [-123.6, 12], kick: 16, up: 1.2, gap: 6.5, land: 15 },
-  slabs: { from: 14, face: 35, endTilt: 8, land: 10, landAng: 7, hw: 2.75, list: [{ len: 33, tilt: 16, drop: 0.7 }, { len: 30, tilt: 20, drop: 0.6 }] },
+  regrade: [[194, 242]],
+  table: { at: [-125.9, -1.5], up: 1.7, kick: 14, foot: 3, top: 3, land: 12, run: 8.5, round: 6, out: 4 },
+  double: { at: [-119.7, 28.9], kick: 14.5, foot: 2, up: 1.15, gap: 5, dip: 0.15, land: 8, land2: 25, run: 7, round: 7, out: 8 },
+  slabs: { from: 14, face: 35, endTilt: 5, land: 12, landEnd: 12, landAng: 7, tailAng: 3, pre: 4, fade: [10, 4], twist: 0.55, hw: 2.75, list: [{ len: 28, tilt: 16, drop: 0.7 }, { len: 27, tilt: 20, drop: 0.6 }] },
   whaleback: { u: 57, v: 45, len: 26, wid: 14, h: 2.4 },
   bog: { c: [-88, -46.5], hu: 12, hv: 5, depth: 0.5 },
 };
@@ -301,7 +304,15 @@ export function shapeHollow(t) {
   for (let k = 0; k < loop.n; k++) lhs[k] = landAt(loop.xs[k], loop.zs[k]);
   smooth(lhs, 16, 3, true);
   const sAt = (x, z) => sOf(loop, x, z), lAt = s => at(loop, lhs, ((s % L) + L) % L);
+  for (const [a, b] of F.regrade) { const ha = lAt(a), hb = lAt(b); for (let k = 0; k < loop.n; k++) { const s = k * loop.step; if (s > a && s < b) lhs[k] = mix(lhs[k], mix(ha, hb, (s - a) / (b - a)), ss(a, a + 5, s) * ss(b, b - 5, s)); } }
   const addProf = (s0, s1, fn) => { for (let k = 0; k < loop.n; k++) { const s = k * loop.step; if (s >= s0 && s <= s1) lhs[k] += fn(s - s0); } };
+  const kick = (j, p) => p < j.foot ? TAN(j.kick) * p * p / (2 * j.foot) : TAN(j.kick) * (p - j.foot / 2);
+  const landing = (j, c) => {
+    const t0 = TAN(j.land), t1 = TAN(j.land2 ?? j.land), t2 = TAN(j.out), e = c - j.run, h1 = j.up - (t0 + t1) * j.run / 2;
+    if (e < 0) return j.up - t0 * c - (t1 - t0) * c * c / (2 * j.run);
+    return e < j.round ? h1 - t1 * e + (t1 + t2) * e * e / (2 * j.round) : h1 + (t2 - t1) * j.round / 2 + t2 * (e - j.round);
+  };
+  const landLen = j => j.run + j.round + Math.max(0, -landing(j, j.run + j.round)) / TAN(j.out);
   const round = (f, r) => s => (f(s - r) + f(s - r / 2) + f(s) + f(s + r / 2) + f(s + r)) / 5;
   const feat = [], over = [];
 
@@ -325,26 +336,25 @@ export function shapeHollow(t) {
     const wh = F.whoops, s0 = sAt(...wh.from), s1 = sAt(...wh.to), r = makeSimplex2D(4104);
     let ph = 0, prev = s0;
     for (let k = Math.round(s0 / loop.step); k <= Math.round(s1 / loop.step); k++) {
-      const s = k * loop.step, f = ss(s0, s0 + 5, s) * ss(s1, s1 - 5, s);
-      ph += (s - prev) / (wh.lam * (1 + 0.1 * r(s * 0.11, 1.3))); prev = s;
-      const A = wh.amp * (1 + 0.15 * r(s * 0.07, 7.1)) * f;
-      lhs[k] += A * (1 - Math.cos(2 * Math.PI * ph)) / 2 - A * 0.5;
+      const s = k * loop.step, e = (s - s0) / (s1 - s0), f = ss(s0, s0 + 3, s) * ss(s1, s1 - wh.lam[1], s);
+      ph += (s - prev) / (mix(wh.lam[0], wh.lam[1], e) * (1 + 0.04 * r(s * 0.11, 1.3))); prev = s;
+      const A = mix(wh.amp[0], wh.amp[1], e) * (1 + 0.05 * r(s * 0.07, 7.1)) * f;
+      lhs[k] += A * (1 - Math.cos(2 * Math.PI * ph)) / 2;
     }
     feat.push({ kind: 'whoops', s0, s1 });
   }
   {
-    const tb = F.table, sm = sAt(...tb.at), up = tb.up / TAN(tb.kick), dn = tb.up / TAN(tb.land), s0 = sm - tb.top / 2 - up, n = up + tb.top + dn;
-    addProf(s0, s0 + n, p => p < up ? p * TAN(tb.kick) : p < up + tb.top ? tb.up : tb.up - (p - up - tb.top) * TAN(tb.land));
+    const tb = F.table, sm = sAt(...tb.at), up = tb.up / TAN(tb.kick) + tb.foot / 2, s0 = sm - tb.top / 2 - up, n = up + tb.top + landLen(tb);
+    addProf(s0, s0 + n, p => p < up ? kick(tb, p) : p < up + tb.top ? tb.up : landing(tb, p - up - tb.top));
     feat.push({ kind: 'table', s0, s1: s0 + n, lip: s0 + up });
   }
   {
-    const db = F.double, sm = sAt(...db.at), up = db.up / TAN(db.kick), dn = db.up / TAN(db.land), s0 = sm - db.gap / 2 - up, n = up + db.gap + 1 + dn;
+    const db = F.double, sm = sAt(...db.at), up = db.up / TAN(db.kick) + db.foot / 2, s0 = sm - db.gap / 2 - up, n = up + db.gap + 1 + landLen(db);
     addProf(s0, s0 + n, p => {
-      if (p < up) return p * TAN(db.kick);
+      if (p < up) return kick(db, p);
       const b = p - up;
-      if (b < db.gap) return Math.max(db.up * 0.55, db.up - b * TAN(30), db.up - (db.gap - b) * TAN(22));
-      if (b < db.gap + 1) return db.up;
-      return db.up - (b - db.gap - 1) * TAN(db.land);
+      if (b < db.gap) return db.up - db.dip * (1 - Math.cos(2 * Math.PI * b / db.gap)) / 2;
+      return b < db.gap + 1 ? db.up : landing(db, b - db.gap - 1);
     });
     feat.push({ kind: 'double', s0, s1: s0 + n, lip: s0 + up });
   }
@@ -352,26 +362,27 @@ export function shapeHollow(t) {
   const slabs = (() => {
     const sl = F.slabs, list = [], fw = d => d / TAN(sl.face);
     let s = sAt(...W33(sl.from)), c = lAt(s), tilt0 = 0, drop = 0;
-    for (const q of [...sl.list, { len: sl.land + 18, tilt: 0, drop: 0, tail: true }]) {
-      const s0 = s, s1 = s0 + q.len, lead = drop ? fw(drop) + sl.land : 0, hLand = c - drop - sl.land * TAN(sl.landAng) * (drop ? 1 : 0);
+    for (const q of [...sl.list, { len: sl.landEnd + 6, tilt: 0, drop: 0, tail: true }]) {
+      const ln = q.tail ? sl.landEnd : sl.land, s0 = s, s1 = s0 + q.len, lead = drop ? fw(drop) + ln : 0, hLand = c - drop - ln * TAN(sl.landAng) * (drop ? 1 : 0);
       const g = q.tail ? 0 : Math.max(-0.06, Math.min(0.03, (lAt(s1) - hLand) / (q.len - lead)));
       const prevDrop = drop, top = c;
       const center = p => {
         if (prevDrop && p < fw(prevDrop)) return top - p * TAN(sl.face);
+        if (q.tail) { const a = top - prevDrop - (p - fw(prevDrop)) * TAN(sl.tailAng), b = lAt(s0 + p) - (q.len - p) * TAN(6); return (a + b + Math.hypot(a - b, 0.3)) / 2; }
         if (prevDrop && p < lead) return top - prevDrop - (p - fw(prevDrop)) * TAN(sl.landAng);
-        if (q.tail) return mix(hLand, lAt(s0 + p), ss(lead, q.len, p));
         return hLand + (p - lead) * g;
       };
       const t0 = tilt0;
-      list.push({ ...q, s0, s1, tilt0: t0, lead, twist: Math.max(5, Math.abs(q.tilt - t0) * 0.7), center: round(center, 0.4), hw: q.tail ? lhw : sl.hw });
+      list.push({ ...q, s0, s1, tilt0: t0, lead, twist: Math.max(5, Math.abs(q.tilt - t0) * sl.twist), center: round(center, 0.4), hw: q.tail ? lhw : sl.hw });
       c = hLand + g * (q.len - lead); drop = q.drop; tilt0 = sl.endTilt; s = s1;
     }
     over.push({ s0: list[0].s0, s1: list[list.length - 1].s1, h: x => { const q = list.find(o => x >= o.s0 && x < o.s1) || list[list.length - 1]; return q.center(x - q.s0); } });
-    feat.push({ kind: 'slabs', s0: list[0].s0, s1: list[list.length - 2].s1 + sl.land + 2, list });
+    feat.push({ kind: 'slabs', s0: list[0].s0, s1: list[list.length - 2].s1 + sl.landEnd + 2, list });
     return list;
   })();
   const prof = s => { s = ((s % L) + L) % L; for (const o of over) for (const w of [s, s - L, s + L]) if (w >= o.s0 && w <= o.s1) return o.h(w); return at(loop, lhs, s); };
   const slabAt = s2 => slabs.find(q => s2 >= q.s0 && s2 < q.s1);
+  const bare = s2 => feat.some(f => (f.kind === 'whoops' || f.kind === 'table' || f.kind === 'double') && s2 > f.s0 - 1 && s2 < f.s1 + 1);
   const inSteps = s2 => (s2 > steps.sB && s2 < steps.sE) || s2 > L + steps.sB;
 
   const curv = (c, i) => { const n = c.n, a = (i - 8 + n - 1) % (n - 1), b = (i + 8) % (n - 1); const h1 = Math.atan2(c.zs[i] - c.zs[a], c.xs[i] - c.xs[a]), h2 = Math.atan2(c.zs[b] - c.zs[i], c.xs[b] - c.xs[i]); let d = h2 - h1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d / (16 * c.step); };
@@ -382,7 +393,7 @@ export function shapeHollow(t) {
     const s2 = lp.along[g], q = lp.side[g], k = Math.round(s2 / loop.step) % (loop.n - 1), hT = prof(s2);
     const sl = slabAt(s2);
     if (sl) {
-      const p = s2 - sl.s0, ti = mix(mix(sl.tilt0, sl.tilt, ss(sl.lead, sl.lead + sl.twist, p)), sl.tail ? 0 : F.slabs.endTilt, ss(sl.len - 7, sl.len - 1.5, p)), th = TAN(ti), hw = sl.tail ? sl.hw : mix(sl.hw + 0.9, sl.hw, ss(sl.lead, sl.lead + sl.twist, p)), edgeN = 0.3 * fbm(n2, x * 0.25, z * 0.25, 2);
+      const p = s2 - sl.s0, t0 = Math.max(0, sl.lead - F.slabs.pre), tw = ss(t0, t0 + sl.twist, p), fd = F.slabs.fade, ti = mix(mix(sl.tilt0, sl.tilt, tw), sl.tail ? 0 : F.slabs.endTilt, ss(sl.len - fd[0], sl.len - fd[1], p)), th = TAN(ti), hw = sl.tail ? sl.hw : mix(sl.hw + 0.9, sl.hw, tw), edgeN = 0.3 * fbm(n2, x * 0.25, z * 0.25, 2);
       let h;
       if (q < -hw) h = hT + hw * th + (-q - hw) * 0.12;
       else if (q <= hw + edgeN) h = hT - q * th;
@@ -390,21 +401,25 @@ export function shapeHollow(t) {
       const w = q < 0 ? ss(hw + 10, hw + 2, -q) : ss(hw + 9, hw + 2.5, q);
       D[g] = mix(D[g], h, w);
       FEAT[g] = Math.max(FEAT[g], w);
-      if (q > -hw - 1.2 + edgeN && q < hw + 1.4 + edgeN && ti > 6) SF[g] = SURF.rock;
-      else if (d < lhw) SF[g] = SURF.dirt;
-      if (d < lhw) TR[g] = Math.min(TR[g], d);
+      if (q > -hw - 1.5 + edgeN && q < hw + 1.5 + edgeN && ti > 6) SF[g] = SURF.rock;
+      else if (d < lhw + (sl.tail ? 0 : 1.5)) SF[g] = SURF.dirt;
+      if (d < lhw && sl.tail) TR[g] = Math.min(TR[g], d);
       return;
     }
     if (inSteps(s2)) {
       const wide = (q > 0 ? 3.5 : 9) + 3 * fbm(n1, x * 0.08, z * 0.08, 2), on = ss(wide + 6, wide, d);
       D[g] = mix(D[g], hT, on);
       FEAT[g] = Math.max(FEAT[g], on);
-      if (d < lhw) { TR[g] = Math.min(TR[g], d); SF[g] = SURF.dirt; }
+      if (s2 > steps.sA - 1 && s2 < steps.sC && d < lhw + 1.5) SF[g] = SURF.rock;
+      else if (d < lhw) { TR[g] = Math.min(TR[g], d); SF[g] = SURF.dirt; }
       else if (d < wide) { const lip = steps.lips.some(l => s2 > l.s - 0.6 && s2 < l.s + l.drop / TAN(F.steps.face) + 0.6); SF[g] = lip || fbm(n3, x * 0.2, z * 0.2, 2) > -0.1 ? SURF.rock : SURF.grass; }
       return;
     }
-    const cv = curv(loop, k), bank = Math.max(-0.2, Math.min(0.2, cv * 4.2)), th = hT - bank * Math.max(-lhw, Math.min(lhw, q));
-    const wB = 3 + 1.6 * Math.min(5, Math.abs(D[g] - th)), on = ss(lhw + wB, lhw - 0.3, d);
+    const bw = bare(s2);
+    if (bw && d < lhw + 2.5) { D[g] = hT; FEAT[g] = 1; SF[g] = SURF.sand; return; }
+    const last = s2 > slabs[slabs.length - 1].s1 - 1, cv = curv(loop, k), berm = last || Math.abs(cv) > 0.05, bm = berm ? 0.4 : 0.28, bank = Math.max(-bm, Math.min(bm, cv * (berm ? 6 : 4.2)));
+    const out = berm ? 2.5 : 0, up = !last && bank * q < 0 ? ss(-0.8, 0, D[g] - hT) : 1, th = hT - bank * up * Math.max(-lhw - (bank > 0 ? out : 0), Math.min(lhw + (bank < 0 ? out : 0), q));
+    const wide = berm || bw, e0 = bw ? 2.5 : out, wB = (wide ? 5 : 3) + (wide ? 3 : 1.6) * Math.min(5, Math.abs(D[g] - th)), on = ss(lhw + e0 + wB, lhw + e0 - 0.3, d);
     D[g] = mix(D[g], th, on);
     FEAT[g] = Math.max(FEAT[g], on);
     if (d < lhw) { TR[g] = Math.min(TR[g], d); if (SF[g] !== SURF.sand) SF[g] = SURF.dirt; }
