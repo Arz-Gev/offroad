@@ -46,9 +46,14 @@ function springMesh(mat, R, turns) {
   return { mesh, R, turns, seg, n, h: -1, wire: -1 };
 }
 
-function shapeSpring(sp, h, wire) {
-  if (Math.abs(sp.h - h) < 3e-4 && Math.abs(sp.wire - wire) < 1e-5) return;
+const _qa = new THREE.Quaternion(), _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _nb = new THREE.Vector3(), _nt = new THREE.Vector3();
+function shapeSpring(sp, h, wire, tb, tt) {
+  if (Math.abs(sp.h - h) < 3e-4 && Math.abs(sp.wire - wire) < 1e-5 && sp.tb && Math.abs(sp.tb.dot(tb)) > 1 - 2e-7 && Math.abs(sp.tt.dot(tt)) > 1 - 2e-7) return;
   sp.h = h; sp.wire = wire;
+  (sp.tb ??= new THREE.Quaternion()).copy(tb);
+  (sp.tt ??= new THREE.Quaternion()).copy(tt);
+  _nb.set(0, 1, 0).applyQuaternion(tb);
+  _nt.set(0, 1, 0).applyQuaternion(tt);
   const { R, turns, seg, n } = sp, f = 0.85 / turns, da = turns * Math.PI * 2, act = h - 2 * wire;
   const pos = sp.mesh.geometry.attributes.position, nor = sp.mesh.geometry.attributes.normal, P = pos.array, N = nor.array;
   for (let i = 0, k = 0; i <= n; i++) {
@@ -59,11 +64,16 @@ function shapeSpring(sp, h, wire) {
     let bx = -dy * sa, by = tx * sa - tz * ca, bz = dy * ca;
     const bl = Math.hypot(bx, by, bz) || 1;
     bx /= bl; by /= bl; bz /= bl;
+    const q = y / h, q2 = q * q, e0 = h * (q2 * q - 2 * q2 + q), e1 = h * (q2 * q - q2);
+    const ox = e0 * _nb.x + e1 * _nt.x, oz = e0 * _nb.z + e1 * _nt.z;
+    _qa.slerpQuaternions(tb, tt, q2 * (3 - 2 * q));
     for (let j = 0; j <= seg; j++, k += 3) {
       const th = j / seg * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
       const nx = -c * ca + s * bx, ny = s * by, nz = -c * sa + s * bz;
-      P[k] = R * ca + wire * nx; P[k + 1] = y + wire * ny; P[k + 2] = R * sa + wire * nz;
-      N[k] = nx; N[k + 1] = ny; N[k + 2] = nz;
+      _va.set(R * ca + wire * nx, wire * ny, R * sa + wire * nz).applyQuaternion(_qa);
+      _vb.set(nx, ny, nz).applyQuaternion(_qa);
+      P[k] = ox + _va.x; P[k + 1] = y + _va.y; P[k + 2] = oz + _va.z;
+      N[k] = _vb.x; N[k + 1] = _vb.y; N[k + 2] = _vb.z;
     }
   }
   pos.needsUpdate = true; nor.needsUpdate = true;
@@ -152,19 +162,20 @@ const rodEnd = M => solid(p => {
   p(cylX(0.006, 0.065, 6), M.zinc, 0, 0.09, 0.016);
 });
 
-const propEnd = (M, slip) => solid(p => {
+const ujFlange = M => solid(p => {
   p(cylY(0.056, 0.012, 0, 24), M.steel);
   for (let k = 0; k < 4; k++) { const a = (k + 0.5) / 4 * Math.PI * 2; p(hex(0.008, 0.012), M.zinc, Math.cos(a) * 0.043, 0.016, Math.sin(a) * 0.043); }
-  for (const s of [-1, 1]) {
-    p(new THREE.BoxGeometry(0.016, 0.046, 0.024), M.steel, s * 0.034, 0.034, 0);
-    p(new THREE.BoxGeometry(0.024, 0.046, 0.016), M.steel, 0, 0.056, s * 0.034);
-  }
+  for (const s of [-1, 1]) p(new THREE.BoxGeometry(0.016, 0.046, 0.024), M.steel, s * 0.034, 0.034, 0);
   p(cylX(0.011, 0.084, 10), M.zinc, 0, 0.045, 0);
-  p(cylZ(0.011, 0.084, 10), M.zinc, 0, 0.045, 0);
-  p(cylY(0.036, 0.022, 0.076, 18), M.steel);
+});
+
+const ujShaft = (M, slip) => solid(p => {
+  for (const s of [-1, 1]) p(new THREE.BoxGeometry(0.024, 0.046, 0.016), M.steel, 0, 0.011, s * 0.034);
+  p(cylZ(0.011, 0.084, 10), M.zinc, 0, 0, 0);
+  p(cylY(0.036, 0.022, 0.031, 18), M.steel);
   if (slip) {
-    p(cylY(0.042, 0.16, 0.098, 20), M.axle);
-    p(cylY(0.036, 0.06, 0.258, 16, 0.032), M.rubber);
+    p(cylY(0.042, 0.16, 0.053, 20), M.axle);
+    p(cylY(0.036, 0.06, 0.213, 16, 0.032), M.rubber);
   }
 });
 
@@ -182,13 +193,13 @@ export function defenderAxle(root, mats, P, ai, wheels) {
   const inBody = (o, cast = false) => { o.castShadow = cast; o.receiveShadow = true; root.add(o); return o; };
   const tube = (r, mat, seg = 10) => inBody(new THREE.Mesh(unitTube(r, seg), mat));
 
-  let pinion, sdMount = null, apex = null;
+  let pinion, sdMount = null, apex = null, panhard = null;
   if (front) {
-    A(latheZ([[0, -0.118], [0.05, -0.115], [0.09, -0.104], [0.12, -0.086], [0.14, -0.06], [0.15, -0.03], [0.152, -0.008], [0.152, 0.008],
+    A(latheZ([[0, -0.1], [0.05, -0.098], [0.09, -0.09], [0.12, -0.077], [0.14, -0.056], [0.15, -0.03], [0.152, -0.008], [0.152, 0.008],
       [0.162, 0.008], [0.162, 0.022], [0.128, 0.024], [0.116, 0.05], [0.094, 0.085], [0.07, 0.118], [0.06, 0.13], [0.057, 0.175],
       [0.066, 0.178], [0.066, 0.19], [0.05, 0.192], [0.05, 0.203], [0.074, 0.205], [0.074, 0.218], [0, 0.218]], 32), M.axle, DX, 0, 0);
     for (let k = 0; k < 10; k++) { const a = (k + 0.5) / 10 * Math.PI * 2; A(cylZ(0.008, 0.012, 6), M.zinc, DX + Math.cos(a) * 0.145, Math.sin(a) * 0.145, 0.028); }
-    A(hex(0.012, 0.012).rotateX(Math.PI / 2), M.zinc, DX + 0.07, 0.03, -0.112);
+    A(hex(0.012, 0.012).rotateX(Math.PI / 2), M.zinc, DX + 0.06, -0.05, -0.092);
     pinion = V(DX, 0, 0.218);
     const g = Ab(band([[-0.142, -0.118], [-0.11, -0.168], [-0.04, -0.19], [0.04, -0.192], [0.1, -0.178], [0.135, -0.15]], 0.008, 0.27, M.steel));
     g.position.x = DX;
@@ -202,8 +213,8 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       Ab(bar([DX + s * 0.125, 0, 0], [s * FX, 0, 0], 0.042, M.axle, 18));
       Ab(bar([DX + s * 0.112, 0, 0], [DX + s * 0.15, 0, 0], 0.056, M.axle, 18));
       Ab(bar([s * (FX - 0.014), 0, 0], [s * (FX + 0.004), 0, 0], 0.074, M.axle, 22));
-      for (let k = 0; k < 6; k++) { const a = (k + 0.5) / 6 * Math.PI * 2; A(cylX(0.009, 0.012, 6), M.zinc, s * (FX - 0.02), Math.cos(a) * 0.062, Math.sin(a) * 0.062); }
-      Ab(bar([s * FX, 0, 0], [s * (KX - 0.075), 0, 0], 0.062, M.axle, 20));
+      for (let k = 0; k < 6; k++) { const a = (k + 0.5) / 6 * Math.PI * 2; A(cylX(0.009, 0.012, 6), M.zinc, s * (FX - 0.02), Math.cos(a) * 0.058, Math.sin(a) * 0.058); }
+      Ab(bar([s * FX, 0, 0], [s * (KX - 0.1), 0, 0], 0.052, M.axle, 20));
       A(new THREE.SphereGeometry(0.092, 32, 20), M.chrome, s * KX, 0, 0);
       const rx = s * C.armX, J = [rx, -0.01, 0.2];
       for (const [y, z] of [[0.075, 0.035], [-0.075, 0.03]]) {
@@ -216,13 +227,16 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       A(new THREE.BoxGeometry(0.02, 0.02, 0.03), M.axle, s * 0.42, 0.05, -0.02);
     }
     const [px, py, pz] = C.panhardAxle;
-    A(new THREE.BoxGeometry(0.08, 0.07, 0.06), M.axle, px, 0.008, -0.06);
-    A(cylZ(0.032, 0.06, 14), M.rubber, px, py, pz);
-    A(cylZ(0.04, 0.05, 16), M.axle, px, py, pz);
-    A(cylZ(0.008, 0.064, 6), M.zinc, px, py, pz);
-    A(new THREE.BoxGeometry(0.035, 0.05, 0.075), M.axle, -0.08, -0.01, -0.07);
-    A(cylX(0.007, 0.05, 6), M.zinc, -0.08, -0.01, -0.11);
-    sdMount = V(-0.08, -0.01, -0.11);
+    for (const dz of [-0.036, 0.036]) A(new THREE.BoxGeometry(0.07, 0.07, 0.008), M.axle, px, py - 0.005, pz + dz);
+    A(new THREE.BoxGeometry(0.07, 0.008, 0.08), M.axle, px, py - 0.044, pz + 0.004);
+    A(new THREE.BoxGeometry(0.07, 0.07, 0.05), M.axle, px, py - 0.005, -0.033);
+    A(cylZ(0.028, 0.06, 14), M.rubber, px, py, pz);
+    A(cylZ(0.036, 0.05, 16), M.axle, px, py, pz);
+    A(cylZ(0.008, 0.088, 6), M.zinc, px, py, pz);
+    A(hex(0.013, 0.01).rotateX(Math.PI / 2), M.zinc, px, py, pz - 0.045);
+    A(new THREE.BoxGeometry(0.035, 0.065, 0.06), M.axle, -0.08, -0.05, -0.075);
+    A(cylX(0.007, 0.05, 6), M.zinc, -0.08, -0.075, -0.1);
+    sdMount = V(-0.08, -0.075, -0.1);
   } else {
     A(latheZ([[0, -0.232], [0.074, -0.232], [0.074, -0.219], [0.05, -0.217], [0.05, -0.206], [0.066, -0.204], [0.066, -0.192], [0.058, -0.188],
       [0.06, -0.15], [0.085, -0.122], [0.115, -0.088], [0.138, -0.05], [0.148, -0.01], [0.148, 0.03], [0.142, 0.062], [0.158, 0.064],
@@ -250,20 +264,22 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       A(cylX(0.036, 0.05, 16), M.axle, lx, -0.095, 0);
       A(cylX(0.008, 0.09, 6), M.zinc, lx, -0.095, 0);
       const dx = s * C.shockX;
-      for (const ex of [-0.03, 0.03]) A(new THREE.BoxGeometry(0.008, 0.11, 0.14), M.axle, dx + ex, -0.075, -0.08);
-      A(cylX(0.01, 0.08, 6), M.zinc, dx, -0.12, -0.13);
+      for (const ex of [-0.05, 0.05]) A(new THREE.BoxGeometry(0.008, 0.11, 0.14), M.axle, dx + ex, -0.075, -0.08);
+      A(cylX(0.01, 0.12, 6), M.zinc, dx, -0.12, -0.13);
+      for (const ex of [-0.034, 0.034]) A(cylX(0.016, 0.024, 12), M.zinc, dx + ex, -0.12, -0.13);
       A(new THREE.BoxGeometry(0.05, 0.05, 0.05), M.rubber, s * 0.28, -0.06, 0.16);
       A(new THREE.BoxGeometry(0.04, 0.05, 0.13), M.axle, s * 0.28, -0.035, 0.095);
-      A(new THREE.SphereGeometry(0.017, 12, 8), M.blackMetal, s * RG.rear.arbLink[0], 0.005, 0.22);
+      A(new THREE.SphereGeometry(0.017, 12, 8), M.blackMetal, s * 0.34, 0.005, 0.22);
+      A(cylX(0.007, 0.04, 6), M.zinc, s * 0.352, 0.005, 0.22);
     }
     Ab(pipe([[-0.34, 0.005, 0.22], [-0.32, -0.06, 0.16], [0.32, -0.06, 0.16], [0.34, 0.005, 0.22]], 0.017, M.blackMetal, 0.05, 10));
   }
   for (const s of sides) {
-    const sx = s * C.springX;
-    A(new THREE.CylinderGeometry(0.072, 0.072, 0.012, 24), M.axle, sx, 0.056, 0);
-    A(new THREE.CylinderGeometry(0.05, 0.056, 0.016, 20), M.axle, sx, 0.07, 0);
-    A(new THREE.BoxGeometry(0.1, 0.022, 0.05), M.axle, sx, 0.042, 0);
-    A(new THREE.BoxGeometry(0.07, 0.012, 0.06), M.axle, s * C.bumpX, 0.048, front ? -0.035 : 0);
+    const sx = s * C.springSeatX;
+    A(new THREE.CylinderGeometry(0.054, 0.054, 0.012, 24), M.axle, sx, 0.056, 0);
+    A(new THREE.CylinderGeometry(0.04, 0.045, 0.016, 20), M.axle, sx, 0.07, 0);
+    A(new THREE.BoxGeometry(0.085, 0.022, 0.05), M.axle, sx, 0.042, 0);
+    A(new THREE.BoxGeometry(0.075, 0.008, 0.065), M.axle, s * C.bumpX, 0.046, front ? -0.03 : 0);
   }
   A(new THREE.CylinderGeometry(0.007, 0.007, 0.03, 8), M.zinc, -0.2, 0.055, 0);
 
@@ -295,17 +311,17 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       p(latheX(s > 0 ? prof : mirrorX(prof), 32), M.axle);
       p(new THREE.TorusGeometry(0.0795, 0.0078, 6, 32).rotateY(Math.PI / 2), M.seal, -s * 0.056);
       for (const t of [1, -1]) {
-        p(onPin(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 16), t * 0.1), M.axle);
-        p(onPin(new THREE.BoxGeometry(0.07, 0.008, 0.07), t * 0.117), M.axle);
-        for (const [bx, bz] of [[-0.024, -0.024], [0.024, -0.024], [-0.024, 0.024], [0.024, 0.024]]) p(onPin(hex(0.006, 0.008).translate(bx, 0, bz), t * 0.124), M.zinc);
+        p(onPin(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 16), t * 0.1), M.axle);
+        p(onPin(new THREE.CylinderGeometry(0.031, 0.031, 0.008, 20), t * 0.117), M.axle);
+        for (let b = 0; b < 4; b++) { const a = (b + 0.5) / 4 * Math.PI * 2; p(onPin(hex(0.005, 0.008).translate(Math.cos(a) * 0.022, 0, Math.sin(a) * 0.022), t * 0.124), M.zinc); }
       }
-      g.add(pipe([[-s * 0.046, 0.108, -0.028], [-s * 0.03, 0.085, -0.11], [-s * 0.006, 0.02, -0.232]], 0.016, M.axle, 0.05, 8));
-      p(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 14), M.axle, 0, 0, -0.245);
-      p(cylY(0.009, 0.03, -0.045, 10, 0.016), M.rubber, 0, 0, -0.245);
-      p(hex(0.013, 0.012), M.zinc, 0, 0.021, -0.245);
+      g.add(pipe([[-s * 0.046, 0.108, -0.028], [-s * 0.03, 0.085, -0.11], [-s * 0.006, 0.02, -0.247]], 0.016, M.axle, 0.05, 8));
+      p(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 14), M.axle, 0, 0, -0.26);
+      p(cylY(0.009, 0.03, -0.045, 10, 0.016), M.rubber, 0, 0, -0.26);
+      p(hex(0.013, 0.012), M.zinc, 0, 0.021, -0.26);
       if (s > 0) {
-        p(cylY(0.016, 0.022, 0.098, 10, 0.009), M.rubber, -0.03, 0, -0.11);
-        p(hex(0.012, 0.012), M.zinc, -0.03, 0.066, -0.11);
+        p(cylY(0.009, 0.017, 0.045, 10, 0.016), M.rubber, -0.028, 0, -0.125);
+        p(hex(0.012, 0.012), M.zinc, -0.028, 0.1, -0.125);
       }
     });
     const cal = caliper(M, s);
@@ -315,24 +331,24 @@ export function defenderAxle(root, mats, P, ai, wheels) {
     k.position.set(s * KX, 0, 0);
     axle.add(k);
     keep.add(k);
-    knuckles.push({ k, s, u, w: wheels.find(w => w.side === s), tr: V(0, -0.058, -0.245), dl: s > 0 ? V(-0.03, 0.13, -0.11) : null });
+    knuckles.push({ k, s, u, w: wheels.find(w => w.side === s), tr: V(0, -0.058, -0.26), dl: s > 0 ? V(-0.028, 0.035, -0.125) : null });
   }
 
   const springs = [], dampers = [], stops = [];
   const stock = makeCarParams(P.car), k0 = stock.axles[ai].k, damp0 = stock.axles[ai].bump + stock.axles[ai].rebound;
-  const brake0 = front ? stock.brakes.front : stock.brakes.rear, stopMount = front ? 0.625 : 0.565;
+  const brake0 = front ? stock.brakes.front : stock.brakes.rear, stopMount = front ? 0.625 : 0.605;
   for (const s of sides) {
-    const sx = s * C.springX, sp = springMesh(M.spring, 0.068, 7);
+    const sx = s * C.springSeatX, tx = s * C.springX, sp = springMesh(M.spring, 0.055, 7);
     inBody(sp.mesh);
-    springs.push({ sp, seat: V(sx, 0.062, 0), top: V(sx, C.springTop, ap.z) });
-    const d = damper(M, !front);
+    springs.push({ sp, seat: V(sx, 0.062, 0), top: V(tx, C.springTop, ap.z) });
+    const d = damper(M, !front, front ? 0.027 : 0.03);
     inBody(d.g);
     dampers.push(front
-      ? { d, low: V(sx, 0.062, 0), top: V(sx, C.shockTop, ap.z), side: V(-s, 0, 0) }
+      ? { d, low: V(sx, 0.062, 0), top: V(tx, C.shockTop, ap.z), side: V(-s, 0, 0) }
       : { d, low: V(s * C.shockX, -0.12, -0.13), top: V(s * C.shockTop[0], C.shockTop[1], C.shockTop[2]), side: V(-s, 0, -1).normalize() });
-    const pz = front ? -0.035 : 0;
+    const pz = front ? -0.03 : 0;
     stops.push({ can: inBody(new THREE.Mesh(unitTube(0.028, 14), M.axle)), rub: inBody(new THREE.Mesh(rubberStop(), M.rubber)),
-      x: s * C.bumpX, z: ap.z + pz, pad: V(s * C.bumpX, 0.054, pz) });
+      x: s * C.bumpX, z: ap.z + pz, pad: V(s * C.bumpX, 0.05, pz), padIn: V(s * (C.bumpX - 0.0375), 0.05, pz), padOut: V(s * (C.bumpX + 0.0375), 0.05, pz) });
   }
 
   const links = [], arbLinks = [];
@@ -343,7 +359,13 @@ export function defenderAxle(root, mats, P, ai, wheels) {
   };
   if (front) {
     for (const s of sides) link(0.033, M.axle, V(s * C.armPivot[0], C.armPivot[1], C.armPivot[2]), V(s * C.armX, -0.01, 0.2), cylX(0.04, 0.056, 16));
-    link(0.025, M.axle, V(...C.panhard), V(...C.panhardAxle), cylZ(0.04, 0.05, 16));
+    const pc = V(...C.panhard), rod = tube(0.02, M.axle, 12), crank = tube(0.02, M.axle, 12), elbow = inBody(new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), M.axle));
+    const pe = V(...C.panhardAxle), peB = V(pe.x, ap.droopY + staticRide(P)[ai].c + pe.y, ap.z + pe.z);
+    const Y0 = V(0, 0, 0).subVectors(peB, pc), L0 = Y0.length();
+    Y0.normalize();
+    const X0 = V(0, 0, 0).copy(FWD).addScaledVector(Y0, -FWD.dot(Y0)).normalize(), Z0 = V(0, 0, 0).crossVectors(X0, Y0);
+    const cr = V(C.panhardCrank[0], pc.y + (C.panhardCrank[0] - pc.x) / (peB.x - pc.x) * (peB.y - pc.y), ap.z + C.panhardCrank[1]).sub(pc);
+    panhard = { pc, pe, L0, cx: cr.dot(X0), cy: cr.dot(Y0), cz: cr.dot(Z0), rod, crank, elbow, c: V(0, 0, 0), y: V(0, 0, 0), x: V(0, 0, 0), z: V(0, 0, 0) };
   } else {
     for (const s of sides) {
       link(0.028, M.axle, V(s * C.linkPivot[0], C.linkPivot[1], C.linkPivot[2]), V(s * C.linkX, -0.095, 0), cylX(0.037, 0.056, 16));
@@ -352,7 +374,7 @@ export function defenderAxle(root, mats, P, ai, wheels) {
     }
   }
   const hoses = (front
-    ? [...sides.map(s => [V(s * 0.38, 0.745, ap.z - 0.06), V(s * 0.42, 0.06, -0.02)]), [V(-0.26, 0.86, ap.z + 0.06), V(-0.2, 0.07, 0)]]
+    ? [...sides.map(s => [V(s * 0.36, 0.745, ap.z - 0.12), V(s * 0.4, 0.06, -0.085)]), [V(-0.26, 0.86, ap.z + 0.06), V(-0.2, 0.07, 0)]]
     : [[V(-0.06, 0.74, ap.z - 0.18), V(-0.07, 0.05, -0.03)], [V(-0.2, 0.745, ap.z + 0.12), V(-0.2, 0.07, 0)]])
     .map(([chassis, axleEnd]) => ({ mesh: tube(0.0055, M.rubber, 6), chassis, axleEnd }));
 
@@ -377,8 +399,12 @@ export function defenderAxle(root, mats, P, ai, wheels) {
     };
   }
 
-  const prop = { a: inBody(propEnd(M, true)), b: inBody(propEnd(M, false)), tube: tube(0.03, M.axle, 14),
-    from: V(...(front ? RG.transfer.front : RG.transfer.rear)) };
+  const prop = { fa: inBody(ujFlange(M)), sa: inBody(ujShaft(M, true)), fb: inBody(ujFlange(M)), sb: inBody(ujShaft(M, false)),
+    tube: tube(0.03, M.axle, 14), from: V(...(front ? RG.transfer.front : RG.transfer.rear)),
+    axA: V(0, 0, front ? -1 : 1), axB: V(0, 0, front ? 1 : -1) };
+  const qFA = new THREE.Quaternion().setFromUnitVectors(UP, prop.axA), qFB = new THREE.Quaternion().setFromUnitVectors(UP, prop.axB);
+  const ujA = new THREE.Vector3(), ujB = new THREE.Vector3(), pdir = new THREE.Vector3(), qBend = new THREE.Quaternion(), qSpin = new THREE.Quaternion();
+  const seatN = new THREE.Vector3(), qTilt = new THREE.Quaternion(), qTop = new THREE.Quaternion(), qInv = new THREE.Quaternion();
   let drum = null;
   if (!front) {
     drum = inBody(solid(p => {
@@ -388,7 +414,7 @@ export function defenderAxle(root, mats, P, ai, wheels) {
     }));
     drum.position.set(prop.from.x, prop.from.y, 0);
   }
-  const sg = front ? -1 : 1, qs = new THREE.Quaternion();
+  const sg = front ? -1 : 1;
   const wa = new THREE.Vector3(), wu = new THREE.Vector3(), wf = new THREE.Vector3(), wm = new THREE.Matrix4();
   const tA = new THREE.Vector3(), tB = new THREE.Vector3(), tC = new THREE.Vector3(), tD = new THREE.Vector3();
   let turn = 0, lastSpin = null, lastR = P.tire.radius, lastDroop = null, lastTravel = null;
@@ -439,10 +465,17 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       if (PP.tire.radius !== lastR) { lastR = PP.tire.radius; setAxis(staticRide(PP)[ai].hubH); }
       if (a.droopY !== lastDroop || travel !== lastTravel) {
         lastDroop = a.droopY; lastTravel = travel;
-        for (const d of dampers) d.d.body = lenAt(d, a.droopY + travel) - 0.1;
+        for (const d of dampers) d.d.body = lenAt(d, a.droopY + travel) - 0.12;
       }
       const wire = 0.0085 * Math.pow(PP.axles[ai].k / k0, 0.25);
-      for (const s of springs) shapeSpring(s.sp, strut(s.sp.mesh, toBody(s.seat, tA), s.top, false), wire);
+      seatN.set(-Math.sin(a.phi), Math.cos(a.phi), 0);
+      for (const s of springs) {
+        const h = strut(s.sp.mesh, toBody(s.seat, tA), s.top, false);
+        qInv.copy(s.sp.mesh.quaternion).invert();
+        qTilt.setFromUnitVectors(UP, tB.copy(seatN).applyQuaternion(qInv));
+        qTop.setFromUnitVectors(UP, tB.copy(UP).applyQuaternion(qInv));
+        shapeSpring(s.sp, h, wire, qTilt, qTop);
+      }
       const ax = PP.axles[ai], dr = Math.min(1.25, Math.max(0.85, Math.pow((ax.bump + ax.rebound) / damp0, 0.35)));
       for (const d of dampers) {
         d.d.tube.scale.x = d.d.tube.scale.z = d.d.seal.scale.x = d.d.seal.scale.z = dr;
@@ -452,25 +485,42 @@ export function defenderAxle(root, mats, P, ai, wheels) {
       const bf = Math.min(1.18, Math.max(0.9, Math.pow((front ? PP.brakes.front : PP.brakes.rear) / brake0, 0.3)));
       for (const r of rotors) r.r.scale.set(1, bf, bf);
       for (const c of calipers) c.scale.set(1, bf, bf);
-      const gap = stopMount - (a.droopY + travel - 0.05 + 0.054);
-      const free = Math.max(0.02, Math.min(0.05, gap)), spacer = Math.max(0, gap - 0.05), stopTop = stopMount - spacer;
+      const room = stopMount - (a.droopY + travel - 0.05 + 0.05);
+      const free = Math.max(0.04, Math.min(0.085, room)), spacer = Math.max(0, room - 0.085), stopTop = stopMount - spacer;
       for (const b of stops) {
         b.can.visible = spacer > 0.002;
         b.can.position.set(b.x, stopTop, b.z);
         b.can.scale.y = Math.max(spacer, 1e-3);
-        const len = Math.max(free * 0.4, Math.min(free, stopTop - toBody(b.pad, tA).y)), k = 1 + 0.45 * (1 - len / free);
+        const padY = Math.max(toBody(b.padIn, tA).y, toBody(b.padOut, tA).y);
+        const len = Math.max(free * 0.3, Math.min(free, stopTop - padY)), k = 1 + 0.15 * (1 - len / free);
         b.rub.position.set(b.x, stopTop - len, b.z);
         b.rub.scale.set(k, len, k);
       }
       for (const l of links) strut(l.mesh, l.chassis, toBody(l.axleEnd, tA));
+      if (panhard) {
+        const ph = panhard, e = toBody(ph.pe, tA), L = ph.y.subVectors(e, ph.pc).length();
+        ph.y.multiplyScalar(1 / L);
+        ph.x.copy(FWD).addScaledVector(ph.y, -FWD.dot(ph.y)).normalize();
+        ph.z.crossVectors(ph.x, ph.y);
+        ph.c.copy(ph.pc).addScaledVector(ph.x, ph.cx).addScaledVector(ph.y, ph.cy + L - ph.L0).addScaledVector(ph.z, ph.cz);
+        strut(ph.rod, ph.pc, ph.c);
+        strut(ph.crank, ph.c, e);
+        ph.elbow.position.copy(ph.c);
+      }
       for (const l of hoses) strut(l.mesh, l.chassis, toBody(l.axleEnd, tA));
       toBody(pinion, tB);
-      strut(prop.a, prop.from, tB, false);
-      prop.a.quaternion.multiply(qs.setFromAxisAngle(UP, sg * turn));
-      strut(prop.b, tB, prop.from, false);
-      prop.b.quaternion.multiply(qs.setFromAxisAngle(UP, -sg * turn));
-      tC.subVectors(tB, prop.from).normalize();
-      strut(prop.tube, tA.copy(prop.from).addScaledVector(tC, 0.09), tD.copy(tB).addScaledVector(tC, -0.09));
+      ujA.copy(prop.from).addScaledVector(prop.axA, 0.045);
+      ujB.copy(tB).addScaledVector(prop.axB, 0.045);
+      pdir.subVectors(ujB, ujA).normalize();
+      prop.fa.position.copy(prop.from);
+      prop.fa.quaternion.copy(qFA).multiply(qSpin.setFromAxisAngle(UP, sg * turn));
+      prop.sa.position.copy(ujA);
+      prop.sa.quaternion.copy(qBend.setFromUnitVectors(prop.axA, pdir)).multiply(prop.fa.quaternion);
+      prop.fb.position.copy(tB);
+      prop.fb.quaternion.copy(qFB).multiply(qSpin.setFromAxisAngle(UP, -sg * turn));
+      prop.sb.position.copy(ujB);
+      prop.sb.quaternion.copy(qBend.setFromUnitVectors(prop.axB, tC.copy(pdir).negate())).multiply(prop.fb.quaternion);
+      strut(prop.tube, tA.copy(ujA).addScaledVector(pdir, 0.06), tD.copy(ujB).addScaledVector(pdir, -0.06));
       if (!steering) return;
       poseKnuckles(wl.steer, wr.steer);
       const st = steering, [kl, kr] = knuckles;
@@ -492,5 +542,6 @@ export function defenderAxle(root, mats, P, ai, wheels) {
   };
 }
 
-const SD_CLAMP = new THREE.Vector3(0, 0.02, 0.03);
+const SD_CLAMP = new THREE.Vector3(0, -0.032, 0.022);
 const Y_FWD = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(0, 0, -1);

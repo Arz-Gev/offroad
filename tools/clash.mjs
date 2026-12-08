@@ -61,7 +61,7 @@ const LEAF = [
   ['axles', /dx \+ ex|dx, -0\.12/, 'damper axle bracket'], ['axles', /s \* 0\.28/, 'axle bracket'], ['axles', /arbLink\[0\]/, 'anti-roll bar end'], ['axles', /pipe\(\[\[-0\.34/, 'anti-roll bar'],
   ['axles', /C\.bumpX/, 'bump stop plate'], ['axles', /sx, 0\.0[4-7]/, 'spring seat'], ['axles', /-0\.2, 0\.055, 0/, 'breather'],
   ['chassis', /extrudeProfile\(RAIL/, 'chassis rail'], ['chassis', /latheY\(\[\[0\.1, 0\]/, 'spring turret'], ['chassis', /fz - 0\.115/, 'damper top mount'], ['chassis', /sx, 0\.99|sx, 1\.01|0\.788/, 'spring turret top'],
-  ['chassis', /[FR]\.springTop/, 'spring mount'], ['chassis', /F\.armPivot/, 'radius arm bracket'], ['chassis', /RX - 0\.035|0\.024, 0\.034, 0\.03/, 'bump stop'], ['chassis', /F\.panhard/, 'panhard chassis bracket'],
+  ['chassis', /[FR]\.springTop/, 'spring mount'], ['chassis', /F\.armPivot/, 'radius arm bracket'], ['chassis', /bumpX - 0\.035|0\.024, 0\.034, 0\.03/, 'bump stop'], ['chassis', /F\.panhard/, 'panhard chassis bracket'],
   ['chassis', /F\.dropArm|-0\.425, 0\.72|-0\.39, 0\.74|-0\.40, 0\.77/, 'steering box'], ['chassis', /dx \+ 0\.035|dx - 0\.04/, 'damper top mount'], ['chassis', /R\.linkPivot|ddx/, 'trailing link bracket'],
   ['chassis', /R\.aFrame|ddz/, 'A-frame bracket'], ['chassis', /R\.arbLink|s \* bx/, 'anti-roll bar link mount'], ['chassis', /-0\.295, 0\.70/, 'brake pipe'],
   ['chassis', /v8|1\.10, 1\.16|0\.69, 0\.705|0\.45, 0\.705|0\.73, -1\.55|latheZ\(\[\[0, -0\.85|0\.67, -0\.34|0\.67, z|0\.575, 0\.12|0\.69, 0\.14|RG\.transfer|-0\.07, 0\.445/, 'engine/gearbox'],
