@@ -15,7 +15,7 @@ export const classic = {
     { name: 'Speed loop', tag: 'Plains', title: 'Speed loop', desc: 'A 1.5 km gravel loop round the plains over long rolling swells.', ...trailSpot(-200, -60, 0) },
     { name: 'Whoops', tag: 'Speed loop · south', title: 'Whoops', desc: 'Eight even bumps across the loop. Find the speed where the truck skims them.', ...trailSpot(SPOTS.whoops.x0 + 20, SPOTS.whoops.z0 + 2, 0) },
     { name: 'Crest', tag: 'Speed loop · west', title: 'Blind crest', desc: 'A sharp rise on the west side of the loop. Fast enough and all four wheels leave the ground.', ...trailSpot(SPOTS.crest.x0 + 2, SPOTS.crest.z0 + 40, 0) },
-    { name: 'Rock knolls', tag: 'Plains edge · west', title: 'Rock knolls and garden', desc: 'Steep rock humps and a strip of boulders. Low range and lockers.', x: SPOTS.garden.x + 22, z: SPOTS.garden.z + 6, yaw: Math.PI / 2 },
+    { name: 'Rock knolls', tag: 'Plains edge · west', title: 'Rock knolls and garden', desc: 'Steep rock humps and a strip of boulders. Low range and lockers.', x: -225, z: -75, yaw: Math.atan2(-(SPOTS.knolls.x + 225), -(SPOTS.knolls.z + 75)) },
     { name: 'Gully', tag: 'Plains edge · south-east', title: 'The gully', desc: 'A dry ravine about 4.5 m deep with steep sides. Cross it, or drive along its bed.', x: 150, z: 205, yaw: -Math.PI * 0.75 },
     { name: 'Dunes', tag: 'Plains edge · south', title: 'Sand dunes', desc: 'A patch of soft sand ridges. Keep momentum.', x: SPOTS.dunes.x + 50, z: SPOTS.dunes.z - 30, yaw: Math.atan2(50, -30) },
     { name: 'Mud wallow', tag: 'Plains edge · north', title: 'Mud wallow', desc: 'A deep muddy pool off the loop.', x: SPOTS.wallow.x, z: SPOTS.wallow.z + 32, yaw: 0 },
