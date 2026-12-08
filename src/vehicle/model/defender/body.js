@@ -43,13 +43,19 @@ export function buildExterior(mats, body) {
   const sides = [-1, 1];
   const out = { headLens: [], anchors: {} };
   const AF = archOutline(ARCH_F, -1, 0.80, SILL), AR = archOutline(ARCH_R, 1, 0.68, SILL);
+  const AFh = archOutline(ARCH_F, -1, 0.80, SILL, 56, D.ARCH_TOP + 0.042), ARh = archOutline(ARCH_R, 1, 0.68, SILL, 56, D.ARCH_TOP + 0.028);
 
   const nose = [];
   for (let k = 0; k <= 6; k++) { const a = Math.PI - k / 6 * Math.PI / 2; nose.push([FRONT + 0.045 + 0.045 * Math.cos(a), 1.333 + 0.045 * Math.sin(a)]); }
   add(extrudeProfile([
     [FRONT, 0.80], ...nose, [SCREEN - 0.012, 1.383], [SCREEN - 0.012, SILL],
-    ...AF, [FRONT + 0.02, 0.80],
+    ...AFh, [FRONT + 0.02, 0.80],
   ], 2 * W, mats.paint, 0.022));
+  for (const s of sides) {
+    const c = extrudeProfile([...AF, ...AFh.slice().reverse()], 0.04, mats.paint, 0);
+    c.position.x = s * (W - 0.02);
+    add(c);
+  }
   for (const s of sides) {
     const p = extrudeProfile([
       [SCREEN - 0.012, SILL], [SCREEN - 0.012, WAIST], [REAR - 0.012, WAIST], [REAR, WAIST - 0.012], [REAR, 0.70], [REAR - 0.03, 0.68],
@@ -59,7 +65,7 @@ export function buildExterior(mats, body) {
     add(p);
   }
   add(span(-W, W, 0.70, WAIST, REAR - 0.04, REAR, mats.paint, 0.012));
-  for (const [x, z0, z1, y0] of [[W - 0.03, SCREEN, ARCH_R - 0.6, SILL], [0.55, ARCH_R - 0.6, ARCH_R + 0.6, 0.75], [W - 0.03, ARCH_R + 0.6, REAR - 0.03, 0.75]]) {
+  for (const [x, z0, z1, y0] of [[W - 0.03, SCREEN, ARCH_R - 0.6, SILL], [0.503, ARCH_R - 0.6, ARCH_R + 0.6, 0.75], [W - 0.03, ARCH_R + 0.6, REAR - 0.03, 0.75]]) {
     add(span(-x, x, y0, D.FLOOR - 0.012, z0, z1, mats.chassis));
     add(span(-x + 0.01, x - 0.01, D.FLOOR - 0.012, D.FLOOR, z0, z1, mats.carpet));
   }
@@ -67,24 +73,24 @@ export function buildExterior(mats, body) {
   for (const s of sides) add(span(s * (WG - 0.01), s * (W + 0.004), WAIST - 0.004, WAIST + 0.01, SCREEN + 0.01, REAR - 0.006, mats.paint, 0.005));
   add(span(-W - 0.002, W + 0.002, WAIST - 0.004, WAIST + 0.012, REAR - 0.05, REAR + 0.006, mats.paint, 0.006));
 
-  const well = (A, zc, x0, x1, y0 = 0) => {
-    const n = outlineNormals(A, zc);
-    const outer = offsetOutline(A, n, -0.004), inner = offsetOutline(A, n, -0.018);
-    const f = A[0], l = A[A.length - 1];
+  const well = (A, H, zc, x0, x1, y0 = 0) => {
+    const n = outlineNormals(A, zc), nh = outlineNormals(H, zc);
+    const outer = offsetOutline(H, nh, -0.004), inner = offsetOutline(H, nh, -0.018), edge = offsetOutline(A, n, -0.004);
+    const f = H[0], l = H[H.length - 1];
     for (const s of sides) {
       const roofP = extrudeProfile([...outer, ...inner.slice().reverse()], x1 - x0, mats.chassis, 0);
       roofP.position.x = s * (x0 + x1) / 2;
       add(roofP);
-      const lip = extrudeProfile([...offsetOutline(A, n, 0.025), ...outer.slice().reverse()], 0.034, mats.chassis, 0);
+      const lip = extrudeProfile([...offsetOutline(A, n, 0.025), ...edge.slice().reverse()], 0.034, mats.chassis, 0);
       lip.position.x = s * (x1 - 0.017);
       add(lip);
-      const wall = extrudeProfile(y0 ? clipBelow(A, y0) : [...A, [l[0], l[1] - 0.02], [f[0], f[1] - 0.02]], 0.012, mats.chassis, 0);
+      const wall = extrudeProfile(y0 ? clipBelow(H, y0) : [...H, [l[0], l[1] - 0.02], [f[0], f[1] - 0.02]], 0.012, mats.chassis, 0);
       wall.position.x = s * x0;
       add(wall);
     }
   };
-  well(AF, ARCH_F, RG.rail[0] + 0.02, W + 0.002);
-  well(AR, ARCH_R, 0.56, W + 0.002, 0.75);
+  well(AF, AFh, ARCH_F, RG.rail[0] + 0.02, W + 0.002);
+  well(AR, ARh, ARCH_R, 0.509, W + 0.002, 0.75);
   add(span(-W + 0.012, W - 0.012, SILL - 0.004, SILL + 0.001, AF[0][0] - 0.004, SCREEN - 0.012, mats.chassis));
   add(span(-W + 0.008, W - 0.008, 0.79, 0.799, FRONT + 0.04, AF[AF.length - 1][0] + 0.008, mats.chassis));
 

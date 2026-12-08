@@ -7,30 +7,31 @@ export const RG = {
   front: {
     diffX: 0.15,
     kingpinX: 0.595,
-    springX: 0.455, springTop: 0.765,
+    springX: 0.47, springSeatX: 0.45, springTop: 0.765,
     shockTop: 0.965,
-    armPivot: [0.34, 0.43, -0.40],
+    armPivot: [0.34, 0.34, -0.40],
     armX: 0.33,
-    panhard: [-0.34, 0.48, -1.507],
-    panhardAxle: [0.40, 0.01, -0.11],
+    panhard: [-0.34, 0.57, -1.532],
+    panhardAxle: [0.40, -0.077, -0.094],
+    panhardCrank: [0.29, -0.135],
     dropArm: [-0.425, 0.68, -1.82],
-    bumpX: 0.34,
+    bumpX: 0.32,
   },
   rear: {
     diffX: 0.12,
-    springX: 0.50, springTop: 0.725,
-    shockX: 0.56, shockTop: [0.56, 0.725, 1.17],
+    springX: 0.475, springSeatX: 0.46, springTop: 0.725,
+    shockX: 0.50, shockTop: [0.50, 0.725, 1.17],
     linkPivot: [0.34, 0.43, 0.55],
     linkX: 0.40,
     aFrame: [0.27, 0.58, 0.90],
-    arbLink: [0.34, 0.565, 1.617],
+    arbLink: [0.358, 0.565, 1.617],
     bumpX: 0.34,
   },
   transfer: { front: [0.15, 0.50, -0.17], rear: [0.15, 0.50, 0.45] },
 };
 
 const RAIL = [[-1.94, 0.78], [-1.15, 0.78], [-0.88, 0.64], [-0.80, 0.62], [0.80, 0.62], [1.10, 0.74], [2.33, 0.74],
-  [2.33, 0.58], [1.05, 0.58], [0.75, 0.46], [-0.75, 0.46], [-1.05, 0.64], [-1.94, 0.64]];
+  [2.33, 0.62], [1.05, 0.62], [0.75, 0.46], [-0.75, 0.46], [-1.05, 0.64], [-1.94, 0.64]];
 
 const latheY = (pts, seg = 24) => new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), seg);
 const latheZ = (pts, seg = 24) => latheY(pts, seg).rotateX(Math.PI / 2);
@@ -49,7 +50,7 @@ export function buildChassis(mats, add) {
     add(r);
   }
   add(span(-RI, RI, 0.64, 0.78, -1.94, -1.86, G));
-  add(span(-RO, RO, 0.58, 0.74, 2.22, 2.33, G));
+  add(span(-RO, RO, 0.62, 0.74, 2.22, 2.33, G));
   for (const [x0, x1, y0, y1] of [[-RI, 0.05, 0.50, 0.56], [0.05, 0.25, 0.545, 0.58], [0.25, RI, 0.50, 0.56]]) add(span(x0, x1, y0, y1, -0.33, -0.27, G));
   for (const x of [-0.07, 0.07]) quiet(rbox(0.06, 0.02, 0.05, 0.006, mats.rubber, x, 0.575, -0.30));
   for (const s of sides) for (const [z, y0, y1] of [[-0.70, 0.58, 0.66], [0.20, 0.585, 0.66], [2.10, 0.62, 0.75]]) {
@@ -78,11 +79,10 @@ export function buildChassis(mats, add) {
     quiet(mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.15, 14), mats.blackMetal, sx, 0.88, fz - 0.115));
     for (const y of [0.81, 0.955]) quiet(mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 14), mats.zinc, sx, y, fz - 0.115));
     quiet(pipe([[sx, 0.96, fz - 0.115], [sx, 0.99, fz - 0.09], [sx, 0.985, fz - 0.03]], 0.0065, mats.rubber, 0.02, 6));
-    for (const dx of [-0.04, 0.04]) add(span(s * F.armPivot[0] + dx - 0.004, s * F.armPivot[0] + dx + 0.004, 0.395, 0.47, -0.45, -0.35, G));
+    for (const dx of [-0.04, 0.04]) add(span(s * F.armPivot[0] + dx - 0.004, s * F.armPivot[0] + dx + 0.004, F.armPivot[1] - 0.045, 0.47, -0.45, -0.35, G));
     quiet(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.072, 14).rotateZ(Math.PI / 2), mats.rubber, s * F.armPivot[0], F.armPivot[1], F.armPivot[2]));
     quiet(bar([s * F.armPivot[0] - 0.05, F.armPivot[1], F.armPivot[2]], [s * F.armPivot[0] + 0.05, F.armPivot[1], F.armPivot[2]], 0.008, mats.zinc, 6));
-    add(span(s * (RX - 0.035), s * (RX + 0.035), 0.625, 0.64, fz - 0.07, fz, G));
-    quiet(mesh(new THREE.CylinderGeometry(0.024, 0.034, 0.03, 12), mats.rubber, s * RX, 0.61, fz - 0.035));
+    add(span(s * (F.bumpX - 0.035), s * (F.bumpX + 0.035), 0.625, 0.64, fz - 0.065, fz + 0.005, G));
   }
   {
     const [x, y, z] = F.panhard;
@@ -119,10 +119,9 @@ export function buildChassis(mats, add) {
     for (const ddz of [-0.035, 0.035]) add(span(s * RI, s * (ax - 0.04), ay - 0.045, ay + 0.04, az + ddz - 0.004, az + ddz + 0.004, G));
     quiet(mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.062, 14).rotateX(Math.PI / 2), mats.rubber, s * ax, ay, az));
     const [bx, by, bz] = R.arbLink;
-    add(span(s * (bx - 0.03), s * (bx + 0.03), by + 0.005, 0.585, bz - 0.025, bz + 0.025, G));
+    add(span(s * (bx - 0.03), s * (bx + 0.03), by + 0.005, 0.625, bz - 0.025, bz + 0.025, G));
     quiet(mesh(new THREE.SphereGeometry(0.017, 12, 8), mats.blackMetal, s * bx, by, bz));
-    add(span(s * (RX - 0.035), s * (RX + 0.035), 0.565, 0.58, rz - 0.035, rz + 0.035, G));
-    quiet(mesh(new THREE.CylinderGeometry(0.024, 0.034, 0.03, 12), mats.rubber, s * RX, 0.55, rz));
+    add(span(s * (R.bumpX - 0.035), s * (R.bumpX + 0.035), 0.605, 0.62, rz - 0.035, rz + 0.035, G));
   }
 
   {
@@ -154,9 +153,9 @@ export function buildChassis(mats, add) {
     add(pipe([[-0.225, 0.64, 2.08], [-0.27, 0.56, 2.15], [-0.50, 0.55, 2.16], [-0.64, 0.545, 2.16]], 0.026, E, 0.06, 10));
     quiet(rbox(0.025, 0.16, 0.012, 0.004, mats.rubber, -0.24, 0.578, 0.30));
     quiet(rbox(0.025, 0.04, 0.012, 0.004, mats.rubber, -0.24, 0.733, 1.40));
-    add(rbox(0.24, 0.24, 0.40, 0.025, mats.blackMetal, 0.52, 0.60, 2.0));
-    add(span(0.39, 0.65, 0.466, 0.478, 1.79, 2.21, G, 0.004));
-    for (const z of [1.86, 2.14]) {
+    add(rbox(0.24, 0.24, 0.33, 0.025, mats.blackMetal, 0.52, 0.60, 2.075));
+    add(span(0.39, 0.65, 0.466, 0.478, 1.90, 2.25, G, 0.004));
+    for (const z of [1.96, 2.19]) {
       add(span(0.39, 0.65, 0.466, 0.478 + 0.004, z - 0.02, z + 0.02, G));
       add(span(0.643, 0.651, 0.466, 0.62, z - 0.02, z + 0.02, G));
     }

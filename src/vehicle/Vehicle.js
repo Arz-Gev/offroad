@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Drivetrain } from './drivetrain.js';
 import { SURFACES, tireCoefs, tireForces, tireRelax, tireRadialStiffness, tireRadialDamping, TIRE_FAN, TIRE_ROWS, TIRE_ROW_OFFSET, TIRE_SUB, TIRE_BELT } from './tire.js';
 import { axleShares, steerRefLength, ackermann, cornerKin } from './suspension.js';
+import { Gear } from './gear.js';
+import { TyreStops } from './tyreRoom.js';
 
 const V3 = THREE.Vector3;
 const G = 9.81;
@@ -89,6 +91,8 @@ export class Vehicle {
       if (c.shape.type === RAPIER.ShapeType.HeightField) c.setCollisionGroups(GROUP_GROUND);
     });
     this.makeWheelColliders();
+    this.gear = new Gear(this);
+    this.stops = new TyreStops(this);
 
     this.ctl = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0 };
     this.steerAngle = 0;
@@ -522,6 +526,7 @@ export class Vehicle {
       ax.rollRateBody = this.angVel.dot(this.back);
       ax.accS[0] = ax.accS[1] = 0; ax.accD[0] = ax.accD[1] = 0; ax.accArb = 0;
     }
+    this.stops.steer();
     this.updateGeometry();
 
     const R0 = this.R;
@@ -547,6 +552,7 @@ export class Vehicle {
       w.accF.set(0, 0, 0);
       w.FnAvg = 0;
     }
+    this.gear.detect(h);
 
     const S = this.substeps, hs = h / S;
     const hbT = c.handbrake * P.brakes.handbrake;
@@ -579,6 +585,7 @@ export class Vehicle {
       this.brakeT[i] = Math.max(this.brakeT[i], T);
     }
     this.tcActive = Math.max(0, this.tcActive - h);
+    for (let i = 0; i < nW; i++) this.brakeT[i] += this.stops.rub[i];
     const tp = this._tp;
     tp.fill(0);
     let engA = 0;
@@ -620,11 +627,14 @@ export class Vehicle {
           w.ux *= d; w.uy *= d; w.slipVel = 0;
         }
       }
+      this.gear.forces(hs);
+      this.stops.forces();
       for (const ax of this.axles) { if (ax.ind) this.cornerSubstep(ax, hs, gU); else this.axleSubstep(ax, hs, gU, dt.propTorque[ax.i]); }
       for (const w of this.wheels) {
         this.hubPenDot(w);
         if (w.contact) w.pen += hs * w.penDot;
       }
+      this.gear.advance(hs);
     }
 
     const b = this.body;
@@ -666,6 +676,8 @@ export class Vehicle {
     for (const ax of this.axles) if (ax.ind) rollT += tp[ax.i] * inv;
     _v.copy(this.back).multiplyScalar(rollT);
     b.addTorque(_v, true);
+    this.gear.apply(h, inv);
+    this.stops.apply(inv);
     const v2 = this.vel.lengthSq();
     if (v2 > 0.01) {
       _v.copy(this.vel).multiplyScalar(-0.5 * P.aero.rho * P.aero.cdA * Math.sqrt(v2));
@@ -744,8 +756,8 @@ export class Vehicle {
     const DL = this.damperForce(p, cd - d2 * cs * pd);
     const DR = this.damperForce(p, cd + d2 * cs * pd);
     const arb = -p.arb * ax.phi;
-    const heave = (FuL + FuR - SL - SR - DL - DR) / p.mass + gU;
-    const roll = (tyreRoll - (SR - SL) * s2 * cs - (DR - DL) * d2 * cs + arb + propT) / p.rollInertia;
+    const heave = (FuL + FuR + ax.gFu - SL - SR - DL - DR) / p.mass + gU;
+    const roll = (tyreRoll + ax.gM - (SR - SL) * s2 * cs - (DR - DL) * d2 * cs + arb + propT) / p.rollInertia;
     ax.vz += hs * heave;
     ax.Om += hs * roll;
     ax.c += hs * (ax.vz - ax.vMountU);
@@ -796,6 +808,8 @@ export class Vehicle {
     b.setAngvel({ x: 0, y: 0, z: 0 }, true);
     for (const ax of this.axles) { ax.vz = 0; ax.Om = 0; ax.phi = 0; }
     for (const w of this.wheels) { w.ux = w.uy = 0; w.vz = 0; }
+    this.gear.reset();
+    this.stops.reset();
     const d = this.drivetrain;
     for (let i = 2; i < d.nB; i++) d.w[i] = 0;
     d.lockup = 0;

@@ -39,6 +39,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `clutch` | optional `{ capacity, inputInertia }` |
 | `drive` | drive layout, see below |
 | `colliders` | `[name, [cx, cy, cz, hx, hy, hz, rounding]]`, body frame at static ride (ground y 0); `colliderFrame: 'hub'` measures y from the static hub height |
+| `frame` | optional: `[name, [cx, cy, cz, hx, hy, hz]]` body-frame boxes of the metal over the beam axles (sump, rails, floor): an axle's `gear` stops against them |
 | `load` | `{ cargo, roof }`: where the tuning panel's cargo and roof load sit (body frame) |
 | `turret` | optional: turret drives and weapons (`turret.js`, `weapons.js`) |
 
@@ -49,6 +50,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 - `springTrack`, `damperTrack` (beam: where springs and dampers sit; independent: the wheel track by default), `rollInertia`, `rollSteer` (beam).
 - `group` (which output of the centre diff), `diff` (`'open'` default, `'lsd'` with `diffLock`: the share of the axle's torque its friction can move across, Torsen 70 : 30 = 0.4).
 - `droopY`: only to override the computed ride height.
+- `gear` (beam axles): running gear that collides, fitted to the drawn kit: `[name, { ball: [x, y, z], r }]`, `{ seg: [[x, y, z], [x, y, z]], r }` in the axle frame (axle centre, rolls with it), `{ link: [[axle point], [body point]], r }` for arms and rods to the chassis; `steer: kingpinX` turns the axle-frame ends with the wheel. No `gear`: nothing under the axle collides.
 
 **Drive** (`drive`, `vehicle/drivetrain.js` `driveLayout`), `layout`:
 - `'awd'` (default): permanent all-wheel drive through a centre diff: `centre` `'open'` (the driver can lock it) or `'viscous'` (with `viscous`, Nm per rpm of prop slip); `centreSplit` (group 0's share of drive torque, default 0.5); `rwd` (axles a 2WD switch keeps; `[]` = no switch);

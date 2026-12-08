@@ -1,7 +1,9 @@
-import { STOCK, ENGINE_ORDER, RANGES, TYRE_SIZES, TYRE_WIDTHS, sanitize, clone, applySetup, analyze, exportJSON, netTorque, wheelMass } from './vehicle/tuning.js';
+import { STOCK, ENGINE_ORDER, RANGES, TYRE_SIZES, TYRE_WIDTHS, sanitize, clone, applySetup, analyze, exportJSON, netTorque, wheelMass, staticRide } from './vehicle/tuning.js';
+import { tyreRoom } from './vehicle/tyreRoom.js';
 import { ENGINES } from './vehicle/engines.js';
 import { tyreRadius } from './vehicle/tire.js';
 import { makeCarParams } from './vehicle/carParams.js';
+import { frameTravel } from './vehicle/gear.js';
 import { getCar, carDef } from './cars/index.js';
 import { storage } from './settings.js';
 import { escapeHTML, fmtPressure } from './hud.js';
@@ -25,6 +27,34 @@ const GEAR_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 const infoBtn = hint => hint ? `<button type="button" class="tn-i" data-info aria-label="What is this?">${icon('info')}</button>` : '';
 const sl = (path, label, range, fmt, hint, extra = {}) => ({ type: 'slider', path, label, range, fmt, hint, ...extra });
 
+const fitCache = new Map();
+function tyreFit(P) {
+  const room = tyreRoom(P);
+  if (!room) return null;
+  const key = [P.car, P.tire.radius, P.tire.width, P.steer.maxAngle, ...P.axles.map(a => `${a.droopY}:${a.travel}`)].join('|');
+  let fit = fitCache.get(key);
+  if (fit) return fit;
+  const ride = staticRide(P), lim = {};
+  const axles = P.axles.map((ap, ai) => {
+    const reach = Math.min(ap.travel, frameTravel(P, ai)), s2 = ap.springTrack / 2, full = Math.asin(Math.min(1, reach / (2 * s2)));
+    const touch = (Y, phi) => room.depth(ai, -1, Y, phi, 0, true) > 0.001 || room.depth(ai, 1, Y, phi, 0, true) > 0.001;
+    let bump = null, flex = null;
+    for (let c = 0; c < reach - 0.004; c += 0.005) if (touch(ap.droopY + c, 0)) { bump = c; break; }
+    for (let k = 1; k <= 40; k++) {
+      const phi = full * k / 40, Y = ap.droopY + s2 * Math.sin(phi);
+      if (touch(Y, phi) || touch(Y, -phi)) { flex = phi; break; }
+    }
+    return { reach, bump, flex, full };
+  });
+  const sa = P.axles.findIndex(a => a.steered);
+  const lockAt = Y => { room.rack(sa, Y, 0, P.steer.maxAngle, lim); return Math.min(-lim.lo, lim.hi, P.steer.maxAngle); };
+  const steer = sa < 0 ? null : { set: P.steer.maxAngle, ride: lockAt(P.axles[sa].droopY + ride[sa].c), bump: lockAt(P.axles[sa].droopY + axles[sa].reach) };
+  fit = { axles, steer };
+  fitCache.set(key, fit);
+  if (fitCache.size > 24) fitCache.delete(fitCache.keys().next().value);
+  return fit;
+}
+
 export class TuningPanel {
   constructor(api) {
     this.api = api;
@@ -47,6 +77,15 @@ export class TuningPanel {
   }
 
   get v() { return this.api.vehicle; }
+  frameNote(ax, travel) {
+    const P = this.v.P, ai = ax === 'front' ? 0 : P.axles.length - 1, f = frameTravel(P, ai), tb = tyreFit(P)?.axles[ai].bump;
+    if (tb != null && tb < Math.min(f, travel) - 0.0005) return ` · tyres stop it at ${cm(tb)}`;
+    return f < travel - 0.0005 ? ` · frame stops it at ${cm(f)}` : '';
+  }
+  lockNote() {
+    const st = tyreFit(this.v.P)?.steer;
+    return st && st.ride < st.set - DEG ? ` · tyres stop it at ${f0(st.ride / DEG)}°` : '';
+  }
   get setup() { return this.state.setup; }
   save() { storage.set(carKey(), JSON.stringify(this.state)); }
 
@@ -125,7 +164,7 @@ export class TuningPanel {
         { type: 'suspview' },
         sl('suspension.lift', 'Lift', 'suspension.lift', v => (v ? '+' : '') + cm(v), 'Longer springs: more ground clearance and room in the arches, higher centre of mass.'),
         ...['k', 'bump', 'rebound', 'arb', 'travel'].flatMap(k => AX.map(([ax, n]) => sl(`suspension.${ax}.${k}`, `${{ k: 'Spring', bump: 'Bump damping', rebound: 'Rebound damping', arb: 'Anti-roll bar', travel: 'Bump travel' }[k]} ${n}`, 'suspension.' + k,
-          v => (k === 'travel' ? cm(v) : `${kN(v)}${k === 'k' ? 'N/m' : k === 'arb' ? 'N·m/rad' : 'N·s/m'}`) + ` · ${pct(v, STOCK.suspension[ax][k])}`,
+          v => (k === 'travel' ? cm(v) + this.frameNote(ax, v) : `${kN(v)}${k === 'k' ? 'N/m' : k === 'arb' ? 'N·m/rad' : 'N·s/m'}`) + ` · ${pct(v, STOCK.suspension[ax][k])}`,
           ax === 'front' ? { k: 'Stiffer: less roll and pitch, harsher on bumps, less articulation.', bump: 'Damping on the way up (compression).', rebound: 'Damping on the way down: too little and the truck keeps bouncing.', arb: 'Roll stiffness only; 0 = disconnected (max articulation).', travel: 'How far the axle can rise before the hard stop.' }[k] : ''))),
       ] },
       { id: 'brakes', title: 'Brakes', rows: [
@@ -139,7 +178,7 @@ export class TuningPanel {
         sl('mass.comY', 'Centre of mass', 'mass.comY', v => sgnCm(v), 'Moves the body\'s centre of mass up or down.'),
       ] },
       { id: 'steer', title: 'Steering', rows: [
-        sl('steering.lock', 'Max lock', 'steering.lock', v => `${f1(v)}°`, 'Road-wheel angle at full lock: a tighter turning circle.'),
+        sl('steering.lock', 'Max lock', 'steering.lock', v => `${f1(v)}°${this.lockNote()}`, 'Road-wheel angle at full lock: a tighter turning circle. Big tyres touch the body sooner and stop the wheels short of it.'),
         sl('steering.ratio', 'Steering ratio', 'steering.ratio', v => `${f1(v)}:1`, 'Lower = quicker steering (turns of the wheel per angle).'),
       ] },
       { id: 'body', title: 'Body and colliders', rows: [{ type: 'colliders' }] },
@@ -432,7 +471,7 @@ export class TuningPanel {
     const gearbox = this.api.settings.get('gearbox');
     if (this._gb !== gearbox) { const first = this._gb === undefined; this._gb = gearbox; if (!first) { const y = this.scroll.scrollTop; this.buildSections(); this.scroll.scrollTop = y; } }
     const A = this.an = analyze(P, s, gearbox);
-    if (!this.stockAn || this.stockAn.gb !== gearbox) { this.stockAn = analyze(applySetup(makeCarParams(), clone(STOCK)), STOCK, gearbox); this.stockAn.gb = gearbox; }
+    if (!this.stockAn || this.stockAn.gb !== gearbox) { const sp = applySetup(makeCarParams(), clone(STOCK)); this.stockAn = analyze(sp, STOCK, gearbox); this.stockAn.gb = gearbox; this.stockFit = tyreFit(sp); }
     const S = this.stockAn;
     for (const r of el.querySelectorAll('input[type=range][data-path]')) {
       const val = get(s, r.dataset.path);
@@ -476,12 +515,31 @@ export class TuningPanel {
     if (gt) gt.innerHTML = `<table><tr><th></th><th>ratio</th><th>high</th>${lo ? '<th>low</th>' : ''}</tr>${A.gears.map((g, i) => `<tr><td>${GEAR_NAMES[i]}</td><td>${f2(g.ratio)}</td><td>${f0(g.high)}</td>${lo ? `<td>${f0(g.low)}</td>` : ''}</tr>`).join('')}</table><div class="tn-h">km/h at the rev limiter in each gear (${f0(P.engine.limiterRpm)} rpm, ${s.tyres.size}″ tyres).</div>`;
     this.refreshLive();
     const geo = A.geo, arch = geo.arch;
+    const roomRows = () => {
+      const fit = tyreFit(P), sf = this.stockFit;
+      if (!fit) return [['Arch room F', archTxt(arch[0])], ['Arch room R', archTxt(arch[arch.length - 1])]];
+      const deg = x => `${f0(x / DEG)}°`, n = fit.axles.length - 1;
+      const room = (a, s) => {
+        if (a.bump != null) return `<span class="bad">hits body at ${cm(a.bump)}</span>`;
+        if (a.flex == null) return 'clear';
+        const flex = `flex ${deg(a.flex)} of ${deg(a.full)}`;
+        return s?.flex == null || a.flex < s.flex - DEG ? `<span class="warn">${flex}</span>` : flex;
+      };
+      const rows = [['Tyre room F', room(fit.axles[0], sf?.axles[0])], ['Tyre room R', room(fit.axles[n], sf?.axles[sf.axles.length - 1])]];
+      const st = fit.steer;
+      if (st) {
+        const lock = st.ride < st.set - DEG ? `<span class="warn">${deg(st.ride)} of ${deg(st.set)}</span>` : deg(st.set);
+        const bump = `${deg(st.bump)} at bump`;
+        rows.push(['Steering room', `${lock} · ${sf?.steer && st.bump < sf.steer.bump - 2 * DEG ? `<span class="warn">${bump}</span>` : bump}`]);
+      }
+      return rows;
+    };
     const archTxt = a => !a ? '—' : a.twist >= 0.005 ? `${cm(a.bump)} · ${cm(a.twist)} twisted` : a.bump >= 0.005 ? `<span class="warn">rubs twisted · ${cm(-a.twist)}</span>` : `<span class="bad">rubs at bump · ${cm(-a.bump)}</span>`;
     ss('tyres', `${s.tyres.size}×${s.tyres.width} · ${fmtPressure(v.pressure, this.api.settings.get('pressureUnit'))}`);
     ro('tyres', kv([
       ['Axle clearance', `${cm(geo.diffClear)}${vs(geo.diffClear * 100, S.geo.diffClear * 100, 0)}`],
       ['Gearing', s.tyres.size === STOCK.tyres.size ? 'stock' : `${pct(tyreRadius(s.tyres.size), tyreRadius(STOCK.tyres.size))} taller`],
-      ['Arch room F', archTxt(arch[0])], ['Arch room R', archTxt(arch[arch.length - 1])],
+      ...roomRows(),
     ]));
     const rA = A.susp.length - 1;
     ss('susp', `${s.suspension.lift ? '+' + cm(s.suspension.lift) + ' · ' : ''}${f2(A.susp[0].f)} / ${f2(A.susp[rA].f)} Hz`);

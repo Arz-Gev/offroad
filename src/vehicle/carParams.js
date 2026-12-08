@@ -18,7 +18,7 @@ export function makeCarParams(id = getCar()) {
 
 export function paramsFromDef(def) {
   const c = def.physics;
-  const { engine, axles, tire, colliders, load, ...rest } = c;
+  const { engine, axles, tire, colliders, frame = [], room = [], load, ...rest } = c;
   const P = merge(clone(PARAM_DEFAULTS), rest);
   P.car = def.id;
 
@@ -54,6 +54,10 @@ export function paramsFromDef(def) {
   const hubY = P.tire.radius - squash.reduce((s, x) => s + x, 0) / nA;
   P.colliders = colliders.map(([, box]) => { const b = [...box]; if (P.colliderFrame === 'hub') b[1] += hubY; return b; });
   P.colliderNames = colliders.map(([name]) => name);
+  P.frame = frame.map(([, box]) => { const b = [...box]; if (P.colliderFrame === 'hub') b[1] += hubY; return b; });
+  P.frameNames = frame.map(([name]) => name);
+  P.room = room.map(([, s]) => s);
+  P.roomNames = room.map(([name]) => name);
   P.load = clone(load);
   return P;
 }
