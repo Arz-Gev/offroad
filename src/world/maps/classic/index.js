@@ -1,6 +1,5 @@
-import { ClassicTerrain, SPAWN, LANES, HILL, POI } from './terrain.js';
+import { ClassicTerrain, SPAWN, PEAKS, RIDGES, POI } from './terrain.js';
 import { bakeClassic } from './bake.js';
-import { buildProvingGround } from './provingGround.js';
 import { TREE_KINDS } from '../../treeKinds.js';
 
 export const classic = {
@@ -11,15 +10,11 @@ export const classic = {
     const win = bakeClassic(terrain, dims);
     return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
   },
-  extras: ({ RAPIER, world, terrain, colliderSurface }) => buildProvingGround(RAPIER, world, terrain, colliderSurface),
   places: (terrain, trailSpot) => [
-    { name: 'Spawn', tag: 'Trail', title: 'Spawn', desc: 'Start of the trail loop: ruts, a mud hole and a branch towards the hills.', x: SPAWN.x, z: SPAWN.z, yaw: 0 },
-    { name: 'Axle twister', tag: 'Proving ground · lane A', title: 'Axle twister and whoops', desc: 'Offset humps that lift one wheel at a time. Watch the axle articulation.', x: LANES.A, z: 47, yaw: 0 },
-    { name: 'Steps and logs', tag: 'Proving ground · lane B', title: 'Steps and logs', desc: 'Ledges from 15 to 45 cm, then logs. Low range and a slow approach.', x: LANES.B, z: 47, yaw: 0 },
-    { name: 'Rock garden', tag: 'Proving ground · lane C', title: 'Rock garden', desc: 'Boulders. Needs low range, lockers and a careful line.', x: LANES.C, z: 47, yaw: 0 },
-    { name: 'Ramps', tag: 'Proving ground · lane D', title: 'Ramps 20° / 30° / 35°', desc: 'Climbs in low range. The steepest needs the centre diff locked.', x: LANES.D, z: 47, yaw: 0 },
-    { name: 'Mud and off-camber', tag: 'Proving ground · lane E', title: 'Mud and off-camber', desc: 'A deep mud hole and a side slope. Air down and keep momentum.', x: LANES.E, z: 47, yaw: 0 },
-    { name: 'The big hill', tag: 'Hill', title: 'The big hill', desc: 'A long climb with views over the whole map.', x: HILL.x - 52, z: HILL.z + 8, yaw: -Math.PI / 2 },
+    { name: 'Spawn', tag: 'Valley road', title: 'The valley road', desc: 'A wide dirt road looping through the valleys between the mountains. Room to go fast.', x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw },
+    { name: 'The Crown', tag: 'Summit track', title: 'The Crown', desc: 'The big rocky mountain in the north. A steep track zig-zags to the top.', ...trailSpot(PEAKS[0].x, PEAKS[0].z, 30) },
+    { name: 'Green dome', tag: 'Dome track', title: 'Green dome', desc: 'A round grassy mountain in the south. An easy track runs over its top.', ...trailSpot(PEAKS[2].x, PEAKS[2].z, 20) },
+    { name: 'Saw ridge', tag: 'West', title: 'Saw ridge', desc: 'A long steep rocky ridge to the west. No track: pick your own line.', x: RIDGES[0].a[0] + 40, z: RIDGES[0].a[1] - 10, yaw: -0.5 },
     { name: 'Lake shore', tag: 'Outer loop · east', title: 'Lake shore', desc: 'A sandy beach on the lake. Splash through the shallows along the shore.', x: 386, z: 44, yaw: Math.atan2(-(POI.lake.x - 386), -(POI.lake.z - 44)) },
     { name: 'The ford', tag: 'Outer loop · north-east', title: 'The ford', desc: 'The trail crosses the stream: 30 cm of water over gravel. Keep it slow and steady.', ...trailSpot(POI.ford.x, POI.ford.z, 35) },
     { name: 'Ruined hut', tag: 'Outer loop · south', title: 'Ruined hut', desc: 'An old stone hut in the meadows, off the long southern straight.', ...trailSpot(POI.hut.x, POI.hut.z, 40) },
