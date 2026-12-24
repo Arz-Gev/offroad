@@ -16,27 +16,24 @@ const FLOW_STEP = 0.004;
 const MOON_TINT = [0.62, 0.74, 1.0];
 
 const DAY = {
-  sunE: 4.4, moonE: 0, skyScale: 4.2, nightBase: [0, 0, 0],
-  cover: 0.42, cloudAlpha: 0.95, stars: 0, fogD: 0.00055, fogFall: 0.012, haze: 0.00017, vista: 0.0005, fogMax: 1, env: 1.3, glow: 0.6, shafts: 0.06,
-  exposure: 1.5, auto: 1, key: 0.22, minEx: 1.5, maxEx: 3.0, meter: 1, bloom: 0.08, bloomThr: 1.4, mist: 0.35, vmist: 0, vfog: 0.0006,
-  sat: 1.12, contrast: 0.04, vignette: 0.45, tint: [1.0, 1.0, 1.0], lift: [0, 0, 0],
-  vibrance: 0.2, shadowCol: [0.012, 0.012, 0.026], highCol: [1.04, 1.0, 0.94], vigCol: [0.55, 0.46, 0.5],
+  sunE: 4.4, moonE: 0, skyScale: 2.4, nightBase: [0, 0, 0],
+  cover: 0.42, cloudAlpha: 0.95, stars: 0, fogD: 0.00012, fogFall: 0.008, haze: 0.00003, vista: 0.00004, fogMax: 1, env: 1, glow: 0.35, shafts: 0.03,
+  exposure: 1.5, auto: 1, key: 0.265, minEx: 1.32, maxEx: 3.1, meter: 1, bloom: 0.04, bloomThr: 1.6, mist: 0.1, vmist: 0, vfog: 0.00018,
+  sat: 1.02, contrast: 1.42, vignette: 0.16, tint: [1.0, 1.0, 1.0], lift: [0, 0, 0],
   fill: 0.13, fillCol: [0.55, 0.62, 1.0],
 };
 const DUSK = {
-  sunE: 5.2, moonE: 0, skyScale: 4.6, nightBase: [0.0004, 0.0006, 0.0012],
-  cover: 0.5, cloudAlpha: 1.0, stars: 0.08, fogD: 0.0007, fogFall: 0.016, haze: 0.0002, vista: 0.0006, fogMax: 0.92, env: 1.0, glow: 1.2, shafts: 0.16,
-  exposure: 2.3, auto: 0, key: 0.3, minEx: 2.3, maxEx: 2.3, meter: 1, bloom: 0.11, bloomThr: 1.15, mist: 0.45, vmist: 0.002, vfog: 0.0028,
-  sat: 1.1, contrast: 0.05, vignette: 0.48, tint: [1.02, 0.94, 0.98], lift: [0, 0, 0.0004],
-  vibrance: 0.18, shadowCol: [0.02, 0.012, 0.03], highCol: [1.06, 0.97, 0.9], vigCol: [0.5, 0.38, 0.45],
+  sunE: 6.2, moonE: 0, skyScale: 2.3, nightBase: [0.0004, 0.0006, 0.0012],
+  cover: 0.5, cloudAlpha: 1.0, stars: 0.08, fogD: 0.00022, fogFall: 0.012, haze: 0.00005, vista: 0.00006, fogMax: 1, env: 1.0, glow: 0.6, shafts: 0.08,
+  exposure: 2.0, auto: 0, key: 0.3, minEx: 2.0, maxEx: 2.0, meter: 1, bloom: 0.05, bloomThr: 1.4, mist: 0.12, vmist: 0.0006, vfog: 0.0008,
+  sat: 1.02, contrast: 1.4, vignette: 0.18, tint: [0.93, 1.0, 1.12], lift: [0, 0, 0],
   fill: 0.34, fillCol: [0.5, 0.45, 1.0],
 };
 const NIGHT = {
-  sunE: 5.0, moonE: 0.22, skyScale: 4.2, nightBase: [0.0011, 0.0016, 0.003],
-  cover: 0.32, cloudAlpha: 0.75, stars: 1, fogD: 0.0012, fogFall: 0.016, haze: 0.00015, vista: 0.0005, fogMax: 1, env: 1.15, glow: 0.3, shafts: 0,
-  exposure: 3.6, auto: 1, key: 0.11, minEx: 1.8, maxEx: 5.8, meter: 0, bloom: 0.09, bloomThr: 1.2, mist: 0.25, vmist: 0.004, vfog: 0.0016,
-  sat: 0.96, contrast: 0.05, vignette: 0.54, tint: [0.92, 0.97, 1.1], lift: [0.0, 0.0002, 0.0006],
-  vibrance: 0.15, shadowCol: [0.003, 0.005, 0.012], highCol: [1.0, 1.0, 1.04], vigCol: [0.2, 0.24, 0.36],
+  sunE: 5.0, moonE: 0.22, skyScale: 2.4, nightBase: [0.0011, 0.0016, 0.003],
+  cover: 0.32, cloudAlpha: 0.75, stars: 1, fogD: 0.0004, fogFall: 0.014, haze: 0.00005, vista: 0.0001, fogMax: 1, env: 1.0, glow: 0.3, shafts: 0,
+  exposure: 3.6, auto: 1, key: 0.155, minEx: 1.9, maxEx: 7.2, meter: 0, bloom: 0.05, bloomThr: 1.4, mist: 0.12, vmist: 0.0015, vfog: 0.0009,
+  sat: 0.92, contrast: 1.31, vignette: 0.2, tint: [0.94, 0.98, 1.08], lift: [0, 0, 0],
   fill: 0.01, fillCol: [0.4, 0.5, 1.0],
 };
 
@@ -55,21 +52,18 @@ const wrapDeg = a => ((a + 540) % 360 + 360) % 360 - 180;
 const wrapHour = h => ((h % 24) + 24) % 24;
 
 const KEYS = [
-  { h: 1.5, ...NIGHT, nightBase: [0.0009, 0.0013, 0.0025], cover: 0.3, fogD: 0.0013, vmist: 0.006 },
+  { h: 1.5, ...NIGHT, nightBase: [0.0009, 0.0013, 0.0025], cover: 0.3, vmist: 0.0025 },
   { h: 6, ...NIGHT, moonE: 0.14, nightBase: [0.0008, 0.0012, 0.0024], cover: 0.36, cloudAlpha: 0.82, stars: 0.5,
-    fogD: 0.001, haze: 0.00014, exposure: 3.1, key: 0.13, sat: 0.98, vignette: 0.51,
-    tint: [0.95, 0.98, 1.06], lift: [0, 0.00015, 0.0005], vigCol: [0.24, 0.26, 0.38], fill: 0.02, vmist: 0.009, vfog: 0.0035 },
-  { h: 7.5, ...DUSK, fogD: 0.0008, fogMax: 0.95, tint: [1.0, 0.96, 1.0], pin: [4.5, 2 * SOUTH - 250],
-    highCol: [1.05, 0.99, 0.93], fill: 0.3, vmist: 0.008, vfog: 0.0024 },
-  { h: 10, ...DAY, cover: 0.46, fogD: 0.0005, haze: 0.00014, exposure: 1.55, minEx: 1.55, maxEx: 3.1, key: 0.227, tint: [1.0, 0.995, 0.985], glow: 0.8, fill: 0.14, shafts: 0.1, mist: 0.4, vmist: 0.0015, vfog: 0.0014 },
+    exposure: 3.2, key: 0.17, sat: 0.95, tint: [0.96, 0.99, 1.05], fill: 0.02, vmist: 0.004, vfog: 0.0016 },
+  { h: 7.5, ...DUSK, fogD: 0.0003, pin: [4.5, 2 * SOUTH - 250], fill: 0.3, vmist: 0.0025, vfog: 0.0012 },
+  { h: 10, ...DAY, cover: 0.46, exposure: 1.55, minEx: 1.36, maxEx: 3.2, fill: 0.14, shafts: 0.05, vmist: 0.0003, vfog: 0.0004 },
   { h: 13, ...DAY, pin: [40, 145] },
-  { h: 18.25, ...DAY, sunE: 4.8, skyScale: 4.4, cover: 0.48, cloudAlpha: 0.98, fogD: 0.0005, fogFall: 0.0135,
-    haze: 0.00018, vista: 0.0006, nightBase: [0.0001, 0.00015, 0.0003], exposure: 1.85, minEx: 1.85, maxEx: 3.3, key: 0.27, bloom: 0.1, bloomThr: 1.2, sat: 1.12, glow: 1.0, shafts: 0.13,
-    vignette: 0.48, tint: [1.0, 0.97, 0.95], lift: [0, 0, 0.0002], highCol: [1.07, 0.98, 0.88], vigCol: [0.52, 0.4, 0.42], fill: 0.24, fillCol: [0.55, 0.5, 1.0], env: 1.1, mist: 0.45, vmist: 0.0005, vfog: 0.0018 },
+  { h: 18.25, ...DAY, sunE: 4.8, skyScale: 2.5, cover: 0.48, cloudAlpha: 0.98, fogD: 0.00016, haze: 0.00004,
+    nightBase: [0.0001, 0.00015, 0.0003], exposure: 1.9, minEx: 1.6, maxEx: 3.5, key: 0.29, bloomThr: 1.5, glow: 0.5, shafts: 0.07,
+    tint: [0.96, 1.0, 1.07], fill: 0.24, fillCol: [0.55, 0.5, 1.0], vmist: 0.0002, vfog: 0.0005 },
   { h: 19.5, ...DUSK, pin: [4.5, 250] },
   { h: 20.5, ...NIGHT, moonE: 0.18, nightBase: [0.0007, 0.001, 0.002], cover: 0.4, cloudAlpha: 0.88, stars: 0.4,
-    fogD: 0.0009, haze: 0.00014, fogMax: 0.96, exposure: 2.9, key: 0.13, bloomThr: 1.2, sat: 1.02,
-    vignette: 0.51, tint: [0.88, 0.92, 1.14], lift: [0, 0.0001, 0.0006], vigCol: [0.22, 0.22, 0.38], fill: 0.05, fillCol: [0.45, 0.45, 1.0] },
+    exposure: 3.1, key: 0.17, sat: 0.97, tint: [0.93, 0.98, 1.1], fill: 0.05, fillCol: [0.45, 0.45, 1.0] },
   { h: 23, ...NIGHT, pin: [-16, 250] },
 ];
 for (const k of KEYS) {
@@ -81,8 +75,8 @@ for (const k of KEYS) {
 const FOG_AMOUNT = { off: 0, light: 0.45, normal: 0.8, thick: 1.4 };
 
 const SCALARS = ['sunE', 'moonE', 'skyScale', 'cover', 'cloudAlpha', 'stars', 'fogD', 'fogFall', 'haze', 'vista', 'fogMax', 'env',
-  'exposure', 'auto', 'key', 'minEx', 'maxEx', 'meter', 'bloom', 'bloomThr', 'mist', 'vmist', 'vfog', 'sat', 'contrast', 'vignette', 'vibrance', 'glow', 'fill', 'shafts', 'sunDE', 'sunDA'];
-const VECS = ['nightBase', 'tint', 'lift', 'shadowCol', 'highCol', 'vigCol', 'fillCol'];
+  'exposure', 'auto', 'key', 'minEx', 'maxEx', 'meter', 'bloom', 'bloomThr', 'mist', 'vmist', 'vfog', 'sat', 'contrast', 'vignette', 'glow', 'fill', 'shafts', 'sunDE', 'sunDA'];
+const VECS = ['nightBase', 'tint', 'lift', 'fillCol'];
 const CURVE_SRC = [...SCALARS.map(k => [k, key => key[k]]), ...VECS.flatMap(k => [0, 1, 2].map(i => [k + i, key => key[k][i]]))];
 const NK = KEYS.length;
 const SEG = KEYS.map((k, i) => (i === NK - 1 ? KEYS[0].h + 24 : KEYS[i + 1].h) - k.h);
@@ -244,10 +238,9 @@ export class Environment {
     c.fogD *= 1 + 2.2 * k; c.haze *= 1 + 7 * k; c.vista *= 1 + 4 * k;
     c.exposure *= 1 + 0.3 * k; c.minEx *= 1 + 0.3 * k; c.maxEx *= 1 + 0.3 * k;
     if (c.meter > 0.5) { c.key *= 1 - (this.traced ? 0.1 : 0.25) * k; c.maxEx += (c.minEx - c.maxEx) * 0.5 * k; }
-    c.sat += (0.96 - c.sat) * k; c.vibrance *= 1 - 0.5 * k;
+    c.sat += (0.9 - c.sat) * k; c.contrast += (1.24 - c.contrast) * k;
     c.mist += 0.15 * k; c.vfog *= 1 + 1.5 * k; c.glow *= 1 - 0.85 * k; c.shafts *= 1 - k; c.stars *= 1 - k;
     c.fill += 0.1 * k; c.env *= 1 + 0.25 * k;
-    for (let j = 0; j < 3; j++) c.highCol[j] += (1 - c.highCol[j]) * k;
   }
 
   apply() {
@@ -270,6 +263,7 @@ export class Environment {
     su.uStars.value = c.stars;
     su.uCover.value = c.cover;
     su.uCloudAlpha.value = this.clouds.enabled ? 0 : c.cloudAlpha;
+    sky.envUniforms.uEnvClouds.value = this.clouds.enabled ? c.cloudAlpha : 0;
 
     const parts = [];
     const wTwi = sstep(c.sunElev, -14, -2);
@@ -373,7 +367,6 @@ export class Environment {
       const bow = (this.weather?.bow ?? 0) * sunUp * this.sunVis * (1 - sstep(c.sunElev, 30, 44));
       P.bow.set(-this.sunDir.x, -this.sunDir.y, -this.sunDir.z, bow);
       P.bowCol.set(sunRGB[0], sunRGB[1], sunRGB[2]).multiplyScalar(0.12 * bow);
-      P.shadowCol.setRGB(...c.shadowCol); P.highCol.setRGB(...c.highCol); P.vigCol.setRGB(...c.vigCol); P.vibrance = c.vibrance;
       const sunK = this.sun.intensity * Math.max(this.lightDir.y, 0.1) * this.sunVis, sc = this.sun.color;
       P.waterLight.set(sc.r * sunK + zen[0] * Math.PI, sc.g * sunK + zen[1] * Math.PI, sc.b * sunK + zen[2] * Math.PI);
       if (!this.soft) this.pipeline.resetExposure = true;

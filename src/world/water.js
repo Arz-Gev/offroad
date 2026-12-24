@@ -182,13 +182,13 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
 #ifdef USE_FOG
 {
   vec3 fogD = vFogWorldDir;
-  float ff = atmoFogFactor(fogD);
+  vec3 ff = atmoShare(atmoFogFactor(fogD));
   vec3 fc = atmoFogColor(fogD / max(length(fogD), 1e-4));
   gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - ff) + fc * ff * gl_FragColor.a;
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v4';
+    m.customProgramCacheKey = () => 'water-v5';
     m.userData.uniforms = uniforms;
     return m;
   };

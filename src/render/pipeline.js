@@ -293,8 +293,8 @@ uniform vec3 uShaftCol, uBowCol;
 uniform vec4 uBow;
 uniform mat4 uProjInv;
 uniform mat3 uCamRot;
-uniform float uMist, uMistRef, uBloom, uVignette, uSat, uContrast, uTime, uBloomOn, uVibrance, uTone, uGamma;
-uniform vec3 uTint, uLift, uShadowCol, uHighCol, uVigCol;
+uniform float uMist, uMistRef, uBloom, uVignette, uSat, uTime, uBloomOn, uGamma;
+uniform vec3 uTint, uLift, uCurve;
 uniform vec4 uWater;
 uniform vec2 uRes;
 varying vec2 vUv;
@@ -315,39 +315,12 @@ vec4 dofAt(float coc) {
   }
   return s / ws;
 }
-vec3 neutral(vec3 color) {
-  const float StartCompression = 0.8 - 0.04;
-  const float Desaturation = 0.15;
-  float x = min(color.r, min(color.g, color.b));
-  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-  color -= offset;
-  float peak = max(color.r, max(color.g, color.b));
-  if (peak < StartCompression) return color;
-  float d = 1.0 - StartCompression;
-  float newPeak = 1.0 - d * d / (peak + d - StartCompression);
-  color *= newPeak / peak;
-  float g = 1.0 - 1.0 / (Desaturation * (peak - newPeak) + 1.0);
-  return mix(color, vec3(newPeak), g);
-}
-vec3 acesFit(vec3 c) {
-  const mat3 IN = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-  const mat3 OUT = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-  vec3 v = IN * c;
-  v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
-  return clamp(OUT * v, 0.0, 1.0);
-}
-vec3 agxPunchy(vec3 c) {
-  const mat3 M = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
-  const mat3 MI = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
-  const float lo = -12.47393, hi = 4.026069;
-  vec3 v = clamp(log2(max(M * c, 1e-10)), lo, hi);
-  v = (v - lo) / (hi - lo);
-  vec3 v2 = v * v, v4 = v2 * v2;
-  v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
-  v = pow(max(v, 0.0), vec3(1.35));
-  float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
-  v = l + 1.4 * (v - l);
-  return clamp(pow(max(MI * v, 0.0), vec3(2.2)), 0.0, 1.0);
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+vec3 film(vec3 c) {
+  c = mix(c, vec3(dot(c, LUMA)), 0.14);
+  vec3 p = pow(max(c, 0.0), vec3(uCurve.x));
+  c = p / (pow(p, vec3(0.978)) * uCurve.y + uCurve.z);
+  return clamp((c - dot(c, LUMA) * 0.14) / 0.86, 0.0, 1.0);
 }
 vec3 toSRGB(vec3 c) {
   c = clamp(c, 0.0, 1.0);
@@ -420,25 +393,22 @@ void main() {
   }
   if (uMist > 0.0) c += uMist * min(1.0, uMistRef / ex) * max(texture2D(tMist, vUv).rgb * 0.2 - c, 0.0);
   c = max(c * uTint + uLift, 0.0);
-  c = uTone < 0.5 ? neutral(c) : uTone < 1.5 ? acesFit(c) : agxPunchy(c);
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = max(mix(vec3(l), c, uSat), 0.0);
-  vec3 s = toSRGB(c);
-  s = clamp(mix(s, s * s * (3.0 - 2.0 * s), uContrast), 0.0, 1.0);
-  float L = dot(s, vec3(0.2126, 0.7152, 0.0722));
-  s = s + uShadowCol * (1.0 - s) * (1.0 - L) * (1.0 - L);
-  s = mix(s, s * uHighCol, smoothstep(0.35, 1.0, L));
-  float sat = max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b));
-  L = dot(s, vec3(0.2126, 0.7152, 0.0722));
-  s = clamp(mix(vec3(L), s, 1.0 + uVibrance * (1.0 - sat)), 0.0, 1.0);
-  if (uDofMini.y > 0.5) s = clamp(mix(vec3(L), s, 1.18), 0.0, 1.0);
+  c = film(c);
+  c = clamp(mix(vec3(dot(c, LUMA)), c, uDofMini.y > 0.5 ? uSat * 1.18 : uSat), 0.0, 1.0);
   vec2 v = vUv - 0.5;
-  s = mix(s, s * uVigCol, uVignette * smoothstep(0.1, 1.0, dot(v, v) * 2.0) * 1.4);
+  c *= 1.0 - uVignette * smoothstep(0.08, 0.6, dot(v, v));
+  vec3 s = toSRGB(c);
   s = pow(s, vec3(1.0 / uGamma));
   vec2 p = gl_FragCoord.xy + fract(uTime) * 61.0;
   s += (hash(p) + hash(p + 17.31) - 1.0) / 255.0;
   gl_FragColor = vec4(s, 1.0);
 }`;
+
+const GREY = 0.18, WHITE = 9;
+function filmCurve(a, out) {
+  const d = 0.978, m = GREY ** a, md = m ** d, w = WHITE ** a, wd = w ** d, k = (wd - md) * GREY;
+  return out.set(a, (w * GREY - m) / k, (wd * m - w * md * GREY) / k);
+}
 
 const COPY_FRAG = `
 uniform sampler2D tSrc;
@@ -473,9 +443,7 @@ export class RenderPipeline {
       mistRef: 1e6,
       exposure: 0.72, autoExposure: false, auto: 1, key: 0.18, minExposure: 0.72, maxExposure: 0.72, adaptRate: 1.5, exposureBias: 0,
       meterMean: 0,
-      vignette: 0.25, gamma: 1, saturation: 1.0, contrast: 0.12, tint: new THREE.Color(1, 1, 1), lift: new THREE.Color(0, 0, 0),
-      shadowCol: new THREE.Color(0, 0, 0), highCol: new THREE.Color(1, 1, 1), vigCol: new THREE.Color(0, 0, 0), vibrance: 0,
-      tone: 1,
+      vignette: 0.15, gamma: 1, saturation: 1.0, contrast: 1.3, tint: new THREE.Color(1, 1, 1), lift: new THREE.Color(0, 0, 0),
       shaftDir: new THREE.Vector3(0, 1, 0), shaftCol: new THREE.Vector3(),
       bow: new THREE.Vector4(0, -1, 0, 0), bowCol: new THREE.Vector3(),
       dof: 0, dofStart: 60, dofRoll: 400, dofMini: false, dofFocus: 10, dofMiniSlope: 4,
@@ -514,9 +482,8 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.compMat = mat(COMPOSITE_FRAG, {
       tScene: { value: this.hdr.texture }, tBloom: { value: this.mips[0].texture }, tExposure: { value: null }, tMist: { value: this.mips[1].textures[1] }, uMist: { value: 0 }, uMistRef: { value: 1e6 },
       tDepth: { value: this.hdr.depthTexture }, uBow: { value: new THREE.Vector4() }, uBowCol: { value: new THREE.Vector3() }, uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() },
-      uBloom: { value: 0.05 }, uBloomOn: { value: 1 }, uVignette: { value: 0.25 }, uGamma: { value: 1 }, uSat: { value: 1 }, uContrast: { value: 0.1 }, uTime: { value: 0 },
+      uBloom: { value: 0.05 }, uBloomOn: { value: 1 }, uVignette: { value: 0.25 }, uGamma: { value: 1 }, uSat: { value: 1 }, uCurve: { value: new THREE.Vector3(1.3, 1, 0.5) }, uTime: { value: 0 },
       uTint: { value: new THREE.Color(1, 1, 1) }, uLift: { value: new THREE.Color(0, 0, 0) }, uRes: { value: new THREE.Vector2() },
-      uShadowCol: { value: new THREE.Color(0, 0, 0) }, uHighCol: { value: new THREE.Color(1, 1, 1) }, uVigCol: { value: new THREE.Color(0, 0, 0) }, uVibrance: { value: 0 }, uTone: { value: 0 },
       uWater: { value: new THREE.Vector4() }, tGIDbg: { value: null }, uGIDbg: { value: 0 }, uNight: { value: 0 }, uSharp: { value: 0 },
     });
     this.aoMat = mat(AO_FRAG, {
@@ -801,9 +768,8 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     cu.uBow.value.copy(P.bow); cu.uBowCol.value.copy(P.bowCol);
     cu.uWater.value.set(P.waterCol.r * P.waterLight.x, P.waterCol.g * P.waterLight.y, P.waterCol.b * P.waterLight.z, P.waterDensity * P.underwater);
     if (P.bow.w > 0) { cu.uProjInv.value.copy(this.camera.projectionMatrixInverse); cu.uCamRot.value.setFromMatrix4(this.camera.matrixWorld); }
-    cu.uVignette.value = P.vignette; cu.uGamma.value = P.gamma; cu.uSat.value = P.saturation; cu.uContrast.value = P.contrast;
+    cu.uVignette.value = P.vignette; cu.uGamma.value = P.gamma; cu.uSat.value = P.saturation; filmCurve(P.contrast, cu.uCurve.value);
     cu.uTint.value.copy(P.tint); cu.uLift.value.copy(P.lift);
-    cu.uShadowCol.value.copy(P.shadowCol); cu.uHighCol.value.copy(P.highCol); cu.uVigCol.value.copy(P.vigCol); cu.uVibrance.value = P.vibrance; cu.uTone.value = P.tone;
     cu.uTime.value = this.time;
     cu.uNight.value = P.night || 0;
     cu.uGIDbg.value = giOn ? (P.giDebug || 0) : 0; cu.tGIDbg.value = giOn ? gi.screen.atlas.texture : null;

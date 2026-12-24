@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { ATMOSPHERE_GLSL } from './atmosphere.js';
+import { ATMOSPHERE_GLSL, multiScatterData } from './atmosphere.js';
+import { CLOUD_GLSL, cloudUniforms } from './clouds.js';
 import { mulberry32 } from './noise.js';
 
 const LUT_W = 256, LUT_H = 128;
@@ -44,6 +45,8 @@ uniform vec2 uWind;
 uniform vec3 uCamPos;
 #ifdef NO_SUN
 uniform float uHoriz[32];
+uniform float uEnvClouds;
+${CLOUD_GLSL}
 #endif
 varying vec3 vDir;
 
@@ -125,6 +128,15 @@ void main() {
 
   vec3 L = uSunDir.y > -0.05 ? uSunDir : uMoonDir;
   float mu = dot(d, L);
+  #ifdef NO_SUN
+  if (up > 0.02 && uEnvClouds > 0.0) {
+    vec2 at = uCamPos.xz + d.xz * (1700.0 / up), to = L.xz / max(L.y, 0.2) * 260.0;
+    float cov = cloudCover(at), thick = cloudCover(at + to);
+    float g = 0.6, ph = 0.55 + 0.1 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+    vec3 cc = uCloudAmb * 0.8 + uCloudLit * ph * mix(1.0, 0.32, thick * smoothstep(0.1, 0.9, up));
+    col = mix(col, cc, cov * uEnvClouds * smoothstep(0.02, 0.16, up));
+  }
+  #endif
   if (up > 0.0 && uCloudAlpha > 0.001) {
     float h = 1800.0;
     vec2 p = (d.xz * (h / max(up, 0.02)) + uCamPos.xz) / 13000.0 + uWind * uTime;
@@ -181,6 +193,16 @@ function makeNoiseTexture(size = 256) {
   return t;
 }
 
+function multiTexture() {
+  const { data, width, height } = multiScatterData(), half = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(data[i]);
+  const t = new THREE.DataTexture(half, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+
 export class Sky {
   constructor(renderer) {
     this.renderer = renderer;
@@ -188,7 +210,7 @@ export class Sky {
     this.lut.texture.wrapS = THREE.RepeatWrapping;
     this.lutMat = new THREE.ShaderMaterial({
       vertexShader: LUT_VERT, fragmentShader: LUT_FRAG, depthTest: false, depthWrite: false,
-      uniforms: { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uSunE: { value: new THREE.Vector3() }, uMoonE: { value: new THREE.Vector3() }, uNightBase: { value: new THREE.Vector3() } },
+      uniforms: { tMulti: { value: multiTexture() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uSunE: { value: new THREE.Vector3() }, uMoonE: { value: new THREE.Vector3() }, uNightBase: { value: new THREE.Vector3() } },
     });
     this.quad = new FullScreenQuad(this.lutMat);
     this.noise = makeNoiseTexture();
@@ -208,8 +230,9 @@ export class Sky {
     this.dome.renderOrder = 1e6;
     this.dome.scale.setScalar(2500);
     this.envScene = new THREE.Scene();
+    this.envUniforms = { ...this.uniforms, ...cloudUniforms(), uEnvClouds: { value: 0 } };
     this.envDome = new THREE.Mesh(this.dome.geometry, new THREE.ShaderMaterial({
-      vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, defines: { NO_SUN: '' },
+      vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.envUniforms, side: THREE.BackSide, depthWrite: false, defines: { NO_SUN: '' },
     }));
     this.envDome.scale.setScalar(100);
     this.envScene.add(this.envDome);
