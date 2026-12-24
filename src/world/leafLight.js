@@ -4,6 +4,7 @@ export const LEAF_SKY = 1.5;
 export const LEAF_PARS = `
 float leafSelf = 1.0;
 float leafK = 1.0;
+float woodShade = 1.0;
 float leafThrough = 1.0;
 void leafSun( IncidentLight directLight, vec3 N, vec3 V, vec3 albedo, inout ReflectedLight reflectedLight ) {
 	vec3 L = directLight.direction;
@@ -14,7 +15,7 @@ void leafSun( IncidentLight directLight, vec3 N, vec3 V, vec3 albedo, inout Refl
 	vec3 through = vec3( 1.0, 1.12, 0.38 ) * ( 0.9 * leafThrough * ft * ft );
 	float self0 = max( leafSelf, 0.0 );
 	float self = 0.8 * self0 + 0.2 * pow( self0, 0.3 );
-	reflectedLight.directDiffuse += directLight.color * ( mix( 1.0, self, leafK ) * RECIPROCAL_PI ) * albedo * ( macro * ( 1.0 - 0.5 * ft ) + through );
+	reflectedLight.directDiffuse += directLight.color * ( mix( woodShade, self, leafK ) * RECIPROCAL_PI ) * albedo * ( macro * ( 1.0 - 0.5 * ft ) + through );
 }
 `;
 
