@@ -202,9 +202,12 @@ float density(vec3 p, float detail) {
   float shape = textureLod(tShape, q / 900.0, cLod - 2.0).r;
   float d = clamp(remap(shape * hg, 1.0 - cov * 0.92, 1.0, 0.0, 1.0), 0.0, 1.0);
   if (d <= 0.0 || detail <= 0.0) return d;
-  float fine = textureLod(tShape, q / 240.0, cLod).g;
-  fine = mix(fine, 1.0 - fine, clamp(h * 4.0, 0.0, 1.0));
-  return clamp(remap(d, fine * 0.45 * detail, 1.0, 0.0, 1.0) * 1.6, 0.0, 1.0);
+  float up = clamp(h * 5.0, 0.0, 1.0);
+  vec3 mid = textureLod(tShape, q / 720.0 + 0.37, cLod - 1.7).gba, f3 = textureLod(tShape, q / 240.0, cLod).gba;
+  float bm = dot(mid, vec3(0.6, 0.3, 0.1)), bf = dot(f3, vec3(0.55, 0.3, 0.15));
+  bm = 1.0 - bm; bf = mix(bf, 1.0 - bf, up);
+  float er = (bm * 0.78 * (0.55 + 0.45 * up) + bf * 0.34) * detail * (1.0 - 0.45 * smoothstep(0.45, 0.95, d));
+  return clamp((d - er) / (1.0 - er) * 3.4, 0.0, 1.0);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * 3.14159265 * pow(1.0 + g2 - 2.0 * g * mu, 1.5)); }
 void main() {

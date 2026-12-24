@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import { MAP_SIZE, CELL, N } from './terrain.js';
 import { FIELDS } from './undergrowth.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, ppf } from './origin.js';
-import { WIND_FIELD_GLSL, windUniforms } from './wind.js';
+import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 import { LEAF_PARS, leafLightsBegin } from './leafLight.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1;
 const CLOSE = 14, NEAR = 30;
 const SPLIT = [17, NEAR - 1];
 const SEGS = [[4, 2, 2], [2, 1, 1], [1]];
-const BATCH = 8;
+const BATCH = 8, UNIT = 8;
+const FINE = 24, MID = 70, TALL = 2;
 const CURVE_N = 64, CURVE_MAX = 300;
 const curveD = i => CURVE_MAX * (i / CURVE_N) ** 2;
 
@@ -77,14 +78,12 @@ uniform vec4 uWind;
 ${WIND_FIELD_GLSL}
 uniform vec4 uPush[5];
 uniform vec4 uTrackP;
+uniform vec4 uCloudSun;
 uniform vec3 uCellPat;
 ${PAT_GLSL}attribute vec4 aBlade;
+attribute vec4 aTile;
 varying vec3 vGCol;
-varying vec3 vGFace;
-varying float vGAO;
-varying float vGOpen;
-varying vec3 vGPos;
-varying vec2 vGRib;
+varying vec4 vGK;
 vec2 gHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 float gHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
 float groundAt(vec2 xz) {
@@ -92,6 +91,10 @@ float groundAt(vec2 xz) {
   ivec2 i = ivec2(floor(f)); vec2 t = f - vec2(i);
   float h00 = gHgt(i), h10 = gHgt(i + ivec2(1, 0)), h01 = gHgt(i + ivec2(0, 1)), h11 = gHgt(i + ivec2(1, 1));
   return t.x + t.y <= 1.0 ? h00 + (h10 - h00) * t.x + (h01 - h00) * t.y : h11 + (h01 - h11) * (1.0 - t.x) + (h10 - h11) * (1.0 - t.y);
+}
+float bladeLean(vec2 q, float h, float t) {
+  float gust = windGust(q, t);
+  return gust * 0.62 - 0.1 + sin(t * (1.6 + h) + q.x * 0.35 + q.y * 0.2) * 0.12 * (0.5 + 0.6 * gust);
 }
 void gShape(float sd, float tb, vec3 base, vec3 side, vec2 bend, float ht, float wd, float leaf, vec3 col, vec3 head,
             out vec3 p, out vec3 n, out vec3 c, out float ao) {
@@ -103,7 +106,7 @@ void gShape(float sd, float tb, vec3 base, vec3 side, vec2 bend, float ht, float
 }
 `;
 
-export function buildGrass(terrainView, opts = {}) {
+export function buildGrass(terrainView, cull) {
   const U = terrainView.uniforms;
   const shared = {
     tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, tTrack: U.uTrack, uDew: U.uDew,
@@ -127,13 +130,14 @@ export function buildGrass(terrainView, opts = {}) {
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   mat.defines = { TK_THIN: '', GI_LOCAL: '', GI_FAST: '', ...(terrainView.floatLinear ? { FLOAT_LINEAR: '' } : {}) };
+  swayMaterial(mat);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + COMMON_GLSL)
       .replace('#include <beginnormal_vertex>', `
 int gn = int(uLod.x);
-uint gi = uint(gl_InstanceID) * ${BATCH}u + uint(aBlade.z), ux = 0u, uz = 0u;
+uint gi = uint(aTile.z + aTile.w * (float((gl_InstanceID & ${UNIT - 1}) * ${BATCH}) + aBlade.z)), ux = 0u, uz = 0u;
 int lead = 0; bool seen = false;
 for (int p = 0; p < 10; p++) {
   if (p >= gn) break;
@@ -142,8 +146,7 @@ for (int p = 0; p < 10; p++) {
   if (!seen && (bx | bz) == 0u) lead++; else seen = true;
 }
 float gk = exp2(uLod.x);
-vec2 aTile = modelMatrix[3].xz;
-vec2 cellIdx = uGrid.xy + aTile * gk + vec2(float(ux), float(uz));
+vec2 cellIdx = aTile.xy + vec2(float(ux), float(uz));
 vec2 cellH = mod(cellIdx + uCellPat.xy, uCellPat.z);
 vec2 hA = gHash22(cellH), hB = gHash22(cellH + 17.17);
 vec2 bq = (cellH + hA * exp2(float(lead))) * uGrid.z;
@@ -153,17 +156,17 @@ float cu = sqrt(clamp(dCam / ${CURVE_MAX.toFixed(1)}, 0.0, 1.0)) * ${CURVE_N.toF
 int ci = int(min(cu, ${(CURVE_N - 1).toFixed(1)}));
 vec4 cv = mix(uCurve[ci], uCurve[ci + 1], cu - float(ci));
 float keep = cv.x;
-float rank = (float(gi) + 0.5) / (gk * gk);
-float fade = (1.0 - smoothstep(uRad.x, uRad.y, dCam)) * clamp((keep * 1.35 - rank) / (keep * 0.35), 0.0, 1.0);
 vec4 gdv = textureLod(tGround, vec3((bxz + uMap.x + 0.5) / (uMap.w + 1.0), 0.0), 0.0);
-float dens = gdv.a;
+float dens = gdv.a, rank = (float(gi) + 0.5) / (gk * gk * max(dens, 1e-4));
+float fade = (1.0 - smoothstep(uRad.x, uRad.y, dCam)) * clamp((keep * 1.35 - rank) / (keep * 0.35), 0.0, 1.0);
 float inMap = step(max(abs(bxz.x), abs(bxz.y)), uMap.x - 1.0);
-vec3 gPos = vec3(0.0, -1e4, 0.0);
+vec3 gPos = vec3(0.0, -1e4, 0.0), gDrift = vec3(0.0);
 vec3 objectNormal = vec3(0.0, 1.0, 0.0);
-vGCol = vec3(0.0); vGAO = 1.0; vGFace = vec3(0.0); vGPos = vec3(0.0); vGOpen = gdv.r; vGRib = vec2(0.0);
+vGCol = vec3(0.0); vGK = vec4(1.0, gdv.r, 0.0, 0.0);
 int gPart = int(aBlade.w + 0.5);
 float split = 1.0 - smoothstep(${SPLIT[0].toFixed(1)}, ${SPLIT[1].toFixed(1)}, dCam);
-if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && gi < (1u << uint(2 * gn))) {
+if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi < (1u << uint(2 * gn))) {
+  hB.x *= dens;
   vec2 hC = gHash22(cellH + 41.3);
   vec4 nz = textureLod(tNoise, bq / ${ppf(61)}, 0.0);
   #ifdef FLOAT_LINEAR
@@ -201,10 +204,8 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   wd *= gPart == 0 ? mix(1.0, 0.44, split) : 0.38 * split;
   vec2 facing = vec2(cos(ang), sin(ang));
   vec2 bend = (hC - 0.5) * 0.5 + out2 * 0.42;
-  float t = uWind.w;
-  float gust = windGust(bq, t);
-  float sway = sin(t * (1.6 + hA.y) + bq.x * 0.35 + bq.y * 0.2) * 0.12;
-  bend += uWind.xy * uWind.z * (gust * 0.62 - 0.1 + sway * (0.5 + 0.6 * gust));
+  float lean = bladeLean(bq, hA.y, uWind.w);
+  bend += uWind.xy * uWind.z * lean;
   float squash = 1.0;
   for (int i = 0; i < 5; i++) {
     vec2 dv = bxz - uPush[i].xz;
@@ -216,8 +217,10 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   ht *= squash;
   float bl = length(bend);
   if (bl > 1.4) bend *= 1.4 / bl;
+#ifdef SWAY
+  if (uSway.x > 0.0) gDrift = vec3(uWind.x, 0.0, uWind.y) * (uWind.z * (lean - bladeLean(bq, hA.y, uWind.w - uSway.x)) * ht * aBlade.y * aBlade.y * 0.7);
+#endif
   vec3 side = vec3(-facing.y, 0.0, facing.x);
-  vGFace = mat3(viewMatrix) * (vec3(facing.x, 0.0, facing.y) * 0.45);
   vec3 lush = vec3(0.085, 0.16, 0.05), dry = vec3(0.25, 0.25, 0.10), deep = vec3(0.045, 0.105, 0.04);
   vec3 col = mix(lush, deep, clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
   col = mix(col, dry, clamp(smoothstep(0.55, 0.85, nz.b) * 0.35 + smoothstep(0.5, 0.12, lsh) * 0.75, 0.0, 1.0) + hB.x * 0.12);
@@ -232,89 +235,74 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   float segs = dCam < ${CLOSE.toFixed(1)} ? (gPart == 0 ? ${SEGS[0][0].toFixed(1)} : ${SEGS[0][1].toFixed(1)}) : dCam < ${NEAR.toFixed(1)} ? (gPart == 0 ? ${SEGS[1][0].toFixed(1)} : ${SEGS[1][1].toFixed(1)}) : 1.0;
   float tf = aBlade.y * segs, j = min(floor(tf), segs - 1.0), f = tf - j;
   vec3 base = vec3(bxz.x + rootOff.x, gy - 0.02, bxz.y + rootOff.y);
-  gShape(aBlade.x, j / segs, base, side, bend, ht, wd, split, col, head, gPos, objectNormal, vGCol, vGAO);
-  vGRib = vec2(aBlade.x, split);
+  gShape(aBlade.x, j / segs, base, side, bend, ht, wd, split, col, head, gPos, objectNormal, vGCol, vGK.x);
+  vGK.zw = vec2(aBlade.x, split);
   if (f > 0.0) {
     vec3 p1, n1, c1; float a1;
     gShape(j + 1.0 < segs ? aBlade.x : 0.0, (j + 1.0) / segs, base, side, bend, ht, wd, split, col, head, p1, n1, c1, a1);
-    vGRib.x = mix(aBlade.x, j + 1.0 < segs ? aBlade.x : 0.0, f);
-    gPos = mix(gPos, p1, f); objectNormal = mix(objectNormal, n1, f); vGCol = mix(vGCol, c1, f); vGAO = mix(vGAO, a1, f);
+    vGK.z = mix(aBlade.x, j + 1.0 < segs ? aBlade.x : 0.0, f);
+    gPos = mix(gPos, p1, f); objectNormal = mix(objectNormal, n1, f); vGCol = mix(vGCol, c1, f); vGK.x = mix(vGK.x, a1, f);
   }
+  vec3 face = vec3(facing.x, 0.0, facing.y);
+  objectNormal = normalize(objectNormal) + face * (dot(face, uCloudSun.xyz) < 0.0 ? -0.45 : 0.45);
 }`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;\nvGPos = gPos;')
-      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;')
+      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;\n\n#ifdef SWAY\nsetSway(gDrift, mvPosition.xyz);\n#endif')
       .replace('#include <worldpos_vertex>', '#if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0\nvec4 worldPosition = vec4(transformed, 1.0);\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec3 vGFace;\nvarying float vGAO;\nvarying float vGOpen;\nvarying vec3 vGPos;\nvarying vec2 vGRib;\nuniform float uDew;\n' + LEAF_PARS)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec4 vGK;\nuniform float uDew;\n' + SWAY_PARS + LEAF_PARS)
       .replace('#include <normal_fragment_begin>', `
 float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
-#if NUM_SUN_LIGHTS > 0
-float gSide = dot(vGFace, sunLights[0].direction) < 0.0 ? -1.0 : 1.0;
-#else
-float gSide = faceDirection;
-#endif
-vec3 normal = normalize(normalize(vNormal) + vGFace * gSide);
+vec3 normal = normalize(vNormal);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
 diffuseColor.rgb = vGCol;
-diffuseColor.rgb *= 1.0 + vGRib.y * (0.2 * abs(vGRib.x) - 0.14 + 0.1 * vGRib.x);
-giLocal = vec4(0.085, 0.15, 0.045, vGOpen);
+diffuseColor.rgb *= 1.0 + vGK.w * (0.2 * abs(vGK.z) - 0.14 + 0.1 * vGK.z);
+giLocal = vec4(0.085, 0.15, 0.045, vGK.y);
 #if NUM_SUN_LIGHTS > 0
 float gOpp = dot(normalize(vViewPosition), sunLights[0].direction);
 diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vGAO; reflectedLight.indirectSpecular *= vGAO * 0.35;')
-      .replace('#include <lights_fragment_begin>', 'float gTip = clamp((vGAO - 0.6) / 0.4, 0.0, 1.0);\nleafSelf = mix(0.35, 1.0, smoothstep(0.0, 0.8, gTip)); leafThrough = 1.1;\n' + leafLightsBegin())
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vGK.x; reflectedLight.indirectSpecular *= vGK.x * 0.35;')
+      .replace('#include <lights_fragment_begin>', 'float gTip = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);\nleafSelf = mix(0.35, 1.0, smoothstep(0.0, 0.8, gTip)); leafThrough = 1.1;\n' + leafLightsBegin())
       .replace('#include <opaque_fragment>', `
 #if NUM_SUN_LIGHTS > 0
 {
   float gDist = length(vViewPosition);
   if (uDew > 0.01 && gDist < 16.0) {
-    vec3 q = floor(vGPos * 45.0);
+    vec3 gP = (cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz) * 45.0, q = floor(gP);
     float hh = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     if (hh > 0.75) {
       vec3 rn = normalize(mat3(viewMatrix) * (vec3(fract(hh * 113.7), fract(hh * 71.3) * 0.5 + 0.6, fract(hh * 31.1)) * 2.0 - vec3(1.0, 0.6, 1.0)));
       float gl = pow(max(dot(rn, normalize(sunLights[0].direction + normalize(vViewPosition))), 0.0), 80.0);
       float sun = dot(reflectedLight.directDiffuse, vec3(0.333)) / max(dot(diffuseColor.rgb, vec3(0.333)), 1e-3);
-      float drop = smoothstep(0.4, 0.2, length(fract(vGPos * 45.0) - 0.5));
+      float drop = smoothstep(0.4, 0.2, length(fract(gP) - 0.5));
       outgoingLight += vec3(1.0, 0.97, 0.9) * sun * gl * drop * uDew * 40.0 * (1.0 - smoothstep(10.0, 16.0, gDist)) * (0.3 + 0.7 * gTip);
     }
   }
 }
 #endif
-#include <opaque_fragment>`);
+#include <opaque_fragment>` + SWAY_OUT);
   };
-  mat.customProgramCacheKey = () => 'grass-v11';
+  mat.customProgramCacheKey = () => 'grass-v14';
 
-  const tiles = [];
-  const makeGeo = base => {
-    const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('aBlade', base.getAttribute('aBlade'));
-    g.setAttribute('position', base.getAttribute('position'));
-    g.setAttribute('normal', base.getAttribute('normal'));
+  const lists = geos.map((base, l) => {
+    const cap = [16384, 16384, 32768][l], g = new THREE.InstancedBufferGeometry(), data = new Float32Array(cap * 4);
+    for (const a of ['aBlade', 'position', 'normal']) g.setAttribute(a, base.getAttribute(a));
     g.setIndex(base.getIndex());
+    const attr = new THREE.InstancedBufferAttribute(data, 4, false, UNIT).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aTile', attr);
     g.instanceCount = 0;
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-    return g;
-  };
-  const ensureTiles = (T) => {
-    for (let i = tiles.length; i < T * T; i++) {
-      const m = new THREE.Mesh(makeGeo(geos[0]), mat);
-      m.userData.geos = [m.geometry, makeGeo(geos[1]), makeGeo(geos[2])];
-      m.frustumCulled = false;
-      m.receiveShadow = true;
-      m.castShadow = false;
-      m.renderOrder = 1;
-      m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false;
-      group.add(m);
-      tiles.push(m);
-    }
-    tiles.forEach((m, i) => {
-      m.userData.tile = i < T * T ? [i % T, Math.floor(i / T)] : null;
-      if (m.userData.tile) { m.position.set(m.userData.tile[0], 0, m.userData.tile[1]); m.updateMatrix(); m.matrixWorld.copy(m.matrix); }
-      m.visible = false;
-    });
-  };
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.renderOrder = 1;
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    return { mesh, attr, data, cap, n: 0 };
+  });
 
   let timer = null;
   function makeTimer(renderer) {
@@ -363,24 +351,38 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     return out;
   };
   densMax = buildDens(terrainView.groundData, terrainView.groundN);
-  const hasGrass = (x0, z0, x1, z1) => {
+  const maxDens = (x0, z0, x1, z1) => {
     let a = Math.floor(x0 + HALF), b = Math.floor(z0 + HALF), c = Math.floor(x1 + HALF) + 1, d = Math.floor(z1 + HALF) + 1;
     let l = 0;
     while ((c - a > 3 || d - b > 3) && l < densMax.length - 1) { a >>= 1; b >>= 1; c >>= 1; d >>= 1; l++; }
     const { w, a: M } = densMax[l];
     a = Math.max(0, a); b = Math.max(0, b); c = Math.min(w - 1, c); d = Math.min(w - 1, d);
-    for (let z = b; z <= d; z++) for (let x = a; x <= c; x++) if (M[z * w + x]) return true;
-    return false;
+    let m = 0;
+    for (let z = b; z <= d; z++) for (let x = a; x <= c; x++) if (M[z * w + x] > m) m = M[z * w + x];
+    return m / 255;
   };
 
-  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), box = new THREE.Box3();
-  let time = 0, enabled = true;
-  const lay = { s: 0.1, n: 8, k: 256, tile: 25.6, h: 4, T: 9, R: 100, share: new Float32Array(CURVE_N + 1).fill(1) };
+  let time = 0, enabled = true, seen = -1;
+  const lay = { s: 0.1, n: 8, k: 256, tile: 25.6, h: 4, R: 100, share: new Float32Array(CURVE_N + 1).fill(1) };
+  function place(x, z, size, cx, cz, depth, q) {
+    const x1 = x + size, z1 = z + size, d = cull.distance(x, z, x1, z1);
+    if (d > lay.R || x > HALF + 2 || z > HALF + 2 || x1 < -HALF - 2 || z1 < -HALF - 2) return;
+    const dens = maxDens(x, z, x1, z1);
+    if (dens <= 0 || !cull.square(x, z, size, TALL)) return;
+    if (size > (d < FINE ? 6 : d < MID ? 12 : 40)) {
+      for (let b = 0; b < 4; b++) place(x + (b >> 1) * size / 2, z + (b & 1) * size / 2, size / 2, cx, cz, depth + 1, q + b * 4 ** depth);
+      return;
+    }
+    const far = Math.hypot(Math.max(Math.abs(x - cull.x), Math.abs(x1 - cull.x)), Math.max(Math.abs(z - cull.z), Math.abs(z1 - cull.z))) + cull.margin;
+    const step = 4 ** depth, blades = Math.ceil(lay.k * lay.k * Math.min(1, api.maxShare(d, Math.min(far, lay.R)) * 1.35) * dens / step) + 1;
+    const L = lists[d < CLOSE ? 0 : d < NEAR ? 1 : 2], D = L.data;
+    for (let i = 0; i < blades && L.n < L.cap; i += UNIT * BATCH) { const o = L.n++ * 4; D[o] = cx; D[o + 1] = cz; D[o + 2] = q + i * step; D[o + 3] = step; }
+  }
   const api = {
     group, shared, uniforms, lay,
-    get tiles() { return tiles; },
+    lists,
     prepareWindow(w) { return { next: { dens: w.grassDens || buildDens(w.groundData, w.groundN) }, steps: [] }; },
-    applyWindow(next) { densMax = next.dens; },
+    applyWindow(next) { densMax = next.dens; seen = -1; },
     sent: 0,
     setTiming(renderer, on) {
       if (on && !timer) { timer = makeTimer(renderer); if (timer) group.add(...timer.markers); }
@@ -394,21 +396,21 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
       const dens = d => Math.max(0, evalCurve(c.density, Math.min(d, R), c.smooth, true, c.lin));
       let dMax = 0;
       for (let i = 0; i <= CURVE_N; i++) if (curveD(i) <= R) dMax = Math.max(dMax, dens(curveD(i)));
-      enabled = q.vegetation !== false && dMax > 0.01;
+      enabled = q.veg !== 'off' && dMax > 0.01;
       group.visible = enabled;
       if (!enabled) return;
       let s = 1 / Math.sqrt(dMax);
       const n = Math.max(4, Math.min(9, Math.floor(Math.log2(32 / s)))), k = 2 ** n;
       s = 256 / (k * Math.max(1, Math.round(256 / (k * s))));
-      const tile = k * s, h = Math.ceil(R / tile), T = 2 * h + 1;
+      const tile = k * s, h = Math.ceil(R / tile);
       const share = new Float32Array(CURVE_N + 1);
       uniforms.uCurve.value.forEach((v, i) => {
         const d = Math.min(curveD(i), R);
         share[i] = Math.min(1, dens(d) / dMax);
         v.set(share[i], Math.max(0, evalCurve(c.height, d, c.smooth, true, c.lin)) / 100, Math.max(0, evalCurve(c.width, d, c.smooth, true, c.lin)) / 100, 0);
       });
-      Object.assign(lay, { s, n, k, tile, h, T, R, share });
-      ensureTiles(T);
+      Object.assign(lay, { s, n, k, tile, h, R, share });
+      seen = -1;
       uniforms.uGrid.value.z = s;
       uniforms.uLod.value.set(n, 0, R, 0.035);
       uniforms.uRad.value.set(R * 0.85, R);
@@ -422,35 +424,24 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     },
     update(dt, camera, focus) {
       time += dt;
-      shared.uWind.value.w = time;
+      shared.uWind.value.w = time; shared.uSway.value.x += dt;
       if (!enabled) return;
-      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(pv);
-      const cx = camera.position.x, cz = camera.position.z, cy = camera.position.y;
-      const { k, tile, h, T, R } = lay;
-      let sent = 0;
-      const ti = Math.floor(cx / tile) - h, tj = Math.floor(cz / tile) - h;
-      uniforms.uGrid.value.x = ti * k; uniforms.uGrid.value.y = tj * k;
       const pc = Math.round(PAT_PERIOD / lay.s);
       uniforms.uCellPat.value.set(Math.round(PAT.value.x / lay.s) % pc, Math.round(PAT.value.y / lay.s) % pc, pc);
-      for (const m of tiles) {
-        const t = m.userData.tile;
-        if (!t) continue;
-        const x0 = (ti + t[0]) * tile, z0 = (tj + t[1]) * tile, x1 = x0 + tile, z1 = z0 + tile;
-        const d = Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(z0 - cz, 0, cz - z1));
-        const dFar = Math.hypot(Math.max(Math.abs(x0 - cx), Math.abs(x1 - cx)), Math.max(Math.abs(z0 - cz), Math.abs(z1 - cz)));
-        if (d > R || Math.abs(x0) > HALF + 2 && Math.abs(x1) > HALF + 2 || Math.abs(z0) > HALF + 2 && Math.abs(z1) > HALF + 2 || !hasGrass(x0, z0, x1, z1)) { m.visible = false; continue; }
-        box.min.set(x0, cy - 80, z0); box.max.set(x1, cy + 40, z1);
-        m.visible = frustum.intersectsBox(box);
-        if (!m.visible) continue;
-        const g = m.userData.geos[d < CLOSE ? 0 : d < NEAR ? 1 : 2];
-        m.geometry = g;
-        const blades = Math.min(k * k, Math.ceil(k * k * Math.min(1, api.maxShare(d, Math.min(dFar, R)) * 1.35)) + 4);
-        g.instanceCount = Math.ceil(blades / BATCH);
-        sent += blades;
+      timer?.poll();
+      if (cull.epoch === seen) return;
+      seen = cull.epoch;
+      const { k, tile, h } = lay, ti = Math.floor(cull.x / tile), tj = Math.floor(cull.z / tile);
+      for (const L of lists) L.n = 0;
+      for (let i = -h; i <= h; i++) for (let j = -h; j <= h; j++) place((ti + i) * tile, (tj + j) * tile, tile, (ti + i) * k, (tj + j) * k, 0, 0);
+      let sent = 0;
+      for (const L of lists) {
+        L.mesh.geometry.instanceCount = L.n * UNIT;
+        L.mesh.visible = L.n > 0;
+        L.attr.clearUpdateRanges(); L.attr.addUpdateRange(0, L.n * 4); L.attr.needsUpdate = true;
+        sent += L.n * UNIT * BATCH;
       }
       api.sent = sent;
-      timer?.poll();
     },
     setPushers(list) {
       const P = shared.uPush.value;

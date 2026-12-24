@@ -36,8 +36,8 @@ for (const list of stream.items) for (const it of list) {
   const c = world.createCollider(it.desc); c.verts = it.desc.shape.vertices; hulls.push(c);
 }
 world.step();
-const rockMesh = props.rockMesh;
-rockMesh.updateMatrixWorld(true);
+const rockMeshes = props.rockMeshes;
+for (const m of rockMeshes) m.updateMatrixWorld(true);
 const rc = new THREE.Raycaster(); rc.firstHitOnly = true;
 const gaps = [];
 let miss = 0, below = 0;
@@ -53,7 +53,7 @@ for (const c of pick) {
     const top = aabb.max.y + 1;
     const hit = world.castRay(ray(x, top, z), 30, true, undefined, undefined, undefined, undefined, cc => cc.handle === c.handle);
     rc.set(new THREE.Vector3(x, top, z), new THREE.Vector3(0, -1, 0));
-    const mh = rc.intersectObject(rockMesh, false)[0];
+    const mh = rc.intersectObjects(rockMeshes, false)[0];
     if (!hit || !mh) { miss++; continue; }
     const g = (top - hit.timeOfImpact) - mh.point.y;
     if (g < -1e-3) below++;

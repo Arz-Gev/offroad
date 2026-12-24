@@ -3,6 +3,10 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { FOG_APPLY_GLSL } from './volumetricFog.js';
 import { GI, GI_TRACED } from './gi.js';
+import { ScreenReflect, REFLECT } from './reflect.js';
+import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
+import { SWAY_READ_GLSL, windUniforms, setSwayOn } from '../world/wind.js';
+import { MotionBlur } from './motionBlur.js';
 
 const VERT = `
 varying vec2 vUv;
@@ -13,50 +17,62 @@ const mat = (frag, uniforms, extra = {}) => new THREE.ShaderMaterial({
 });
 
 const DOWN_FRAG = `
-uniform sampler2D tSrc, tExposure;
+uniform sampler2D tSrc, tSrc2, tExposure;
 uniform vec2 uTexel;
-uniform float uThreshold, uKnee, uFirst, uMaxBright;
+uniform float uThreshold, uKnee, uFirst;
 varying vec2 vUv;
-vec3 tap(vec2 o) { return texture2D(tSrc, vUv + o * uTexel).rgb; }
+#ifdef PAIR
+layout(location = 1) out highp vec4 gGlow;
+#endif
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec3 karis(vec3 a, vec3 b, vec3 c, vec3 d) {
   float wa = 1.0 / (1.0 + luma(a)), wb = 1.0 / (1.0 + luma(b)), wc = 1.0 / (1.0 + luma(c)), wd = 1.0 / (1.0 + luma(d));
   return (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
 }
+vec3 down(sampler2D src, bool first) {
+#define TAP(x, y) texture2D(src, vUv + vec2(x, y) * uTexel).rgb
+  vec3 A = TAP(-2.0, -2.0), B = TAP(0.0, -2.0), C = TAP(2.0, -2.0);
+  vec3 D = TAP(-1.0, -1.0), E = TAP(1.0, -1.0);
+  vec3 F = TAP(-2.0, 0.0), G = TAP(0.0, 0.0), H = TAP(2.0, 0.0);
+  vec3 I = TAP(-1.0, 1.0), J = TAP(1.0, 1.0);
+  vec3 K = TAP(-2.0, 2.0), L = TAP(0.0, 2.0), M = TAP(2.0, 2.0);
+  if (first) return texture2D(tExposure, vec2(0.5)).r * (karis(D, E, I, J) * 0.5 + karis(A, B, F, G) * 0.125 + karis(B, C, G, H) * 0.125 + karis(F, G, K, L) * 0.125 + karis(G, H, L, M) * 0.125);
+  return (D + E + I + J) * 0.125 + (A + C + K + M) * 0.03125 + (B + F + H + L) * 0.0625 + G * 0.125;
+}
 void main() {
-  vec3 A = tap(vec2(-2.0, -2.0)), B = tap(vec2(0.0, -2.0)), C = tap(vec2(2.0, -2.0));
-  vec3 D = tap(vec2(-1.0, -1.0)), E = tap(vec2(1.0, -1.0));
-  vec3 F = tap(vec2(-2.0, 0.0)), G = tap(vec2(0.0, 0.0)), H = tap(vec2(2.0, 0.0));
-  vec3 I = tap(vec2(-1.0, 1.0)), J = tap(vec2(1.0, 1.0));
-  vec3 K = tap(vec2(-2.0, 2.0)), L = tap(vec2(0.0, 2.0)), M = tap(vec2(2.0, 2.0));
-  vec3 c;
-  if (uFirst > 0.5) {
-    c = karis(D, E, I, J) * 0.5 + karis(A, B, F, G) * 0.125 + karis(B, C, G, H) * 0.125 + karis(F, G, K, L) * 0.125 + karis(G, H, L, M) * 0.125;
-    float ex = texture2D(tExposure, vec2(0.5)).r;
-    c *= ex;
-    c = min(c, vec3(uMaxBright));
-    float br = max(c.r, max(c.g, c.b));
-    float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
-    soft = soft * soft / (4.0 * uKnee + 1e-4);
-    float contrib = max(soft, br - uThreshold) / max(br, 1e-4);
-    c *= contrib;
-  } else {
-    c = (D + E + I + J) * 0.125 + (A + C + K + M) * 0.03125 + (B + F + H + L) * 0.0625 + G * 0.125;
-  }
-  gl_FragColor = vec4(c, 1.0);
+#ifdef PAIR
+  bool first = uFirst > 0.5;
+  gl_FragColor = vec4(down(tSrc, false), 1.0);
+  vec3 g = down(tSrc2, first);
+  gGlow = vec4(first ? min(g, vec3(3.0)) : g, 1.0);
+#else
+  vec3 c = min(down(tSrc, true), vec3(60.0));
+  float br = max(c.r, max(c.g, c.b));
+  float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
+  soft = soft * soft / (4.0 * uKnee + 1e-4);
+  gl_FragColor = vec4(c * max(soft, br - uThreshold) / max(br, 1e-4), 1.0);
+#endif
 }`;
 
 const UP_FRAG = `
-uniform sampler2D tSrc;
+uniform sampler2D tSrc, tSrc2;
 uniform vec2 uTexel;
 uniform float uRadius;
 varying vec2 vUv;
+#ifdef PAIR
+layout(location = 1) out highp vec4 gGlow;
+#endif
+vec4 up(sampler2D src, vec2 r) {
+  vec3 c = texture2D(src, vUv).rgb * 4.0;
+  c += (texture2D(src, vUv + vec2(-r.x, 0.0)).rgb + texture2D(src, vUv + vec2(r.x, 0.0)).rgb + texture2D(src, vUv + vec2(0.0, -r.y)).rgb + texture2D(src, vUv + vec2(0.0, r.y)).rgb) * 2.0;
+  c += texture2D(src, vUv - r).rgb + texture2D(src, vUv + r).rgb + texture2D(src, vUv + vec2(r.x, -r.y)).rgb + texture2D(src, vUv + vec2(-r.x, r.y)).rgb;
+  return vec4(c / 16.0, 1.0);
+}
 void main() {
-  vec2 r = uTexel * uRadius;
-  vec3 c = texture2D(tSrc, vUv).rgb * 4.0;
-  c += (texture2D(tSrc, vUv + vec2(-r.x, 0.0)).rgb + texture2D(tSrc, vUv + vec2(r.x, 0.0)).rgb + texture2D(tSrc, vUv + vec2(0.0, -r.y)).rgb + texture2D(tSrc, vUv + vec2(0.0, r.y)).rgb) * 2.0;
-  c += texture2D(tSrc, vUv - r).rgb + texture2D(tSrc, vUv + r).rgb + texture2D(tSrc, vUv + vec2(r.x, -r.y)).rgb + texture2D(tSrc, vUv + vec2(-r.x, r.y)).rgb;
-  gl_FragColor = vec4(c / 16.0, 1.0);
+  gl_FragColor = up(tSrc, uTexel * uRadius);
+#ifdef PAIR
+  gGlow = up(tSrc2, uTexel);
+#endif
 }`;
 
 const LUM_FRAG = `
@@ -186,35 +202,61 @@ void main() {
     + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
 }`;
 
-const DOF_COC_GLSL = `
+const PREP_FRAG = `
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D tScene, tDepth, tAO;
+layout(location = 1) out highp vec4 gMotion;
+uniform float uAOOn, uCompress, uMove;
+uniform vec2 uSwayPx;
 uniform vec4 uDof;
 uniform vec3 uDofMini;
+varying vec2 vUv;
+${FOG_APPLY_GLSL}
+${COMPRESS_GLSL}
+${MOTION_GLSL}
+${SWAY_READ_GLSL}
 float dofCoc(float d) {
-  if (d >= 0.99999) return uDof.x;
+  if (d >= 0.99999) return uDof.x * (uDofMini.y > 0.5 ? 1.0 : 0.3);
   float z = fogLinZ(d);
   if (uDofMini.y > 0.5) return sign(z - uDofMini.x) * uDof.x * min(max(abs(z - uDofMini.x) - 3.0, 0.0) / z * uDofMini.z, 1.0);
   return uDof.x * clamp((z - uDof.y) / (z + uDof.z), 0.0, 1.0);
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec4 s = texelFetch(tScene, q, 0);
+  vec3 c = s.rgb;
+  if (uAOOn > 0.5) c *= texture2D(tAO, vUv).r;
+  if (uFogOn > 0.5) { vec4 f = fogAt(vUv, tDepth); c = c * f.a + f.rgb; }
+  float coc = uDof.w > 0.5 ? dofCoc(texelFetch(tDepth, q, 0).r) * smoothstep(0.9, 1.0, s.a) : 0.0;
+  gl_FragColor = vec4(uCompress > 0.5 ? compress(c) : c, coc);
+  gMotion = vec4(0.0);
+  if (uMove > 0.5) {
+    ivec2 size = textureSize(tDepth, 0), qn = q;
+    float dn = 2.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      ivec2 k = clamp(q + ivec2(i, j), ivec2(0), size - 1);
+      float d = texelFetch(tDepth, k, 0).r;
+      if (d < dn) { dn = d; qn = k; }
+    }
+    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn);
+    if (gMotion.x > -8.0) gMotion.xy += swayOf(texelFetch(tScene, qn, 0).a) * uSwayPx;
+  }
 }`;
 const DOF_PRE_FRAG = `
-uniform sampler2D tScene, tDepth, tAO;
-uniform float uAOOn;
-varying vec2 vUv;
-${FOG_APPLY_GLSL}
-${DOF_COC_GLSL}
+uniform sampler2D tScene;
+uniform vec2 uIn;
+uniform float uDofScale;
 void main() {
-  ivec2 base = ivec2(gl_FragCoord.xy) * 2, lim = textureSize(tScene, 0) - 1;
-  vec3 sum = vec3(0.0); float ws = 0.0, cmax = 0.0; ivec2 best = base;
+  vec2 base = floor(gl_FragCoord.xy) * 2.0;
+  vec3 sum = vec3(0.0); float ws = 0.0, cmax = 0.0;
   for (int i = 0; i < 4; i++) {
-    ivec2 q = min(base + ivec2(i & 1, i >> 1), lim);
-    vec4 sc = texelFetch(tScene, q, 0);
-    float coc = dofCoc(texelFetch(tDepth, q, 0).r) * smoothstep(0.9, 1.0, sc.a), w = abs(coc) + 0.05;
+    vec4 sc = texture2D(tScene, min(base + vec2(float(i & 1), float(i >> 1)) + 0.5, uIn - 0.5) / uIn);
+    float w = abs(sc.a) + 0.05;
     sum += sc.rgb * w; ws += w;
-    if (abs(coc) > abs(cmax)) { cmax = coc; best = q; }
+    if (abs(sc.a) > abs(cmax)) cmax = sc.a;
   }
-  vec3 c = sum / ws;
-  if (uAOOn > 0.5) c *= texture2D(tAO, vUv).r;
-  if (uFogOn > 0.5) { vec4 f = texture2D(tFog, (vec2(best) + 0.5) / vec2(lim + 1)); c = c * f.a + f.rgb; }
-  gl_FragColor = vec4(c, cmax * 0.5);
+  gl_FragColor = vec4(sum / ws, cmax * 0.5 * uDofScale);
 }`;
 const DOF_GATHER_FRAG = `
 uniform sampler2D tSrc;
@@ -244,23 +286,26 @@ void main() {
 }`;
 
 const COMPOSITE_FRAG = `
-uniform sampler2D tScene, tBloom, tExposure, tAO, tShafts, tMist, tDepth, tDof, tGIDbg;
-uniform float uGIDbg, uNight;
+uniform sampler2D tScene, tBloom, tExposure, tShafts, tMist, tDepth, tDof, tGIDbg;
+uniform float uGIDbg, uNight, uSharp;
 uniform vec2 uDofTexel;
 uniform vec3 uShaftCol, uBowCol;
 uniform vec4 uBow;
 uniform mat4 uProjInv;
 uniform mat3 uCamRot;
-uniform float uMist, uMistRef, uBloom, uVignette, uSat, uContrast, uTime, uBloomOn, uAOOn, uVibrance, uTone, uGamma;
+uniform float uMist, uMistRef, uBloom, uVignette, uSat, uContrast, uTime, uBloomOn, uVibrance, uTone, uGamma;
 uniform vec3 uTint, uLift, uShadowCol, uHighCol, uVigCol;
 uniform vec4 uWater;
 uniform vec2 uRes;
 varying vec2 vUv;
-${FOG_APPLY_GLSL}
-${DOF_COC_GLSL}
+uniform vec2 uNearFar;
+uniform vec4 uDof;
+uniform vec3 uDofMini;
+uniform float uDofScale;
+float fogLinZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
 vec4 dofAt(float coc) {
   vec2 q = vUv / uDofTexel - 0.5, f = fract(q), b = (floor(q) + 0.5) * uDofTexel;
-  float h = coc * 0.5;
+  float h = coc * 0.5 * uDofScale;
   vec4 s = vec4(0.0); float ws = 0.0;
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2(float(i & 1), float(i >> 1));
@@ -333,17 +378,24 @@ void main() {
   float ex = texture2D(tExposure, vec2(0.5)).r;
   vec4 sc = texture2D(tScene, vUv);
   vec3 c = sc.rgb;
+  if (uSharp > 0.0) {
+    vec2 t = 1.0 / uRes;
+    vec3 n = texture2D(tScene, vUv + vec2(0.0, t.y)).rgb, s = texture2D(tScene, vUv - vec2(0.0, t.y)).rgb;
+    vec3 e = texture2D(tScene, vUv + vec2(t.x, 0.0)).rgb, w = texture2D(tScene, vUv - vec2(t.x, 0.0)).rgb;
+    vec3 k = c / (1.0 + c), kn = n / (1.0 + n), ks = s / (1.0 + s), ke = e / (1.0 + e), kw = w / (1.0 + w);
+    vec3 lo = min(k, min(min(kn, ks), min(ke, kw))), hi = max(k, max(max(kn, ks), max(ke, kw)));
+    k = clamp(k + uSharp * (k - 0.25 * (kn + ks + ke + kw)), lo, hi);
+    c = k / max(1.0 - k, 1e-4);
+  }
   if (uGIDbg > 0.5) {
     vec3 ga = texture2D(tGIDbg, vec2(vUv.x / 3.0, vUv.y)).rgb, gy = texture2D(tGIDbg, vec2((vUv.x + 1.0) / 3.0, vUv.y)).rgb;
     c = uGIDbg > 1.5 ? ga : 0.5 * max(ga + 0.6666667 * gy, 0.1 * ga);
   }
-  if (uAOOn > 0.5) c *= texture2D(tAO, vUv).r;
-  if (uFogOn > 0.5) { vec4 f = fogAt(vUv, tDepth); c = c * f.a + f.rgb; }
   if (uDof.w > 0.5) {
-    float coc = abs(dofCoc(texture2D(tDepth, vUv).r)), keep = smoothstep(0.9, 1.0, sc.a), t = smoothstep(0.6, 2.4, coc) * keep;
+    float coc = abs(sc.a), t = smoothstep(0.6, 2.4, coc);
     if (uDofMini.y > 0.5) {
       vec4 b = dofAt(coc);
-      c = mix(c, b.rgb, max(t, smoothstep(0.3, 1.2, b.a) * keep));
+      c = mix(c, b.rgb, max(t, smoothstep(0.3, 1.2, b.a / uDofScale)));
     } else if (t > 0.0) c = mix(c, dofAt(coc).rgb, t);
   }
   if (uWater.w > 0.0) {
@@ -409,11 +461,14 @@ export class RenderPipeline {
     this.camera = camera;
     this.quad = new FullScreenQuad(null);
     this.width = 1; this.height = 1;
+    this.outWidth = 1; this.outHeight = 1;
+    this.upscale = 1;
+    this.touch = true;
     this.msaa = 4;
     this.fxaa = false;
     this.bloomLevels = 6;
     this.params = {
-      bloom: true, bloomStrength: 0.06, bloomThreshold: 1.6, bloomKnee: 0.6, bloomRadius: 1.0,
+      bloom: true, softGlow: true, rays: true, bloomStrength: 0.06, bloomThreshold: 1.6, bloomKnee: 0.6, bloomRadius: 1.0,
       mist: 0,
       mistRef: 1e6,
       exposure: 0.72, autoExposure: false, auto: 1, key: 0.18, minExposure: 0.72, maxExposure: 0.72, adaptRate: 1.5, exposureBias: 0,
@@ -425,6 +480,8 @@ export class RenderPipeline {
       bow: new THREE.Vector4(0, -1, 0, 0), bowCol: new THREE.Vector3(),
       dof: 0, dofStart: 60, dofRoll: 400, dofMini: false, dofFocus: 10, dofMiniSlope: 4,
       night: 0,
+      taaSharp: 0.6,
+      motionBlur: 0,
       underwater: 0, waterCol: new THREE.Color(0.02, 0.072, 0.076), waterLight: new THREE.Vector3(1, 1, 1), waterDensity: 0.3,
     };
     this.time = 0;
@@ -435,29 +492,32 @@ export class RenderPipeline {
     this.ssao = false;
     this.ao = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { ...hf }));
     this.hdr.texture.name = 'hdr';
+    this.prep = new THREE.WebGLRenderTarget(1, 1, { ...hf, count: 2 });
+    this.prep.texture.name = 'prep';
+    Object.assign(this.prep.textures[1], { name: 'motion', format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.ldr = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     this.mips = [];
-    for (let i = 0; i < this.bloomLevels; i++) this.mips.push(new THREE.WebGLRenderTarget(1, 1, hf));
-    this.mistMips = [];
-    for (let i = 0; i < 5; i++) this.mistMips.push(new THREE.WebGLRenderTarget(1, 1, hf));
+    for (let i = 0; i < this.bloomLevels; i++) this.mips.push(new THREE.WebGLRenderTarget(1, 1, { ...hf, count: i ? 2 : 1 }));
     this.lum = new THREE.WebGLRenderTarget(128, 128, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
     this.adapt = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }));
     this.adaptIdx = 0;
     this.dofTaps = 0;
     this.dofRT = [0, 1].map(i => new THREE.WebGLRenderTarget(1, 1, { ...hf, ...(i === 0 ? { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true } : {}) }));
 
-    this.downMat = mat(DOWN_FRAG, { tSrc: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1 }, uKnee: { value: 0.5 }, uFirst: { value: 0 }, uMaxBright: { value: 60 } });
-    this.upMat = mat(UP_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } },
-      { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
+const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1 }, uKnee: { value: 0.5 }, uFirst: { value: 0 } });
+    this.downMat = mat(DOWN_FRAG, down()); this.downPairMat = mat('#define PAIR\n' + DOWN_FRAG, down());
+    const up = () => ({ tSrc: { value: null }, tSrc2: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } });
+    const add = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true };
+    this.upMat = mat(UP_FRAG, up(), add); this.upPairMat = mat('#define PAIR\n' + UP_FRAG, up(), add);
     this.lumMat = mat(LUM_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.adaptMat = mat(ADAPT_FRAG, { tLum: { value: this.lum.texture }, tPrev: { value: null }, uKey: { value: 0.18 }, uMin: { value: 1 }, uMax: { value: 1 }, uRate: { value: 0.05 }, uLevel: { value: 7 }, uReset: { value: 1 }, uBias: { value: 0 }, uExp: { value: 1 }, uAuto: { value: 0 }, uMean: { value: 0 } });
     this.compMat = mat(COMPOSITE_FRAG, {
-      tScene: { value: this.hdr.texture }, tBloom: { value: this.mips[0].texture }, tExposure: { value: null }, tMist: { value: this.mistMips[0].texture }, uMist: { value: 0 }, uMistRef: { value: 1e6 },
+      tScene: { value: this.hdr.texture }, tBloom: { value: this.mips[0].texture }, tExposure: { value: null }, tMist: { value: this.mips[1].textures[1] }, uMist: { value: 0 }, uMistRef: { value: 1e6 },
       tDepth: { value: this.hdr.depthTexture }, uBow: { value: new THREE.Vector4() }, uBowCol: { value: new THREE.Vector3() }, uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() },
       uBloom: { value: 0.05 }, uBloomOn: { value: 1 }, uVignette: { value: 0.25 }, uGamma: { value: 1 }, uSat: { value: 1 }, uContrast: { value: 0.1 }, uTime: { value: 0 },
       uTint: { value: new THREE.Color(1, 1, 1) }, uLift: { value: new THREE.Color(0, 0, 0) }, uRes: { value: new THREE.Vector2() },
       uShadowCol: { value: new THREE.Color(0, 0, 0) }, uHighCol: { value: new THREE.Color(1, 1, 1) }, uVigCol: { value: new THREE.Color(0, 0, 0) }, uVibrance: { value: 0 }, uTone: { value: 0 },
-      uWater: { value: new THREE.Vector4() }, tGIDbg: { value: null }, uGIDbg: { value: 0 }, uNight: { value: 0 },
+      uWater: { value: new THREE.Vector4() }, tGIDbg: { value: null }, uGIDbg: { value: 0 }, uNight: { value: 0 }, uSharp: { value: 0 },
     });
     this.aoMat = mat(AO_FRAG, {
       tDepth: { value: this.hdr.depthTexture }, uProjInv: { value: new THREE.Matrix4() }, uTexel: { value: new THREE.Vector2() },
@@ -478,24 +538,29 @@ export class RenderPipeline {
     });
     this.shaftBlurMat = mat(SHAFT_BLUR_FRAG, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uLen: { value: 1 } });
     this.blackTex = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.blackTex.needsUpdate = true;
-    this.compMat.uniforms.tAO = { value: this.ao[1].texture };
     this.compMat.uniforms.tShafts = { value: this.blackTex };
     this.compMat.uniforms.uShaftCol = { value: new THREE.Vector3() };
-    this.compMat.uniforms.uAOOn = { value: 0 };
-    Object.assign(this.compMat.uniforms, { tFog: { value: this.blackTex }, uFogSize: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(0.1, 6000) }, uFogOn: { value: 0 } });
+    this.compMat.uniforms.uNearFar = { value: new THREE.Vector2(0.1, 6000) };
     this.fxaaMat = new THREE.ShaderMaterial({ ...FXAAShader, uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms), depthTest: false, depthWrite: false });
     this.copyMat = mat(COPY_FRAG, { tSrc: { value: null } });
     const dofU = { value: new THREE.Vector4() }, dofMiniU = { value: new THREE.Vector3() };
-    this.dofPreMat = mat(DOF_PRE_FRAG, {
-      tScene: { value: this.hdr.texture }, tDepth: { value: this.hdr.depthTexture }, tAO: { value: this.ao[1].texture }, uAOOn: { value: 0 },
+    const dofScaleU = { value: 1 };
+    this.prepMat = mat(PREP_FRAG, {
+      tScene: { value: this.hdr.texture }, tDepth: { value: this.hdr.depthTexture }, tAO: { value: this.ao[1].texture }, uAOOn: { value: 0 }, uCompress: { value: 0 }, uMove: { value: 0 }, uSwayPx: { value: new THREE.Vector2() }, ...MOTION,
       tFog: { value: this.blackTex }, uFogSize: { value: new THREE.Vector2(1, 1) }, uNearFar: this.compMat.uniforms.uNearFar, uFogOn: { value: 0 }, uDof: dofU, uDofMini: dofMiniU,
     });
+    this.dofPreMat = mat(DOF_PRE_FRAG, { tScene: { value: null }, uIn: { value: new THREE.Vector2(1, 1) }, uDofScale: dofScaleU });
     this.dofGatherMat = mat(DOF_GATHER_FRAG, { tSrc: { value: this.dofRT[0].texture }, uTexel: { value: new THREE.Vector2() }, uMaxTaps: { value: 48 }, uRmax: { value: 0 } });
-    Object.assign(this.compMat.uniforms, { tDof: { value: this.dofRT[1].texture }, uDofTexel: { value: new THREE.Vector2() }, uDof: dofU, uDofMini: dofMiniU });
+    Object.assign(this.compMat.uniforms, { tDof: { value: this.dofRT[1].texture }, uDofTexel: { value: new THREE.Vector2() }, uDof: dofU, uDofMini: dofMiniU, uDofScale: dofScaleU });
     this.gpuTimer = null;
+    this.reflect = new ScreenReflect(renderer);
+    this.taa = new TAA(renderer);
+    this.motionBlur = new MotionBlur(renderer);
   }
 
-  configure({ msaa, fxaa, ssao, dofTaps }) {
+  configure({ msaa, fxaa, taa, upscale, ssao, dofTaps }) {
+    if (upscale !== undefined) this.upscale = upscale;
+    if (taa !== undefined) this.taa.setEnabled(!!taa);
     if (dofTaps !== undefined) this.dofTaps = dofTaps;
     if (ssao !== undefined) this.ssao = !!ssao;
     if (msaa !== undefined && msaa !== this.msaa) {
@@ -506,21 +571,26 @@ export class RenderPipeline {
     if (fxaa !== undefined) this.fxaa = fxaa;
   }
 
-  setSize(w, h) {
-    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+  setSize(outW, outH) {
+    outW = Math.max(1, Math.round(outW)); outH = Math.max(1, Math.round(outH));
+    const k = this.taa.enabled ? this.upscale : 1, w = Math.max(1, Math.round(outW * k)), h = Math.max(1, Math.round(outH * k));
+    this.outWidth = outW; this.outHeight = outH;
     this.width = w; this.height = h;
+    GI_TRACED.giLod.value = Math.log2(h / outH);
     this.hdr.setSize(w, h);
-    this.ldr.setSize(w, h);
+    this.prep.setSize(w, h);
+    this.ldr.setSize(outW, outH);
     let mw = w, mh = h;
     for (const m of this.mips) { mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1); m.setSize(mw, mh); }
-    mw = w >> 1; mh = h >> 1;
-    for (const m of this.mistMips) { mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1); m.setSize(mw, mh); }
     for (const t of this.ao) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     for (const t of this.shafts) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     for (const t of this.dofRT) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     this.clouds?.setSize(w, h);
-    this.fxaaMat.uniforms.resolution.value.set(1 / w, 1 / h);
-    this.compMat.uniforms.uRes.value.set(w, h);
+    this.reflect.setSize(w, h);
+    this.taa.setSize(w, h, outW, outH);
+    this.motionBlur.setSize(outW, outH);
+    this.fxaaMat.uniforms.resolution.value.set(1 / outW, 1 / outH);
+    this.compMat.uniforms.uRes.value.set(outW, outH);
   }
 
   pass(material, target) {
@@ -536,6 +606,15 @@ export class RenderPipeline {
     r.autoClear = true;
     const gi = this.gi, giOn = !!(gi && gi.enabled);
     let cut = false;
+    if (this.resetExposure) { this.reflect.cut(); this.taa.cut(); }
+    const taaOn = this.taa.enabled;
+    if (taaOn) this.taa.jitter(this.camera);
+    const sway = windUniforms().uSway.value;
+    sway.y = taaOn ? this.outWidth : 0; sway.z = this.outHeight;
+    setSwayOn(taaOn);
+    REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
+    GI_TRACED.giTouch.value.x = taaOn && this.touch ? 0.9 : 0;
+    GI_TRACED.giTouch.value.y = this.taa.frame % 64;
     if (giOn) {
       if (gi.env.lightJump || gi.env.anim) { gi.world.hurry = Math.max(gi.world.hurry, 10); gi.env.lightJump = false; }
       cut = gi.screen.cut || !gi.screen.ready;
@@ -567,6 +646,7 @@ export class RenderPipeline {
       }
     }
 
+    sway.x = 0;
     const cloudsOn = !!(this.clouds && this.clouds.enabled);
     if (cloudsOn) {
       this.clouds.setSize(this.width, this.height);
@@ -578,6 +658,8 @@ export class RenderPipeline {
       r.autoClear = true;
     }
     this.shaftMaskMat.uniforms.uCloudsOn.value = cloudsOn ? 1 : 0;
+    this.reflect.capture(this.hdr.texture, this.hdr.depthTexture, this.camera);
+    this.taa.track(this.camera);
 
     const fogOn = !!(this.fog && this.fog.active);
     if (fogOn) {
@@ -600,9 +682,33 @@ export class RenderPipeline {
       this.pass(this.aoBlurMat, this.ao[1]);
     }
 
+    const cu = this.compMat.uniforms;
+    cu.uNearFar.value.set(this.camera.near, this.camera.far);
+    const dofOn = this.dofTaps > 0 && P.dof > 0;
+    cu.uDof.value.set(P.dof * 0.006 * this.outHeight, P.dofStart, P.dofRoll, dofOn ? 1 : 0);
+    cu.uDofMini.value.set(P.dofFocus, P.dofMini ? 1 : 0, P.dofMiniSlope);
+    cu.uDofScale.value = this.height / this.outHeight;
+    let scene = this.hdr.texture;
+    this.motionBlur.shutter = P.motionBlur;
+    const move = taaOn || this.motionBlur.enabled;
+    if (move || fogOn || aoOn || dofOn) {
+      const pu = this.prepMat.uniforms;
+      pu.uAOOn.value = aoOn ? 1 : 0;
+      pu.uFogOn.value = fogOn ? 1 : 0;
+      if (fogOn) { pu.tFog.value = this.fog.texture; pu.uFogSize.value.set(this.fog.width, this.fog.height); }
+      pu.uCompress.value = taaOn ? 1 : 0;
+      pu.uMove.value = move ? 1 : 0;
+      pu.uSwayPx.value.set(1 / this.outWidth, 1 / this.outHeight);
+      this.pass(this.prepMat, this.prep);
+      scene = this.prep.texture;
+    }
+    const moved = this.prep.textures[1];
+    if (taaOn) scene = this.taa.resolve(scene, moved);
+    if (this.motionBlur.enabled) scene = this.motionBlur.render(scene, moved, this.hdr.depthTexture, this.camera);
+
     const cu0 = this.compMat.uniforms;
     cu0.tShafts.value = this.blackTex;
-    if (P.shaftCol.lengthSq() > 1e-8) {
+    if (P.rays && P.shaftCol.lengthSq() > 1e-8) {
       const cam = this.camera;
       _sunNdc.copy(P.shaftDir).multiplyScalar(1000).add(cam.position).project(cam);
       cam.getWorldDirection(_camFwd);
@@ -646,73 +752,50 @@ export class RenderPipeline {
     this.pass(this.adaptMat, next);
     const exposureTex = next.texture;
 
-    if (P.bloom && P.bloomStrength > 0) {
+    const bloomOn = P.bloom && P.bloomStrength > 0, mistOn = P.softGlow && P.mist > 0, { mips } = this;
+    if (bloomOn) {
       const dm = this.downMat.uniforms;
       dm.tExposure.value = exposureTex;
       dm.uThreshold.value = P.bloomThreshold; dm.uKnee.value = P.bloomKnee;
-      let src = this.hdr.texture, sw = this.width, sh = this.height;
-      for (let i = 0; i < this.mips.length; i++) {
-        dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
-        this.pass(this.downMat, this.mips[i]);
-        src = this.mips[i].texture; sw = this.mips[i].width; sh = this.mips[i].height;
-      }
-      const um = this.upMat.uniforms;
-      um.uRadius.value = P.bloomRadius;
-      r.autoClear = false;
-      for (let i = this.mips.length - 1; i > 0; i--) {
-        const s = this.mips[i];
-        um.tSrc.value = s.texture; um.uTexel.value.set(1 / s.width, 1 / s.height);
-        this.pass(this.upMat, this.mips[i - 1]);
-      }
-      r.autoClear = true;
+      dm.tSrc.value = scene; dm.uTexel.value.set(1 / this.width, 1 / this.height);
+      this.pass(this.downMat, mips[0]);
     }
-    const mistOn = P.bloom && P.mist > 0;
-    if (mistOn) {
-      const dm = this.downMat.uniforms;
+    if (bloomOn || mistOn) {
+      const dm = this.downPairMat.uniforms, um = this.upPairMat.uniforms;
       dm.tExposure.value = exposureTex;
-      dm.uThreshold.value = 0; dm.uKnee.value = 1e-3; dm.uMaxBright.value = 3;
-      let src = this.hdr.texture, sw = this.width >> 1, sh = this.height >> 1;
-      for (let i = 0; i < this.mistMips.length; i++) {
-        dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
-        this.pass(this.downMat, this.mistMips[i]);
-        src = this.mistMips[i].texture; sw = this.mistMips[i].width; sh = this.mistMips[i].height;
+      for (let i = 1; i < mips.length; i++) {
+        const s = mips[i - 1];
+        dm.tSrc.value = s.texture; dm.tSrc2.value = i === 1 ? scene : s.textures[1];
+        dm.uTexel.value.set(1 / s.width, 1 / s.height); dm.uFirst.value = i === 1 ? 1 : 0;
+        this.pass(this.downPairMat, mips[i]);
       }
-      dm.uMaxBright.value = 60;
-      const um = this.upMat.uniforms;
-      um.uRadius.value = 1;
       r.autoClear = false;
-      for (let i = this.mistMips.length - 1; i > 0; i--) {
-        const s = this.mistMips[i];
-        um.tSrc.value = s.texture; um.uTexel.value.set(1 / s.width, 1 / s.height);
-        this.pass(this.upMat, this.mistMips[i - 1]);
+      um.uRadius.value = this.upMat.uniforms.uRadius.value = P.bloomRadius;
+      for (let i = mips.length - 1; i > (bloomOn ? 0 : 1); i--) {
+        const s = mips[i], m = i > 1 ? this.upPairMat : this.upMat, u = m.uniforms;
+        u.tSrc.value = s.texture; u.tSrc2.value = s.textures[1]; u.uTexel.value.set(1 / s.width, 1 / s.height);
+        this.pass(m, mips[i - 1]);
       }
       r.autoClear = true;
     }
 
-    const cu = this.compMat.uniforms;
-    cu.uNearFar.value.set(this.camera.near, this.camera.far);
-    const dofOn = this.dofTaps > 0 && P.dof > 0;
-    cu.uDof.value.set(P.dof * 0.006 * this.height, P.dofStart, P.dofRoll, dofOn ? 1 : 0);
-    cu.uDofMini.value.set(P.dofFocus, P.dofMini ? 1 : 0, P.dofMiniSlope);
     if (dofOn) {
       const pu = this.dofPreMat.uniforms;
-      pu.uAOOn.value = aoOn ? 1 : 0;
-      pu.uFogOn.value = fogOn ? 1 : 0;
-      if (fogOn) { pu.tFog.value = this.fog.texture; pu.uFogSize.value.set(this.fog.width, this.fog.height); }
+      pu.tScene.value = scene;
+      pu.uIn.value.set(this.width, this.height);
       this.pass(this.dofPreMat, this.dofRT[0]);
       const gu = this.dofGatherMat.uniforms;
       gu.uTexel.value.set(1 / this.dofRT[0].width, 1 / this.dofRT[0].height);
       gu.uMaxTaps.value = P.dofMini ? Math.max(this.dofTaps, 96) : this.dofTaps;
-      gu.uRmax.value = P.dofMini ? cu.uDof.value.x * 0.5 : 0;
+      gu.uRmax.value = P.dofMini ? cu.uDof.value.x * 0.5 * cu.uDofScale.value : 0;
       this.pass(this.dofGatherMat, this.dofRT[1]);
       cu.uDofTexel.value.copy(gu.uTexel.value);
     }
 
     cu.tExposure.value = exposureTex;
-    cu.uBloomOn.value = P.bloom && P.bloomStrength > 0 ? 1 : 0;
-    cu.uAOOn.value = aoOn ? 1 : 0;
-    cu.uFogOn.value = fogOn ? 1 : 0;
-    if (fogOn) { cu.tFog.value = this.fog.texture; cu.uFogSize.value.set(this.fog.width, this.fog.height); }
+    cu.tScene.value = scene;
+    cu.uSharp.value = taaOn ? P.taaSharp : 0;
+    cu.uBloomOn.value = bloomOn ? 1 : 0;
     cu.uBloom.value = P.bloomStrength;
     cu.uMist.value = mistOn ? P.mist : 0; cu.uMistRef.value = P.mistRef;
     cu.uBow.value.copy(P.bow); cu.uBowCol.value.copy(P.bowCol);
@@ -724,7 +807,7 @@ export class RenderPipeline {
     cu.uTime.value = this.time;
     cu.uNight.value = P.night || 0;
     cu.uGIDbg.value = giOn ? (P.giDebug || 0) : 0; cu.tGIDbg.value = giOn ? gi.screen.atlas.texture : null;
-    if (this.fxaa) {
+    if (this.fxaa && !taaOn) {
       this.pass(this.compMat, this.ldr);
       this.fxaaMat.uniforms.tDiffuse.value = this.ldr.texture;
       this.pass(this.fxaaMat, null);
@@ -732,9 +815,10 @@ export class RenderPipeline {
       this.pass(this.compMat, null);
     }
     r.autoClear = prevAutoClear;
+    if (taaOn) this.taa.unjitter(this.camera);
   }
 
   dispose() {
-    for (const t of [this.hdr, this.ldr, this.lum, ...this.mips, ...this.adapt, ...this.ao, ...this.shafts, ...this.dofRT]) t.dispose();
+    for (const t of [this.hdr, this.prep, this.ldr, this.lum, ...this.mips, ...this.adapt, ...this.ao, ...this.shafts, ...this.dofRT]) t.dispose();
   }
 }

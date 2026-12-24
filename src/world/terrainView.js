@@ -7,6 +7,7 @@ import { makeSimplex2D, fbm } from './noise.js';
 import { cloudDFGTexture, CLOUD_DFG_GLSL, lightsFragmentBeginDFG } from './clouds.js';
 import { setLightMap } from '../render/gi.js';
 import { SKYLINE, setSkylineLand } from '../render/skyline.js';
+import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
 const P = 32;
@@ -147,8 +148,9 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
   };
   const onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
+    Object.assign(sh.uniforms, uniforms, REFLECT);
     sh.vertexShader = sh.vertexShader
+      .replace('#include <normal_pars_vertex>', '').replace('#include <normal_vertex>', '')
       .replace('#include <common>', `#include <common>
 attribute vec4 aPatch;
 uniform highp sampler2D tHeight;
@@ -195,6 +197,7 @@ if (max(abs(transformed.x), abs(transformed.z)) > uMap.x - 48.0) {
   vFarLand = tFar4(q).gba;
 }`);
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <normal_pars_fragment>', '#define vNormal viewMatrix[ 1 ].xyz')
       .replace('#include <lights_fragment_begin>', lightsFragmentBeginDFG())
       .replace('#include <common>', `#include <common>
 ${CLOUD_DFG_GLSL}
@@ -216,7 +219,11 @@ uniform vec4 uStoneK;
 varying vec3 vWPos;
 varying vec3 vFarN;
 varying vec3 vFarLand;
-float gRough; float gAO; float gCav; vec3 gN; float gWet; float gPomSh = 1.0; float gPomAO = 1.0;
+float gRough; float gAO; float gCav; vec3 gN; float gWet; float gPud = 0.0; float gPomSh = 1.0; float gPomAO = 1.0;
+#if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
+#define SSR_STEPS 20
+${SSR_GLSL}
+#endif
 vec2 gDx, gDy;
 vec3 gDpx, gDpy;
 float gVar;
@@ -486,7 +493,8 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
       .replace('#include <map_fragment>', `
 {
   vec3 pL = vWPos, p = vWPos + vec3(uPat.x, 0.0, uPat.y);
-  gDpx = dFdx(pL); gDpy = dFdy(pL);
+  float lodK = exp2(giLod);
+  gDpx = dFdx(pL) * lodK; gDpy = dFdy(pL) * lodK;
   gDx = gDpx.xz; gDy = gDpy.xz;
   float dist = length(pL - cameraPosition);
   bool inMap = max(abs(pL.x), abs(pL.z)) < uMap.x;
@@ -534,7 +542,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   vec4 bed = bedOf(kind);
   vec2 dip = vec2(0.035, -0.02);
   float sY = (p.y + (wq.x - 0.5) * 14.0 + dot(pL.xz, dip) + uDipOff) / bed.x;
-  vec2 sYd = vec2(dFdx(sY), dFdy(sY));
+  vec2 sYd = vec2(dFdx(sY), dFdy(sY)) * lodK;
   float sF = abs(sYd.x) + abs(sYd.y);
   float sY2 = sY / 7.0;
   float slope = 1.0 - nG.y;
@@ -686,6 +694,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
         * smoothstep(0.1, 0.03, slope) * (1.0 - kRock) * (1.0 - smoothstep(80.0, 220.0, dist));
   }
   c *= 1.0 - 0.3 * pud;
+  gPud = pud;
   gRough = mix(gRough, 0.03, pud);
   gCav = mix(nn.a, 1.0, pud);
   gAO = mix(1.0, gCav, 0.8) * mix(gPomAO, 1.0, pud) * (giAtlas.x > 0.5 ? mix(1.0, vis, 0.15) : mix(1.0, vis * vis, 0.85));
@@ -701,6 +710,20 @@ vec3 normal = normalize((viewMatrix * vec4(gN, 0.0)).xyz);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <aomap_fragment>', `
+#if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
+{
+  float ssrK = max(smoothstep(0.02, 0.4, gPud), smoothstep(0.25, 0.7, gWet) * (1.0 - smoothstep(35.0, 70.0, length(vWPos - cameraPosition))));
+  if (ssrK > 0.01 && reflInfo.x > 0.5) {
+    vec3 Rw = reflect(normalize(vWPos - cameraPosition), gN);
+    Rw.y = abs(Rw.y);
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
+    bool pool = gPud > 0.3;
+    vec4 hit = ssrMarch(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0 + 6.0 * material.roughness, pool ? 20 : 12, pool ? 1.28 : 1.42, pool ? 0.0 : 2.0);
+    vec2 fab = dfgOf(material.roughness, clamp(dot(normal, geometryViewDir), 0.0, 1.0));
+    if (hit.a > 0.0) reflectedLight.indirectSpecular += (hit.rgb - radiance) * (material.specularColorBlended * fab.x + material.specularF90 * fab.y) * hit.a * ssrK;
+  }
+}
+#endif
 reflectedLight.indirectDiffuse *= gAO;
 reflectedLight.indirectSpecular *= gAO;
 #if NUM_SUN_LIGHTS > 0
@@ -711,14 +734,14 @@ reflectedLight.indirectSpecular *= gAO;
 }
 #endif`);
   };
-  let ultra = false;
-  const defines = (lite) => ({ CLOUD_DFG: '', GI_LOCAL: '', ...(opts.farLand ? { FAR_LAND: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
+  let ultra = false, ssr = true;
+  const defines = (lite) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(opts.farLand ? { FAR_LAND: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
   const makeMaterial = (lite) => {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v14' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (opts.farLand ? '-fl' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-v16' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '') + (opts.farLand ? '-fl' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);
@@ -728,6 +751,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.frustumCulled = false;
     m.receiveShadow = true;
     m.castShadow = false;
+    m.renderOrder = 0.5;
     m.matrixAutoUpdate = false;
     mesh.add(m);
   }
@@ -737,9 +761,9 @@ reflectedLight.indirectSpecular *= gAO;
   let mins = win.pyramid.mins, maxs = win.pyramid.maxs, rocks = win.pyramid.rocks;
 
   const ranges = new Float32Array(LEVELS);
-  let lodScale = 1;
+  let lodScale = 1, lodK = 1;
   const setRanges = () => {
-    for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * Math.pow(2, k);
+    for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * lodK * Math.pow(2, k);
     for (let k = 0; k < LEVELS; k++) {
       const end = ranges[k], prev = k > 0 ? ranges[k - 1] : 0;
       const start = prev + (end - prev) * 0.62;
@@ -772,6 +796,13 @@ reflectedLight.indirectSpecular *= gAO;
     mesh, material, uniforms, layers, groundN: DN, floatLinear,
     splat: tex.splat, groundTex: tex.groundTex, heightTex: tex.hTex, normalTex: tex.nTex,
     groundData: win.groundData, landData: win.landData,
+    heightRange(x0, z0, x1, z1, out) {
+      const n = L0, M = mins[0], X = maxs[0], c = v => Math.min(n - 1, Math.max(0, Math.floor((v + FAR_HALF) / 16)));
+      let lo = Infinity, hi = -Infinity;
+      for (let k = c(z0), k1 = c(z1); k <= k1; k++) for (let i = c(x0), i1 = c(x1); i <= i1; i++) { const o = k * n + i; if (M[o] < lo) lo = M[o]; if (X[o] > hi) hi = X[o]; }
+      out[0] = lo; out[1] = hi;
+      return out;
+    },
     get patchCount() { return lists[0].count + lists[1].count; },
     prepareWindow(terrain, w) {
       const next = { win: w };
@@ -794,9 +825,9 @@ reflectedLight.indirectSpecular *= gAO;
     configure(q) {
       lodScale = q.lodScale || 1; setRanges();
       uniforms.uDetail.value = q.terrainDetail ?? 2;
-      const u = (q.terrainDetail ?? 2) >= 3;
-      if (u !== ultra) {
-        ultra = u;
+      const u = (q.terrainDetail ?? 2) >= 3, s = q.water;
+      if (u !== ultra || s !== ssr) {
+        ultra = u; ssr = s;
         material.defines = defines(false); materialLite.defines = defines(true);
         material.needsUpdate = materialLite.needsUpdate = true;
       }
@@ -821,6 +852,7 @@ reflectedLight.indirectSpecular *= gAO;
         L.attr.needsUpdate = true;
       });
     },
+    captureLod(k) { if (k !== lodK) { lodK = k; setRanges(); } },
     groundDataChanged() { const d = view.groundTex.image.data; d.set(view.groundData, 0); d.set(view.landData, d.length / 2); view.groundTex.needsUpdate = true; },
     setGround({ grass, road, gravel, soft, wander }) {
       const t = uniforms.uTile.value;

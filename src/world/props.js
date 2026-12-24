@@ -19,16 +19,17 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
     return { next, steps: [() => {
       const R = w.rocks;
       if (R.idx.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(R.pos, 3));
-        g.setAttribute('normal', new THREE.BufferAttribute(R.nrm, 3));
-        g.setAttribute('color', new THREE.BufferAttribute(R.col, 3));
-        g.setIndex(new THREE.BufferAttribute(R.idx, 1));
-        g.computeBoundingSphere();
-        const rocks = new THREE.Mesh(g, rockMat);
-        rocks.castShadow = true; rocks.receiveShadow = true;
-        rocks.name = 'boulders';
-        next.meshes.push(rocks);
+        const pos = new THREE.BufferAttribute(R.pos, 3), nrm = new THREE.BufferAttribute(R.nrm, 3), col = new THREE.BufferAttribute(R.col, 3), idx = new THREE.BufferAttribute(R.idx, 1);
+        for (const c of R.cells) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('color', col);
+          g.setIndex(idx); g.setDrawRange(c.start, c.count);
+          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, c.z), c.r);
+          const rocks = new THREE.Mesh(g, rockMat);
+          rocks.castShadow = true; rocks.receiveShadow = true;
+          rocks.name = 'boulders';
+          next.meshes.push(rocks);
+        }
       }
       for (const h of R.hulls) next.items.push({ x: h.x, z: h.z, desc: () => { const d = RAPIER.ColliderDesc.convexHull(h.pts); return d && d.setTranslation(h.x, h.y, h.z).setFriction(0.9); }, surface: SURFACES.rock });
       for (const s of t.sites) if (s.type === 'hut') buildHut(next, RAPIER, t, s, rockMat, beamMat, mulberry32(s.seed ?? strHash(s.id)));
@@ -44,7 +45,7 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
   };
   { const first = prepare(terrain, win); for (const s of first.steps) s(); apply(first.next); }
   group.userData.stream = stream;
-  return { group, stream, prepareWindow: prepare, applyWindow: apply, get rockMesh() { return cur.meshes.find(m => m.name === 'boulders'); } };
+  return { group, stream, prepareWindow: prepare, applyWindow: apply, get rockMeshes() { return cur.meshes.filter(m => m.name === 'boulders'); } };
 }
 
 function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {

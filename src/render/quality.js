@@ -26,33 +26,32 @@ const grass = c => JSON.parse(JSON.stringify(c));
 
 export const QUALITY = {
   mobile: {
-    label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', gi: 'off',
-    treeNear: 40, impostorShadows: false,
-    terrainDetail: 1, lodScale: 0.7, bloom: true, veg: 'off', clouds: 'off', fog: 'off', dof: 'off', rain: 0.5,
-    bushes: 0.1, bushHeight: 2.15, bushDist: 1.5,
+    label: 'Mobile', dpr: 1.5, upscale: 'off', dynamicDpr: true, msaa: 0, fxaa: false, taa: false, shadows: 'off', impostorShadows: false, contact: false, gi: 'off',
+    water: false, carReflect: 'off', clouds: 'off', fog: 'off', rain: 'low', bloom: true, glow: true, rays: true, dof: 'off',
+    terrainDetail: 1, lodScale: 0.7, treeNear: 40, veg: 'off', stones: 'off',
   },
   low: {
-    label: 'Low', dpr: 1.0, msaa: 0, fxaa: false, shadows: 'low', gi: 'off',
-    treeNear: 40, impostorShadows: false,
-    terrainDetail: 0, lodScale: 0.7, bloom: true, veg: 'low', clouds: 'low', fog: 'off', dof: 'off', rain: 0.5,
+    label: 'Low', dpr: 1, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'low', impostorShadows: false, contact: false, gi: 'off',
+    water: false, carReflect: 'off', clouds: 'low', fog: 'off', rain: 'low', bloom: true, glow: true, rays: true, dof: 'off',
+    terrainDetail: 0, lodScale: 0.7, treeNear: 40, veg: 'low', stones: 'normal',
     grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,
   },
   medium: {
-    label: 'Medium', dpr: 1.25, msaa: 0, fxaa: false, shadows: 'medium', gi: 'low',
-    treeNear: 40, impostorShadows: false,
-    terrainDetail: 1, lodScale: 0.85, bloom: true, veg: 'medium', clouds: 'medium', fog: 'low', dof: 'low',
+    label: 'Medium', dpr: 1.25, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'medium', impostorShadows: false, contact: false, gi: 'low',
+    water: true, carReflect: 'low', clouds: 'medium', fog: 'low', rain: 'high', bloom: true, glow: true, rays: true, dof: 'low',
+    terrainDetail: 1, lodScale: 0.85, treeNear: 40, veg: 'medium', stones: 'normal',
     grassCurve: grass(GRASS_MEDIUM), bushes: 0.45, bushHeight: 1.6, bushDist: 2.0,
   },
   high: {
-    label: 'High', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'high', gi: 'medium',
-    treeNear: 40, impostorShadows: true,
-    terrainDetail: 2, lodScale: 0.85, bloom: true, veg: 'high', clouds: 'high', fog: 'medium', dof: 'medium',
+    label: 'High', dpr: 1.5, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'high', impostorShadows: true, contact: false, gi: 'medium',
+    water: true, carReflect: 'high', clouds: 'high', fog: 'medium', rain: 'high', bloom: true, glow: true, rays: true, dof: 'medium',
+    terrainDetail: 2, lodScale: 0.85, treeNear: 40, veg: 'high', stones: 'normal',
     grassCurve: grass(GRASS_HIGH), bushes: 2, bushHeight: 1.5, bushDist: 2.2,
   },
   ultra: {
-    label: 'Ultra', dpr: 1.5, msaa: 0, fxaa: false, shadows: 'ultra', gi: 'high',
-    treeNear: 50, impostorShadows: true,
-    terrainDetail: 3, lodScale: 1.3, bloom: true, veg: 'ultra', clouds: 'ultra', fog: 'high', dof: 'high',
+    label: 'Ultra', dpr: 1.5, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'ultra', impostorShadows: true, contact: false, gi: 'high',
+    water: true, carReflect: 'high', clouds: 'ultra', fog: 'high', rain: 'high', bloom: true, glow: true, rays: true, dof: 'high',
+    terrainDetail: 3, lodScale: 1.3, treeNear: 50, veg: 'ultra', stones: 'dense',
     grassCurve: grass(GRASS_ULTRA), bushes: 0.92, bushHeight: 1.4, bushDist: 4,
   },
 };
@@ -60,17 +59,17 @@ export const QUALITY = {
 export const SHADOWS = {
   off: null,
   low: { map: 1024, far: 90, cascades: 2, splits: [28], car: 512 },
-  medium: { map: 2048, far: 130, cascades: 2, splits: [38], car: 1024 },
-  high: { map: 2560, far: 180, cascades: 2, splits: [48], car: 1024 },
-  ultra: { map: 3072, far: 260, cascades: 2, splits: [52], car: 2048 },
+  medium: { map: 2048, far: 170, cascades: 2, splits: [38], car: 1024 },
+  high: { map: 2560, far: 260, cascades: 2, splits: [48], car: 1024 },
+  ultra: { map: 3072, far: 360, cascades: 2, splits: [52], car: 2048 },
 };
 
 export const CLOUDS = {
   off: null,
   low: { scale: 0.25, steps: 28 },
-  medium: { scale: 0.25, steps: 36 },
-  high: { scale: 0.33, steps: 48 },
-  ultra: { scale: 0.5, steps: 64 },
+  medium: { scale: 0.45, steps: 36 },
+  high: { scale: 0.6, steps: 48 },
+  ultra: { scale: 0.75, steps: 64 },
 };
 
 export const FOG = {
@@ -88,25 +87,41 @@ export const GI_LEVELS = {
   high: { height: 720, slices: 2, steps: 5, turns: [6, 12, 12] },
 };
 
+export const CAR_REFLECT = {
+  off: null,
+  low: { size: 64, every: 2 },
+  high: { size: 128, every: 1 },
+};
+
+export const RAIN = { low: 0.5, high: 1 };
+
+export const UPSCALE = { off: [1, 1], quality: [0.87, 0.67], balanced: [0.77, 0.58], performance: [0.7, 0.5] };
+export const upscaleFactor = (level, dpr) => (UPSCALE[level] || UPSCALE.off)[dpr > 1.3 ? 1 : 0];
+
 export const DOF = { off: 0, low: 24, medium: 48, high: 80 };
 
-const treeNearOf = lodScale => Math.round(40 + 10 * Math.min(1, Math.max(0, (lodScale - 0.85) / 0.45)));
+export const screenDpr = () => window.devicePixelRatio || 1;
+export const densityOf = q => q.res ? q.res * screenDpr() : Math.min(q.dpr, screenDpr());
+export const treeNearOf = lodScale => Math.round(40 + 10 * Math.min(1, Math.max(0, (lodScale - 0.85) / 0.45)));
 
 export function presetToGfx(q) {
   return {
-    gDpr: q.dpr, gDynRes: !!q.dynamicDpr, gAA: q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off',
-    gShadows: q.shadows, gTreeShadows: !!q.impostorShadows, gGI: q.gi || 'off',
-    gClouds: q.clouds, gFog: q.fog, gBloom: q.bloom !== false, gDof: q.dof,
-    gVeg: q.veg, gTerrain: q.terrainDetail, gViewDist: q.lodScale,
+    gRes: densityOf(q) / screenDpr(), gDynRes: !!q.dynamicDpr, gAA: q.taa ? 'taa' : q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gUpscale: q.upscale,
+    gShadows: q.shadows, gTreeShadows: q.impostorShadows, gContact: q.contact, gGI: q.gi,
+    gWater: q.water, gCarReflect: q.carReflect,
+    gClouds: q.clouds, gFog: q.fog, gRain: q.rain,
+    gBloom: q.bloom, gGlow: q.glow, gRays: q.rays, gDof: q.dof,
+    gVeg: q.veg, gStones: q.stones, gTerrain: q.terrainDetail, gViewDist: q.lodScale, gTreeDist: q.treeNear,
   };
 }
 export function gfxToQuality(g) {
   return {
-    label: 'Custom', dpr: g.gDpr, dynamicDpr: g.gDynRes, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa',
-    shadows: g.gShadows, gi: g.gGI, bloom: g.gBloom,
-    treeNear: treeNearOf(g.gViewDist), impostorShadows: g.gTreeShadows, terrainDetail: g.gTerrain, lodScale: g.gViewDist,
-    clouds: g.gClouds, fog: g.gFog, dof: g.gDof,
-    veg: g.gVeg, ...vegOf(g.gVeg),
+    label: 'Custom', res: g.gRes, dynamicDpr: g.gDynRes, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa', taa: g.gAA === 'taa', upscale: g.gUpscale,
+    shadows: g.gShadows, impostorShadows: g.gTreeShadows, contact: g.gContact, gi: g.gGI,
+    water: g.gWater, carReflect: g.gCarReflect,
+    clouds: g.gClouds, fog: g.gFog, rain: g.gRain,
+    bloom: g.gBloom, glow: g.gGlow, rays: g.gRays, dof: g.gDof,
+    veg: g.gVeg, stones: g.gStones, terrainDetail: g.gTerrain, lodScale: g.gViewDist, treeNear: g.gTreeDist, ...vegOf(g.gVeg),
   };
 }
 

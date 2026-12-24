@@ -24,6 +24,8 @@ export const GI_TRACED = {
   giCarNow: { value: new THREE.Matrix4() }, giCarPrev: { value: new THREE.Matrix4() },
   giCarBody: { value: new THREE.Vector4(0, 0, 0, -1) },
   giPart: { value: 1 / 3 },
+  giLod: { value: 0 },
+  giTouch: { value: new THREE.Vector4(0, 0, 0.7, 0.35) },
 };
 
 export function giSticky(root) {
@@ -69,6 +71,7 @@ uniform sampler2D tGI;
 uniform mat4 giPrevVP;
 uniform vec4 giAtlas;
 uniform vec2 giRes;
+uniform vec4 giTouch;
 #ifdef GI_STICKY
 uniform mat4 giCarNow;
 uniform mat4 giCarPrev;
@@ -99,7 +102,7 @@ const GI_DIFFUSE = `
 				}
 				#endif
 				vec4 giC = giPrevVP * vec4( giPp, 1.0 );
-				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : gl_FragCoord.xy * giAtlas.zw;
+				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : giAtlas.x > 1.5 ? vec2( 0.5, 0.3 ) : gl_FragCoord.xy * giAtlas.zw;
 				float giZ = giC.w;
 				giUv = clamp( giUv, vec2( giAtlas.y, 0.002 ), vec2( 1.0 - giAtlas.y, 0.998 ) );
 				vec2 giU3 = vec2( giUv.x * giPart, giUv.y );
@@ -178,10 +181,13 @@ export function installGI() {
     return;
   }
   C.lights_fragment_maps = C.lights_fragment_maps.replace(line, GI_DIFFUSE)
-    .replace(rad, 'radiance += iblRadiance * giOpen;')
+    .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += iblRadiance * giOpen;\n\t#endif')
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
-      'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;');
+      '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
+  C.common += '\nuniform float giLod;\n';
+  C.map_fragment = C.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, giLod )');
+  C.normal_fragment_maps = C.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv, giLod )');
   for (const k in THREE.ShaderLib) {
     const u = THREE.ShaderLib[k].uniforms;
     if (u && 'directionalLights' in u) Object.assign(u, giUniforms());

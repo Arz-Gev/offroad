@@ -305,6 +305,7 @@ body.touch-ui.panel-open #hud .hud-fps { visibility: hidden; }
 .pr-i:hover, .pr-i.tip-on { color: var(--ink); }
 .pr-n { display: none; }
 .pr-st { grid-column: 1 / -1; min-height: 2.9em; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+.pr-st.one { min-height: 1.45em; margin-top: 0; font-variant-numeric: tabular-nums; }
 .pr.off .pr-t, .pr.off .seg, .pr.off .switch, .pr.off input { opacity: 0.32; }
 .pr.off button:disabled, .pr.off input:disabled { cursor: default; }
 .pr.rng output { margin-left: auto; font: 600 12px/1 var(--mono); color: var(--ink); }
