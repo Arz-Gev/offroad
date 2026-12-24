@@ -447,6 +447,7 @@ export class RenderPipeline {
     this.width = 1; this.height = 1;
     this.outWidth = 1; this.outHeight = 1;
     this.upscale = 1;
+    this.touch = true;
     this.msaa = 4;
     this.fxaa = false;
     this.bloomLevels = 6;
@@ -595,6 +596,8 @@ export class RenderPipeline {
     const taaOn = this.taa.enabled;
     if (taaOn) this.taa.jitter(this.camera);
     REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
+    GI_TRACED.giTouch.value.x = taaOn && this.touch ? 0.9 : 0;
+    GI_TRACED.giTouch.value.y = this.taa.frame % 64;
     if (giOn) {
       if (gi.env.lightJump || gi.env.anim) { gi.world.hurry = Math.max(gi.world.hurry, 10); gi.env.lightJump = false; }
       cut = gi.screen.cut || !gi.screen.ready;

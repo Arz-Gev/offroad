@@ -25,6 +25,7 @@ export const GI_TRACED = {
   giCarBody: { value: new THREE.Vector4(0, 0, 0, -1) },
   giPart: { value: 1 / 3 },
   giLod: { value: 0 },
+  giTouch: { value: new THREE.Vector4(0, 0, 0.7, 0.35) },
 };
 
 export function giSticky(root) {
@@ -70,6 +71,7 @@ uniform sampler2D tGI;
 uniform mat4 giPrevVP;
 uniform vec4 giAtlas;
 uniform vec2 giRes;
+uniform vec4 giTouch;
 #ifdef GI_STICKY
 uniform mat4 giCarNow;
 uniform mat4 giCarPrev;

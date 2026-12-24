@@ -299,6 +299,25 @@ const GET_SUN_SHADOW = `
 			return sum * ( 1.0 / 16.0 );
 		}
 
+		#if defined( GI_PARS ) && defined( SUN_TOUCH ) && defined( SHADOWMAP_TYPE_PCF )
+		float touchShadow( vec3 p, vec3 toSun, float z ) {
+			float near = giTouch.x * ( 1.0 - smoothstep( 24.0, 44.0, z ) );
+			if ( near <= 0.0 || giAtlas.x < 0.5 || giAtlas.x > 1.5 ) return 1.0;
+			float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * giTouch.y, vec2( 0.06711056, 0.00583715 ) ) ) );
+			vec4 a = giPrevVP * vec4( p, 1.0 ), d = giPrevVP * vec4( toSun * giTouch.z, 0.0 );
+			ivec2 lim = ivec2( giRes ) - 1;
+			for ( int i = 0; i < 8; i ++ ) {
+				float t = ( float( i ) + 0.15 + 0.85 * jit ) * 0.125;
+				vec4 c = a + d * ( t * t * 0.7 + t * 0.3 );
+				vec2 uv = c.xy / c.w * 0.5 + 0.5;
+				if ( uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ) break;
+				float gap = c.w - texelFetch( tGI, min( ivec2( uv * giRes ), lim ), 0 ).a;
+				if ( gap > 0.015 + 0.005 * z && gap < giTouch.w + 0.01 * z ) return 1.0 - near * ( 1.0 - 0.6 * t );
+			}
+			return 1.0;
+		}
+		#endif
+
 		float getSunShadow(
 			#if defined( SHADOWMAP_TYPE_PCF )
 				sampler2DShadow shadowMap,
@@ -317,6 +336,7 @@ const GET_SUN_SHADOW = `
 			vec2 mapSize = sunLightShadow.shadowMapSize;
 
 			float shadow = 1.0;
+			vec3 toSun = vec3( 0.0 );
 
 			for ( int i = ${WORLD_MAX - 1}; i >= 0; i -- ) {
 
@@ -328,6 +348,7 @@ const GET_SUN_SHADOW = `
 					float texel = cascade.w;
 					vec3 zRow = vec3( m[ 0 ][ 2 ], m[ 1 ][ 2 ], m[ 2 ][ 2 ] );
 					float zLen = max( length( zRow ), 1e-8 );
+					toSun = - zRow / zLen;
 					float ndl = dot( worldNormal, zRow / zLen );
 					float sinT = sqrt( max( 1.0 - ndl * ndl, 0.0 ) );
 
@@ -362,6 +383,10 @@ const GET_SUN_SHADOW = `
 					shadow *= sunPCF( shadowMap, mapSize, m * vec4( p, 1.0 ), - sunLightShadow.shadowBias * texel * zLen, true );
 				}
 			}
+			#endif
+
+			#if defined( GI_PARS ) && defined( SUN_TOUCH ) && defined( SHADOWMAP_TYPE_PCF )
+			if ( shadow > 0.02 && viewDepth < 44.0 ) shadow *= touchShadow( worldPos, toSun, viewDepth );
 			#endif
 
 			float cloud = cloudShadow( worldPos );
