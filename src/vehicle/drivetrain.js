@@ -83,6 +83,9 @@ export class Drivetrain {
     this.lockup = 0;
     this.shift = null;
     this.sinceShift = 10;
+    this.offTime = 10;
+    this.blip = 0;
+    this.pedalWas = 0; this.pedalRate = 0;
     this.grind = 0;
     this.message = null;
 
@@ -287,6 +290,8 @@ export class Drivetrain {
     let throttle = ctl.throttle;
     if (this.mode === 'manual') { if (this.autoShift) this.autoShiftLogic(ctl, speed, h); throttle *= this.manualLogic(h, ctl); }
     else throttle *= this.autoLogic(h, ctl, speed);
+    throttle *= ctl.cut ?? 1;
+    if (this.mode === 'auto') throttle = Math.max(throttle, this.blip);
     this.driverThrottle = ctl.throttle;
 
     let idleThr = 0;
@@ -371,28 +376,41 @@ export class Drivetrain {
 
   autoLogic(h, ctl, speed = 0) {
     let cut = 1;
-    const P = this.P;
+    const P = this.P, N = P.auto.ratios.length;
     const sh = this.shift;
+    this.blip = 0;
     if (sh) {
       sh.t += h;
-      if (sh.t > P.auto.shiftTime) this.shift = null;
-      else cut = 0.55 + 0.45 * (sh.t / P.auto.shiftTime);
+      if (sh.sync) {
+        const target = Math.abs(this.wheelMean() * this.ratioFor('auto', this.autoGear));
+        if (this.w[1] >= 0.97 * target || sh.t > 0.35 || !this.running) { sh.sync = false; sh.t = 0; sh.dur = 0.14; }
+        else if (this.w[1] < 0.9 * target) this.blip = 0.75;
+      } else if (sh.t > (sh.dur ?? P.auto.shiftTime)) this.shift = null;
+      else if (!sh.dur) cut = 0.55 + 0.45 * (sh.t / P.auto.shiftTime);
     }
+    const t = ctl.throttle, brk = ctl.brake, lat = ctl.lat || 0;
+    this.offTime = t > 0.05 ? 0 : this.offTime + h;
+    const moving = (t - this.pedalWas) / h; this.pedalWas = t;
+    this.pedalRate += (moving - this.pedalRate) * Math.min(1, h / 0.03);
+    const rising = this.pedalRate > 0.8 && t < 0.92, falling = this.pedalRate < -0.8;
     if (this.selector === 'D' && !this.shift && this.sinceShift > 0.7) {
       const wmWheels = Math.max(0, this.wheelMean());
       const wmGround = Math.max(0, speed) / P.tire.radius;
       const wm = Math.min(wmWheels, wmGround * 1.25 + 0.5);
       const rpmAt = g => wm * Math.abs(this.ratioFor('auto', g)) * RPM;
-      const t = ctl.throttle;
       const lowR = this.range === 'low' ? 250 : 0;
       const sr = P.engine.shiftRpm || 4800;
       const up = 1650 + lowR + (sr - 1650) * Math.pow(t, 1.3);
-      const down = 1050 + (0.625 * sr - 1050) * Math.pow(t, 1.6);
+      const down = Math.max(1050 + (0.625 * sr - 1050) * Math.pow(t, 1.6), brk > 0.15 && !lowR ? 0.42 * sr : 0);
       const g = this.autoGear;
-      if (g < P.auto.ratios.length && rpmAt(g) > up && rpmAt(g + 1) > 1150) {
+      const coasting = falling || (t <= 0.05 && (this.offTime < 3 || brk > 0.05));
+      const upAt = coasting ? Math.max(up, sr - 250) : lat > 0.3 ? Math.min(Math.max(up, sr - 250), up + 1200) : up;
+      if (g < N && rpmAt(g) > upAt && rpmAt(g + 1) > 1150) {
         this.autoGear = g + 1; this.shift = { t: 0 }; this.sinceShift = 0;
-      } else if (g > 1 && rpmAt(g) < down && rpmAt(g - 1) < sr - 100) {
-        this.autoGear = g - 1; this.shift = { t: 0 }; this.sinceShift = 0;
+      } else if (!rising) {
+        let d = g;
+        while (d > 1 && rpmAt(d) < down && rpmAt(d - 1) < (brk > 0.15 ? 0.8 * sr : sr - 100)) d--;
+        if (d < g) { this.autoGear = d; this.shift = { t: 0, sync: this.running && wm > 3 }; this.sinceShift = 0; }
       }
     }
     const lineRpm = this.wheelMean() * this.currentRatio() * RPM;
@@ -424,7 +442,8 @@ export class Drivetrain {
     for (let i = 0; i < nW; i++) w[2 + i] += h * tireT[i] * inv[2 + i];
 
     const A = this.active; A.length = 0;
-    const G = this.currentRatio();
+    const sync = this.mode === 'auto' && this.shift?.sync;
+    const G = sync ? 0 : this.currentRatio();
     let n0 = 0, n1 = 0;
     for (let a = 0; a < nA; a++) if (this.isDriven(a)) { if (L.axles[a].group === 0) n0 += 2; else n1 += 2; }
     const s = !n1 ? 1 : !n0 ? 0 : L.split, dw = this.dw;
@@ -434,7 +453,7 @@ export class Drivetrain {
       const row = spread(R.gear, -G);
       row.j[1] = 1;
       if (this.mode === 'auto' && this.shift) {
-        const f = clamp(this.shift.t / P.auto.shiftTime, 0, 1);
+        const f = clamp(this.shift.t / (this.shift.dur ?? P.auto.shiftTime), 0, 1);
         row.bound(P.auto.shiftCapacity * (0.3 + 0.7 * f) * h);
       } else row.bound(Infinity);
       A.push(row);
