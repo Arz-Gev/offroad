@@ -1,7 +1,7 @@
 import { World } from '../src/world/worldgen.js';
 import { Terrain, WINDOW_STEP } from '../src/world/terrain.js';
 import { buildWindow } from '../src/world/windowWorker.js';
-import { TREE_KINDS } from '../src/world/treeKinds.js';
+import { TREE_DIMS } from '../src/world/treeKinds.js';
 import { MAPS } from '../src/world/maps/index.js';
 import { ClassicTerrain, SPAWN } from '../src/world/maps/classic/terrain.js';
 import { bakeClassic } from '../src/world/maps/classic/bake.js';
@@ -11,7 +11,7 @@ export function loadWindow(opts = {}) {
   if (map === 'classic') {
     const t0 = performance.now();
     const terrain = new ClassicTerrain(7);
-    const dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
+    const dims = TREE_DIMS;
     const win = bakeClassic(terrain, dims);
     return { world: null, terrain, win, spawn: { ...SPAWN }, ms: performance.now() - t0 };
   }
@@ -19,7 +19,7 @@ export function loadWindow(opts = {}) {
   const sp = world.spawn();
   const snap = v => Math.round(v / WINDOW_STEP) * WINDOW_STEP;
   const wx = opts.wx ?? (process.env.WX !== undefined ? +process.env.WX : sp.x), wz = opts.wz ?? (process.env.WZ !== undefined ? +process.env.WZ : sp.z);
-  const dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
+  const dims = TREE_DIMS;
   const t0 = performance.now();
   const { win } = buildWindow(world, dims, snap(wx), snap(wz));
   const terrain = Terrain.fromData(win);

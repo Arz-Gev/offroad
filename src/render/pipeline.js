@@ -317,10 +317,14 @@ vec4 dofAt(float coc) {
 }
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 vec3 film(vec3 c) {
-  c = mix(c, vec3(dot(c, LUMA)), 0.14);
-  vec3 p = pow(max(c, 0.0), vec3(uCurve.x));
-  c = p / (pow(p, vec3(0.978)) * uCurve.y + uCurve.z);
-  return clamp((c - dot(c, LUMA) * 0.14) / 0.86, 0.0, 1.0);
+  c = max(c, 0.0);
+  float l = max(dot(c, LUMA), 1e-6);
+  vec4 q = pow(vec4(c, l), vec4(uCurve.x));
+  q = q / (pow(q, vec4(0.978)) * uCurve.y + uCurve.z);
+  vec3 r = mix(q.rgb, c * (q.a / l), mix(0.9, 0.35, smoothstep(0.4, 3.0, l)));
+  float y = dot(r, LUMA), m = max(r.r, max(r.g, r.b)), top = 1.0 - 0.2 * exp((0.8 - max(m, 0.8)) * 5.0);
+  if (m > 0.8) r = y + (r - y) * clamp((top - y) / max(m - y, 1e-5), 0.0, 1.0);
+  return clamp(r, 0.0, 1.0);
 }
 vec3 toSRGB(vec3 c) {
   c = clamp(c, 0.0, 1.0);

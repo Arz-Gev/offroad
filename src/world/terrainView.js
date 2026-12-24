@@ -328,9 +328,9 @@ void triAt(float l, float t, vec3 p, vec3 n0, vec3 w, float nk, out vec4 alb, ou
 vec3 rockTone(float k, float t);
 vec3 tintOf(float l, float lush, vec4 nzP, float mac2, float kind, float kScree, float litter) {
   if (l < 0.5) {
-    vec3 g = lush < 0.5 ? mix(vec3(0.27, 0.22, 0.075), vec3(0.13, 0.2, 0.05), lush * 2.0) : mix(vec3(0.13, 0.2, 0.05), vec3(0.055, 0.13, 0.035), lush * 2.0 - 1.0);
-    g = mix(g, vec3(0.065, 0.15, 0.075), smoothstep(0.62, 0.72, nzP.r) * 0.55);
-    g = mix(g, vec3(0.3, 0.26, 0.12), smoothstep(0.64, 0.76, nzP.g) * smoothstep(0.55, 0.25, lush) * 0.7);
+    vec3 g = lush < 0.5 ? mix(vec3(0.25, 0.205, 0.1), vec3(0.118, 0.158, 0.054), lush * 2.0) : mix(vec3(0.118, 0.158, 0.054), vec3(0.058, 0.102, 0.036), lush * 2.0 - 1.0);
+    g = mix(g, vec3(0.07, 0.118, 0.056), smoothstep(0.62, 0.72, nzP.r) * 0.55);
+    g = mix(g, vec3(0.28, 0.235, 0.135), smoothstep(0.64, 0.76, nzP.g) * smoothstep(0.55, 0.25, lush) * 0.7);
     return g / vec3(0.13, 0.2, 0.05);
   }
   if (l < 3.5 || l > 5.5) return mix(vec3(1.08, 0.98, 0.88), vec3(0.9, 0.95, 1.02), mac2) * (1.08 - 0.22 * lush) * (l > 2.5 && l < 3.5 ? 0.95 : 1.0);
@@ -442,7 +442,7 @@ void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float
     + smoothstep(0.75, 1.0, kind) * 0.25 - 0.62;
   moss = smoothstep(0.0, 0.18, drive + (mn.r - 0.5) * 0.5 + (blot.a - 0.5) * 0.3);
   moss *= mix(1.0, smoothstep(0.48, 0.64, mn.b * 0.5 + lh.g * 0.3 + lh.a * 0.2), smoothstep(0.95, 0.78, n0.y));
-  vec3 mossCol = mix(vec3(0.08, 0.13, 0.035), vec3(0.13, 0.17, 0.035), mn.g) * (1.0 + 0.3 * uWet);
+  vec3 mossCol = mix(vec3(0.07, 0.092, 0.034), vec3(0.115, 0.125, 0.044), mn.g) * (1.0 + 0.3 * uWet);
   col = mix(col, mossCol, moss);
   rough = mix(rough, 0.97, moss);
   nW = normalize(mix(nW, n0, moss * 0.6));
@@ -661,7 +661,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     {
       rc = rockTone(kind, mix(0.5, hash11(floor(sY2) * 3.1 + 7.0), smoothstep(mix(0.6, 1.2, uRockLines.z), mix(0.35, 0.9, uRockLines.z), nG.y)) * 0.6 + 0.2);
       rMoss = smoothstep(0.55, 0.9, lush + nG.y * 0.4 - 0.25) * 0.6;
-      rc = mix(rc, vec3(0.07, 0.11, 0.03), rMoss);
+      rc = mix(rc, vec3(0.075, 0.09, 0.036), rMoss);
       rn = nG; rh = 0.5; rcav = 1.0; rrough = 0.85;
     }
     float hR = rh + wRock * 1.3 + wob, hB = hgt + (1.0 - wRock) * 1.3, hm = max(hR, hB) - uEdge.x * 0.86;

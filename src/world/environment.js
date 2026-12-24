@@ -26,7 +26,7 @@ const DUSK = {
   sunE: 6.2, moonE: 0, skyScale: 2.3, nightBase: [0.0004, 0.0006, 0.0012],
   cover: 0.5, cloudAlpha: 1.0, stars: 0.08, fogD: 0.00022, fogFall: 0.012, haze: 0.00005, vista: 0.00006, fogMax: 1, env: 1.0, glow: 0.6, shafts: 0.08,
   exposure: 2.0, auto: 0, key: 0.3, minEx: 2.0, maxEx: 2.0, meter: 1, bloom: 0.05, bloomThr: 1.4, mist: 0.12, vmist: 0.0006, vfog: 0.0008,
-  sat: 1.02, contrast: 1.4, vignette: 0.18, tint: [0.93, 1.0, 1.12], lift: [0, 0, 0],
+  sat: 1.02, contrast: 1.4, vignette: 0.18, tint: [0.87, 1.0, 1.2], lift: [0, 0, 0],
   fill: 0.34, fillCol: [0.5, 0.45, 1.0],
 };
 const NIGHT = {
@@ -60,7 +60,7 @@ const KEYS = [
   { h: 13, ...DAY, pin: [40, 145] },
   { h: 18.25, ...DAY, sunE: 4.8, skyScale: 2.5, cover: 0.48, cloudAlpha: 0.98, fogD: 0.00016, haze: 0.00004,
     nightBase: [0.0001, 0.00015, 0.0003], exposure: 1.9, minEx: 1.6, maxEx: 3.5, key: 0.29, bloomThr: 1.5, glow: 0.5, shafts: 0.07,
-    tint: [0.96, 1.0, 1.07], fill: 0.24, fillCol: [0.55, 0.5, 1.0], vmist: 0.0002, vfog: 0.0005 },
+    tint: [0.93, 1.0, 1.1], fill: 0.24, fillCol: [0.55, 0.5, 1.0], vmist: 0.0002, vfog: 0.0005 },
   { h: 19.5, ...DUSK, pin: [4.5, 250] },
   { h: 20.5, ...NIGHT, moonE: 0.18, nightBase: [0.0007, 0.001, 0.002], cover: 0.4, cloudAlpha: 0.88, stars: 0.4,
     exposure: 3.1, key: 0.17, sat: 0.97, tint: [0.93, 0.98, 1.1], fill: 0.05, fillCol: [0.45, 0.45, 1.0] },

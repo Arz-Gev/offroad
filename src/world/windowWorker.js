@@ -1,7 +1,7 @@
 import { World } from './worldgen.js';
 import { Terrain } from './terrain.js';
 import { bakeWindow, windowData } from './windowBake.js';
-import { TREE_KINDS } from './treeKinds.js';
+import { TREE_DIMS } from './treeKinds.js';
 
 let world = null, dims = null;
 
@@ -10,7 +10,7 @@ if (typeof self !== 'undefined') self.onmessage = (e) => {
   try {
     if (m.type === 'init') {
       world = new World(m.seed);
-      dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
+      dims = TREE_DIMS;
       self.postMessage({ type: 'spawn', spawn: world.spawn() });
     } else if (m.type === 'window') {
       const { win, transfer } = buildWindow(world, dims, m.ox, m.oz);

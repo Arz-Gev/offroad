@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
 
-export const ATLAS = { cols: 4, rows: 4, cell: 512 };
-export const CELLS = { spruce: 0, pine: 1, birch: 2, fern: 3, bush: 4, twigs: 5, grassTuft: 6, flowers: 7, apple: 8, oak: 9, lavender: 10, poppy: 11, yarrow: 12, juniper: 13, seedGrass: 14, herb: 15 };
+export const ATLAS = { cols: 4, rows: 5, cell: 512 };
+export const CELLS = { spruce: 0, pine: 1, birch: 2, fern: 3, bush: 4, twigs: 5, grassTuft: 6, flowers: 7, apple: 8, oak: 9, lavender: 10, poppy: 11, yarrow: 12, juniper: 13, seedGrass: 14, herb: 15, oak2: 16, apple2: 17, bush2: 18, flowers2: 19 };
 
-const cellUV = (i) => {
+export const cellUV = (i) => {
   const c = i % ATLAS.cols, r = Math.floor(i / ATLAS.cols);
   return { u0: c / ATLAS.cols, v0: 1 - (r + 1) / ATLAS.rows, du: 1 / ATLAS.cols, dv: 1 / ATLAS.rows };
 };
@@ -19,7 +19,7 @@ export function loadFoliagePhoto(base) {
     .catch(e => { console.warn('leaf atlas unavailable, plain leaves stand in', e); return null; });
 }
 
-const STAND_IN = ['#2f4a2c', '#3d5536', '#5f7f35', '#456b2a', '#3b5c28', '#5a4a3c', '#5f7534', '#b9ba78', '#42612b', '#3f602a', '#7c6ba6', '#c33222', '#c9c9a4', '#44584a', '#7b8151', '#43662f'];
+const STAND_IN = ['#2f4a2c', '#3d5536', '#5f7f35', '#456b2a', '#3b5c28', '#5a4a3c', '#5f7534', '#b9ba78', '#42612b', '#3f602a', '#7c6ba6', '#c33222', '#c9c9a4', '#44584a', '#7b8151', '#43662f', '#3f5a2a', '#46602e', '#55663f', '#a9ab86'];
 
 function atlasPixels(photo, W, H) {
   const cv = document.createElement('canvas');
@@ -130,9 +130,9 @@ function card(cellIdx, w, h, matrix, windBase, windTip, crownCentre, normalBend 
 
 export const BARK = { pine: [2, 2], spruce: [1.2, 1.2], oak: [1, 2], wood: [0.5, 0.5], birch: [0.9, 1.35], birchfoot: [0.9, 1.35] };
 const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0);
-const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-function tube(points, radii, sides, tile, windAt, { shape = null, look = null } = {}) {
+export function tube(points, radii, sides, tile, windAt, { shape = null, look = null } = {}) {
   const n = points.length, ring = sides + 1, count = n * ring;
   const rep = Math.max(1, Math.round(2 * Math.PI * radii[0] / tile[0]));
   const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2), wind = new Float32Array(count), bark = new Float32Array(count * 3);
@@ -197,7 +197,7 @@ function tube(points, radii, sides, tile, windAt, { shape = null, look = null } 
 }
 
 const ROOT = 0.45;
-function trunkTube(points, radii, sides, tile, windAt, flare, look) {
+export function trunkTube(points, radii, sides, tile, windAt, flare, look) {
   const rnd = mulberry32(flare.seed);
   const P = [points[0].clone().add(new THREE.Vector3(0, -ROOT, 0)), points[0].clone()], R = [radii[0], radii[0]];
   const steps = [0.06, 0.14, 0.25, 0.4, 0.6, 0.85].map(f => f * flare.h);
@@ -227,8 +227,8 @@ function trunkTube(points, radii, sides, tile, windAt, flare, look) {
   return tube(P, R, sides, tile, windAt, { shape, look });
 }
 
-const mossAt = (y, n, amount, high = 1.4) => amount * Math.min(1, Math.max(0, (1 - y / high) * (0.55 + 0.6 * n.y) + 0.35 * Math.max(0, n.y) * amount));
-const soilAt = (y) => 1 - smooth(-0.05, 0.4, y);
+export const mossAt = (y, n, amount, high = 1.4) => amount * Math.min(1, Math.max(0, (1 - y / high) * (0.55 + 0.6 * n.y) + 0.35 * Math.max(0, n.y) * amount));
+export const soilAt = (y) => 1 - smooth(-0.05, 0.4, y);
 
 const cardMatrix = (pos, dir, roll, tiltUp = 0) => {
   const y = dir.clone().normalize();
@@ -242,127 +242,6 @@ const cardMatrix = (pos, dir, roll, tiltUp = 0) => {
   return _m.clone();
 };
 
-export function buildSpruce(seed, H = 17) {
-  const rnd = mulberry32(seed);
-  const R = (a, b) => a + (b - a) * rnd();
-  const trunkPts = [], trunkR = [];
-  const lean = new THREE.Vector2(R(-0.15, 0.15), R(-0.15, 0.15));
-  for (let i = 0; i <= 8; i++) { const t = i / 8; trunkPts.push(new THREE.Vector3(lean.x * t * t, H * t, lean.y * t * t)); trunkR.push(0.03 + 0.24 * Math.pow(1 - t, 1.2) * (H / 17)); }
-  const footR = trunkR[0] * 1.25;
-  const trunk = trunkTube(trunkPts, trunkR, 14, BARK.spruce, (t) => t * t,
-    { k: 0.95, h: 1.3 * H / 17, lobes: 5, w: 0.3, wob: 0.035, seed: seed * 7 + 1 },
-    (i, a, n, p) => [0, mossAt(p.y, n, 0.9, 1.6), soilAt(p.y)]);
-  const cards = [];
-  const crownBase = H * R(0.12, 0.2), maxR = H * 0.24;
-  const centre = new THREE.Vector3(0, H * 0.45, 0);
-  const branches = [];
-  let whorl = 0;
-  for (let h = crownBase; h < H - 0.6; h += R(0.42, 0.62)) {
-    const t = (h - crownBase) / (H - crownBase);
-    const len = maxR * Math.pow(1 - t, 0.85) * R(0.85, 1.1) + 0.35;
-    const n = t > 0.85 ? 4 : R(5, 7) | 0;
-    const a0 = R(0, Math.PI * 2);
-    for (let k = 0; k < n; k++) {
-      const a = a0 + k / n * Math.PI * 2 + R(-0.25, 0.25);
-      const droop = -0.25 - 0.35 * (1 - t) + R(-0.1, 0.1);
-      const dir = new THREE.Vector3(Math.cos(a), droop, Math.sin(a)).normalize();
-      const base = new THREE.Vector3(lean.x * t * t, h, lean.y * t * t);
-      branches.push({ base, dir, len, t });
-      const nC = len > 1.6 ? 3 : 2;
-      for (let c = 0; c < nC; c++) {
-        const u = c / nC;
-        const p = base.clone().addScaledVector(dir, len * u * 0.85);
-        const cl = len * (1 - u * 0.55) * 0.75 + 0.35;
-        const m = cardMatrix(p, dir, c % 2 === 0 ? R(-0.45, 0.45) : Math.PI / 2 + R(-0.3, 0.3));
-        cards.push(card(CELLS.spruce, cl * 0.9, cl, m, 0.2 + t * 0.4 + u * 0.3, 0.45 + t * 0.4 + u * 0.4, centre, 0.5));
-      }
-    }
-    whorl++;
-  }
-  for (let k = 0; k < 3; k++) {
-    const a = k / 3 * Math.PI;
-    const m = cardMatrix(new THREE.Vector3(lean.x, H - 1.6, lean.y), new THREE.Vector3(0, 1, 0), a);
-    cards.push(card(CELLS.spruce, 0.9, 2.0, m, 0.8, 1.0, centre, 0.4));
-  }
-  const sticks = branches.filter((b, i) => i % 2 === 0 && b.len > 1).map(b => tube([b.base, b.base.clone().addScaledVector(b.dir, b.len * 0.8)], [0.035, 0.012], 4, BARK.spruce, (t) => 0.2 + b.t * 0.4 + t * 0.3));
-  const crown = mergeGeometries(cards);
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown, height: H, crownR: maxR, trunkR: footR, crownBase };
-}
-
-export function buildPine(seed, H = 19) {
-  const rnd = mulberry32(seed);
-  const R = (a, b) => a + (b - a) * rnd();
-  const pts = [], rr = [];
-  const bend = new THREE.Vector2(R(-0.6, 0.6), R(-0.6, 0.6));
-  for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector3(bend.x * Math.sin(t * 2.2) * 0.5, H * t, bend.y * Math.sin(t * 2.6) * 0.5)); rr.push(0.035 + 0.2 * Math.pow(1 - t, 1.15) * (H / 19)); }
-  const top = (p, a) => smooth(0.3 * H, 0.52 * H, p.y + 0.05 * H * Math.sin(a * 2 + seed));
-  const trunk = trunkTube(pts, rr, 12, BARK.pine, t => t * t,
-    { k: 0.6, h: 0.9, lobes: 4, w: 0.36, wob: 0.045, seed: seed * 7 + 1 },
-    (i, a, n, p) => [top(p, a), mossAt(p.y, n, 0.35, 0.8), soilAt(p.y)]);
-  const cards = [], sticks = [];
-  const crownBase = H * R(0.5, 0.6);
-  const centre = new THREE.Vector3(0, (crownBase + H) / 2, 0);
-  const nb = 11;
-  const clump = (p, size, t, up = 0) => {
-    const mid = p.clone().add(new THREE.Vector3(0, size * 0.1, 0));
-    for (let c = 0; c < 12; c++) {
-      const a = c * 2.39996 + R(-0.4, 0.4), out = c ? Math.sqrt(c / 12) * R(0.8, 1.2) : 0;
-      const d = new THREE.Vector3(Math.cos(a) * out, R(0.15, 0.65) + up, Math.sin(a) * out).normalize();
-      const at = p.clone().add(new THREE.Vector3(Math.cos(a) * out * size * 0.42, size * R(-0.2, 0.08), Math.sin(a) * out * size * 0.42));
-      const s = size * R(0.55, 0.78);
-      cards.push(card(CELLS.pine, s, s, cardMatrix(at, d, R(0, Math.PI)), 0.55 + t * 0.3, 0.85 + t * 0.15, mid, 0.4));
-    }
-  };
-  for (let k = 0; k < nb; k++) {
-    const t = k / nb;
-    const h = crownBase + (H - crownBase - 1.2) * t;
-    const a = k * 2.4 + R(-0.3, 0.3);
-    const len = (1.4 + 2.2 * Math.sin(Math.PI * (0.25 + t * 0.7))) * R(0.8, 1.15);
-    const dir = new THREE.Vector3(Math.cos(a), R(0.15, 0.5), Math.sin(a)).normalize();
-    const tp = pts[Math.min(10, Math.round(h / H * 10))];
-    const base = new THREE.Vector3(tp.x, h, tp.z);
-    sticks.push(tube([base, base.clone().addScaledVector(dir, len)], [0.06, 0.02], 5, BARK.pine, (u) => 0.5 + t * 0.3 + u * 0.3, { look: () => [1, 0, 0] }));
-    clump(base.clone().addScaledVector(dir, len), R(1.5, 2.0), t);
-    if (len > 2.2) clump(base.clone().addScaledVector(dir, len * 0.55), R(1.2, 1.6), t);
-  }
-  const tip = pts[10];
-  clump(new THREE.Vector3(tip.x, H - 0.8, tip.z), 1.9, 1, 0.3);
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown: mergeGeometries(cards), height: H, crownR: 4.2, trunkR: rr[0], crownBase };
-}
-
-export function buildBirch(seed, H = 13) {
-  const rnd = mulberry32(seed);
-  const R = (a, b) => a + (b - a) * rnd();
-  const pts = [], rr = [];
-  const bend = new THREE.Vector2(R(-0.5, 0.5), R(-0.5, 0.5));
-  for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector3(bend.x * t * t, H * t, bend.y * t * t)); rr.push(0.03 + 0.13 * Math.pow(1 - t, 1.1)); }
-  const foot = (p, a) => 1 - smooth(0.2, 1.5, p.y - 0.3 * Math.sin(a + seed) - 0.15 * Math.sin(a * 3 + seed * 2));
-  const trunk = trunkTube(pts, rr, 12, BARK.birch, t => t * t,
-    { k: 0.5, h: 0.7, lobes: 4, w: 0.4, wob: 0.035, seed: seed * 7 + 1 },
-    (i, a, n, p) => [foot(p, a), mossAt(p.y, n, 0.3, 0.6), soilAt(p.y)]);
-  const cards = [], sticks = [];
-  const crownBase = H * R(0.3, 0.42);
-  const centre = new THREE.Vector3(bend.x * 0.5, crownBase + (H - crownBase) * 0.5, bend.y * 0.5);
-  for (let k = 0; k < 16; k++) {
-    const t = k / 16;
-    const h = crownBase + (H - crownBase - 0.5) * t;
-    const a = k * 2.4 + R(-0.4, 0.4);
-    const len = (1.2 + 2.0 * Math.sin(Math.PI * (0.2 + t * 0.8))) * R(0.8, 1.2);
-    const dir = new THREE.Vector3(Math.cos(a), R(0.5, 1.1), Math.sin(a)).normalize();
-    const tp = pts[Math.min(8, Math.round(h / H * 8))];
-    const base = new THREE.Vector3(tp.x, h, tp.z);
-    sticks.push(tube([base, base.clone().addScaledVector(dir, len * 0.5), base.clone().addScaledVector(dir, len)], [0.04, 0.026, 0.012], 4, BARK.birch, u => 0.5 + t * 0.3 + u * 0.3,
-      { look: (i) => [i ? 0.35 + i * 0.32 : 0, 0, 0] }));
-    for (let c = 0; c < 3; c++) {
-      const p = base.clone().addScaledVector(dir, len * (0.45 + c * 0.25));
-      const d2 = new THREE.Vector3(R(-1, 1), R(-0.6, 0.2), R(-1, 1)).normalize();
-      const m = cardMatrix(p.clone().addScaledVector(d2, -0.6), d2, R(0, Math.PI));
-      cards.push(card(CELLS.birch, 1.5, 1.5, m, 0.6 + t * 0.2, 0.95, centre, 0.4));
-    }
-  }
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown: mergeGeometries(cards), height: H, crownR: 3.2, trunkR: rr[0], crownBase };
-}
-
 function rollFacing(dir, normal) {
   const y = dir.clone().normalize();
   const x = new THREE.Vector3(0, 1, 0).cross(y);
@@ -373,140 +252,9 @@ function rollFacing(dir, normal) {
   return Math.atan2(w.dot(z), w.dot(x));
 }
 
-function buildBroadleaf(seed, H, cellIdx, crownR, branches, cardSize) {
-  const rnd = mulberry32(seed), crook = mulberry32(seed + 5003);
-  const R = (a, b) => a + (b - a) * rnd(), C = (a, b) => a + (b - a) * crook();
-  const pts = [], rr = [];
-  const lean = new THREE.Vector2(R(-0.4, 0.4), R(-0.4, 0.4));
-  const trunkTop = H * R(0.32, 0.4);
-  for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push(new THREE.Vector3(lean.x * t + C(-0.06, 0.06) * (i > 0), trunkTop * 1.25 * t, lean.y * t + C(-0.06, 0.06) * (i > 0))); rr.push(0.06 + H * 0.022 * Math.pow(1 - t * 0.85, 1.2)); }
-  const tile = BARK.oak.map(x => x * 0.6);
-  const trunk = trunkTube(pts, rr, 12, tile, t => t * t * 0.4,
-    { k: 0.55, h: 0.55, lobes: 4, w: 0.42, wob: 0.07, seed: seed * 7 + 1 },
-    (i, a, n, p) => [0, mossAt(p.y, n, 0.8, 1.2), soilAt(p.y)]);
-  const cards = [], sticks = [];
-  const centre = new THREE.Vector3(lean.x, trunkTop + (H - trunkTop) * 0.5, lean.y);
-  for (let k = 0; k < branches; k++) {
-    const t = k / branches;
-    const h = trunkTop * (0.8 + 0.45 * t);
-    const a = k * 2.39996 + R(-0.3, 0.3);
-    const up = R(0.3, 0.85) * (0.6 + t * 0.7);
-    const dir = new THREE.Vector3(Math.cos(a), up, Math.sin(a)).normalize();
-    const len = crownR * R(0.75, 1.05) * (1.0 - t * 0.35);
-    const base = new THREE.Vector3(lean.x * h / trunkTop * 0.8, h, lean.y * h / trunkTop * 0.8);
-    const tip = base.clone().addScaledVector(dir, len);
-    const m1 = base.clone().addScaledVector(dir, len * 0.3).add(new THREE.Vector3(C(-0.1, 0.1), 0.12 * len * C(0.3, 1), C(-0.1, 0.1)));
-    const m2 = base.clone().addScaledVector(dir, len * 0.62).add(new THREE.Vector3(C(-0.12, 0.12), 0.06 * len * C(0, 1), C(-0.12, 0.12)));
-    const r0 = 0.03 + H * 0.007 * (1 - t * 0.5);
-    sticks.push(tube([base, m1, m2, tip], [r0, r0 * 0.78, 0.024, 0.01], 6, tile, u => 0.35 + u * 0.4,
-      { look: (i, a2, n) => [0, 0.5 * Math.max(0, n.y) * (1 - i / 3), 0] }));
-    for (let c = 0; c < 4; c++) {
-      const p = base.clone().addScaledVector(dir, len * (0.4 + c * 0.2));
-      const n = p.clone().sub(centre).normalize().add(new THREE.Vector3(R(-0.35, 0.35), R(-0.2, 0.35), R(-0.35, 0.35))).normalize();
-      const tg = new THREE.Vector3(R(-1, 1), R(-1, 1), R(-1, 1)).cross(n).normalize();
-      const sz = cardSize * R(0.85, 1.15);
-      const m = cardMatrix(p.clone().addScaledVector(tg, -sz * 0.5), tg, rollFacing(tg, n));
-      cards.push(card(cellIdx, sz, sz, m, 0.55 + t * 0.2, 0.95, centre, 0.35));
-    }
-  }
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown: mergeGeometries(cards), height: H, crownR, trunkR: rr[0], crownBase: trunkTop * 0.85 };
-}
-export const buildApple = (seed, H = 8) => buildBroadleaf(seed, H, CELLS.apple, 3.6, 26, 1.7);
-export function buildOak(seed, H = 12) {
-  const rnd = mulberry32(seed);
-  const R = (a, b) => a + (b - a) * rnd();
-  const trunkTop = H * R(0.28, 0.32);
-  const lean = new THREE.Vector2(R(-0.25, 0.25), R(-0.25, 0.25));
-  const crook = mulberry32(seed + 5003), C = (a, b) => a + (b - a) * crook();
-  const pts = [], rr = [];
-  for (let i = 0; i <= 5; i++) { const t = i / 5; pts.push(new THREE.Vector3(lean.x * t + C(-0.08, 0.08) * (i > 0), trunkTop * t, lean.y * t + C(-0.08, 0.08) * (i > 0))); rr.push(0.1 + H * 0.03 * Math.pow(1 - t * 0.6, 1.2)); }
-  const trunk = trunkTube(pts, rr, 16, BARK.oak, t => t * t * 0.3,
-    { k: 1.0, h: 1.4, lobes: 6, w: 0.3, wob: 0.06, seed: seed * 7 + 1 },
-    (i, a, n, p) => [0, mossAt(p.y, n, 0.8, 1.5), soilAt(p.y)]);
-  const limbLook = (i, a, n) => [0, 0.55 * Math.max(0, n.y - 0.2), 0];
-  const top = pts[pts.length - 1];
-  const cy = trunkTop + (H - trunkTop) * 0.47, ry = (H - trunkTop) * 0.5, rx = H * 0.46;
-  const centre = new THREE.Vector3(lean.x, cy, lean.y);
-  const clumps = [];
-  const ring = (n, el, rad, size) => {
-    const a0 = R(0, Math.PI * 2);
-    for (let i = 0; i < n; i++) {
-      const a = a0 + i / n * Math.PI * 2 + R(-0.25, 0.25), e = el + R(-0.12, 0.12);
-      const c = new THREE.Vector3(Math.cos(a) * Math.cos(e) * rx * rad, Math.sin(e) * ry * rad, Math.sin(a) * Math.cos(e) * rx * rad).add(centre);
-      clumps.push({ c, r: size * R(0.85, 1.15) });
-    }
-  };
-  ring(7, -0.15, 0.78, H * 0.17);
-  ring(6, 0.45, 0.72, H * 0.16);
-  ring(3, 1.0, 0.62, H * 0.15);
-  ring(4, 0.1, 0.35, H * 0.15);
-  const cards = [], sticks = [], shade = [];
-  const limbs = [];
-  for (let i = 0; i < 4; i++) {
-    const a = i / 4 * Math.PI * 2 + R(-0.4, 0.4);
-    const end = new THREE.Vector3(Math.cos(a) * rx * 0.45, cy + R(-0.5, 1.2), Math.sin(a) * rx * 0.45).add(new THREE.Vector3(lean.x, 0, lean.y));
-    const start = top.clone().add(new THREE.Vector3(0, -0.45, 0));
-    const m1 = start.clone().lerp(end, 0.3).add(new THREE.Vector3(C(-0.25, 0.25), 0.55, C(-0.25, 0.25)));
-    const m2 = start.clone().lerp(end, 0.65).add(new THREE.Vector3(C(-0.3, 0.3), 0.35, C(-0.3, 0.3)));
-    const rt = rr[rr.length - 1];
-    sticks.push(tube([start, m1, m2, end], [rt * 0.82, rt * 0.62, rt * 0.42, 0.06], 10, BARK.oak, u => u * 0.4, { look: limbLook }));
-    limbs.push(end);
-  }
-  const _n = new THREE.Vector3(), _q = new THREE.Vector3();
-  for (const { c, r } of clumps) {
-    let best = limbs[0];
-    for (const l of limbs) if (l.distanceToSquared(c) < best.distanceToSquared(c)) best = l;
-    sticks.push(tube([best, best.clone().lerp(c, 0.6).add(new THREE.Vector3(0, 0.2, 0)), c], [0.07, 0.045, 0.02], 5, BARK.oak, u => 0.4 + u * 0.3, { look: limbLook }));
-    _q.copy(c).sub(centre); _q.x /= rx; _q.y /= ry; _q.z /= rx;
-    const out = Math.min(1, _q.length()), up = _q.y;
-    const clumpLight = 0.5 + 0.35 * out + 0.15 * Math.max(-1, Math.min(1, up));
-    const n = 11;
-    for (let k = 0; k < n; k++) {
-      const z = R(-0.75, 1), a = R(0, Math.PI * 2), sr = Math.sqrt(1 - z * z);
-      _n.set(Math.cos(a) * sr, z, Math.sin(a) * sr);
-      const p = c.clone().addScaledVector(_n, r * R(0.35, 0.8));
-      const nn = _n.clone().add(new THREE.Vector3(R(-0.3, 0.3), R(-0.1, 0.3), R(-0.3, 0.3))).normalize();
-      const tg = new THREE.Vector3(R(-1, 1), R(-1, 1), R(-1, 1)).cross(nn).normalize();
-      const sz = r * R(1.0, 1.3);
-      const m = cardMatrix(p.clone().addScaledVector(tg, -sz * 0.5), tg, rollFacing(tg, nn));
-      const g = card(CELLS.oak, sz, sz, m, 0.5 + 0.2 * out, 0.9, c, 0.3);
-      const P = g.attributes.position, col = new Float32Array(P.count * 3);
-      for (let i = 0; i < P.count; i++) {
-        const d = (P.getY(i) - c.y) / r;
-        const v = clumpLight * (0.62 + 0.38 * Math.min(1, Math.max(0, d * 0.7 + 0.55)));
-        col[i * 3] = v * 0.97; col[i * 3 + 1] = v; col[i * 3 + 2] = v * 0.94;
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      cards.push(g);
-    }
-  }
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown: mergeGeometries(cards), height: H, crownR: rx, trunkR: rr[0], crownBase: trunkTop * 0.9 };
-}
-
-export function buildDead(seed, H = 11) {
-  const rnd = mulberry32(seed);
-  const R = (a, b) => a + (b - a) * rnd();
-  const pts = [], rr = [];
-  for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push(new THREE.Vector3(R(-0.1, 0.1) * t, H * t, R(-0.1, 0.1) * t)); rr.push(0.03 + 0.2 * Math.pow(1 - t, 1.2)); }
-  const bare = (p, a) => smooth(0.15, 1.6, p.y - 0.45 * Math.sin(a * 2 + seed) - 0.25 * Math.sin(a * 5 + seed * 3));
-  const parts = [trunkTube(pts, rr, 12, BARK.pine, t => t * t * 0.5,
-    { k: 0.55, h: 0.75, lobes: 4, w: 0.38, wob: 0.06, seed: seed * 7 + 1 },
-    (i, a, n, p) => [bare(p, a), mossAt(p.y, n, 0.6, 1.0), soilAt(p.y)])];
-  const cards = [];
-  for (let k = 0; k < 9; k++) {
-    const h = H * R(0.3, 0.92), a = R(0, Math.PI * 2), len = R(0.8, 2.6) * (1 - h / H * 0.6);
-    const dir = new THREE.Vector3(Math.cos(a), R(-0.3, 0.4), Math.sin(a)).normalize();
-    const base = new THREE.Vector3(0, h, 0);
-    parts.push(tube([base, base.clone().addScaledVector(dir, len)], [0.05, 0.012], 4, BARK.pine, u => 0.3 + u * 0.3, { look: () => [1, 0, 0] }));
-    const m = cardMatrix(base.clone().addScaledVector(dir, len * 0.4), dir, R(0, Math.PI));
-    cards.push(card(CELLS.twigs, 1.4, len * 0.9 + 0.4, m, 0.3, 0.6, null));
-  }
-  return { trunk: mergeGeometries(parts), crown: mergeGeometries(cards), height: H, crownR: 2, trunkR: rr[0], crownBase: H * 0.3 };
-}
-
 const PLANT_CARDS = {
-  flowers: [CELLS.flowers, 0.6, 0.8, 0.16], tuft: [CELLS.grassTuft, 0.65, 0.9, 0.22], lavender: [CELLS.lavender, 0.62, 0.8, 0.14],
-  poppy: [CELLS.poppy, 0.6, 0.8, 0.18], yarrow: [CELLS.yarrow, 0.55, 0.75, 0.14], seedgrass: [CELLS.seedGrass, 0.8, 1.05, 0.12],
+  flowers: [CELLS.flowers, 0.5, 0.75, 0.2], meadow: [CELLS.flowers2, 0.55, 0.85, 0.2], tuft: [CELLS.grassTuft, 0.65, 0.9, 0.22], lavender: [CELLS.lavender, 0.5, 0.75, 0.18],
+  poppy: [CELLS.poppy, 0.5, 0.75, 0.2], yarrow: [CELLS.yarrow, 0.42, 0.6, 0.14], seedgrass: [CELLS.seedGrass, 0.8, 1.05, 0.12],
   herb: [CELLS.herb, 0.6, 0.8, 0.45],
 };
 export function buildPlant(kind, seed) {
@@ -521,12 +269,12 @@ export function buildPlant(kind, seed) {
       const len = R(0.8, 1.1);
       cards.push(card(CELLS.fern, 0.82 * len, len, cardMatrix(new THREE.Vector3(0, 0, 0), dir, Math.PI / 2 + R(-0.4, 0.4)), 0.0, 0.8, centre, 0.4));
     }
-  } else if (kind === 'bush') {
-    const centre = new THREE.Vector3(0, 0.5, 0);
-    for (let k = 0; k < 9; k++) {
-      const d = new THREE.Vector3(R(-1, 1), R(0.2, 1), R(-1, 1)).normalize();
-      const p = d.clone().multiplyScalar(0.35).add(new THREE.Vector3(0, R(0.1, 0.4), 0));
-      cards.push(card(CELLS.bush, R(0.9, 1.3), R(0.9, 1.3), cardMatrix(p.addScaledVector(d, -0.5), d, R(0, Math.PI)), 0.1, 0.7, centre, 0.45));
+  } else if (kind === 'bush' || kind === 'willow') {
+    const centre = new THREE.Vector3(0, 0.45, 0), cell = kind === 'bush' ? CELLS.bush : CELLS.bush2;
+    for (let k = 0; k < 10; k++) {
+      const a = k * 2.39996 + R(-0.3, 0.3), out = k < 3 ? R(0.02, 0.12) : R(0.25, 0.75), size = R(0.85, 1.3) * (k < 3 ? 1.1 : 0.92);
+      const d = new THREE.Vector3(Math.cos(a) * out, 1, Math.sin(a) * out).normalize(), at = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(k < 3 ? 0.05 : R(0.08, 0.34));
+      cards.push(card(cell, size * R(0.9, 1.1), size, cardMatrix(at, d, rollFacing(d, new THREE.Vector3(Math.cos(a + R(-0.9, 0.9)), 0.15, Math.sin(a + R(-0.9, 0.9))))), 0.05, 0.6, centre, 0.5));
     }
   } else if (kind === 'juniper') {
     const centre = new THREE.Vector3(0, 0.3, 0);

@@ -14,9 +14,10 @@ import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin, crownOf, LEAF_SKY } from '.
 import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 
 const HALF = MAP_SIZE / 2;
-const VIEWS = 8, CELL_W = 192, CELL_H = 384;
+const VIEWS = 8, CELL_W = 256, CELL_H = 512;
 const CHUNK = 32, CN = MAP_SIZE / CHUNK;
 
+const LEAF_LOD = { off: [6, 28, 0.5, 0.3], low: [6, 28, 0.55, 0.32], medium: [10, 34, 0.8, 0.4], high: [14, 38, 1, 0.45], ultra: [20, 48, 1, 0.55] };
 const TREE_LEAN = 0.6;
 const WIND_GLSL = `
 #define TREE_LEAN ${TREE_LEAN.toFixed(3)}
@@ -50,12 +51,27 @@ varying float vTreeDist;
 float ditherHash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 
+const WIDE_GLSL = `
+float treeWide(vec2 at) {
+  vec3 q = fract(vec3(floor(mod(at, ${PAT_PERIOD.toFixed(1)}) * 2.0).yxx) * vec3(0.0973, 0.1031, 0.1099));
+  q += dot(q, q.yzx + 19.19);
+  return 0.84 + 0.34 * fract((q.x + q.y) * q.z);
+}`;
+
+const CARD_LOD_GLSL = `
+attribute vec4 aCard;
+uniform vec4 uLeafLod;
+vec3 cardLod(float dist) {
+  float keep = mix(uLeafLod.z, uLeafLod.w, smoothstep(uLeafLod.x, uLeafLod.y, dist));
+  return aCard.xyz * (clamp((keep * 1.09 - aCard.w) * 12.0, 0.0, 1.0) / sqrt(keep) - 1.0);
+}`;
+
 const TINT_GLSL = `
 vec3 treeTint(vec2 at) {
   vec3 q = fract(vec3(floor(mod(at, ${PAT_PERIOD.toFixed(1)}) * 2.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
   vec2 h = fract((q.xx + q.yz) * q.zy);
-  return mix(vec3(0.84, 0.98, 1.1), vec3(1.16, 1.03, 0.76), h.x) * (0.8 + 0.4 * h.y);
+  return mix(vec3(0.9, 0.98, 1.06), vec3(1.12, 1.02, 0.88), h.x) * (0.8 + 0.4 * h.y);
 }`;
 
 function patchTreeMaterial(mat, kind, uniforms, opts = {}) {
@@ -65,11 +81,12 @@ function patchTreeMaterial(mat, kind, uniforms, opts = {}) {
     if (lift) sh.uniforms.uTreeH = { value: opts.height };
     if (opts.wood) patchBark(sh, opts.wood);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + WIND_GLSL + FADE_GLSL + (lift ? 'uniform float uTreeH;\nvarying float vTreeLift;\n' : ''))
+      .replace('#include <common>', '#include <common>\n' + WIND_GLSL + FADE_GLSL + WIDE_GLSL + (opts.lod ? CARD_LOD_GLSL : '') + (lift ? 'uniform float uTreeH;\nvarying float vTreeLift;\n' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+vTreeDist = distance(instanceMatrix[3].xyz, uViewPos);${opts.lod ? '\ntransformed += cardLod(vTreeDist);' : ''}
+transformed.xz *= treeWide(instanceMatrix[3].xz + uPat);
 vec3 blown = windBlow(position, aWind, uWind.w);
-transformed += windOffset(blown);
-vTreeDist = distance(instanceMatrix[3].xyz, uViewPos);${lift ? '\nvTreeLift = smoothstep(0.25, 0.9, position.y / uTreeH);' : ''}`)
+transformed += windOffset(blown);${lift ? '\nvTreeLift = smoothstep(0.25, 0.9, position.y / uTreeH);' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 #ifdef SWAY
 setSway(uSway.x > 0.0 ? blown - windBlow(position, aWind, uWind.w - uSway.x) : vec3(0.0), mvPosition.xyz);
@@ -108,7 +125,7 @@ ${LEAF_PATH_GLSL}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= ${LEAF_SKY.toFixed(2)} * (0.68 + 0.32 * vLeaf.y * vLeaf.y); reflectedLight.indirectSpecular *= 0.6;`);
     }
   };
-  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v11';
+  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v12';
 }
 
 function shadowCrown(geo, scale = 1.35) {
@@ -223,20 +240,21 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, cull, windU
 
   const fade = { value: new THREE.Vector2(43, 50) };
   const viewPos = { value: new THREE.Vector3() };
-  const uniformsT = { uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, ...windUniforms() };
+  const leafLod = { value: new THREE.Vector4(18, 44, 1, 0.5) };
+  const uniformsT = { uLeafLod: leafLod, uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, ...windUniforms() };
   const near = variants.map((v, i) => {
     const trunkMat = woodMaterial(v.wood);
     patchTreeMaterial(trunkMat, 'trunk', uniformsT, { height: v.geo.height, wood: v.wood });
-    const crownMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: v.kind === 'birch' ? 0xf0ffe0 : 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
+    const crownMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
     crownMat.defines = { TK_THIN: '', GI_LEAF: '', SUN_PUSH: '' };
     swayMaterial(crownMat); swayMaterial(trunkMat);
-    patchTreeMaterial(crownMat, 'crown', uniformsT, { translucent: true, crown: crownOf(v.kind, v.geo), height: v.geo.height });
+    patchTreeMaterial(crownMat, 'crown', uniformsT, { lod: true, translucent: true, crown: crownOf(v.kind, v.geo), height: v.geo.height });
     const depthT = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     patchTreeMaterial(depthT, 'trunkDepth', uniformsT);
     const depthC = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: 0.42, side: THREE.DoubleSide });
     patchTreeMaterial(depthC, 'crownDepth', uniformsT);
     const firstC = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 4 });
-    patchTreeMaterial(firstC, 'crownFirst', uniformsT);
+    patchTreeMaterial(firstC, 'crownFirst', uniformsT, { lod: true });
     const MAXN = 1600;
     const trunk = new THREE.InstancedMesh(v.geo.trunk, trunkMat, MAXN);
     trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -291,6 +309,7 @@ varying vec3 vImpPos;
 varying vec4 vImpCrown;
 varying vec3 vTint;
 ${TINT_GLSL}
+${WIDE_GLSL}
 uniform vec2 uFade;
 uniform vec3 uViewPos;
 varying vec2 vImpUv;
@@ -323,12 +342,13 @@ vImpYaw = yaw;
 vImpSoft = uImpSoft[int(aVar)];
 vImpWood = uImpWood[int(aVar)];
 vTint = treeTint(ip.xz + uPat);
+float wide = treeWide(ip.xz + uPat);
 vImpLift = smoothstep(0.25, 0.9, position.y);
 {
   vec3 fwdL = normalize(vec3(toCam.x, 0.0, toCam.z));
   float isc2 = H / uImpH[int(aVar)];
   vImpL = vec3(dot(uImpSun.xyz, right), uImpSun.y, dot(uImpSun.xyz, fwdL));
-  vImpPos = vec3(position.x * H * uImpW[int(aVar)], position.y * H, uImpThrough[int(aVar)]);
+  vImpPos = vec3(position.x * H * uImpW[int(aVar)] * wide, position.y * H, uImpThrough[int(aVar)]);
   vImpCrown = vec4(uImpCrown[int(aVar)].xyz * isc2, uImpCrown[int(aVar)].w);
 }
 {
@@ -342,7 +362,7 @@ vImpUv = vec2((view + cuv.x) / ${VIEWS}.0, (uImpRows - 1.0 - aVar + cuv.y) / uIm
 vMapUv = vImpUv;
 #endif`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(toCam.x, 0.0, toCam.z));')
-        .replace('#include <begin_vertex>', `vec3 transformed = right * position.x * H * uImpW[int(aVar)] + vec3(0.0, position.y * H, 0.0);
+        .replace('#include <begin_vertex>', `vec3 transformed = right * position.x * H * uImpW[int(aVar)] * wide + vec3(0.0, position.y * H, 0.0);
 {
   vec2 wq = ip.xz + uPat;
   float wph = dot(wq, vec2(0.070563, 0.113515));
@@ -400,7 +420,7 @@ vec3 nonPerturbedNormal = normal;`)
 ` + leafLightsBegin())
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(1.0, ${(LEAF_SKY * 0.9).toFixed(2)}, leafK);`);
     };
-    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v13';
+    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v14';
   };
   patchImp(impMat, false);
   const impDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: imp.albedo, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -557,6 +577,8 @@ vec3 nonPerturbedNormal = normal;`)
     configure(q) {
       const r = q.treeNear || 50;
       fade.value.set(r * 0.86, r);
+      leafLod.value.set(...(LEAF_LOD[q.veg] || LEAF_LOD.high));
+      for (const n of near) { const g = n.crown.geometry, c = g.index.count / 6; g.setDrawRange(0, Math.min(c, Math.ceil(c * Math.min(1, leafLod.value.z * 1.09))) * 6); }
       nearR = r;
       impShadow = !!q.impostorShadows;
       if (cur.impMesh) cur.impMesh.castShadow = impShadow;

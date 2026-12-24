@@ -12,10 +12,13 @@ void leafSun( IncidentLight directLight, vec3 N, vec3 V, vec3 albedo, inout Refl
 	float wrap = 0.45 * leafK;
 	float macro = clamp( ( ndl + wrap ) / ( 1.0 + wrap ), 0.0, 1.0 );
 	float ft = ( 0.5 + 0.5 * dot( V, - L ) ) * leafK;
-	vec3 through = vec3( 1.0, 1.12, 0.38 ) * ( 0.9 * leafThrough * ft * ft );
+	vec3 through = vec3( 0.86, 1.06, 0.46 ) * ( 0.9 * leafThrough * ft * ft );
 	float self0 = max( leafSelf, 0.0 );
 	float self = 0.8 * self0 + 0.2 * pow( self0, 0.3 );
 	reflectedLight.directDiffuse += directLight.color * ( mix( woodShade, self, leafK ) * RECIPROCAL_PI ) * albedo * ( macro * ( 1.0 - 0.5 * ft ) + through );
+	float sheen = max( dot( N, normalize( L + V ) ), 0.0 );
+	sheen *= sheen; sheen *= sheen; sheen *= sheen;
+	reflectedLight.directSpecular += directLight.color * ( leafK * self * 0.009 * sheen * sheen * ( 0.4 + 0.6 * macro ) );
 }
 `;
 

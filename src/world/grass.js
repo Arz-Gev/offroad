@@ -186,8 +186,8 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     vec4 fl = textureLod(tNoise, bq / uFieldLav.y + uFieldLav.w, 0.0), fp = textureLod(tNoise, bq / uFieldPop.y + uFieldPop.w, 0.0);
     float lav = uFieldLav.x * smoothstep(uFieldLav.z, uFieldLav.z + 0.1, fl.r * 0.7 + fl.g * 0.3) * fk;
     float pop = uFieldPop.x * smoothstep(uFieldPop.z, uFieldPop.z + 0.1, fp.r * 0.7 + fp.g * 0.3) * fk;
-    if (hC.x < lav * 0.85) { flower = 1.0; fieldHead = vec3(0.34, 0.2, 0.72); }
-    else if (hC.x < (lav + pop) * 0.85) { flower = 1.0; fieldHead = vec3(0.8, 0.07, 0.03); }
+    if (hC.x < lav * 0.4) { flower = 1.0; fieldHead = vec3(0.2, 0.16, 0.36); }
+    else if (hC.x < (lav + pop) * 0.4) { flower = 1.0; fieldHead = vec3(0.55, 0.07, 0.035); }
   }
   float hD = cv.y, wD = cv.z;
   float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.75) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.8 : 1.0);
@@ -221,16 +221,16 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   if (uSway.x > 0.0) gDrift = vec3(uWind.x, 0.0, uWind.y) * (uWind.z * (lean - bladeLean(bq, hA.y, uWind.w - uSway.x)) * ht * aBlade.y * aBlade.y * 0.7);
 #endif
   vec3 side = vec3(-facing.y, 0.0, facing.x);
-  vec3 lush = vec3(0.085, 0.16, 0.05), dry = vec3(0.25, 0.25, 0.10), deep = vec3(0.045, 0.105, 0.04);
+  vec3 lush = vec3(0.092, 0.132, 0.046), dry = vec3(0.245, 0.215, 0.115), deep = vec3(0.05, 0.088, 0.036);
   vec3 col = mix(lush, deep, clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
   col = mix(col, dry, clamp(smoothstep(0.55, 0.85, nz.b) * 0.35 + smoothstep(0.5, 0.12, lsh) * 0.75, 0.0, 1.0) + hB.x * 0.12);
   col *= 0.8 + 0.4 * hA.y;
   float fc = fract(hC.y * 7.0);
-  vec3 head = flower < 0.5 ? vec3(-1.0) : fc < 0.32 ? vec3(0.8, 0.8, 0.75) : fc < 0.55 ? vec3(0.85, 0.62, 0.05) : fc < 0.72 ? vec3(0.42, 0.2, 0.6)
-    : fc < 0.86 ? vec3(0.85, 0.42, 0.58) : vec3(0.3, 0.42, 0.9);
+  vec3 head = flower < 0.5 ? vec3(-1.0) : fc < 0.5 ? vec3(0.7, 0.7, 0.62) : fc < 0.78 ? vec3(0.66, 0.48, 0.06) : fc < 0.9 ? vec3(0.3, 0.2, 0.4)
+    : vec3(0.55, 0.34, 0.4);
   if (fieldHead.r >= 0.0) head = fieldHead;
   if (gPart > 0) head = vec3(-1.0);
-  vec3 colN = hS.x > 0.9 ? mix(dry, vec3(0.34, 0.3, 0.16), 0.5) : col * (0.82 + 0.36 * hS.x);
+  vec3 colN = hS.x > 0.9 ? mix(dry, vec3(0.33, 0.28, 0.17), 0.5) : col * (0.82 + 0.36 * hS.x);
   col = mix(col, colN, split);
   float segs = dCam < ${CLOSE.toFixed(1)} ? (gPart == 0 ? ${SEGS[0][0].toFixed(1)} : ${SEGS[0][1].toFixed(1)}) : dCam < ${NEAR.toFixed(1)} ? (gPart == 0 ? ${SEGS[1][0].toFixed(1)} : ${SEGS[1][1].toFixed(1)}) : 1.0;
   float tf = aBlade.y * segs, j = min(floor(tf), segs - 1.0), f = tf - j;
@@ -258,12 +258,12 @@ vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
 diffuseColor.rgb = vGCol;
 diffuseColor.rgb *= 1.0 + vGK.w * (0.2 * abs(vGK.z) - 0.14 + 0.1 * vGK.z);
-giLocal = vec4(0.085, 0.15, 0.045, vGK.y);
+giLocal = vec4(0.088, 0.125, 0.044, vGK.y);
 #if NUM_SUN_LIGHTS > 0
 float gOpp = dot(normalize(vViewPosition), sunLights[0].direction);
 diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vGK.x; reflectedLight.indirectSpecular *= vGK.x * 0.35;')
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vGK.x; reflectedLight.indirectSpecular *= vGK.x * 0.6;')
       .replace('#include <lights_fragment_begin>', 'float gTip = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);\nleafSelf = mix(0.35, 1.0, smoothstep(0.0, 0.8, gTip)); leafThrough = 1.1;\n' + leafLightsBegin())
       .replace('#include <opaque_fragment>', `
 #if NUM_SUN_LIGHTS > 0
@@ -284,7 +284,7 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif
 #include <opaque_fragment>` + SWAY_OUT);
   };
-  mat.customProgramCacheKey = () => 'grass-v14';
+  mat.customProgramCacheKey = () => 'grass-v15';
 
   const lists = geos.map((base, l) => {
     const cap = [16384, 16384, 32768][l], g = new THREE.InstancedBufferGeometry(), data = new Float32Array(cap * 4);

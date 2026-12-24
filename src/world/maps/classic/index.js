@@ -1,14 +1,13 @@
 import { ClassicTerrain, SPAWN, LANES, HILL, POI } from './terrain.js';
 import { bakeClassic } from './bake.js';
 import { buildProvingGround } from './provingGround.js';
-import { TREE_KINDS } from '../../treeKinds.js';
+import { TREE_DIMS } from '../../treeKinds.js';
 
 export const classic = {
   id: 'classic',
   async open() {
     const terrain = new ClassicTerrain(7);
-    const dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
-    const win = bakeClassic(terrain, dims);
+    const win = bakeClassic(terrain, TREE_DIMS);
     return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
   },
   extras: ({ RAPIER, world, terrain, colliderSurface, bark }) => buildProvingGround(RAPIER, world, terrain, colliderSurface, bark),

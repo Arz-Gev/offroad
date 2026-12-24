@@ -129,8 +129,11 @@ export function scatter(v, l, steps = 24, noMie = false) {
       sR[c] += a * hr; sM[c] += a * hm;
     }
   }
-  return [0, 1, 2].map(c => sR[c] * ATM.betaR[c] * pr + sM[c] * ATM.betaM * pm + many[c]);
+  return toSrgb([0, 1, 2].map(c => sR[c] * ATM.betaR[c] * pr + sM[c] * ATM.betaM * pm + many[c]));
 }
+
+const SPREAD = [0.15, 0.13, 0.93];
+const toSrgb = (c) => [c[0] + SPREAD[0] * c[2], c[1] + SPREAD[1] * c[2], SPREAD[2] * c[2]];
 
 export const ATMOSPHERE_GLSL = `
 const float A_Re = ${ATM.Re.toFixed(1)};
@@ -201,6 +204,7 @@ vec3 aScatter(vec3 v, vec3 l, float mieScale) {
     }
     od += vec2(hr, hm) * 0.5;
   }
-  return sR * A_betaR * pr + sM * A_betaM * pm * mieScale + many;
+  vec3 c = sR * A_betaR * pr + sM * A_betaM * pm * mieScale + many;
+  return vec3(c.r + ${SPREAD[0]} * c.b, c.g + ${SPREAD[1]} * c.b, ${SPREAD[2]} * c.b);
 }
 `;
