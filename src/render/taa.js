@@ -85,7 +85,7 @@ void main() {
   if (uReset > 0.5 || pq.x <= 0.0 || pq.y <= 0.0 || pq.x >= 1.0 || pq.y >= 1.0) { gl_FragColor = vec4(expand(wide.rgb), wide.a); return; }
   vec3 mu = m1 / wm, sd = sqrt(abs(m2 / wm - mu * mu));
   float px = length((pq - uv) * uOut), still = 1.0 - clamp(px / 6.0, 0.0, 1.0);
-  vec3 e = mix(1.15, 1.7, still) * sd + mix(1e-4, 0.03, still * still) * vec3(1.0, 0.4, 0.4);
+  vec3 e = mix(1.15, 1.7, still) * sd + mix(1e-4, min(0.03, 0.1 * mu.x), still * still) * vec3(1.0, 0.4, 0.4);
   vec4 h = history(pq);
   vec3 H = compress(h.rgb), v = H - mu, a = abs(v / e);
   float m = max(a.x, max(a.y, a.z));
