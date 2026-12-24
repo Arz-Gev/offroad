@@ -70,7 +70,7 @@ export class CarEnv {
   cut() { this.ready = false; }
 
   update(lightKey) {
-    if (!this.enabled || !this.focus) return;
+    if (!this.enabled || !this.focus || (this.sun?.castShadow && !this.sun.shadow.map)) return;
     const root = this.focus;
     root.updateWorldMatrix(true, false);
     this.pos.copy(this.center).applyMatrix4(root.matrixWorld);

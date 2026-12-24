@@ -154,7 +154,7 @@ async function main() {
   const view = new VehicleView(model, vehicle);
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
   carEnv.setCar(model.root, carBox.c);
-  carEnv.sunDisc = env.sky.uniforms.uSunDisc;
+  carEnv.sunDisc = env.sky.uniforms.uSunDisc; carEnv.sun = env.sun;
   env.fog.setLamp(model.lights.head);
   const colliderView = new ColliderView(scene, model, vehicle);
   const d = vehicle.drivetrain;
