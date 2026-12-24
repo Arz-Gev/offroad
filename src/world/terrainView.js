@@ -491,7 +491,8 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
       .replace('#include <map_fragment>', `
 {
   vec3 pL = vWPos, p = vWPos + vec3(uPat.x, 0.0, uPat.y);
-  gDpx = dFdx(pL); gDpy = dFdy(pL);
+  float lodK = exp2(giLod);
+  gDpx = dFdx(pL) * lodK; gDpy = dFdy(pL) * lodK;
   gDx = gDpx.xz; gDy = gDpy.xz;
   float dist = length(pL - cameraPosition);
   bool inMap = max(abs(pL.x), abs(pL.z)) < uMap.x;
@@ -539,7 +540,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   vec4 bed = bedOf(kind);
   vec2 dip = vec2(0.035, -0.02);
   float sY = (p.y + (wq.x - 0.5) * 14.0 + dot(pL.xz, dip) + uDipOff) / bed.x;
-  vec2 sYd = vec2(dFdx(sY), dFdy(sY));
+  vec2 sYd = vec2(dFdx(sY), dFdy(sY)) * lodK;
   float sF = abs(sYd.x) + abs(sYd.y);
   float sY2 = sY / 7.0;
   float slope = 1.0 - nG.y;
@@ -748,6 +749,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.frustumCulled = false;
     m.receiveShadow = true;
     m.castShadow = false;
+    m.renderOrder = 0.5;
     m.matrixAutoUpdate = false;
     mesh.add(m);
   }

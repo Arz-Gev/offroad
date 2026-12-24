@@ -561,7 +561,7 @@ async function main() {
     settings.set('time', Math.round(env.hour * 1e4) / 1e4, { silent: true, flow: true });
   }
 
-  let lookUntil = 0;
+  let lookUntil = 0, settle = 0;
   const dustSun = [1, 1, 1], dustAmb = [0, 0, 0];
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
@@ -612,8 +612,10 @@ async function main() {
     mp.update(paused ? 0 : dt, now - acc, { night: env.night, darkness: env.darkness, shadows: true });
     const m = input.mouse;
     if (m.down || m.dx || m.dy || m.wheel) lookUntil = performance.now() + 5000;
-    const draw = !paused || game.redraw > 0 || env.active || performance.now() < lookUntil;
-    if (game.redraw > 0) game.redraw--;
+    if (game.redraw > 0) { game.redraw--; settle = pipeline.taa.enabled ? 40 : 8; }
+    const draw = !paused || settle > 0 || env.active || performance.now() < lookUntil;
+    if (settle > 0) settle--;
+    env.sun.shadow.live = mp.count > 0;
     if (draw) {
       const alpha = acc / H;
       rPos.lerpVectors(prevPos, curPos, alpha);

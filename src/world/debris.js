@@ -141,7 +141,7 @@ float gDH = 0.5;`)
   vec3 fn = normalize(cross(dFdx(vDPos), dFdy(vDPos)));
   vec3 tw = pow(abs(fn), vec3(4.0)); tw /= tw.x + tw.y + tw.z;
   vec3 tp = (vDPos + vec3(uPat.x, 0.0, uPat.y)) / ${pp(0.8).toFixed(6)};
-  vec4 ta = texture(tAlb, vec3(tp.zy, ${LAYER.rock}.0)) * tw.x + texture(tAlb, vec3(tp.xz, ${LAYER.rock}.0)) * tw.y + texture(tAlb, vec3(tp.xy, ${LAYER.rock}.0)) * tw.z;
+  vec4 ta = texture(tAlb, vec3(tp.zy, ${LAYER.rock}.0), giLod) * tw.x + texture(tAlb, vec3(tp.xz, ${LAYER.rock}.0), giLod) * tw.y + texture(tAlb, vec3(tp.xy, ${LAYER.rock}.0), giLod) * tw.z;
   gDH = ta.a;
   float grain = clamp(dot(ta.rgb, vec3(0.2126, 0.7152, 0.0722)) / uRockLum, 0.45, 1.7);
   vec3 col = vDCol * grain * (0.85 + 0.3 * nz.a);

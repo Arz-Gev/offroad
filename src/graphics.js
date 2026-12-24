@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, REFLECT_LEVELS, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
+import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, REFLECT_LEVELS, upscaleFactor, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
 import { storage } from './settings.js';
 import { setSkylinePerPixel } from './render/skyline.js';
 
@@ -9,6 +9,7 @@ export function createGraphics(ctx) {
   const { renderer, pipeline, env, scenery, settings, dust, life, weather, gunnery, game, say } = ctx;
   const gfx = { auto: autoQuality(renderer), preset: null, q: null, dyn: 1 };
   const _db = new THREE.Vector2();
+  const outDpr = q => Math.min(window.devicePixelRatio || 1, q.dynamicDpr ? gfx.dyn : q.dpr);
 
   function apply() {
     const sel = settings.get('quality');
@@ -25,7 +26,7 @@ export function createGraphics(ctx) {
     }
     q = { ...q, vegetation: q.veg !== 'off', ssr: !!REFLECT_LEVELS[q.reflect]?.ssr };
     gfx.q = q;
-    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: !!q.taa, ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
+    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: !!q.taa, upscale: upscaleFactor(q.upscale, outDpr(q)), ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
     pipeline.params.bloom = q.bloom !== false;
     applyResolution();
     const S = SHADOWS[q.shadows], sh = env.sun.shadow;
@@ -55,15 +56,16 @@ export function createGraphics(ctx) {
   }
 
   function applyResolution() {
-    const q = gfx.q, dpr = q.dynamicDpr ? gfx.dyn : q.dpr;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dpr) * settings.get('renderScale'));
+    const q = gfx.q;
+    renderer.setPixelRatio(outDpr(q) * settings.get('renderScale'));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.getDrawingBufferSize(_db);
     pipeline.setSize(_db.x, _db.y);
-    dust.setViewport(_db.y);
-    life?.setViewport(_db.y);
-    weather?.setViewport(_db.y);
-    gunnery?.setViewport(_db.y);
+    const h = pipeline.height;
+    dust.setViewport(h);
+    life?.setViewport(h);
+    weather?.setViewport(h);
+    gunnery?.setViewport(h);
     game.redraw = 3;
   }
 

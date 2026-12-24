@@ -26,31 +26,31 @@ const grass = c => JSON.parse(JSON.stringify(c));
 
 export const QUALITY = {
   mobile: {
-    label: 'Mobile', dpr: 1.5, dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', gi: 'off', reflect: 'off',
+    label: 'Mobile', dpr: 1.5, upscale: 'off', dynamicDpr: true, msaa: 0, fxaa: false, shadows: 'off', gi: 'off', reflect: 'off',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 1, lodScale: 0.7, bloom: true, veg: 'off', clouds: 'off', fog: 'off', dof: 'off', rain: 0.5,
     bushes: 0.1, bushHeight: 2.15, bushDist: 1.5,
   },
   low: {
-    label: 'Low', dpr: 1.0, msaa: 0, fxaa: false, shadows: 'low', gi: 'off', reflect: 'off',
+    label: 'Low', dpr: 1.0, upscale: 'off', msaa: 0, fxaa: false, shadows: 'low', gi: 'off', reflect: 'off',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 0, lodScale: 0.7, bloom: true, veg: 'low', clouds: 'low', fog: 'off', dof: 'off', rain: 0.5,
     grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,
   },
   medium: {
-    label: 'Medium', dpr: 1.25, msaa: 0, fxaa: false, taa: true, shadows: 'medium', gi: 'low', reflect: 'low',
+    label: 'Medium', dpr: 1.5, upscale: 'performance', msaa: 0, fxaa: false, taa: true, shadows: 'medium', gi: 'low', reflect: 'low',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 1, lodScale: 0.85, bloom: true, veg: 'medium', clouds: 'medium', fog: 'low', dof: 'low',
     grassCurve: grass(GRASS_MEDIUM), bushes: 0.45, bushHeight: 1.6, bushDist: 2.0,
   },
   high: {
-    label: 'High', dpr: 1.5, msaa: 0, fxaa: false, taa: true, shadows: 'high', gi: 'medium', reflect: 'high',
+    label: 'High', dpr: 2, upscale: 'performance', msaa: 0, fxaa: false, taa: true, shadows: 'high', gi: 'medium', reflect: 'high',
     treeNear: 40, impostorShadows: true,
     terrainDetail: 2, lodScale: 0.85, bloom: true, veg: 'high', clouds: 'high', fog: 'medium', dof: 'medium',
     grassCurve: grass(GRASS_HIGH), bushes: 2, bushHeight: 1.5, bushDist: 2.2,
   },
   ultra: {
-    label: 'Ultra', dpr: 1.5, msaa: 0, fxaa: false, taa: true, shadows: 'ultra', gi: 'high', reflect: 'ultra',
+    label: 'Ultra', dpr: 2, upscale: 'quality', msaa: 0, fxaa: false, taa: true, shadows: 'ultra', gi: 'high', reflect: 'ultra',
     treeNear: 50, impostorShadows: true,
     terrainDetail: 3, lodScale: 1.3, bloom: true, veg: 'ultra', clouds: 'ultra', fog: 'high', dof: 'high',
     grassCurve: grass(GRASS_ULTRA), bushes: 0.92, bushHeight: 1.4, bushDist: 4,
@@ -95,13 +95,16 @@ export const REFLECT_LEVELS = {
   ultra: { ssr: true, car: 128, every: 1 },
 };
 
+export const UPSCALE = { off: [1, 1], quality: [0.77, 0.67], balanced: [0.67, 0.58], performance: [0.58, 0.5] };
+export const upscaleFactor = (level, dpr) => (UPSCALE[level] || UPSCALE.off)[dpr > 1.3 ? 1 : 0];
+
 export const DOF = { off: 0, low: 24, medium: 48, high: 80 };
 
 const treeNearOf = lodScale => Math.round(40 + 10 * Math.min(1, Math.max(0, (lodScale - 0.85) / 0.45)));
 
 export function presetToGfx(q) {
   return {
-    gDpr: q.dpr, gDynRes: !!q.dynamicDpr, gAA: q.taa ? 'taa' : q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off',
+    gDpr: q.dpr, gDynRes: !!q.dynamicDpr, gAA: q.taa ? 'taa' : q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gUpscale: q.upscale || 'off',
     gShadows: q.shadows, gTreeShadows: !!q.impostorShadows, gGI: q.gi || 'off', gReflect: q.reflect || 'off',
     gClouds: q.clouds, gFog: q.fog, gBloom: q.bloom !== false, gDof: q.dof,
     gVeg: q.veg, gTerrain: q.terrainDetail, gViewDist: q.lodScale,
@@ -109,7 +112,7 @@ export function presetToGfx(q) {
 }
 export function gfxToQuality(g) {
   return {
-    label: 'Custom', dpr: g.gDpr, dynamicDpr: g.gDynRes, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa', taa: g.gAA === 'taa',
+    label: 'Custom', dpr: g.gDpr, dynamicDpr: g.gDynRes, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa', taa: g.gAA === 'taa', upscale: g.gUpscale,
     shadows: g.gShadows, gi: g.gGI, reflect: g.gReflect, bloom: g.gBloom,
     treeNear: treeNearOf(g.gViewDist), impostorShadows: g.gTreeShadows, terrainDetail: g.gTerrain, lodScale: g.gViewDist,
     clouds: g.gClouds, fog: g.gFog, dof: g.gDof,

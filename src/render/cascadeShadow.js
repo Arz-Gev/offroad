@@ -24,11 +24,13 @@ const _v = new THREE.Vector3();
 const _near = Array.from({ length: 4 }, () => new THREE.Vector3());
 const _far = Array.from({ length: 4 }, () => new THREE.Vector3());
 const _corners = Array.from({ length: 8 }, () => new THREE.Vector3());
-const _sun = [], _rest = [];
+const _sun = [], _rest = [], _box = new THREE.Vector4();
 const _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3(), _p = new THREE.Vector3();
 
 const TENT3_TEXEL = 0.1;
 const INSET = 3;
+const PERIOD = [2, 6], PHASE = [0, 1];
+const MARGIN = 1.08, STEP = Math.log(1.04), SUN_STEP = Math.cos(0.004);
 
 export class CascadedSunShadow extends THREE.LightShadow {
   constructor() {
@@ -46,6 +48,10 @@ export class CascadedSunShadow extends THREE.LightShadow {
     this._cascadeData = [];
     this._viewports = [];
     this._pivots = [];
+    this._fits = [];
+    this._dirty = [];
+    this._tick = 0;
+    this.live = false;
     for (let i = 0; i < MAX_CASCADES; i++) {
       this._cameras.push(new THREE.OrthographicCamera());
       this._matrices.push(new THREE.Matrix4());
@@ -53,6 +59,8 @@ export class CascadedSunShadow extends THREE.LightShadow {
       this._cascadeData.push(new THREE.Vector4(1e10, -1e10, 1e10, 1));
       this._viewports.push(new THREE.Vector4(0, 0, 1, 1));
       this._pivots.push({ p: new THREE.Vector3(), t: 0 });
+      this._fits.push({ ok: false, c: new THREE.Vector3(), r: 0, dir: new THREE.Vector3(), texel: 0 });
+      this._dirty.push(true);
     }
     this._viewportCount = MAX_CASCADES;
     this._rendering = false;
@@ -71,7 +79,10 @@ export class CascadedSunShadow extends THREE.LightShadow {
       if (this.map) { this.map.depthTexture?.dispose(); this.map.dispose(); this.map = null; }
     }
     this.camera.far = S.far;
+    this.invalidate();
   }
+
+  invalidate() { for (const f of this._fits) f.ok = false; }
 
   setCar(root, camera) {
     camera.layers.enable(CAR_LAYER);
@@ -91,26 +102,40 @@ export class CascadedSunShadow extends THREE.LightShadow {
       if (!lights.length) return render.call(sm, lights, scene, camera);
       _sun.length = _rest.length = 0;
       for (const l of lights) (l.shadow === this ? _sun : _rest).push(l);
-      const mask = camera.layers.mask;
+      const mask = camera.layers.mask, clear = renderer.clear;
       try {
         camera.layers.mask = WORLD_MASK;
         if (_rest.length) render.call(sm, _rest, scene, camera);
         if (_sun.length) {
           if (!this.map) this._makeMap(renderer);
+          renderer.clear = () => this._clear(renderer, clear);
           this._rendering = true; this._viewCamera = camera; render.call(sm, _sun, scene, camera);
         }
       } finally {
+        renderer.clear = clear;
         this._rendering = false; this._viewCamera = null;
         camera.layers.mask = mask;
       }
     };
   }
 
+  _clear(renderer, clear) {
+    const { state } = renderer, n = this.cascades, tiles = [];
+    for (let i = 0; i < n; i++) if (this._dirty[i]) tiles.push(i);
+    if (tiles.length === n) { clear.call(renderer); return; }
+    const mw = this.mapSize.x, mh = this.mapSize.y;
+    state.setScissorTest(true);
+    for (const i of tiles) { state.scissor(_box.set(i * mw, 0, mw, mh)); clear.call(renderer); }
+    state.scissor(_box.set(n * mw, 0, this.car.map, this.car.map)); clear.call(renderer);
+    state.setScissorTest(false);
+  }
+
   _makeMap(renderer) {
+    this.invalidate();
     const w = this.mapSize.x * this._frameExtents.x, h = this.mapSize.y * this._frameExtents.y;
     const map = new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat });
     map.texture.name = 'sun.shadowMapColour';
-    map.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    map.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedShortType);
     map.depthTexture.name = 'sun.shadowMap';
     map.depthTexture.format = THREE.DepthFormat;
     map.depthTexture.compareFunction = renderer.state.buffers.depth.getReversed() ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
@@ -119,7 +144,7 @@ export class CascadedSunShadow extends THREE.LightShadow {
   }
 
   getCamera(i = 0) {
-    if (this._rendering) this._viewCamera.layers.mask = i === CAR ? (this.car.focus ? CAR_MASK : 0) : i === 0 ? NEAR_MASK : i < this.cascades ? WORLD_MASK : 0;
+    if (this._rendering) this._viewCamera.layers.mask = i === CAR ? (this.car.focus ? CAR_MASK : 0) : !this._dirty[i] ? 0 : i === 0 ? NEAR_MASK : i < this.cascades ? WORLD_MASK : 0;
     return this._cameras[i];
   }
   getMatrix(i = 0) { return this._matrices[i]; }
@@ -148,20 +173,19 @@ export class CascadedSunShadow extends THREE.LightShadow {
     _lightOrientation.lookAt(_center.set(0, 0, 0), _lightDir, _up);
     _viewToLight.copy(_lightOrientation).transpose().multiply(viewCamera.matrixWorld);
 
-    const zNear = viewCamera.reversedDepth ? 1 : -1;
-    const invProj = viewCamera.projectionMatrixInverse;
+    const pe = viewCamera.projectionMatrix.elements, tanX = 1 / pe[0], tanY = 1 / pe[5];
     let globalMaxZ = -Infinity;
     for (let i = 0; i < 4; i++) {
       const x = i === 0 || i === 1 ? 1 : -1;
       const y = i === 0 || i === 3 ? 1 : -1;
-      const nc = _near[i].set(x, y, zNear).applyMatrix4(invProj);
+      const nc = _near[i].set(x * tanX * vNear, y * tanY * vNear, -vNear);
       const fc = _far[i].copy(nc).multiplyScalar(vFar / vNear);
       nc.applyMatrix4(_viewToLight);
       fc.applyMatrix4(_viewToLight);
       globalMaxZ = Math.max(globalMaxZ, nc.z, fc.z);
     }
     globalMaxZ += vFar;
-    const shadowNear = camera.near;
+    const shadowNear = camera.near, tick = this._tick++;
 
     for (let i = 0; i < WORLD_MAX; i++) {
       const data = this._cascadeData[i];
@@ -180,21 +204,26 @@ export class CascadedSunShadow extends THREE.LightShadow {
         _center.add(_corners[j * 2]).add(_corners[j * 2 + 1]);
       }
       _center.multiplyScalar(1 / 8);
-      let r2 = 0, minZ = Infinity;
-      for (let j = 0; j < 8; j++) {
-        r2 = Math.max(r2, _corners[j].distanceToSquared(_center));
-        minZ = Math.min(minZ, _corners[j].z);
-      }
-      let radius = Math.sqrt(r2);
-
-      radius = Math.ceil(radius * 16) / 16 / (1 - 1 / resolution);
+      let r2 = 0;
+      for (let j = 0; j < 8; j++) r2 = Math.max(r2, _corners[j].distanceToSquared(_center));
+      const need = Math.sqrt(r2), fit = this._fits[i];
+      _v.copy(_center).applyMatrix4(_lightOrientation);
+      const due = (i === 0 && this.live) || tick % PERIOD[i] === PHASE[i];
+      const holds = fit.ok && fit.dir.dot(_lightDir) > SUN_STEP && fit.c.distanceTo(_v) + need <= fit.r;
+      this._dirty[i] = due || !holds;
+      if (!this._dirty[i]) { data.w = fit.texel; continue; }
+      const radius = Math.exp(Math.ceil(Math.log(need * MARGIN) / STEP) * STEP);
+      fit.ok = true; fit.dir.copy(_lightDir);
       const tx = 2 * radius / resX, ty = 2 * radius / resY;
       this._snap(i, _center, tx, ty, viewCamera.matrixWorld);
-      data.w = 2 * radius / resolution;
+      fit.c.copy(_center).applyMatrix4(_lightOrientation);
+      fit.r = radius - 2 * Math.max(tx, ty);
+      data.w = fit.texel = 2 * radius / resolution;
 
-      _center.z = globalMaxZ + shadowNear;
+      const minZ = _center.z - radius, maxZ = Math.max(globalMaxZ, _center.z + radius);
+      _center.z = maxZ + shadowNear;
       _center.applyMatrix4(_lightOrientation);
-      this._place(i, _center, radius, shadowNear, globalMaxZ - minZ + 2 * shadowNear);
+      this._place(i, _center, radius, shadowNear, maxZ - minZ + 2 * shadowNear);
     }
     this._updateCar();
   }
@@ -215,7 +244,7 @@ export class CascadedSunShadow extends THREE.LightShadow {
     data.set((vp.x + vp.z / 2) / this._frameExtents.x * w, (vp.y + vp.w / 2) / this._frameExtents.y * h, res / 2, texel);
   }
 
-  shift(dx, dz) { for (const pv of this._pivots) { pv.p.x -= dx; pv.p.z -= dz; } }
+  shift(dx, dz) { this.invalidate(); for (const pv of this._pivots) { pv.p.x -= dx; pv.p.z -= dz; } }
 
   _snap(i, c, tx, ty, at) {
     const pv = this._pivots[i];

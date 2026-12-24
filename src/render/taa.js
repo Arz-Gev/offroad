@@ -36,62 +36,69 @@ vec2 motion(vec2 uv, float d) {
   return c.w > 0.0 && cn.w > 0.0 ? (c.xy / c.w - cn.xy / cn.w) * 0.5 : vec2(-9.0);
 }`;
 
+export const COMPRESS_GLSL = `
+vec3 compress(vec3 c) {
+  c = max(c, vec3(0.0)); c /= 1.0 + max(c.r, max(c.g, c.b));
+  return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+vec3 expand(vec3 y) {
+  vec3 c = max(vec3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), vec3(0.0));
+  return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4);
+}`;
+
 const RESOLVE_FRAG = `
 precision highp float;
 precision highp sampler2D;
-uniform sampler2D tCur, tHist;
-uniform highp sampler2D tDepth;
-uniform vec2 uRes;
+uniform sampler2D tCur, tHist, tMotion;
+uniform vec2 uIn, uOut, uJit, uKernel;
 uniform float uBlend, uReset;
-${MOTION_GLSL}
-float maxc(vec3 c) { return max(c.r, max(c.g, c.b)); }
-vec3 comp(vec3 c) { return c / (1.0 + maxc(c)); }
-vec3 uncomp(vec3 c) { return c / max(1.0 - maxc(c), 1e-4); }
-vec3 ycocg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
-vec3 rgb(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
-vec3 cur(ivec2 q) { return ycocg(comp(max(texelFetch(tCur, clamp(q, ivec2(0), ivec2(uRes) - 1), 0).rgb, vec3(0.0)))); }
-vec3 history(vec2 uv) {
-  vec2 sp = uv * uRes, t1 = floor(sp - 0.5) + 0.5, f = sp - t1;
+${COMPRESS_GLSL}
+vec4 history(vec2 uv) {
+  vec2 sp = uv * uOut, t1 = floor(sp - 0.5) + 0.5, f = sp - t1;
   vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
   vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
-  vec2 w12 = w1 + w2, t12 = (t1 + w2 / w12) / uRes, t0 = (t1 - 1.0) / uRes, t3 = (t1 + 2.0) / uRes;
+  vec2 w12 = w1 + w2, t12 = (t1 + w2 / w12) / uOut, t0 = (t1 - 1.0) / uOut, t3 = (t1 + 2.0) / uOut;
+  vec4 c = texture2D(tHist, t12);
   vec3 r = texture2D(tHist, vec2(t12.x, t0.y)).rgb * (w12.x * w0.y) + texture2D(tHist, vec2(t0.x, t12.y)).rgb * (w0.x * w12.y)
-         + texture2D(tHist, t12).rgb * (w12.x * w12.y) + texture2D(tHist, vec2(t3.x, t12.y)).rgb * (w3.x * w12.y)
+         + c.rgb * (w12.x * w12.y) + texture2D(tHist, vec2(t3.x, t12.y)).rgb * (w3.x * w12.y)
          + texture2D(tHist, vec2(t12.x, t3.y)).rgb * (w12.x * w3.y);
-  return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec3(0.0));
+  return vec4(max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec3(0.0)), c.a);
 }
 void main() {
-  ivec2 ip = ivec2(gl_FragCoord.xy);
-  vec4 c0 = texelFetch(tCur, ip, 0);
-  vec3 C = cur(ip);
-  vec3 m1 = C, m2 = C * C;
-  float dn = texelFetch(tDepth, ip, 0).r; ivec2 qn = ip;
+  vec2 uv = gl_FragCoord.xy / uOut, sp = uv * uIn - uJit;
+  ivec2 ip = ivec2(floor(sp)), lim = ivec2(uIn) - 1;
+  vec2 f = sp - vec2(ip) - 0.5;
+  vec4 near = vec4(0.0), wide = vec4(0.0);
+  vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+  float wn = 1e-5, ww = 0.0, wm = 0.0, alo = 1e3, ahi = -1e3;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    if (i == 0 && j == 0) continue;
-    ivec2 q = ip + ivec2(i, j);
-    vec3 s = cur(q);
-    m1 += s; m2 += s * s;
-    float d = texelFetch(tDepth, clamp(q, ivec2(0), ivec2(uRes) - 1), 0).r;
-    if (d < dn) { dn = d; qn = q; }
+    ivec2 q = clamp(ip + ivec2(i, j), ivec2(0), lim);
+    vec4 s = texelFetch(tCur, q, 0);
+    vec2 o = vec2(float(i), float(j)) - f;
+    float r2 = dot(o, o), a = exp(-r2 * uKernel.x), b = exp(-r2 * uKernel.y);
+    near += s * a; wn += a; wide += s * b; ww += b;
+    float g = exp(-r2 * 0.8); m1 += s.rgb * g; m2 += s.rgb * s.rgb * g; wm += g;
+    alo = min(alo, s.a); ahi = max(ahi, s.a);
   }
-  vec2 uv = (vec2(ip) + 0.5) / uRes;
-  vec2 pq = uv + motion((vec2(qn) + 0.5) / uRes, dn);
-  if (uReset > 0.5 || pq.x <= 0.0 || pq.y <= 0.0 || pq.x >= 1.0 || pq.y >= 1.0) { gl_FragColor = vec4(max(c0.rgb, vec3(0.0)), c0.a); return; }
-  vec3 mu = m1 / 9.0, sd = sqrt(abs(m2 / 9.0 - mu * mu));
-  float px = length((pq - uv) * uRes);
-  float g = mix(1.25, 0.85, clamp(px / 12.0, 0.0, 1.0));
-  vec3 lo = mu - g * sd, hi = mu + g * sd;
-  vec3 H = ycocg(comp(history(pq)));
-  vec3 e = 0.5 * (hi - lo) + 1e-5, v = H - 0.5 * (hi + lo), a = abs(v / e);
+  near /= wn; wide /= ww;
+  vec2 pq = uv + texelFetch(tMotion, clamp(ip, ivec2(0), lim), 0).xy;
+  if (uReset > 0.5 || pq.x <= 0.0 || pq.y <= 0.0 || pq.x >= 1.0 || pq.y >= 1.0) { gl_FragColor = vec4(expand(wide.rgb), wide.a); return; }
+  vec3 mu = m1 / wm, sd = sqrt(abs(m2 / wm - mu * mu));
+  float px = length((pq - uv) * uOut), still = 1.0 - clamp(px / 6.0, 0.0, 1.0);
+  vec3 e = mix(1.15, 1.7, still) * sd + mix(1e-4, 0.03, still * still) * vec3(1.0, 0.4, 0.4);
+  vec4 h = history(pq);
+  vec3 H = compress(h.rgb), v = H - mu, a = abs(v / e);
   float m = max(a.x, max(a.y, a.z));
-  if (m > 1.0) H = 0.5 * (hi + lo) + v / m;
-  float k = mix(uBlend, 0.35, clamp(px / 30.0, 0.0, 1.0));
-  vec3 R = rgb(mix(H, C, k));
-  gl_FragColor = vec4(uncomp(max(R, vec3(0.0))), c0.a);
+  if (m > 1.0) H = mu + v / m;
+  float k = mix(uBlend, 0.3, clamp(px / 40.0, 0.0, 1.0)) * min(wn, 1.0);
+  float bad = clamp((m - 1.5) * 0.35, 0.0, 1.0) * (1.0 - still);
+  vec3 C = mix(near.rgb, wide.rgb, bad);
+  k = mix(k, max(k, 0.35), bad);
+  gl_FragColor = vec4(expand(mix(H, C, k)), mix(clamp(h.a, alo, ahi), near.a, k));
 }`;
 
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
-const JITTER = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
+const JITTER = Array.from({ length: 32 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 const _m = new THREE.Matrix4(), _t = new THREE.Matrix4();
 
 export class TAA {
@@ -99,11 +106,14 @@ export class TAA {
     this.renderer = renderer;
     this.enabled = false;
     this.width = 1; this.height = 1;
-    this.blend = 0.1;
+    this.outWidth = 1; this.outHeight = 1;
+    this.jx = 0; this.jy = 0;
+    this.blend = 0.12;
     const opt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.rts = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
     this.idx = 0;
     this.frame = 0;
+    this.period = 8;
     this.reset = true;
     this.clean = new THREE.Matrix4();
     this.prevVP = new THREE.Matrix4();
@@ -116,9 +126,8 @@ export class TAA {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: RESOLVE_FRAG, depthTest: false, depthWrite: false,
       uniforms: {
-        tCur: { value: null }, tHist: { value: null }, tDepth: { value: null },
-        uRes: { value: new THREE.Vector2(1, 1) }, uBlend: { value: 0.1 }, uReset: { value: 1 },
-        ...MOTION,
+        tCur: { value: null }, tHist: { value: null }, tMotion: { value: null },
+        uIn: { value: new THREE.Vector2(1, 1) }, uOut: { value: new THREE.Vector2(1, 1) }, uJit: { value: new THREE.Vector2() }, uKernel: { value: new THREE.Vector2(1.6, 1.5) }, uBlend: { value: 0.1 }, uReset: { value: 1 },
       },
     });
     this.quad = new FullScreenQuad(this.mat);
@@ -130,10 +139,13 @@ export class TAA {
 
   setCars(list) { this.cars = list; }
 
-  setSize(w, h) {
-    if (w === this.width && h === this.height) return;
-    this.width = w; this.height = h;
-    for (const rt of this.rts) rt.setSize(w, h);
+  setSize(w, h, outW = w, outH = h) {
+    if (w === this.width && h === this.height && outW === this.outWidth && outH === this.outHeight) return;
+    this.width = w; this.height = h; this.outWidth = outW; this.outHeight = outH;
+    const up = outH / h;
+    this.period = Math.min(JITTER.length, Math.max(8, Math.round(8 * up * up)));
+    this.mat.uniforms.uKernel.value.set(1.6 * up * up, 1.5);
+    for (const rt of this.rts) rt.setSize(outW, outH);
     this.reset = true;
   }
 
@@ -147,7 +159,8 @@ export class TAA {
 
   jitter(camera) {
     this.clean.copy(camera.projectionMatrix);
-    const [jx, jy] = JITTER[this.frame++ % JITTER.length];
+    const [jx, jy] = JITTER[this.frame++ % this.period];
+    this.jx = jx; this.jy = jy;
     const e = camera.projectionMatrix.elements;
     e[8] += jx * 2 / this.width; e[9] += jy * 2 / this.height;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -185,12 +198,13 @@ export class TAA {
     this.moved = false;
   }
 
-  resolve(scene, depth) {
+  resolve(scene, motion) {
     const u = this.mat.uniforms, r = this.renderer;
-    u.uRes.value.set(this.width, this.height);
+    u.uIn.value.set(this.width, this.height); u.uOut.value.set(this.outWidth, this.outHeight);
+    u.uJit.value.set(this.jx, this.jy);
     u.uBlend.value = this.blend;
     u.uReset.value = this.reset ? 1 : 0;
-    u.tCur.value = scene; u.tDepth.value = depth;
+    u.tCur.value = scene; u.tMotion.value = motion;
     u.tHist.value = this.rts[this.idx].texture;
     this.idx = 1 - this.idx;
     r.setRenderTarget(this.rts[this.idx]);
