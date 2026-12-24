@@ -242,6 +242,8 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, cull, windU
     patchTreeMaterial(depthT, 'trunkDepth', uniformsT);
     const depthC = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: 0.42, side: THREE.DoubleSide });
     patchTreeMaterial(depthC, 'crownDepth', uniformsT);
+    const firstC = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 4 });
+    patchTreeMaterial(firstC, 'crownFirst', uniformsT);
     const MAXN = 1600;
     const trunk = new THREE.InstancedMesh(v.geo.trunk, trunkMat, MAXN);
     trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -253,12 +255,16 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, cull, windU
       m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
       group.add(m);
     }
+    const crownFirst = new THREE.InstancedMesh(v.geo.crown, firstC, MAXN);
+    crownFirst.instanceMatrix = trunk.instanceMatrix;
+    crownFirst.count = 0; crownFirst.frustumCulled = false; crownFirst.renderOrder = 0.15;
+    group.add(crownFirst);
     crown.castShadow = trunk.castShadow = false;
-    crown.renderOrder = 0.2;
+    crown.renderOrder = 0.2; trunk.renderOrder = 0.1;
     crownShadow.receiveShadow = trunkShadow.receiveShadow = false;
     trunkShadow.customDepthMaterial = depthT;
     crownShadow.customDepthMaterial = depthC;
-    return { trunk, crown, crownShadow, trunkShadow, crownMat, MAXN, reach: Math.max(v.geo.height, v.geo.crownR * 2) * 0.6, all: 0, seen: 0 };
+    return { trunk, crown, crownFirst, crownShadow, trunkShadow, crownMat, MAXN, reach: Math.max(v.geo.height, v.geo.crownR * 2) * 0.6, all: 0, seen: 0 };
   });
 
   const imp = bakeImpostors(renderer, variants);
@@ -347,7 +353,7 @@ vMapUv = vImpUv;
 }`)
         .replace('#include <project_vertex>', `
 vec4 mvPosition = viewMatrix * vec4(ip + transformed, 1.0);
-gl_Position = projectionMatrix * mvPosition;`)
+gl_Position = min(vSubKeep, vTreeDist - uFade.x) > 0.0 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);`)
         .replace('#include <worldpos_vertex>', `
 #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
 vec4 worldPosition = vec4(ip + transformed, 1.0);
@@ -395,7 +401,7 @@ vec3 nonPerturbedNormal = normal;`)
 ` + leafLightsBegin())
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(1.0, ${(LEAF_SKY * 0.9).toFixed(2)}, leafK);`);
     };
-    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v11';
+    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v12';
   };
   patchImp(impMat, false);
   const impDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: imp.albedo, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -415,7 +421,7 @@ vec3 nonPerturbedNormal = normal;`)
 
   const cur = { trees: [], matrices: new Float32Array(0), impMesh: null, chunks: [], logMeshes: [], logItems: [] };
   const activeChunks = new Map();
-  let physChunk = -1, lastX = 1e9, lastZ = 1e9, nearR = 50, impShadow = true, version = 0;
+  let physChunk = -1, lastX = 1e9, lastZ = 1e9, nearR = 50, impShadow = true, version = 0, seen = -1;
 
   const prepare = (w) => {
     const next = {};
@@ -444,12 +450,18 @@ vec3 nonPerturbedNormal = normal;`)
       impMesh.frustumCulled = false;
       impMesh.castShadow = impShadow; impMesh.receiveShadow = true;
       impMesh.customDepthMaterial = impDepth;
+      impMesh.layers.set(SHADOW_LAYER);
+      const seenGeo = impGeo.clone(), impSeen = new THREE.InstancedMesh(seenGeo, impMat, Math.max(1, total)), dyn = (n) => new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, total)), n).setUsage(THREE.DynamicDrawUsage);
+      seenGeo.setAttribute('aVar', dyn(1)); seenGeo.setAttribute('aSub', dyn(1));
+      impSeen.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      impSeen.frustumCulled = false; impSeen.castShadow = false; impSeen.receiveShadow = true;
+      impSeen.renderOrder = 0.25; impSeen.count = 0;
       const chunks = Array.from({ length: CN * CN }, () => []);
       trees.forEach((t, i) => {
         const cx = Math.min(CN - 1, Math.max(0, Math.floor((t.x + HALF) / CHUNK))), cz = Math.min(CN - 1, Math.max(0, Math.floor((t.z + HALF) / CHUNK)));
         chunks[cz * CN + cx].push(i);
       });
-      Object.assign(next, { trees, matrices, impMesh, chunks });
+      Object.assign(next, { trees, matrices, impMesh, impSeen, chunks });
     }, () => {
       const L7 = w.logs, nl = L7.length / 7, counts = [0, 0, 0];
       for (let i = 0; i < nl; i++) counts[L7[i * 7 + 6]]++;
@@ -473,15 +485,15 @@ vec3 nonPerturbedNormal = normal;`)
     }] };
   };
   const apply = (next) => {
-    if (cur.impMesh) { group.remove(cur.impMesh); cur.impMesh.geometry.dispose(); cur.impMesh.dispose(); }
+    for (const m of [cur.impMesh, cur.impSeen]) if (m) { group.remove(m); m.geometry.dispose(); m.dispose(); }
     for (const m of cur.logMeshes) { group.remove(m); m.dispose(); }
     Object.assign(cur, next);
-    group.add(cur.impMesh);
+    group.add(cur.impMesh, cur.impSeen);
     for (const m of cur.logMeshes) group.add(m);
     for (const k of [...activeChunks.keys()]) removeChunk(k);
     logStream.clear();
     for (const it of next.logItems) logStream.add(it.x, it.z, it.make, SURFACES.wood);
-    physChunk = -1; lastX = 1e9;
+    physChunk = -1; lastX = 1e9; seen = -1;
     version++;
   };
 
@@ -518,12 +530,32 @@ vec3 nonPerturbedNormal = normal;`)
   };
 
   const found = variants.map(() => []);
-  let seen = -1;
+  const STEPS = 128, bins = new Uint32Array(STEPS + 1);
+  let order = new Uint32Array(0), step = new Uint8Array(0);
+  function farTrees() {
+    const { impMesh: A, impSeen: B } = cur, n = A.count, M = A.instanceMatrix.array, V = A.geometry.attributes.aVar.array, S = A.geometry.attributes.aSub.array;
+    if (order.length < n) { order = new Uint32Array(n); step = new Uint8Array(n); }
+    bins.fill(0);
+    const hide = fade.value.x - cull.margin;
+    for (let i = 0; i < n; i++) {
+      const o = i * 16, x = M[o + 12], y = M[o + 13], z = M[o + 14], d = Math.hypot(x - cull.x, z - cull.z), H = heights[V[i]] * Math.hypot(M[o], M[o + 2]) * 1.22;
+      step[i] = 255;
+      if (d < hide || !cull.sees(x, y + H / 2, z, H * 0.75, y + H)) continue;
+      bins[(step[i] = Math.min(STEPS - 1, Math.floor(Math.sqrt(d) * 2))) + 1]++;
+    }
+    for (let b = 0; b < STEPS; b++) bins[b + 1] += bins[b];
+    B.count = bins[STEPS];
+    for (let i = 0; i < n; i++) if (step[i] !== 255) order[bins[step[i]]++] = i;
+    const m = B.instanceMatrix, v = B.geometry.attributes.aVar, s = B.geometry.attributes.aSub;
+    for (let k = 0; k < B.count; k++) { const i = order[k], a = i * 16, b = k * 16; for (let j = 0; j < 16; j++) m.array[b + j] = M[a + j]; v.array[k] = V[i]; s.array[k] = S[i]; }
+    for (const a of [m, v, s]) { a.clearUpdateRanges(); a.addUpdateRange(0, B.count * a.itemSize); a.needsUpdate = true; }
+  }
   const api = {
     kinds: variants.map(v => ({ kind: v.kind, height: v.geo.height, crownR: v.geo.crownR, crownBase: v.geo.crownBase ?? v.geo.height * 0.3 })),
     group, variants, near, atlas, fade, updatePhysics,
     get trees() { return cur.trees; },
     get impMesh() { return cur.impMesh; },
+    get impSeen() { return cur.impSeen; },
     get logs() { return cur.logItems; },
     get version() { return version; },
     prepareWindow: prepare, applyWindow: apply,
@@ -534,15 +566,20 @@ vec3 nonPerturbedNormal = normal;`)
       nearR = r;
       impShadow = !!q.impostorShadows;
       if (cur.impMesh) cur.impMesh.castShadow = impShadow;
-      lastX = 1e9;
+      lastX = 1e9; seen = -1;
       for (const n of near) n.crownMat.alphaToCoverage = q.msaa > 0;
     },
-    showAll(on) { for (const n of near) n.trunk.count = n.crown.count = on ? n.all : n.seen; },
+    showAll(on) {
+      for (const n of near) n.trunk.count = n.crown.count = n.crownFirst.count = on ? n.all : n.seen;
+      cur.impMesh.layers.set(on ? 0 : SHADOW_LAYER); cur.impSeen.visible = !on;
+    },
     update(dt, camera) {
       viewPos.value.copy(camera.position);
       const cx = camera.position.x, cz = camera.position.z;
       if (Math.hypot(cx - lastX, cz - lastZ) < 0.75 && cull.epoch === seen) return;
-      lastX = cx; lastZ = cz; seen = cull.epoch;
+      lastX = cx; lastZ = cz;
+      if (cull.epoch !== seen) farTrees();
+      seen = cull.epoch;
       for (const l of found) l.length = 0;
       const R = nearR + 2, R2 = R * R, { trees, matrices, chunks } = cur;
       const c0x = Math.max(0, Math.floor((cx - R + HALF) / CHUNK)), c1x = Math.min(CN - 1, Math.floor((cx + R + HALF) / CHUNK));
@@ -559,7 +596,7 @@ vec3 nonPerturbedNormal = normal;`)
         const l = found[vi].sort((a, b) => a[0] - b[0]), im = n.trunk.instanceMatrix;
         n.all = Math.min(l.length, n.MAXN); n.seen = 0;
         for (let k = 0; k < n.all; k++) { const i = l[k][1] * 16; im.array.set(matrices.subarray(i, i + 16), k * 16); if (l[k][0] < 1e6) n.seen++; }
-        n.trunk.count = n.crown.count = n.seen;
+        n.trunk.count = n.crown.count = n.crownFirst.count = n.seen;
         n.crownShadow.count = n.trunkShadow.count = n.all;
         im.clearUpdateRanges();
         im.addUpdateRange(0, n.all * 16);
