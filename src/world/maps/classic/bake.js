@@ -3,7 +3,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF, FAR_N } from '../../terrain.js';
-import { makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData } from '../../windowBake.js';
+import { rocksByCell, makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData } from '../../windowBake.js';
 import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
@@ -256,16 +256,18 @@ function placeRocks(terrain) {
   let nv = 0, ni = 0;
   for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
   const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
+  const stones = [];
   let vo = 0, io = 0;
   for (const g of geos) {
     const n = g.attributes.position.count;
     pos.set(g.attributes.position.array, vo * 3); nrm.set(g.attributes.normal.array, vo * 3); col.set(g.attributes.color.array, vo * 3);
     const gi = g.index.array;
     for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
+    stones.push({ v: vo, nv: n, i: io, ni: gi.length });
     vo += n; io += gi.length;
     g.dispose();
   }
-  return { rocks: { pos, nrm, col, idx, hulls }, hutSeed: rnd2.a };
+  return { rocks: { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) }, hutSeed: rnd2.a };
 }
 
 export function bakeClassic(terrain, dims) {

@@ -7,18 +7,6 @@ import { ColliderStream } from './colliderStream.js';
 
 const strHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
-const ROCK_CELL = 96;
-function byCell({ pos, idx }) {
-  const cells = new Map();
-  for (let i = 0; i < idx.length; i += 3) {
-    const k = Math.floor(pos[idx[i] * 3] / ROCK_CELL) * 1000 + Math.floor(pos[idx[i] * 3 + 2] / ROCK_CELL);
-    let c = cells.get(k);
-    if (!c) cells.set(k, c = []);
-    c.push(idx[i], idx[i + 1], idx[i + 2]);
-  }
-  return cells.values();
-}
-
 export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial, win) {
   const group = new THREE.Group();
   const rockMat = rockMaterial || new THREE.MeshStandardMaterial({ color: 0xa8a49c, roughness: 0.88, vertexColors: true });
@@ -31,13 +19,12 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
     return { next, steps: [() => {
       const R = w.rocks;
       if (R.idx.length) {
-        const pos = new THREE.BufferAttribute(R.pos, 3), nrm = new THREE.BufferAttribute(R.nrm, 3), col = new THREE.BufferAttribute(R.col, 3);
-        for (const idx of byCell(R)) {
-          const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3();
+        const pos = new THREE.BufferAttribute(R.pos, 3), nrm = new THREE.BufferAttribute(R.nrm, 3), col = new THREE.BufferAttribute(R.col, 3), idx = new THREE.BufferAttribute(R.idx, 1);
+        for (const c of R.cells) {
+          const g = new THREE.BufferGeometry();
           g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('color', col);
-          g.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1));
-          for (const i of idx) box.expandByPoint(v.fromBufferAttribute(pos, i));
-          g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+          g.setIndex(idx); g.setDrawRange(c.start, c.count);
+          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, c.z), c.r);
           const rocks = new THREE.Mesh(g, rockMat);
           rocks.castShadow = true; rocks.receiveShadow = true;
           rocks.name = 'boulders';
@@ -58,7 +45,7 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
   };
   { const first = prepare(terrain, win); for (const s of first.steps) s(); apply(first.next); }
   group.userData.stream = stream;
-  return { group, stream, prepareWindow: prepare, applyWindow: apply, get rockMesh() { return cur.meshes.find(m => m.name === 'boulders'); } };
+  return { group, stream, prepareWindow: prepare, applyWindow: apply, get rockMeshes() { return cur.meshes.filter(m => m.name === 'boulders'); } };
 }
 
 function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {

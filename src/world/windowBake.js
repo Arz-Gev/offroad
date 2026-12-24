@@ -542,6 +542,23 @@ function rockShape(rnd, r, flat) {
   return { pos: new Float32Array(pos.array), nrm: new Float32Array(g.attributes.normal.array), col: colors, idx: new Uint32Array(g.index.array), sx, sy, sz };
 }
 const shapeCache = new Map();
+const ROCK_CELL = 96;
+
+export function rocksByCell(pos, idx, stones) {
+  const cells = new Map(), out = new Uint32Array(idx.length);
+  for (const st of stones) {
+    const b = st.box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = st.v * 3; i < (st.v + st.nv) * 3; i += 3) for (let k = 0; k < 3; k++) { const p = pos[i + k]; if (p < b[k]) b[k] = p; if (p > b[k + 3]) b[k + 3] = p; }
+    const key = Math.floor((b[0] + b[3]) / 2 / ROCK_CELL) * 1000 + Math.floor((b[2] + b[5]) / 2 / ROCK_CELL), c = cells.get(key);
+    if (c) c.push(st); else cells.set(key, [st]);
+  }
+  let o = 0;
+  return { idx: out, cells: [...cells.values()].map(list => {
+    const start = o, b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const st of list) { out.set(idx.subarray(st.i, st.i + st.ni), o); o += st.ni; for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], st.box[k]); b[k + 3] = Math.max(b[k + 3], st.box[k + 3]); } }
+    return { start, count: o - start, x: (b[0] + b[3]) / 2, y: (b[1] + b[4]) / 2, z: (b[2] + b[5]) / 2, r: Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 };
+  }) };
+}
 
 function placeRocks(terrain) {
   const ox = terrain.ox, oz = terrain.oz;
@@ -586,7 +603,7 @@ function placeRocks(terrain) {
   });
   if (shapeCache.size > 6000) shapeCache.clear();
   const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
-  const hulls = [];
+  const hulls = [], stones = [];
   let vo = 0, io = 0;
   rocks.forEach((rk, k) => {
     const s = shapes[k];
@@ -599,9 +616,10 @@ function placeRocks(terrain) {
     nrm.set(s.nrm, vo * 3); col.set(s.col, vo * 3);
     for (let i = 0; i < s.idx.length; i++) idx[io + i] = s.idx[i] + vo;
     hulls.push({ x: rk.x, y: cy, z: rk.z, pts: s.pos });
+    stones.push({ v: vo, nv: n, i: io, ni: s.idx.length });
     vo += n; io += s.idx.length;
   });
-  return { pos, nrm, col, idx, hulls };
+  return { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) };
 }
 
 export function grassPyramid(groundData) {
