@@ -5,6 +5,7 @@ import { FOG_APPLY_GLSL } from './volumetricFog.js';
 import { GI, GI_TRACED } from './gi.js';
 import { ScreenReflect, REFLECT } from './reflect.js';
 import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
+import { SWAY_READ_GLSL, windUniforms } from '../world/wind.js';
 import { MotionBlur } from './motionBlur.js';
 
 const VERT = `
@@ -195,12 +196,14 @@ precision highp sampler2D;
 uniform sampler2D tScene, tDepth, tAO;
 layout(location = 1) out highp vec4 gMotion;
 uniform float uAOOn, uCompress, uMove;
+uniform vec2 uSwayPx;
 uniform vec4 uDof;
 uniform vec3 uDofMini;
 varying vec2 vUv;
 ${FOG_APPLY_GLSL}
 ${COMPRESS_GLSL}
 ${MOTION_GLSL}
+${SWAY_READ_GLSL}
 float dofCoc(float d) {
   if (d >= 0.99999) return uDof.x * (uDofMini.y > 0.5 ? 1.0 : 0.3);
   float z = fogLinZ(d);
@@ -225,6 +228,7 @@ void main() {
       if (d < dn) { dn = d; qn = k; }
     }
     gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn);
+    if (gMotion.x > -8.0) gMotion.xy += swayOf(texelFetch(tScene, qn, 0).a) * uSwayPx;
   }
 }`;
 const DOF_PRE_FRAG = `
@@ -530,7 +534,7 @@ export class RenderPipeline {
     const dofU = { value: new THREE.Vector4() }, dofMiniU = { value: new THREE.Vector3() };
     const dofScaleU = { value: 1 };
     this.prepMat = mat(PREP_FRAG, {
-      tScene: { value: this.hdr.texture }, tDepth: { value: this.hdr.depthTexture }, tAO: { value: this.ao[1].texture }, uAOOn: { value: 0 }, uCompress: { value: 0 }, uMove: { value: 0 }, ...MOTION,
+      tScene: { value: this.hdr.texture }, tDepth: { value: this.hdr.depthTexture }, tAO: { value: this.ao[1].texture }, uAOOn: { value: 0 }, uCompress: { value: 0 }, uMove: { value: 0 }, uSwayPx: { value: new THREE.Vector2() }, ...MOTION,
       tFog: { value: this.blackTex }, uFogSize: { value: new THREE.Vector2(1, 1) }, uNearFar: this.compMat.uniforms.uNearFar, uFogOn: { value: 0 }, uDof: dofU, uDofMini: dofMiniU,
     });
     this.dofPreMat = mat(DOF_PRE_FRAG, { tScene: { value: null }, uIn: { value: new THREE.Vector2(1, 1) }, uDofScale: dofScaleU });
@@ -595,6 +599,8 @@ export class RenderPipeline {
     if (this.resetExposure) { this.reflect.cut(); this.taa.cut(); }
     const taaOn = this.taa.enabled;
     if (taaOn) this.taa.jitter(this.camera);
+    const sway = windUniforms().uSway.value;
+    sway.y = taaOn ? this.outWidth : 0; sway.z = this.outHeight;
     REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
     GI_TRACED.giTouch.value.x = taaOn && this.touch ? 0.9 : 0;
     GI_TRACED.giTouch.value.y = this.taa.frame % 64;
@@ -629,6 +635,7 @@ export class RenderPipeline {
       }
     }
 
+    sway.x = 0;
     const cloudsOn = !!(this.clouds && this.clouds.enabled);
     if (cloudsOn) {
       this.clouds.setSize(this.width, this.height);
@@ -680,6 +687,7 @@ export class RenderPipeline {
       if (fogOn) { pu.tFog.value = this.fog.texture; pu.uFogSize.value.set(this.fog.width, this.fog.height); }
       pu.uCompress.value = taaOn ? 1 : 0;
       pu.uMove.value = move ? 1 : 0;
+      pu.uSwayPx.value.set(1 / this.outWidth, 1 / this.outHeight);
       this.pass(this.prepMat, this.prep);
       scene = this.prep.texture;
     }

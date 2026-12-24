@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MAP_SIZE, CELL, N } from './terrain.js';
 import { FIELDS } from './undergrowth.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, ppf } from './origin.js';
-import { WIND_FIELD_GLSL, windUniforms } from './wind.js';
+import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms } from './wind.js';
 import { LEAF_PARS, leafLightsBegin } from './leafLight.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1;
@@ -93,6 +93,10 @@ float groundAt(vec2 xz) {
   float h00 = gHgt(i), h10 = gHgt(i + ivec2(1, 0)), h01 = gHgt(i + ivec2(0, 1)), h11 = gHgt(i + ivec2(1, 1));
   return t.x + t.y <= 1.0 ? h00 + (h10 - h00) * t.x + (h01 - h00) * t.y : h11 + (h01 - h11) * (1.0 - t.x) + (h10 - h11) * (1.0 - t.y);
 }
+float bladeLean(vec2 q, float h, float t) {
+  float gust = windGust(q, t);
+  return gust * 0.62 - 0.1 + sin(t * (1.6 + h) + q.x * 0.35 + q.y * 0.2) * 0.12 * (0.5 + 0.6 * gust);
+}
 void gShape(float sd, float tb, vec3 base, vec3 side, vec2 bend, float ht, float wd, float leaf, vec3 col, vec3 head,
             out vec3 p, out vec3 n, out vec3 c, out float ao) {
   p = base + side * sd * wd * 0.5 * mix(1.0 - tb * 0.85, 1.0 - tb * tb * 0.85, leaf)
@@ -126,7 +130,7 @@ export function buildGrass(terrainView, opts = {}) {
     uCurve: { value: Array.from({ length: CURVE_N + 1 }, () => new THREE.Vector4(1, 0.5, 0.07, 0)) },
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
-  mat.defines = { TK_THIN: '', GI_LOCAL: '', GI_FAST: '', ...(terrainView.floatLinear ? { FLOAT_LINEAR: '' } : {}) };
+  mat.defines = { TK_THIN: '', GI_LOCAL: '', GI_FAST: '', SWAY: '', ...(terrainView.floatLinear ? { FLOAT_LINEAR: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
@@ -158,7 +162,7 @@ float fade = (1.0 - smoothstep(uRad.x, uRad.y, dCam)) * clamp((keep * 1.35 - ran
 vec4 gdv = textureLod(tGround, vec3((bxz + uMap.x + 0.5) / (uMap.w + 1.0), 0.0), 0.0);
 float dens = gdv.a;
 float inMap = step(max(abs(bxz.x), abs(bxz.y)), uMap.x - 1.0);
-vec3 gPos = vec3(0.0, -1e4, 0.0);
+vec3 gPos = vec3(0.0, -1e4, 0.0), gDrift = vec3(0.0);
 vec3 objectNormal = vec3(0.0, 1.0, 0.0);
 vGCol = vec3(0.0); vGAO = 1.0; vGFace = vec3(0.0); vGPos = vec3(0.0); vGOpen = gdv.r; vGRib = vec2(0.0);
 int gPart = int(aBlade.w + 0.5);
@@ -201,10 +205,8 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   wd *= gPart == 0 ? mix(1.0, 0.44, split) : 0.38 * split;
   vec2 facing = vec2(cos(ang), sin(ang));
   vec2 bend = (hC - 0.5) * 0.5 + out2 * 0.42;
-  float t = uWind.w;
-  float gust = windGust(bq, t);
-  float sway = sin(t * (1.6 + hA.y) + bq.x * 0.35 + bq.y * 0.2) * 0.12;
-  bend += uWind.xy * uWind.z * (gust * 0.62 - 0.1 + sway * (0.5 + 0.6 * gust));
+  float lean = bladeLean(bq, hA.y, uWind.w), leanD = uSway.x > 0.0 ? lean - bladeLean(bq, hA.y, uWind.w - uSway.x) : 0.0;
+  bend += uWind.xy * uWind.z * lean;
   float squash = 1.0;
   for (int i = 0; i < 5; i++) {
     vec2 dv = bxz - uPush[i].xz;
@@ -216,6 +218,7 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   ht *= squash;
   float bl = length(bend);
   if (bl > 1.4) bend *= 1.4 / bl;
+  gDrift = vec3(uWind.x, 0.0, uWind.y) * (uWind.z * leanD * ht * aBlade.y * aBlade.y * 0.7);
   vec3 side = vec3(-facing.y, 0.0, facing.x);
   vGFace = mat3(viewMatrix) * (vec3(facing.x, 0.0, facing.y) * 0.45);
   vec3 lush = vec3(0.085, 0.16, 0.05), dry = vec3(0.25, 0.25, 0.10), deep = vec3(0.045, 0.105, 0.04);
@@ -242,10 +245,10 @@ if ((gPart == 0 || split > 0.0) && hB.x < dens && fade > 0.0 && inMap > 0.0 && g
   }
 }`)
       .replace('#include <begin_vertex>', 'vec3 transformed = gPos;\nvGPos = gPos;')
-      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
+      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;\nsetSway(gDrift, mvPosition.xyz);')
       .replace('#include <worldpos_vertex>', '#if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0\nvec4 worldPosition = vec4(transformed, 1.0);\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec3 vGFace;\nvarying float vGAO;\nvarying float vGOpen;\nvarying vec3 vGPos;\nvarying vec2 vGRib;\nuniform float uDew;\n' + LEAF_PARS)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec3 vGFace;\nvarying float vGAO;\nvarying float vGOpen;\nvarying vec3 vGPos;\nvarying vec2 vGRib;\nuniform float uDew;\n' + SWAY_PARS + LEAF_PARS)
       .replace('#include <normal_fragment_begin>', `
 float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
 #if NUM_SUN_LIGHTS > 0
@@ -282,9 +285,9 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
   }
 }
 #endif
-#include <opaque_fragment>`);
+#include <opaque_fragment>` + SWAY_OUT);
   };
-  mat.customProgramCacheKey = () => 'grass-v11';
+  mat.customProgramCacheKey = () => 'grass-v12';
 
   const tiles = [];
   const makeGeo = base => {
@@ -422,7 +425,7 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     },
     update(dt, camera, focus) {
       time += dt;
-      shared.uWind.value.w = time;
+      shared.uWind.value.w = time; shared.uSway.value.x += dt;
       if (!enabled) return;
       pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(pv);

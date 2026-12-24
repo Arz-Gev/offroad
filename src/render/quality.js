@@ -95,7 +95,7 @@ export const REFLECT_LEVELS = {
   ultra: { ssr: true, car: 128, every: 1 },
 };
 
-export const UPSCALE = { off: [1, 1], quality: [0.77, 0.67], balanced: [0.67, 0.58], performance: [0.58, 0.5] };
+export const UPSCALE = { off: [1, 1], quality: [0.87, 0.67], balanced: [0.77, 0.58], performance: [0.7, 0.5] };
 export const upscaleFactor = (level, dpr) => (UPSCALE[level] || UPSCALE.off)[dpr > 1.3 ? 1 : 0];
 
 export const DOF = { off: 0, low: 24, medium: 48, high: 80 };

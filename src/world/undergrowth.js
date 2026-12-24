@@ -3,7 +3,7 @@ import { MAP_SIZE } from './terrain.js';
 import { buildPlant } from './foliage.js';
 import { NO_FLIP_NORMAL } from './trees.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, pp, ppf } from './origin.js';
-import { WIND_FIELD_GLSL, windUniforms } from './wind.js';
+import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms } from './wind.js';
 import { NEAR_SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { CLOUD } from './clouds.js';
 import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin } from './leafLight.js';
@@ -36,6 +36,11 @@ uniform vec4 uWind;
 uniform vec2 uViewXZ;
 ${WIND_FIELD_GLSL}
 attribute float aWind;
+vec3 plantBlow(vec3 lp, vec2 pq, vec3 k, float t) {
+  float gust = windGust(pq, t), sway = sin(t * k.x + k.y);
+  lp.xz += uWind.xy * uWind.z * aWind * aWind * k.z * (0.13 * gust + 0.06 * sway * (0.5 + 0.6 * gust));
+  return lp + vec3(sin(t * 4.3 + dot(lp, vec3(3.1, 2.3, 1.7))), 0.0, cos(t * 3.7 + dot(lp, vec3(1.9, 2.9, 2.3)))) * 0.025 * aWind * uWind.z;
+}
 vec2 uHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 float uHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
 float uGround(vec2 xz) {
@@ -132,7 +137,7 @@ dens *= uShape.z;
 float inMap = step(max(abs(pxz.x), abs(pxz.y)), uMap.x - 2.0);
 vec3 objectNormal = vec3(0.0, 1.0, 0.0);
 vec3 uPos = vec3(0.0, -1e4, 0.0);
-mat2 plR = mat2(1.0); float plSc = 0.0;
+mat2 plR = mat2(1.0); float plSc = 0.0; vec3 plDrift = vec3(0.0);
 if (hB.x < dens && shrink > 0.0 && inMap > 0.0) {
   float sc = mix(uShape.x, uShape.y, hB.y) * (0.15 + 0.85 * shrink) * smoothstep(0.0, 0.2, shrink);
   float yaw = hA.x * 6.2831853 + hB.y * 3.1;
@@ -141,11 +146,11 @@ if (hB.x < dens && shrink > 0.0 && inMap > 0.0) {
   vec3 lp = position * sc;
   lp.xz = R * lp.xz;
   plR = R; plSc = sc;
-  float t = uWind.w;
-  float gust = windGust(pq, t);
-  float sway = sin(t * (1.7 + hA.y) + pxz.x * 0.3 + pxz.y * 0.2);
-  lp.xz += uWind.xy * uWind.z * aWind * aWind * sc * (0.13 * gust + 0.06 * sway * (0.5 + 0.6 * gust));
-  lp += vec3(sin(t * 4.3 + dot(lp, vec3(3.1, 2.3, 1.7))), 0.0, cos(t * 3.7 + dot(lp, vec3(1.9, 2.9, 2.3)))) * 0.025 * aWind * uWind.z;
+  vec3 still = lp;
+  lp = plantBlow(still, pq, vec3(1.7 + hA.y, pxz.x * 0.3 + pxz.y * 0.2, sc), uWind.w);
+#ifdef SWAY
+  if (uSway.x > 0.0) plDrift = lp - plantBlow(still, pq, vec3(1.7 + hA.y, pxz.x * 0.3 + pxz.y * 0.2, sc), uWind.w - uSway.x);
+#endif
   float gy = uGround(pxz);
   uPos = vec3(pxz.x, gy - 0.03, pxz.y) + lp;
 }`;
@@ -179,7 +184,7 @@ export function buildUndergrowth(terrainView, atlas, windUniform) {
     };
     const mat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
     if (opts.color) mat.color.setRGB(...opts.color);
-    mat.defines = { TK_THIN: '', TK_LEAF: '', GI_FAST: '' };
+    mat.defines = { TK_THIN: '', TK_LEAF: '', GI_FAST: '', SWAY: '' };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms, lit);
       sh.vertexShader = sh.vertexShader
@@ -190,16 +195,17 @@ export function buildUndergrowth(terrainView, atlas, windUniform) {
 vSunShadowWorldPosition.xyz += normalize(uPlantSun.xyz) * plPush;
 #endif`)
         .replace('#include <begin_vertex>', 'vec3 transformed = uPos;')
-        .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
+        .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;\nsetSway(plDrift, mvPosition.xyz);')
         .replace('#include <worldpos_vertex>', '#if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0\nvec4 worldPosition = vec4(transformed, 1.0);\n#endif');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec4 uLeafK;\nvarying vec2 vPlant;\nvarying vec3 vPlTint;\n' + LEAF_PARS)
+        .replace('#include <common>', '#include <common>\nuniform vec4 uLeafK;\nvarying vec2 vPlant;\nvarying vec3 vPlTint;\n' + SWAY_PARS + LEAF_PARS)
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>' + SWAY_OUT)
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPlTint;')
         .replace('#include <normal_fragment_begin>', NO_FLIP_NORMAL)
         .replace('#include <lights_fragment_begin>', 'leafSelf = vPlant.x; leafThrough = uLeafK.y;\n' + leafLightsBegin())
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= max(vPlant.y, 0.0); reflectedLight.indirectSpecular *= 0.3 * max(vPlant.y, 0.0);');
     };
-    mat.customProgramCacheKey = () => 'undergrowth-v8';
+    mat.customProgramCacheKey = () => 'undergrowth-v9';
     let depth = null;
     if (opts.casts) {
       depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: 0.42, side: THREE.DoubleSide });
