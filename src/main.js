@@ -40,6 +40,8 @@ import { GI, airLight, giSticky } from './render/gi.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
+import { CarEnv } from './render/carEnv.js';
+import { Grime } from './vehicle/grime.js';
 import { cloudShadowAt } from './world/clouds.js';
 import { createPlacement } from './placement.js';
 import { Menu } from './menu.js';
@@ -142,11 +144,16 @@ async function main() {
   scene.add(model.root);
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
   pipeline.gi.screen.setCars([{ root: model.root, c: carBox.c, half: carBox.half, clear: 1.3 * vehicle.P.tire.radius }]);
+  pipeline.taa.setCars([{ root: model.root, c: carBox.c, half: carBox.half }]);
   env.sun.shadow.setCar?.(model.root, camera);
   giSticky(model.root);
   model.batch = batchByMaterial(model.root);
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   const view = new VehicleView(model, vehicle);
+  const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
+  carEnv.setCar(model.root, carBox.c);
+  carEnv.sunDisc = env.sky.uniforms.uSunDisc;
+  env.fog.setLamp(model.lights.head);
   const colliderView = new ColliderView(scene, model, vehicle);
   const d = vehicle.drivetrain;
 
@@ -162,6 +169,10 @@ async function main() {
   hud.setDevice(input.device);
   const audio = new GameAudio();
   const dust = new Dust(scene);
+  const grime = new Grime();
+  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
+  carEnv.onFace = cam => { terrainView.captureLod(0.3); terrainView.update(0, cam); };
+  carEnv.onDone = () => { terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
   dust.waterAt = (x, z) => terrain.waterLevelAt(x, z);
   const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio }) : null;
@@ -179,13 +190,14 @@ async function main() {
     rig.first = true;
     pipeline.resetExposure = true;
     pipeline.gi.screen.cut = true;
+    carEnv.cut();
     game.redraw = 3;
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle } = createPlacement({
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); say('place', 'Recovered', 'good'); };
 
-  const game = { map, hooks, gunnery, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, tracks, dust, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -218,6 +230,8 @@ async function main() {
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
+    pipeline.reflect.shift(_shiftM);
+    pipeline.taa.shift(_shiftM);
     env.sun.shadow.shift?.(dx, dz);
     setOrigin(w.ox, w.oz);
     Object.assign(terrain, t);
@@ -258,6 +272,8 @@ async function main() {
   const quickTime = h => QUICK_ORDER.find(q => Math.abs(QUICK_HOURS[q] - h) < 0.01);
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
   const DOF_AMOUNT = { off: 0, soft: 0.6, strong: 1.2, miniature: 2.0 };
+  const MOTION_BLUR = { off: 0, light: 0.4, strong: 0.8 };
+  const applyMotionBlur = () => { pipeline.params.motionBlur = rig.mode === 'gunner' ? 0 : MOTION_BLUR[settings.get('motionBlur')] ?? 0; };
   const applyDof = () => { pipeline.params.dof = rig.mode === 'gunner' ? 0 : DOF_AMOUNT[settings.get('dof')] ?? 1; pipeline.params.dofMini = settings.get('dof') === 'miniature';
     if (pipeline.params.dofMini) { const L = MINI_LEVELS[settings.get('miniBlur')] ?? MINI_LEVELS[2]; pipeline.params.dof = rig.mode === 'gunner' ? 0 : L[0]; pipeline.params.dofMiniSlope = L[1]; } game.redraw = 3; };
   const APPLY = {
@@ -282,7 +298,7 @@ async function main() {
       rig.setMode(v);
       pipeline.resetExposure = true;
       if (pipeline.gi) pipeline.gi.screen.cut = true;
-      applyDof();
+      applyDof(); applyMotionBlur();
       if (v !== 'gunner' && document.pointerLockElement) document.exitPointerLock?.();
       if (!o.silent) say('camera', v === 'gunner' && input.device !== 'touch' && input.device !== 'pad' ? `${CAM_NAMES[v]} · click in it to aim with the mouse` : CAM_NAMES[v]);
     },
@@ -294,6 +310,7 @@ async function main() {
     },
     brightness(v) { pipeline.params.gamma = v * 0.75; game.redraw = 3; },
     miniBlur(v, o) { applyDof(); if (!o.silent) say('miniBlur', 'Miniature blur: ' + ['', 'light', 'medium', 'strong', 'extreme'][v]); },
+    motionBlur(v, o) { applyMotionBlur(); if (!o.silent) say('motionBlur', { off: 'Motion blur off', light: 'Motion blur: light', strong: 'Motion blur: strong' }[v]); },
     dof(v, o) { applyDof(); if (!o.silent) say('dof', { off: 'Depth of field off', soft: 'Depth of field: soft', strong: 'Depth of field: strong', miniature: 'Depth of field: miniature (focus on the truck)' }[v]); },
     fog(v, o) { env.setFogAmount(v); game.redraw = 3; if (!o.silent) say('fog', { off: 'No fog', light: 'Light fog', normal: 'Fog: normal', thick: 'Thick fog' }[v]); },
     weather(v, o) { weather.setMode(v); if (!o.silent) say('weather', { fair: 'Fair weather', changing: 'Changing weather: a summer shower now and then', rain: 'Rain' }[v]); },
@@ -617,6 +634,7 @@ async function main() {
       scenery.update(dt, camera, rPos);
     }
     mark('view');
+    if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused && dust.enabled) {
       dust.spawnFromVehicle(vehicle, dt);
       airLight(rPos.x, rPos.z, 0, dustAmb);
@@ -640,7 +658,10 @@ async function main() {
     tuning.update(dt, vehicle, raw);
     menu.update(dt);
     mark('hud');
-    if (draw && render) pipeline.render(paused ? 1 / 60 : dt);
+    if (draw && render) {
+      carEnv.update(`${Math.round(env.hour * 50)}|${weather.s.toFixed(2)}|${view.lights.head}|${view.lights.aux}`);
+      pipeline.render(paused ? 1 / 60 : dt);
+    }
     mark('render');
     gfx.updateDynamicResolution(dt, paused);
     input.endFrame();

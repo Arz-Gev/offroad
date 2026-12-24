@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { NOISE_GLSL } from './textures.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, mod } from './origin.js';
 import { MAP_SIZE } from './terrain.js';
+import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 
 const HALF = MAP_SIZE / 2;
 
@@ -44,6 +45,8 @@ varying vec3 vWPos;
 `;
 
 const WATER_FRAG_PARS = `
+#define SSR_STEPS 26
+${SSR_GLSL}
 uniform sampler2D tRipple;
 uniform highp sampler2D tHeight;
 uniform vec4 uMap;
@@ -103,6 +106,7 @@ export function buildWater(terrain, terrainView, renderer) {
       uPat: PAT,
       uAbsorb: { value: opts.absorb }, uRipple: { value: opts.ripple }, uFoam: { value: opts.foam }, uShore: { value: opts.shore ?? 0.7 }, uStream: { value: kind === 'stream' ? 1 : 0 }, uScatter: { value: new THREE.Color(...opts.scatter) },
       uGlitter: { value: opts.glitter ?? 1 }, uUnder: under,
+      ...REFLECT,
     };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
@@ -142,6 +146,13 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
   float Fr = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
   vec3 irr = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
   vec3 spec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+  if (gl_FrontFacing && reflInfo.x > 0.5) {
+    vec3 Rw = reflect(normalize(vWPos - cameraPosition), nW);
+    Rw.y = abs(Rw.y);
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
+    vec4 hit = ssrTrace(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0);
+    if (hit.a > 0.0) spec += (hit.rgb - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness) * hit.a;
+  }
   vec3 col = irr * uScatter * (1.0 - T) * (1.0 - Fr) + spec;
   float a = 1.0 - T * (1.0 - Fr);
   #if NUM_SUN_LIGHTS > 0
@@ -177,7 +188,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v3';
+    m.customProgramCacheKey = () => 'water-v4';
     m.userData.uniforms = uniforms;
     return m;
   };
