@@ -150,6 +150,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
   const onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, REFLECT);
     sh.vertexShader = sh.vertexShader
+      .replace('#include <normal_pars_vertex>', '').replace('#include <normal_vertex>', '')
       .replace('#include <common>', `#include <common>
 attribute vec4 aPatch;
 uniform highp sampler2D tHeight;
@@ -196,6 +197,7 @@ if (max(abs(transformed.x), abs(transformed.z)) > uMap.x - 48.0) {
   vFarLand = tFar4(q).gba;
 }`);
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <normal_pars_fragment>', '#define vNormal viewMatrix[ 1 ].xyz')
       .replace('#include <lights_fragment_begin>', lightsFragmentBeginDFG())
       .replace('#include <common>', `#include <common>
 ${CLOUD_DFG_GLSL}
@@ -739,7 +741,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v15' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '') + (opts.farLand ? '-fl' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-v16' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '') + (opts.farLand ? '-fl' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);
@@ -794,6 +796,13 @@ reflectedLight.indirectSpecular *= gAO;
     mesh, material, uniforms, layers, groundN: DN, floatLinear,
     splat: tex.splat, groundTex: tex.groundTex, heightTex: tex.hTex, normalTex: tex.nTex,
     groundData: win.groundData, landData: win.landData,
+    heightRange(x0, z0, x1, z1, out) {
+      const n = L0, M = mins[0], X = maxs[0], c = v => Math.min(n - 1, Math.max(0, Math.floor((v + FAR_HALF) / 16)));
+      let lo = Infinity, hi = -Infinity;
+      for (let k = c(z0), k1 = c(z1); k <= k1; k++) for (let i = c(x0), i1 = c(x1); i <= i1; i++) { const o = k * n + i; if (M[o] < lo) lo = M[o]; if (X[o] > hi) hi = X[o]; }
+      out[0] = lo; out[1] = hi;
+      return out;
+    },
     get patchCount() { return lists[0].count + lists[1].count; },
     prepareWindow(terrain, w) {
       const next = { win: w };

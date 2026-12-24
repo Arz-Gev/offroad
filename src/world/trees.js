@@ -11,7 +11,7 @@ import { ColliderStream } from './colliderStream.js';
 import { SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { CLOUD } from './clouds.js';
 import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin, crownOf, LEAF_SKY } from './leafLight.js';
-import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms } from './wind.js';
+import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 
 const HALF = MAP_SIZE / 2;
 const VIEWS = 8, CELL_W = 192, CELL_H = 384;
@@ -102,8 +102,8 @@ ${LEAF_PATH_GLSL}`)
   float lp = leafPath(position, lo, lc, lr) * lsc;
   vLeaf = vec2(lp, min(length((position - lc) / lr), 1.0));
   vTint = treeTint(instanceMatrix[3].xz + uPat);
-#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
-  vSunShadowWorldPosition.xyz += uCrownSun.xyz * (lp + 1.2 * lsc);
+#ifdef USE_SHADOWMAP
+  vSunPush = lp + 1.2 * lsc;
 #endif
 }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', NO_FLIP_NORMAL)
@@ -113,7 +113,7 @@ ${LEAF_PATH_GLSL}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= ${LEAF_SKY.toFixed(2)} * (0.68 + 0.32 * vLeaf.y * vLeaf.y); reflectedLight.indirectSpecular *= 0.6;`);
     }
   };
-  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v9';
+  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v10';
 }
 
 function shadowCrown(geo, scale = 1.35) {
@@ -220,7 +220,7 @@ function bakeImpostors(renderer, variants) {
   return { albedo: albedo.texture, normal: normal.texture, rows };
 }
 
-export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform, win, leafPhoto = null) {
+export function buildTrees(RAPIER, world, colliderSurface, renderer, cull, windUniform, win, leafPhoto = null) {
   const group = new THREE.Group(); group.name = 'trees';
   const atlas = makeFoliageAtlas(leafPhoto);
   const barkC = makeBarkTexture('conifer'), barkB = makeBarkTexture('birch');
@@ -235,8 +235,8 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
     const trunkMat = new THREE.MeshStandardMaterial({ map: v.barkTex, roughness: 0.92, metalness: 0, color: v.kind === 'birch' ? 0xe8e4dc : v.kind === 'apple' ? 0x8a7468 : v.kind === 'oak' ? 0x9a8c7c : 0xb8a898 });
     patchTreeMaterial(trunkMat, 'trunk', uniformsT, { height: v.geo.height });
     const crownMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: v.kind === 'birch' ? 0xf0ffe0 : 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
-    crownMat.defines = { TK_THIN: '', GI_LEAF: '', SWAY: '' };
-    trunkMat.defines = { ...trunkMat.defines, SWAY: '' };
+    crownMat.defines = { TK_THIN: '', GI_LEAF: '', SUN_PUSH: '' };
+    swayMaterial(crownMat); swayMaterial(trunkMat);
     patchTreeMaterial(crownMat, 'crown', uniformsT, { translucent: true, crown: crownOf(v.kind, v.geo), height: v.geo.height });
     const depthT = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     patchTreeMaterial(depthT, 'trunkDepth', uniformsT);
@@ -246,24 +246,25 @@ export function buildTrees(RAPIER, world, colliderSurface, renderer, windUniform
     const trunk = new THREE.InstancedMesh(v.geo.trunk, trunkMat, MAXN);
     trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const crown = new THREE.InstancedMesh(v.geo.crown, crownMat, MAXN);
-    const crownShadow = new THREE.InstancedMesh(shadowCrown(v.geo.crown), crownMat, MAXN);
-    crownShadow.layers.set(SHADOW_LAYER);
-    for (const m of [trunk, crown, crownShadow]) {
+    const crownShadow = new THREE.InstancedMesh(shadowCrown(v.geo.crown), crownMat, MAXN), trunkShadow = new THREE.InstancedMesh(v.geo.trunk, trunkMat, MAXN);
+    crownShadow.layers.set(SHADOW_LAYER); trunkShadow.layers.set(SHADOW_LAYER);
+    for (const m of [trunk, crown, crownShadow, trunkShadow]) {
       m.instanceMatrix = trunk.instanceMatrix;
       m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
       group.add(m);
     }
-    crown.castShadow = false;
-    crownShadow.receiveShadow = false;
-    trunk.customDepthMaterial = depthT;
+    crown.castShadow = trunk.castShadow = false;
+    crown.renderOrder = 0.2;
+    crownShadow.receiveShadow = trunkShadow.receiveShadow = false;
+    trunkShadow.customDepthMaterial = depthT;
     crownShadow.customDepthMaterial = depthC;
-    return { trunk, crown, crownShadow, crownMat, MAXN };
+    return { trunk, crown, crownShadow, trunkShadow, crownMat, MAXN, reach: Math.max(v.geo.height, v.geo.crownR * 2) * 0.6, all: 0, seen: 0 };
   });
 
   const imp = bakeImpostors(renderer, variants);
   const impGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   const impMat = new THREE.MeshStandardMaterial({ map: imp.albedo, alphaTest: 0.45, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-  impMat.defines = { TK_THIN: '', GI_LEAF: '' };
+  impMat.defines = { TK_THIN: '', GI_LEAF: '', SUN_PUSH: '' };
   const heights = variants.map(v => v.geo.height * 1.04), widths = variants.map(v => v.impW);
   const softs = variants.map(v => v.kind === 'apple' || v.kind === 'oak' ? 0.6 : 0);
   const subFade = { value: new THREE.Vector2(SUB_FADE[0], SUB_FADE[1]) };
@@ -353,8 +354,8 @@ vec4 worldPosition = vec4(ip + transformed, 1.0);
 #endif`)
         .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * objectNormal;')
         .replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>
-#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
-vSunShadowWorldPosition.xyz += uImpSun.xyz * (0.5 * H * uImpW[int(aVar)]);
+#if defined( SUN_PUSH ) && defined( USE_SHADOWMAP )
+vSunPush = 0.5 * H * uImpW[int(aVar)];
 #endif`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
@@ -394,7 +395,7 @@ vec3 nonPerturbedNormal = normal;`)
 ` + leafLightsBegin())
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(1.0, ${(LEAF_SKY * 0.9).toFixed(2)}, leafK);`);
     };
-    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v10';
+    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v11';
   };
   patchImp(impMat, false);
   const impDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: imp.albedo, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -516,7 +517,8 @@ vec3 nonPerturbedNormal = normal;`)
     for (const k of want) if (!activeChunks.has(k)) addChunk(k);
   };
 
-  const counts = new Int32Array(variants.length);
+  const found = variants.map(() => []);
+  let seen = -1;
   const api = {
     kinds: variants.map(v => ({ kind: v.kind, height: v.geo.height, crownR: v.geo.crownR, crownBase: v.geo.crownBase ?? v.geo.height * 0.3 })),
     group, variants, near, atlas, fade, updatePhysics,
@@ -535,32 +537,32 @@ vec3 nonPerturbedNormal = normal;`)
       lastX = 1e9;
       for (const n of near) n.crownMat.alphaToCoverage = q.msaa > 0;
     },
+    showAll(on) { for (const n of near) n.trunk.count = n.crown.count = on ? n.all : n.seen; },
     update(dt, camera) {
       viewPos.value.copy(camera.position);
       const cx = camera.position.x, cz = camera.position.z;
-      if (Math.hypot(cx - lastX, cz - lastZ) < 0.75) return;
-      lastX = cx; lastZ = cz;
-      counts.fill(0);
+      if (Math.hypot(cx - lastX, cz - lastZ) < 0.75 && cull.epoch === seen) return;
+      lastX = cx; lastZ = cz; seen = cull.epoch;
+      for (const l of found) l.length = 0;
       const R = nearR + 2, R2 = R * R, { trees, matrices, chunks } = cur;
       const c0x = Math.max(0, Math.floor((cx - R + HALF) / CHUNK)), c1x = Math.min(CN - 1, Math.floor((cx + R + HALF) / CHUNK));
       const c0z = Math.max(0, Math.floor((cz - R + HALF) / CHUNK)), c1z = Math.min(CN - 1, Math.floor((cz + R + HALF) / CHUNK));
       for (let a = c0x; a <= c1x; a++) for (let b = c0z; b <= c1z; b++) {
         for (const i of chunks[b * CN + a]) {
-          const t = trees[i];
-          const dx = t.x - cx, dz = t.z - cz;
-          if (dx * dx + dz * dz > R2) continue;
-          const n = near[t.v];
-          const k = counts[t.v];
-          if (k >= n.MAXN) continue;
-          n.trunk.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), k * 16);
-          counts[t.v] = k + 1;
+          const t = trees[i], dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz;
+          if (d2 > R2) continue;
+          const r = near[t.v].reach * t.s;
+          found[t.v].push([cull.sees(t.x, t.y + near[t.v].reach * 0.8 * t.s, t.z, r, t.y + 2 * r) ? d2 : d2 + 1e6, i]);
         }
       }
       near.forEach((n, vi) => {
-        n.trunk.count = n.crown.count = n.crownShadow.count = counts[vi];
-        const im = n.trunk.instanceMatrix;
+        const l = found[vi].sort((a, b) => a[0] - b[0]), im = n.trunk.instanceMatrix;
+        n.all = Math.min(l.length, n.MAXN); n.seen = 0;
+        for (let k = 0; k < n.all; k++) { const i = l[k][1] * 16; im.array.set(matrices.subarray(i, i + 16), k * 16); if (l[k][0] < 1e6) n.seen++; }
+        n.trunk.count = n.crown.count = n.seen;
+        n.crownShadow.count = n.trunkShadow.count = n.all;
         im.clearUpdateRanges();
-        im.addUpdateRange(0, counts[vi] * 16);
+        im.addUpdateRange(0, n.all * 16);
         im.needsUpdate = true;
       });
     },

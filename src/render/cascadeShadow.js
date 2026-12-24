@@ -328,10 +328,23 @@ const GET_SUN_SHADOW = `
 			int shadowIndex
 		) {
 
-			vec3 worldPos = vSunShadowWorldPosition.xyz;
-			float nLen = length( vSunShadowWorldNormal );
-			vec3 worldNormal = nLen > 1e-4 ? vSunShadowWorldNormal / nLen : vec3( 0.0, 1.0, 0.0 );
-			float viewDepth = vSunShadowWorldPosition.w;
+			#ifdef STANDARD
+				vec3 worldPos = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
+				float viewDepth = vViewPosition.z;
+				#ifdef FLAT_SHADED
+					vec3 worldNormal = ( vec4( sunFaceNormal, 0.0 ) * viewMatrix ).xyz;
+				#else
+					vec3 worldNormal = ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz;
+				#endif
+				#ifdef SUN_PUSH
+					worldPos += uCloudSun.xyz * vSunPush;
+				#endif
+			#else
+				vec3 worldPos = vSunShadowWorldPosition.xyz, worldNormal = vSunShadowWorldNormal;
+				float viewDepth = vSunShadowWorldPosition.w;
+			#endif
+			float nLen = dot( worldNormal, worldNormal );
+			worldNormal = nLen > 1e-8 ? worldNormal * inversesqrt( max( nLen, 1e-8 ) ) : vec3( 0.0, 1.0, 0.0 );
 			int cascadeOffset = shadowIndex * SUN_LIGHT_CASCADES;
 			vec2 mapSize = sunLightShadow.shadowMapSize;
 
@@ -397,6 +410,21 @@ const GET_SUN_SHADOW = `
 
 		}`;
 
+const VARYINGS = /varying vec4 vSunShadowWorldPosition;\s*varying vec3 vSunShadowWorldNormal;/;
+const ASSIGNS = /vSunShadowWorldPosition = [^;]*;\s*vSunShadowWorldNormal = [^;]*;/;
+const FACE = 'vec3 normal = normalize( cross( fdx, fdy ) );';
+function thinVaryings(C) {
+  const only = (s) => `#ifndef STANDARD\n${s}\n#endif`, push = '\n#ifdef SUN_PUSH\nvarying float vSunPush;\n#endif';
+  if (!VARYINGS.test(C.shadowmap_pars_vertex) || !ASSIGNS.test(C.shadowmap_vertex) || !VARYINGS.test(C.shadowmap_pars_fragment) || !C.normal_fragment_begin.includes(FACE)) throw new Error('cascadeShadow: shadow varyings layout changed');
+  C.shadowmap_pars_vertex = C.shadowmap_pars_vertex.replace(VARYINGS, only) + push;
+  C.shadowmap_vertex = C.shadowmap_vertex.replace(ASSIGNS, only);
+  C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace(VARYINGS, (m) => only(m) + push + '\n#ifdef FLAT_SHADED\nvec3 sunFaceNormal = vec3( 0.0 );\n#endif');
+  C.normal_fragment_begin = C.normal_fragment_begin.replace(FACE, `${FACE}
+	#if defined( STANDARD ) && defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+	sunFaceNormal = normal;
+	#endif`);
+}
+
 let installed = false;
 export function installCascadeShadowChunks() {
   if (installed) return true;
@@ -413,5 +441,6 @@ export function installCascadeShadowChunks() {
   }
   s = s.slice(0, a) + GET_SUN_SHADOW + s.slice(b);
   C.shadowmap_pars_fragment = s.replace(/#define SUN_LIGHT_CASCADES 2\b/, `#define SUN_LIGHT_CASCADES ${MAX_CASCADES}`);
+  thinVaryings(C);
   return true;
 }

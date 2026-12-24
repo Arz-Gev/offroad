@@ -23,14 +23,14 @@ export function atmosphereUniforms() {
 export const setVec4 = (o, x, y, z, w) => { o.x = x; o.y = y; o.z = z; if (w !== undefined) o.w = w; };
 
 const FOG_PARS_VERTEX = `
-#ifdef USE_FOG
+#if defined( USE_FOG ) && ! defined( STANDARD )
 	varying float vFogDepth;
 	varying vec3 vFogWorldDir;
 #endif
 `;
 
 const FOG_VERTEX = `
-#ifdef USE_FOG
+#if defined( USE_FOG ) && ! defined( STANDARD )
 	vFogDepth = - mvPosition.z;
 	vFogWorldDir = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;
 #endif
@@ -39,8 +39,13 @@ const FOG_VERTEX = `
 const FOG_PARS_FRAGMENT = `
 #ifdef USE_FOG
 	uniform vec3 fogColor;
-	varying float vFogDepth;
-	varying vec3 vFogWorldDir;
+	#ifdef STANDARD
+		#define vFogDepth vViewPosition.z
+		#define vFogWorldDir ( - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz )
+	#else
+		varying float vFogDepth;
+		varying vec3 vFogWorldDir;
+	#endif
 	#ifdef FOG_EXP2
 		uniform float fogDensity;
 		uniform vec4 atmoSun;

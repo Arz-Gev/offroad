@@ -5,7 +5,7 @@ import { FOG_APPLY_GLSL } from './volumetricFog.js';
 import { GI, GI_TRACED } from './gi.js';
 import { ScreenReflect, REFLECT } from './reflect.js';
 import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
-import { SWAY_READ_GLSL, windUniforms } from '../world/wind.js';
+import { SWAY_READ_GLSL, windUniforms, setSwayOn } from '../world/wind.js';
 import { MotionBlur } from './motionBlur.js';
 
 const VERT = `
@@ -601,6 +601,7 @@ export class RenderPipeline {
     if (taaOn) this.taa.jitter(this.camera);
     const sway = windUniforms().uSway.value;
     sway.y = taaOn ? this.outWidth : 0; sway.z = this.outHeight;
+    setSwayOn(taaOn);
     REFLECT.reflInfo.value.y = taaOn ? this.taa.frame % 64 : 0;
     GI_TRACED.giTouch.value.x = taaOn && this.touch ? 0.9 : 0;
     GI_TRACED.giTouch.value.y = this.taa.frame % 64;

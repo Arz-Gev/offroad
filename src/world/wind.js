@@ -11,6 +11,12 @@ const K1 = wave(0.07), K2 = wave(0.19, 0.22), K3 = wave(0.021, Math.PI / 2);
 const U = { uWindK: { value: new THREE.Vector4(K1[0], K1[1], K2[0], K2[1]) }, uWindK2: { value: new THREE.Vector4(K3[0], K3[1], 0, 0) }, uSway: { value: new THREE.Vector3() } };
 export const windUniforms = () => U;
 
+const swaying = new Set();
+let swayOn = false;
+const markSway = (m) => { if (swayOn) m.defines.SWAY = ''; else delete m.defines.SWAY; m.needsUpdate = true; };
+export function swayMaterial(m) { m.defines ??= {}; swaying.add(m); m.addEventListener('dispose', () => swaying.delete(m)); markSway(m); return m; }
+export function setSwayOn(on) { if (on !== swayOn) { swayOn = on; swaying.forEach(markSway); } }
+
 export const WIND_FIELD_GLSL = `
 uniform vec4 uWindK, uWindK2;
 float windGust(vec2 q, float t) {
