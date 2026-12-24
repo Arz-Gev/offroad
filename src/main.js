@@ -50,7 +50,8 @@ import { Menu } from './menu.js';
 import { ViewCull } from './world/viewCull.js';
 import { Settings } from './settings.js';
 import { GameAudio } from './audio/audio.js';
-import { Dust, Tracks } from './effects.js';
+import { Tracks } from './effects.js';
+import { Particles } from './particles.js';
 import { Multiplayer, roomFromURL, mapFromURL } from './multiplayer.js';
 import './ui.css';
 
@@ -177,14 +178,14 @@ async function main() {
   const touch = new TouchControls({ input, canvas, hud, action: id => input.onAction(id) });
   hud.setDevice(input.device);
   const audio = new GameAudio();
-  const dust = new Dust(scene);
+  const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  dust.wind = grass.shared.uWind.value;
   const grime = new Grime();
-  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
+  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh];
   carEnv.onFace = (cam, lod) => { trees.showAll(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.showAll(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
-  dust.waterAt = (x, z) => terrain.waterLevelAt(x, z);
-  const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio }) : null;
+  const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust }) : null;
   const camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const tracks = new Tracks(terrainView.material);
@@ -658,10 +659,10 @@ async function main() {
       const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, floor = 0.04 * env.darkness, sc = env.sun.color;
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
       for (let i = 0; i < 3; i++) dustAmb[i] = Math.max(dustAmb[i], floor);
-      dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, floor);
-      dust.update(dt);
+      dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, floor, 1.3 * vehicle.R);
+      dust.update(dt, camera);
     }
-    if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, 1 - 0.85 * env.darkness, env.darkness);
+    if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
     audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', rain: weather.rain, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });

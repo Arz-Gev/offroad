@@ -63,7 +63,6 @@ export function createGraphics(ctx) {
     renderer.getDrawingBufferSize(_db);
     pipeline.setSize(_db.x, _db.y);
     const h = pipeline.height;
-    dust.setViewport(h);
     life?.setViewport(h);
     weather?.setViewport(h);
     gunnery?.setViewport(h);
