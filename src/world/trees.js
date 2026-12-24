@@ -538,7 +538,7 @@ vec3 nonPerturbedNormal = normal;`)
     bins.fill(0);
     const hide = fade.value.x - cull.margin;
     for (let i = 0; i < n; i++) {
-      const o = i * 16, x = M[o + 12], y = M[o + 13], z = M[o + 14], d = Math.hypot(x - cull.x, z - cull.z), H = heights[V[i]] * Math.hypot(M[o], M[o + 2]) * 1.22;
+      const o = i * 16, x = M[o + 12], y = M[o + 13], z = M[o + 14], d = Math.hypot(x - cull.x, y - cull.y, z - cull.z), H = heights[V[i]] * Math.hypot(M[o], M[o + 2]) * 1.22;
       step[i] = 255;
       if (d < hide || !cull.sees(x, y + H / 2, z, H * 0.75, y + H)) continue;
       bins[(step[i] = Math.min(STEPS - 1, Math.floor(Math.sqrt(d) * 2))) + 1]++;

@@ -116,7 +116,7 @@ async function main() {
   pipeline.gi = { world: giWorld, screen: new ScreenGI(renderer, giWorld), env, focus: null, supported: SKYLINE.canFilter, enabled: false };
   scene.add(trees.group);
   scenery.parts.push(trees);
-  const undergrowth = buildUndergrowth(renderer, terrain, terrainView, cull, trees.atlas, grass.shared.uWind);
+  const undergrowth = buildUndergrowth(terrain, terrainView, cull, trees.atlas, grass.shared.uWind);
   scene.add(undergrowth.group);
   scenery.parts.push(undergrowth);
   const debris = buildDebris(terrain, terrainView, cull);

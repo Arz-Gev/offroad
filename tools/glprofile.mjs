@@ -58,7 +58,7 @@ const passes = await evaluate(`(async () => {
     if (cur) { const s = at(cur); s.calls += info.calls - c0; s.js += now - j0; }
     cur = label; c0 = info.calls; j0 = now;
   };
-  const PASS = new Map([[p.aoMat, 'ao'], [p.aoBlurMat, 'ao'], [p.lumMat, 'exposure'], [p.adaptMat, 'exposure'], [p.downMat, 'bloom'], [p.upMat, 'bloom'], [p.compMat, 'composite'], [p.fxaaMat, 'composite']]);
+  const PASS = new Map([[p.aoMat, 'ao'], [p.aoBlurMat, 'ao'], [p.lumMat, 'exposure'], [p.adaptMat, 'exposure'], [p.downMat, 'bloom'], [p.upMat, 'bloom'], [p.downPairMat, 'bloom'], [p.upPairMat, 'bloom'], [p.compMat, 'composite'], [p.fxaaMat, 'composite']]);
   const pass0 = p.pass, smr = sm.render, render0 = r.render, own = Object.prototype.hasOwnProperty.call(r, 'render');
   p.pass = function (m, t) { sw(PASS.get(m) || 'post-other'); pass0.call(this, m, t); sw('other'); };
   sm.render = function (lights, ...a) {

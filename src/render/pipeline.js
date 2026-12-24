@@ -17,50 +17,62 @@ const mat = (frag, uniforms, extra = {}) => new THREE.ShaderMaterial({
 });
 
 const DOWN_FRAG = `
-uniform sampler2D tSrc, tExposure;
+uniform sampler2D tSrc, tSrc2, tExposure;
 uniform vec2 uTexel;
-uniform float uThreshold, uKnee, uFirst, uMaxBright;
+uniform float uThreshold, uKnee, uFirst;
 varying vec2 vUv;
-vec3 tap(vec2 o) { return texture2D(tSrc, vUv + o * uTexel).rgb; }
+#ifdef PAIR
+layout(location = 1) out highp vec4 gGlow;
+#endif
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec3 karis(vec3 a, vec3 b, vec3 c, vec3 d) {
   float wa = 1.0 / (1.0 + luma(a)), wb = 1.0 / (1.0 + luma(b)), wc = 1.0 / (1.0 + luma(c)), wd = 1.0 / (1.0 + luma(d));
   return (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
 }
+vec3 down(sampler2D src, bool first) {
+#define TAP(x, y) texture2D(src, vUv + vec2(x, y) * uTexel).rgb
+  vec3 A = TAP(-2.0, -2.0), B = TAP(0.0, -2.0), C = TAP(2.0, -2.0);
+  vec3 D = TAP(-1.0, -1.0), E = TAP(1.0, -1.0);
+  vec3 F = TAP(-2.0, 0.0), G = TAP(0.0, 0.0), H = TAP(2.0, 0.0);
+  vec3 I = TAP(-1.0, 1.0), J = TAP(1.0, 1.0);
+  vec3 K = TAP(-2.0, 2.0), L = TAP(0.0, 2.0), M = TAP(2.0, 2.0);
+  if (first) return texture2D(tExposure, vec2(0.5)).r * (karis(D, E, I, J) * 0.5 + karis(A, B, F, G) * 0.125 + karis(B, C, G, H) * 0.125 + karis(F, G, K, L) * 0.125 + karis(G, H, L, M) * 0.125);
+  return (D + E + I + J) * 0.125 + (A + C + K + M) * 0.03125 + (B + F + H + L) * 0.0625 + G * 0.125;
+}
 void main() {
-  vec3 A = tap(vec2(-2.0, -2.0)), B = tap(vec2(0.0, -2.0)), C = tap(vec2(2.0, -2.0));
-  vec3 D = tap(vec2(-1.0, -1.0)), E = tap(vec2(1.0, -1.0));
-  vec3 F = tap(vec2(-2.0, 0.0)), G = tap(vec2(0.0, 0.0)), H = tap(vec2(2.0, 0.0));
-  vec3 I = tap(vec2(-1.0, 1.0)), J = tap(vec2(1.0, 1.0));
-  vec3 K = tap(vec2(-2.0, 2.0)), L = tap(vec2(0.0, 2.0)), M = tap(vec2(2.0, 2.0));
-  vec3 c;
-  if (uFirst > 0.5) {
-    c = karis(D, E, I, J) * 0.5 + karis(A, B, F, G) * 0.125 + karis(B, C, G, H) * 0.125 + karis(F, G, K, L) * 0.125 + karis(G, H, L, M) * 0.125;
-    float ex = texture2D(tExposure, vec2(0.5)).r;
-    c *= ex;
-    c = min(c, vec3(uMaxBright));
-    float br = max(c.r, max(c.g, c.b));
-    float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
-    soft = soft * soft / (4.0 * uKnee + 1e-4);
-    float contrib = max(soft, br - uThreshold) / max(br, 1e-4);
-    c *= contrib;
-  } else {
-    c = (D + E + I + J) * 0.125 + (A + C + K + M) * 0.03125 + (B + F + H + L) * 0.0625 + G * 0.125;
-  }
-  gl_FragColor = vec4(c, 1.0);
+#ifdef PAIR
+  bool first = uFirst > 0.5;
+  gl_FragColor = vec4(down(tSrc, false), 1.0);
+  vec3 g = down(tSrc2, first);
+  gGlow = vec4(first ? min(g, vec3(3.0)) : g, 1.0);
+#else
+  vec3 c = min(down(tSrc, true), vec3(60.0));
+  float br = max(c.r, max(c.g, c.b));
+  float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
+  soft = soft * soft / (4.0 * uKnee + 1e-4);
+  gl_FragColor = vec4(c * max(soft, br - uThreshold) / max(br, 1e-4), 1.0);
+#endif
 }`;
 
 const UP_FRAG = `
-uniform sampler2D tSrc;
+uniform sampler2D tSrc, tSrc2;
 uniform vec2 uTexel;
 uniform float uRadius;
 varying vec2 vUv;
+#ifdef PAIR
+layout(location = 1) out highp vec4 gGlow;
+#endif
+vec4 up(sampler2D src, vec2 r) {
+  vec3 c = texture2D(src, vUv).rgb * 4.0;
+  c += (texture2D(src, vUv + vec2(-r.x, 0.0)).rgb + texture2D(src, vUv + vec2(r.x, 0.0)).rgb + texture2D(src, vUv + vec2(0.0, -r.y)).rgb + texture2D(src, vUv + vec2(0.0, r.y)).rgb) * 2.0;
+  c += texture2D(src, vUv - r).rgb + texture2D(src, vUv + r).rgb + texture2D(src, vUv + vec2(r.x, -r.y)).rgb + texture2D(src, vUv + vec2(-r.x, r.y)).rgb;
+  return vec4(c / 16.0, 1.0);
+}
 void main() {
-  vec2 r = uTexel * uRadius;
-  vec3 c = texture2D(tSrc, vUv).rgb * 4.0;
-  c += (texture2D(tSrc, vUv + vec2(-r.x, 0.0)).rgb + texture2D(tSrc, vUv + vec2(r.x, 0.0)).rgb + texture2D(tSrc, vUv + vec2(0.0, -r.y)).rgb + texture2D(tSrc, vUv + vec2(0.0, r.y)).rgb) * 2.0;
-  c += texture2D(tSrc, vUv - r).rgb + texture2D(tSrc, vUv + r).rgb + texture2D(tSrc, vUv + vec2(r.x, -r.y)).rgb + texture2D(tSrc, vUv + vec2(-r.x, r.y)).rgb;
-  gl_FragColor = vec4(c / 16.0, 1.0);
+  gl_FragColor = up(tSrc, uTexel * uRadius);
+#ifdef PAIR
+  gGlow = up(tSrc2, uTexel);
+#endif
 }`;
 
 const LUM_FRAG = `
@@ -485,22 +497,22 @@ export class RenderPipeline {
     Object.assign(this.prep.textures[1], { name: 'motion', format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.ldr = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     this.mips = [];
-    for (let i = 0; i < this.bloomLevels; i++) this.mips.push(new THREE.WebGLRenderTarget(1, 1, hf));
-    this.mistMips = [];
-    for (let i = 0; i < 5; i++) this.mistMips.push(new THREE.WebGLRenderTarget(1, 1, hf));
+    for (let i = 0; i < this.bloomLevels; i++) this.mips.push(new THREE.WebGLRenderTarget(1, 1, { ...hf, count: i ? 2 : 1 }));
     this.lum = new THREE.WebGLRenderTarget(128, 128, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
     this.adapt = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }));
     this.adaptIdx = 0;
     this.dofTaps = 0;
     this.dofRT = [0, 1].map(i => new THREE.WebGLRenderTarget(1, 1, { ...hf, ...(i === 0 ? { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true } : {}) }));
 
-    this.downMat = mat(DOWN_FRAG, { tSrc: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1 }, uKnee: { value: 0.5 }, uFirst: { value: 0 }, uMaxBright: { value: 60 } });
-    this.upMat = mat(UP_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } },
-      { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
+const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1 }, uKnee: { value: 0.5 }, uFirst: { value: 0 } });
+    this.downMat = mat(DOWN_FRAG, down()); this.downPairMat = mat('#define PAIR\n' + DOWN_FRAG, down());
+    const up = () => ({ tSrc: { value: null }, tSrc2: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } });
+    const add = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true };
+    this.upMat = mat(UP_FRAG, up(), add); this.upPairMat = mat('#define PAIR\n' + UP_FRAG, up(), add);
     this.lumMat = mat(LUM_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.adaptMat = mat(ADAPT_FRAG, { tLum: { value: this.lum.texture }, tPrev: { value: null }, uKey: { value: 0.18 }, uMin: { value: 1 }, uMax: { value: 1 }, uRate: { value: 0.05 }, uLevel: { value: 7 }, uReset: { value: 1 }, uBias: { value: 0 }, uExp: { value: 1 }, uAuto: { value: 0 }, uMean: { value: 0 } });
     this.compMat = mat(COMPOSITE_FRAG, {
-      tScene: { value: this.hdr.texture }, tBloom: { value: this.mips[0].texture }, tExposure: { value: null }, tMist: { value: this.mistMips[0].texture }, uMist: { value: 0 }, uMistRef: { value: 1e6 },
+      tScene: { value: this.hdr.texture }, tBloom: { value: this.mips[0].texture }, tExposure: { value: null }, tMist: { value: this.mips[1].textures[1] }, uMist: { value: 0 }, uMistRef: { value: 1e6 },
       tDepth: { value: this.hdr.depthTexture }, uBow: { value: new THREE.Vector4() }, uBowCol: { value: new THREE.Vector3() }, uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() },
       uBloom: { value: 0.05 }, uBloomOn: { value: 1 }, uVignette: { value: 0.25 }, uGamma: { value: 1 }, uSat: { value: 1 }, uContrast: { value: 0.1 }, uTime: { value: 0 },
       uTint: { value: new THREE.Color(1, 1, 1) }, uLift: { value: new THREE.Color(0, 0, 0) }, uRes: { value: new THREE.Vector2() },
@@ -570,8 +582,6 @@ export class RenderPipeline {
     this.ldr.setSize(outW, outH);
     let mw = w, mh = h;
     for (const m of this.mips) { mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1); m.setSize(mw, mh); }
-    mw = w >> 1; mh = h >> 1;
-    for (const m of this.mistMips) { mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1); m.setSize(mw, mh); }
     for (const t of this.ao) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     for (const t of this.shafts) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     for (const t of this.dofRT) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
@@ -742,45 +752,29 @@ export class RenderPipeline {
     this.pass(this.adaptMat, next);
     const exposureTex = next.texture;
 
-    if (P.bloom && P.bloomStrength > 0) {
+    const bloomOn = P.bloom && P.bloomStrength > 0, mistOn = P.softGlow && P.mist > 0, { mips } = this;
+    if (bloomOn) {
       const dm = this.downMat.uniforms;
       dm.tExposure.value = exposureTex;
       dm.uThreshold.value = P.bloomThreshold; dm.uKnee.value = P.bloomKnee;
-      let src = scene, sw = this.width, sh = this.height;
-      for (let i = 0; i < this.mips.length; i++) {
-        dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
-        this.pass(this.downMat, this.mips[i]);
-        src = this.mips[i].texture; sw = this.mips[i].width; sh = this.mips[i].height;
-      }
-      const um = this.upMat.uniforms;
-      um.uRadius.value = P.bloomRadius;
-      r.autoClear = false;
-      for (let i = this.mips.length - 1; i > 0; i--) {
-        const s = this.mips[i];
-        um.tSrc.value = s.texture; um.uTexel.value.set(1 / s.width, 1 / s.height);
-        this.pass(this.upMat, this.mips[i - 1]);
-      }
-      r.autoClear = true;
+      dm.tSrc.value = scene; dm.uTexel.value.set(1 / this.width, 1 / this.height);
+      this.pass(this.downMat, mips[0]);
     }
-    const mistOn = P.softGlow && P.mist > 0;
-    if (mistOn) {
-      const dm = this.downMat.uniforms;
+    if (bloomOn || mistOn) {
+      const dm = this.downPairMat.uniforms, um = this.upPairMat.uniforms;
       dm.tExposure.value = exposureTex;
-      dm.uThreshold.value = 0; dm.uKnee.value = 1e-3; dm.uMaxBright.value = 3;
-      let src = scene, sw = this.width >> 1, sh = this.height >> 1;
-      for (let i = 0; i < this.mistMips.length; i++) {
-        dm.tSrc.value = src; dm.uTexel.value.set(1 / sw, 1 / sh); dm.uFirst.value = i === 0 ? 1 : 0;
-        this.pass(this.downMat, this.mistMips[i]);
-        src = this.mistMips[i].texture; sw = this.mistMips[i].width; sh = this.mistMips[i].height;
+      for (let i = 1; i < mips.length; i++) {
+        const s = mips[i - 1];
+        dm.tSrc.value = s.texture; dm.tSrc2.value = i === 1 ? scene : s.textures[1];
+        dm.uTexel.value.set(1 / s.width, 1 / s.height); dm.uFirst.value = i === 1 ? 1 : 0;
+        this.pass(this.downPairMat, mips[i]);
       }
-      dm.uMaxBright.value = 60;
-      const um = this.upMat.uniforms;
-      um.uRadius.value = 1;
       r.autoClear = false;
-      for (let i = this.mistMips.length - 1; i > 0; i--) {
-        const s = this.mistMips[i];
-        um.tSrc.value = s.texture; um.uTexel.value.set(1 / s.width, 1 / s.height);
-        this.pass(this.upMat, this.mistMips[i - 1]);
+      um.uRadius.value = this.upMat.uniforms.uRadius.value = P.bloomRadius;
+      for (let i = mips.length - 1; i > (bloomOn ? 0 : 1); i--) {
+        const s = mips[i], m = i > 1 ? this.upPairMat : this.upMat, u = m.uniforms;
+        u.tSrc.value = s.texture; u.tSrc2.value = s.textures[1]; u.uTexel.value.set(1 / s.width, 1 / s.height);
+        this.pass(m, mips[i - 1]);
       }
       r.autoClear = true;
     }
@@ -801,7 +795,7 @@ export class RenderPipeline {
     cu.tExposure.value = exposureTex;
     cu.tScene.value = scene;
     cu.uSharp.value = taaOn ? P.taaSharp : 0;
-    cu.uBloomOn.value = P.bloom && P.bloomStrength > 0 ? 1 : 0;
+    cu.uBloomOn.value = bloomOn ? 1 : 0;
     cu.uBloom.value = P.bloomStrength;
     cu.uMist.value = mistOn ? P.mist : 0; cu.uMistRef.value = P.mistRef;
     cu.uBow.value.copy(P.bow); cu.uBowCol.value.copy(P.bowCol);

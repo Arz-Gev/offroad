@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { MAP_SIZE } from './terrain.js';
+import { MAP_SIZE, CELL } from './terrain.js';
 import { buildPlant } from './foliage.js';
 import { NO_FLIP_NORMAL } from './trees.js';
-import { PAT, PAT_GLSL, PAT_PERIOD, pp, ppf } from './origin.js';
+import { PAT, PAT_GLSL, PAT_PERIOD, mod, pp } from './origin.js';
 import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 import { NEAR_SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin } from './leafLight.js';
@@ -17,16 +17,11 @@ export const FIELDS = {
   poppy: { value: new THREE.Vector4(0.9, pp(190), 0.62, 0.61) },
 };
 
-const FIELD_PARS = `
+const PARS = `
 uniform highp sampler2D tHeight;
-uniform sampler2D tSplat, tNoise, tNrm;
-uniform highp sampler2DArray tGround;
-uniform float uRock;
 uniform vec4 uMap;
 uniform float uSpacing;
 uniform vec4 uShape;
-uniform vec4 uKind;
-uniform vec4 uField;
 uniform vec3 uCellPat;
 ${PAT_GLSL}
 vec2 uHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
@@ -37,8 +32,7 @@ float uGround(vec2 xz) {
   float h00 = uHgt(i), h10 = uHgt(i + ivec2(1, 0)), h01 = uHgt(i + ivec2(0, 1)), h11 = uHgt(i + ivec2(1, 1));
   return t.x + t.y <= 1.0 ? h00 + (h10 - h00) * t.x + (h01 - h00) * t.y : h11 + (h01 - h11) * (1.0 - t.x) + (h10 - h11) * (1.0 - t.y);
 }
-`;
-const PARS = `${FIELD_PARS}uniform vec4 uRad;
+uniform vec4 uRad;
 uniform vec4 uWind;
 uniform vec2 uViewXZ;
 ${WIND_FIELD_GLSL}
@@ -92,57 +86,10 @@ if (plSc > 0.0) {
 }
 `;
 
-const CELL_AT = `vec2 cellH = mod(cellIdx + uCellPat.xy, uCellPat.z);
+const PLACE = `vec2 cellH = mod(aCell + uCellPat.xy, uCellPat.z);
 vec2 hA = uHash22(cellH + uShape.w), hB = uHash22(cellH + uShape.w + 17.17);
-vec2 pxz = (cellIdx + hA) * uSpacing, pq = (cellH + hA) * uSpacing;
-`;
-const GROWS = `precision highp float;
-precision highp int;
-precision highp sampler2D;
-precision highp sampler2DArray;
-uniform vec2 uWindow;
-out vec4 grows;
-${FIELD_PARS}
-void main() {
-vec2 cellIdx = uWindow + floor(gl_FragCoord.xy);
-${CELL_AT}vec4 gd = textureLod(tGround, vec3((pxz + uMap.x + 0.5) / (uMap.w + 1.0), 0.0), 0.0);
-vec4 sp = textureLod(tSplat, ((pxz + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0);
-vec4 nz = textureLod(tNoise, pq / ${ppf(53)}, 0.0);
-float bare = clamp(1.0 - (sp.r + sp.g + sp.b + sp.a) * 2.5, 0.0, 1.0) * (1.0 - smoothstep(0.3, 0.6, gd.b));
-float forest = smoothstep(0.25, 0.75, gd.g);
-float meadow = gd.a * (1.0 - forest);
-float dens = uKind.x * forest * smoothstep(0.3, 0.55, nz.r + 0.15)
-           + uKind.y * meadow * smoothstep(0.5, 0.7, nz.b)
-           + uKind.z * (forest * 0.6 + meadow * 0.25) * smoothstep(0.35, 0.6, nz.g)
-           + uKind.w * meadow * smoothstep(0.45, 0.6, nz.a);
-if (uField.x > 0.0) {
-  vec4 fn = textureLod(tNoise, pq / uField.y + uField.w, 0.0);
-  float patchK = smoothstep(uField.z, uField.z + 0.1, fn.r * 0.7 + fn.g * 0.3);
-  dens += uField.x * smoothstep(0.15, 0.5, gd.a) * (1.0 - forest) * patchK;
-}
-dens *= bare;
-if (uRock > 0.0) {
-  vec4 nr = textureLod(tNrm, ((pxz + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0);
-  vec2 nxz = nr.rg * 2.0 - 1.0;
-  float ny = sqrt(max(0.0, 1.0 - dot(nxz, nxz)));
-  float rocky = max(sp.b, smoothstep(0.22, 0.34, 1.0 - ny)) * smoothstep(0.45, 0.65, ny);
-  vec4 ld = textureLod(tGround, vec3((pxz + uMap.x + 0.5) / (uMap.w + 1.0), 1.0), 0.0);
-  vec3 rp = vec3(pxz.x, uGround(pxz), pxz.y);
-  float north = clamp(-dot(normalize(nxz + vec2(1e-4, 0.0)), vec2(0.41, -0.91)), 0.0, 1.0) * smoothstep(0.92, 0.6, ny);
-  vec4 mn = textureLod(tNoise, rp.xz / 5.3 + rp.y * 0.07, 0.0);
-  float blot = textureLod(tNoise, (rp.xz + rp.y * 0.7) / 19.0, 0.0).a;
-  float drive = ld.r * 0.55 + north * 0.35 + smoothstep(0.55, 0.85, ny) * 0.45 + smoothstep(0.75, 1.0, ld.a) * 0.25 - 0.47
-    + (mn.r - 0.5) * 0.5 + (blot - 0.5) * 0.3;
-  vec4 cl = textureLod(tNoise, pxz / 1.4 + 5.3, 0.0);
-  float clump = smoothstep(0.55, 0.68, cl.g * 0.75 + cl.r * 0.25);
-  dens += uRock * rocky * smoothstep(0.08, 0.3, drive) * clump;
-}
-dens *= uShape.z;
-float inMap = step(max(abs(pxz.x), abs(pxz.y)), uMap.x - 2.0);
-grows = vec4(hB.x < dens ? inMap : 0.0);
-}`;
-const PLACE = `vec2 cellIdx = aCell;
-${CELL_AT}float shrink = 1.0 - smoothstep(uRad.x, uRad.y, distance(pxz, uViewXZ));
+vec2 pxz = (aCell + hA) * uSpacing, pq = (cellH + hA) * uSpacing;
+float shrink = 1.0 - smoothstep(uRad.x, uRad.y, distance(pxz, uViewXZ));
 vec3 objectNormal = vec3(0.0, 1.0, 0.0);
 vec3 uPos = vec3(0.0, -1e4, 0.0);
 mat2 plR = mat2(1.0); float plSc = 0.0; vec3 plDrift = vec3(0.0);
@@ -163,23 +110,39 @@ if (shrink > 0.0) {
   uPos = vec3(pxz.x, gy - 0.03, pxz.y) + lp;
 }`;
 
-export function buildUndergrowth(renderer, terrain, terrainView, cull, atlas, windUniform) {
+const F = Math.fround, F1 = F(0.1031), F2 = F(0.1030), F3 = F(0.0973), F4 = F(33.33), F5 = F(17.17);
+const fr = v => v - Math.floor(v), clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+function hash22(x, y, out) {
+  let a = F(fr(F(x * F1))), b = F(fr(F(y * F2))), c = F(fr(F(x * F3)));
+  const d = F(F(F(a * F(b + F4)) + F(b * F(c + F4))) + F(c * F(a + F4)));
+  a = F(a + d); b = F(b + d); c = F(c + d);
+  out[0] = fr(F(F(a + b) * c)); out[1] = fr(F(F(a + c) * b));
+}
+function texel(data, n, x, y, wrap, out, base = 0) {
+  let i = Math.floor(x), j = Math.floor(y), i1 = i + 1, j1 = j + 1;
+  const tx = x - i, ty = y - j, m = n - 1;
+  if (wrap) { i &= m; j &= m; i1 &= m; j1 &= m; }
+  else { i = Math.min(m, Math.max(0, i)); j = Math.min(m, Math.max(0, j)); i1 = Math.min(m, Math.max(0, i1)); j1 = Math.min(m, Math.max(0, j1)); }
+  const a = base + (j * n + i) * 4, b = base + (j * n + i1) * 4, c = base + (j1 * n + i) * 4, d = base + (j1 * n + i1) * 4;
+  const wa = (1 - tx) * (1 - ty) / 255, wb = tx * (1 - ty) / 255, wc = (1 - tx) * ty / 255, wd = tx * ty / 255;
+  for (let k = 0; k < 4; k++) out[k] = data[a + k] * wa + data[b + k] * wb + data[c + k] * wc + data[d + k] * wd;
+}
+
+export function buildUndergrowth(terrain, terrainView, cull, atlas, windUniform) {
   const U = terrainView.uniforms;
   const group = new THREE.Group();
   group.name = 'undergrowth';
   const viewXZ = { value: new THREE.Vector2() };
-  const shared = { uViewXZ: viewXZ, tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, tNrm: U.tNrm, uMap: U.uMap, uWind: windUniform, ...windUniforms() };
+  const shared = { uViewXZ: viewXZ, tHeight: U.tHeight, uMap: U.uMap, uWind: windUniform, ...windUniforms() };
 
   const makeKind = (name, geoBase, spacing, radius, shape, kind, field = [0, 200, 0.6, 0], rock = 0, opts = {}) => {
     const uniforms = {
       ...shared,
-      uSpacing: { value: spacing }, uWindow: { value: new THREE.Vector2() },
+      uSpacing: { value: spacing },
       uCellPat: { value: new THREE.Vector3(0, 0, 1) }, uPat: PAT,
       uRad: { value: new THREE.Vector4(radius * 0.7, radius, 0, 0) },
       uShape: { value: new THREE.Vector4(...shape) },
-      uKind: { value: new THREE.Vector4(...kind) },
-      uField: { value: new THREE.Vector4(...field) },
-      uRock: { value: rock },
     };
     geoBase.computeBoundingBox();
     const bb = geoBase.boundingBox, pl = PLANT_LIGHT[name];
@@ -236,7 +199,7 @@ vSunPush = plPush;
       return { mesh: m, caster, n: 0, data: null, attr: null };
     });
     const share = Math.min(1, shape[2] * Math.max(kind[0] + kind[2] * 0.6, kind[1] + kind[2] * 0.25 + kind[3]) + shape[2] * (field[0] + rock));
-    return { name, mat, uniforms, meshes, geoBase, share, plants: null, n: 0, tall: bb.max.y * shape[1], baseTall: bb.max.y * shape[1], baseSpacing: spacing, spacing, radius, baseRadius: radius, maxRadius: opts.maxRadius ?? Infinity, maxGrow: opts.maxGrow ?? Infinity, baseScale: [shape[0], shape[1]], W: 0, cx: NaN, cz: NaN, job: 0, rt: null };
+    return { name, mat, uniforms, meshes, geoBase, share, kind, field, rock, plants: null, on: null, spare: null, n: 0, tall: bb.max.y * shape[1], baseTall: bb.max.y * shape[1], baseSpacing: spacing, spacing, radius, baseRadius: radius, maxRadius: opts.maxRadius ?? Infinity, maxGrow: opts.maxGrow ?? Infinity, baseScale: [shape[0], shape[1]], W: 0, wx: 0, wz: 0, cx: NaN, cz: NaN };
   };
 
   const kinds = [
@@ -253,23 +216,51 @@ vSunPush = plPush;
     makeKind('poppy', buildPlant('poppy', 16), 0.7, 40, [0.7, 1.1, 1.0, 29.3], [0, 0.12, 0, 0], FIELDS.poppy.value.toArray()),
   ];
 
-  const GROW_UNIFORMS = ['tHeight', 'tSplat', 'tNoise', 'tNrm', 'tGround', 'uRock', 'uMap', 'uSpacing', 'uShape', 'uKind', 'uField', 'uCellPat', 'uPat', 'uWindow'];
-  const quad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.RawShaderMaterial({
-    uniforms: Object.fromEntries(GROW_UNIFORMS.map(k => [k, { value: null }])),
-    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
-    vertexShader: 'in vec3 position; void main() { gl_Position = vec4(position, 1.0); }', fragmentShader: GROWS,
-  }));
-  quad.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  quad.frustumCulled = false;
-  const flat = new THREE.Camera();
+  const noise = U.tNoise.value.image, hA = [0, 0], hB = [0, 0], gd = [0, 0, 0, 0], sp = [0, 0, 0, 0], nz = [0, 0, 0, 0], ld = [0, 0, 0, 0];
+  const noiseAt = (x, z, period, off, out) => { const k = noise.width; texel(noise.data, k, (x / period + off) * k - 0.5, (z / period + off) * k - 0.5, true, out); };
   let enabled = true, seen = -1;
+
+  const grows = (K, i, j) => {
+    const { x: px, y: py, z: pc } = K.uniforms.uCellPat.value, { z: thin, w: seed } = K.uniforms.uShape.value, s = K.spacing, { kind, field } = K;
+    const cx = mod(i + px, pc), cz = mod(j + py, pc);
+    hash22(F(F(cx + F(seed)) + F5), F(F(cz + F(seed)) + F5), hB);
+    if (hB[0] >= K.share) return false;
+    hash22(F(cx + F(seed)), F(cz + F(seed)), hA);
+    const x = (i + hA[0]) * s, z = (j + hA[1]) * s, qx = (cx + hA[0]) * s, qz = (cz + hA[1]) * s, gn = terrainView.groundN, nn = terrain.NN;
+    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 2) return false;
+    texel(terrainView.groundData, gn, x + HALF, z + HALF, false, gd);
+    texel(terrainView.splat.image.data, nn, (x + HALF) / CELL, (z + HALF) / CELL, false, sp);
+    const bare = clamp01(1 - (sp[0] + sp[1] + sp[2] + sp[3]) * 2.5) * (1 - ss(0.3, 0.6, gd[2]));
+    const forest = ss(0.25, 0.75, gd[1]), meadow = gd[3] * (1 - forest);
+    let dens = 0;
+    if (bare > 0) {
+      noiseAt(qx, qz, pp(53), 0, nz);
+      dens = kind[0] * forest * ss(0.3, 0.55, nz[0] + 0.15) + kind[1] * meadow * ss(0.5, 0.7, nz[2])
+        + kind[2] * (forest * 0.6 + meadow * 0.25) * ss(0.35, 0.6, nz[1]) + kind[3] * meadow * ss(0.45, 0.6, nz[3]);
+      if (field[0] > 0) { noiseAt(qx, qz, field[1], field[3], nz); dens += field[0] * ss(0.15, 0.5, gd[3]) * (1 - forest) * ss(field[2], field[2] + 0.1, nz[0] * 0.7 + nz[1] * 0.3); }
+      dens *= bare;
+    }
+    if (K.rock > 0) {
+      const y = terrain.surfaceHeight(x, z), gx = (terrain.surfaceHeight(x - CELL, z) - terrain.surfaceHeight(x + CELL, z)) / (2 * CELL), gz = (terrain.surfaceHeight(x, z - CELL) - terrain.surfaceHeight(x, z + CELL)) / (2 * CELL);
+      const ny = 1 / Math.sqrt(1 + gx * gx + gz * gz), rocky = Math.max(sp[2], ss(0.22, 0.34, 1 - ny)) * ss(0.45, 0.65, ny);
+      if (rocky > 0) {
+        texel(terrainView.landData, gn, x + HALF, z + HALF, false, ld);
+        const north = clamp01((gx * -0.41 + gz * 0.91) / (Math.hypot(gx, gz) + 1e-4)) * ss(0.92, 0.6, ny);
+        noiseAt(qx + y * 0.07 * pp(5.3), qz + y * 0.07 * pp(5.3), pp(5.3), 0, nz); const mn = nz[0];
+        noiseAt(qx + y * 0.7, qz + y * 0.7, pp(19), 0, nz); const blot = nz[3];
+        noiseAt(qx, qz, pp(1.4), 5.3, nz);
+        const drive = ld[0] * 0.55 + north * 0.35 + ss(0.55, 0.85, ny) * 0.45 + ss(0.75, 1, ld[3]) * 0.25 - 0.47 + (mn - 0.5) * 0.5 + (blot - 0.5) * 0.3;
+        dens += K.rock * rocky * ss(0.08, 0.3, drive) * ss(0.55, 0.68, nz[1] * 0.75 + nz[0] * 0.25);
+      }
+    }
+    return hB[0] < dens * thin;
+  };
 
   const resize = (K) => {
     K.reach = Math.max(8, K.radius * 0.08);
     K.W = 2 * Math.ceil((K.radius + K.reach) / K.spacing) + 2;
-    K.rt?.dispose();
-    K.rt = new THREE.WebGLRenderTarget(K.W, K.W, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    K.job++; K.n = 0; K.cx = NaN; K.pending = false;
+    K.on = new Uint8Array(K.W * K.W); K.spare = new Uint8Array(K.W * K.W);
+    K.n = 0; K.cx = NaN;
     const most = Math.ceil(K.W * K.W * Math.min(1, K.share * 1.1)) + 64;
     K.plants = new Float32Array(most * 5);
     for (const M of K.meshes) {
@@ -285,30 +276,29 @@ vSunPush = plPush;
     }
   };
 
-  const collect = (K, px, wx, wz, cx, cz) => {
-    const { W, spacing: s, plants: P } = K, found = [];
-    for (let i = 0, n = W * W; i < n; i++) if (px[i * 4] > 127) { const x = i % W, z = (i - x) / W; found.push([(wx + x + 0.5) * s - cx, (wz + z + 0.5) * s - cz, wx + x, wz + z]); }
-    found.sort((a, b) => a[0] * a[0] + a[1] * a[1] - b[0] * b[0] - b[1] * b[1]);
-    const n = K.n = Math.min(found.length, P.length / 5);
-    for (let i = 0; i < n; i++) {
-      const f = found[i], x = f[0] + cx, z = f[1] + cz, o = i * 5;
-      P[o] = x; P[o + 1] = terrain.surfaceHeight(x, z); P[o + 2] = z; P[o + 3] = f[2]; P[o + 4] = f[3];
+  const RINGS = 64, starts = new Uint32Array(RINGS + 1);
+  const grow = (K) => {
+    const { W, spacing: s, on: old, spare: on, wx: ox, wz: oz, plants: P } = K, cx = cull.x, cz = cull.z, known = K.cx === K.cx;
+    const wx = Math.floor(cx / s) - W / 2, wz = Math.floor(cz / s) - W / 2, ring = RINGS / (W * 0.75), ringOf = (i, j) => Math.min(RINGS - 1, Math.hypot(i - W / 2, j - W / 2) * ring) | 0;
+    starts.fill(0);
+    let n = 0;
+    for (let j = 0, o = 0; j < W; j++) for (let i = 0; i < W; i++, o++) {
+      const a = i + wx - ox, b = j + wz - oz;
+      if (!(on[o] = known && a >= 0 && b >= 0 && a < W && b < W ? old[b * W + a] : grows(K, wx + i, wz + j) ? 1 : 0)) continue;
+      n++; starts[ringOf(i, j) + 1]++;
     }
-    K.cx = cx; K.cz = cz; K.fresh = true; K.old = false;
-  };
-
-  const grow = (K, now) => {
-    const s = K.spacing, cx = cull.x, cz = cull.z, wx = Math.floor(cx / s) - K.W / 2, wz = Math.floor(cz / s) - K.W / 2, job = ++K.job, px = K.px?.length === K.W * K.W * 4 ? K.px : (K.px = new Uint8Array(K.W * K.W * 4));
-    const u = K.uniforms, prev = renderer.getRenderTarget(), auto = renderer.autoClear;
-    u.uWindow.value.set(wx, wz);
-    for (const k of GROW_UNIFORMS) quad.material.uniforms[k].value = u[k].value;
-    quad.material.uniformsNeedUpdate = true;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(K.rt); renderer.render(quad, flat);
-    renderer.setRenderTarget(prev); renderer.autoClear = auto;
-    if (now) { renderer.readRenderTargetPixels(K.rt, 0, 0, K.W, K.W, px); K.pending = false; collect(K, px, wx, wz, cx, cz); return; }
-    K.pending = true;
-    renderer.readRenderTargetPixelsAsync(K.rt, 0, 0, K.W, K.W, px).then(() => { if (job !== K.job) return; K.pending = false; collect(K, px, wx, wz, cx, cz); }, () => { if (job === K.job) { K.pending = false; K.cx = NaN; } });
+    for (let k = 0; k < RINGS; k++) starts[k + 1] += starts[k];
+    const { x: px, y: py, z: pc } = K.uniforms.uCellPat.value, seed = K.uniforms.uShape.value.w, most = P.length / 5;
+    for (let j = 0, o = 0; j < W; j++) for (let i = 0; i < W; i++, o++) {
+      if (!on[o]) continue;
+      const at = starts[ringOf(i, j)]++;
+      if (at >= most) continue;
+      const u = wx + i, v = wz + j;
+      hash22(F(mod(u + px, pc) + F(seed)), F(mod(v + py, pc) + F(seed)), hA);
+      const x = (u + hA[0]) * s, z = (v + hA[1]) * s, q = at * 5;
+      P[q] = x; P[q + 1] = terrain.surfaceHeight(x, z); P[q + 2] = z; P[q + 3] = u; P[q + 4] = v;
+    }
+    K.n = Math.min(n, most); K.on = on; K.spare = old; K.wx = wx; K.wz = wz; K.cx = cx; K.cz = cz; K.fresh = true;
   };
 
   const fill = (K) => {
@@ -334,8 +324,9 @@ vSunPush = plPush;
     get count() { return kinds.reduce((n, K) => n + K.meshes[0].mesh.geometry.instanceCount, 0); },
     shift(dx, dz) {
       for (const K of kinds) {
-        for (let o = 0; o < K.n * 5; o += 5) { K.plants[o] -= dx; K.plants[o + 2] -= dz; K.plants[o + 3] -= Math.round(dx / K.spacing); K.plants[o + 4] -= Math.round(dz / K.spacing); }
-        K.cx -= dx; K.cz -= dz; K.job++; K.pending = false; K.old = true;
+        const i = Math.round(dx / K.spacing), j = Math.round(dz / K.spacing);
+        for (let o = 0; o < K.n * 5; o += 5) { K.plants[o] -= dx; K.plants[o + 2] -= dz; K.plants[o + 3] -= i; K.plants[o + 4] -= j; }
+        K.cx -= dx; K.cz -= dz; K.wx -= i; K.wz -= j;
       }
     },
     configure(q) {
@@ -344,9 +335,9 @@ vSunPush = plPush;
       group.visible = enabled;
       if (!enabled) return;
       for (const K of kinds) {
-        const r = Math.min(K.baseRadius * dist, K.uniforms.uField.value.x > 0 ? FIELD_RADIUS : Infinity, K.maxRadius);
+        const r = Math.min(K.baseRadius * dist, K.field[0] > 0 ? FIELD_RADIUS : Infinity, K.maxRadius);
         const spacing = 256 / Math.max(1, Math.round(256 * Math.sqrt(dens) / K.baseSpacing));
-        const same = K.rt && K.radius === r && K.spacing === spacing;
+        const same = K.on && K.radius === r && K.spacing === spacing;
         K.radius = r;
         K.spacing = K.uniforms.uSpacing.value = spacing;
         K.uniforms.uRad.value.set(r * 0.7, r, 0, 0);
@@ -367,8 +358,8 @@ vSunPush = plPush;
         const pc = Math.round(PAT_PERIOD / K.spacing);
         K.uniforms.uCellPat.value.set(Math.round(PAT.value.x / K.spacing) % pc, Math.round(PAT.value.y / K.spacing) % pc, pc);
         const off = Math.hypot(cull.x - K.cx, cull.z - K.cz);
-        if (!(off < K.reach)) grow(K, true);
-        else if ((K.old || off > K.reach * 0.4) && !K.pending && !asked) { asked = true; grow(K, false); }
+        if (!(off < K.reach)) grow(K);
+        else if (off > K.reach * 0.4 && !asked) { asked = true; grow(K); }
         if (moved || K.fresh) fill(K);
       }
     },
