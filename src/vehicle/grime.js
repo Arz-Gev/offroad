@@ -1,4 +1,5 @@
 import { shared } from './model/materials.js';
+import { TIRE_DUST, TIRE_WET } from './model/tireMaterial.js';
 
 const MAX = 1.5, DUST_MAX = 1.0;
 
@@ -26,5 +27,7 @@ export class Grime {
     this.fresh = Math.min(1, Math.max(0, this.fresh + (mud * 3 + ford * 10) * dt - dt / 90));
     shared.uDirt.value = this.level;
     shared.uMudWet.value = Math.max(this.fresh, rain);
+    TIRE_DUST.value = 0.3 + 0.5 * Math.min(1, this.level) + 0.2 * this.fresh;
+    TIRE_WET.value = shared.uMudWet.value;
   }
 }

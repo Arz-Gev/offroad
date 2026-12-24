@@ -7,7 +7,59 @@ float tk_noise(vec3 x) {
   return mix(mix(mix(tk_hash(i), tk_hash(i + vec3(1,0,0)), f.x), mix(tk_hash(i + vec3(0,1,0)), tk_hash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(tk_hash(i + vec3(0,0,1)), tk_hash(i + vec3(1,0,1)), f.x), mix(tk_hash(i + vec3(0,1,1)), tk_hash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
+float tk_spots(vec2 p, float size, float amount) {
+  vec2 q = p / size, c = floor(q), f = q - c;
+  vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453);
+  float r = 0.07 + 0.36 * h.z * h.z, aa = 0.04 + min(length(fwidth(q)) * 0.7, 0.4);
+  return step(fract(h.x * 17.3 + h.y * 9.1), amount) * (1.0 - smoothstep(r - aa, r + aa, length(f - mix(vec2(r), vec2(1.0 - r), h.xy))));
+}
+vec3 tk_bump(vec3 N, float h, float face) {
+  vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+  vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+  float det = dot(dpx, r1) * face;
+  vec3 nn = abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  float ln = length(nn);
+  return abs(det) > 1e-14 && ln > 1e-14 ? nn / ln : N;
+}
 `;
+
+const DIRT = `
+float tkFilm = 0.0, tkMud = 0.0;
+vec3 tkDust = vec3(0.29, 0.225, 0.155);
+void tk_dirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
+  float lvl = min(uDirt, 1.0), cake = max(uDirt - 1.0, 0.0) * 2.0, px = length(fwidth(p));
+  float big = tk_noise(p * 2.6 + 1.7), mid = tk_noise(p * vec3(9.0, 7.0, 9.0) + 5.1), fine = mix(tk_noise(p * 43.0), 0.5, smoothstep(0.008, 0.02, px));
+  float grit = mix(tk_noise(p * 210.0), 0.5, smoothstep(0.0015, 0.004, px));
+  float run = tk_noise(vec3((p.x + p.z) * 17.0, p.y * 1.3, 3.0));
+  vec2 dz = p.z - vec2(-1.4, 1.4);
+  vec2 pl = smoothstep(vec2(0.05), vec2(0.5), dz) * smoothstep(vec2(1.3), vec2(0.6), dz);
+  float plume = max(pl.x, pl.y);
+  float back = smoothstep(0.5, 0.9, n.z) * step(1.5, p.z), up = smoothstep(0.45, 0.95, n.y);
+  float line = 0.66 + 0.26 * lvl + 0.3 * cake + 0.2 * plume + 0.16 * back;
+  float low = 1.0 - smoothstep(line - 0.3, line + 0.36, p.y + 0.3 * (big - 0.5) + 0.08 * (run - 0.5) + 0.1 * (mid - 0.5));
+  float tau = 0.05 + 1.15 * low * low + up * (0.2 + 0.24 * big) + back * (0.5 + 0.3 * big);
+  tau *= lvl * (1.0 + cake) * k * (0.3 + 0.75 * mid + 0.35 * fine) * mix(0.72 + 0.56 * run, 1.0, up) * (1.0 - 0.55 * uMudWet);
+  tkFilm = (1.0 - exp(-tau / nv)) * 0.96;
+  float reach = clamp(low * (0.55 + 0.45 * plume) + 0.45 * plume * smoothstep(1.6, 0.8, p.y) + 0.3 * back * smoothstep(1.9, 0.9, p.y), 0.0, 1.0) * lvl;
+  float th = 0.86 - 0.36 * reach * min(k, 1.2) - 0.16 * cake;
+  float blot = smoothstep(th, th + 0.07, mid * 0.5 + big * 0.28 + fine * 0.22) * step(0.05, reach);
+  vec2 q = abs(n.x) > 0.6 ? p.zy : abs(n.z) > 0.6 ? p.xy : p.xz;
+  float amt = reach * reach * min(k, 1.3) * (0.55 + 0.6 * cake) * step(px, 0.03);
+  tkMud = max(blot, max(tk_spots(q, 0.05, amt * 0.34), tk_spots(q + 3.7, 0.021, amt * 0.6)));
+  float wet = uMudWet * tkMud;
+  tone = mix(tkDust * (0.86 + 0.28 * fine), tkDust * vec3(0.62, 0.58, 0.54) * (0.7 + 0.35 * fine + 0.3 * grit) * (1.0 - 0.6 * wet), tkMud);
+}
+`;
+
+const dirtBlock = (k, pos = 'vTkPos', nrm = 'vTkNrm') => `
+{
+  vec3 tone;
+  tk_dirt(${pos}, normalize(${nrm} + vec3(0.0, 1e-5, 0.0)), clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.22, 1.0), ${k.toFixed(3)}, tone);
+  float cover = max(tkFilm, tkMud * 0.97);
+  diffuseColor.rgb = mix(diffuseColor.rgb, tone, cover);
+  roughnessFactor = mix(roughnessFactor, mix(0.95, 0.9 - 0.5 * uMudWet, tkMud), cover);
+  metalnessFactor *= 1.0 - cover;
+}`;
 
 export const shared = {
   uEnvSpec: { value: 1.0 },
@@ -17,9 +69,11 @@ export const shared = {
   uInside: { value: 0.0 },
 };
 
+const WIPERS = [[-0.56, 0.0], [0.02, 0.0]];
+
 function patch(mat, opts) {
-  const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, tread = 0, dirtTint = [0.26, 0.2, 0.14] } = opts;
-  const key = `tk-${dirt}-${env}-${ao}-${glass}-${grain}-${tread}`;
+  const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, tread = 0, panel = 0, wear = 0, weave = 0 } = opts;
+  const key = `tk2-${dirt}-${env}-${ao}-${glass}-${grain}-${tread}-${panel}-${wear}-${weave}`;
   mat.customProgramCacheKey = () => key;
   mat.userData.cabin = !!ao;
   mat.onBeforeCompile = (sh) => {
@@ -28,7 +82,7 @@ function patch(mat, opts) {
     sh.uniforms.uMudWet = shared.uMudWet;
     sh.uniforms.uCabinAO = shared.uCabinAO;
     sh.uniforms.uInside = shared.uInside;
-    const needPos = dirt > 0 || grain > 0 || tread > 0;
+    const needPos = dirt > 0 || grain > 0 || tread > 0 || panel > 0 || wear > 0 || weave > 0 || glass;
     if (needPos) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTkPos;\nvarying vec3 vTkNrm;')
@@ -41,49 +95,61 @@ uniform float uMudWet;
 uniform float uCabinAO;
 uniform float uInside;
 ${needPos ? 'varying vec3 vTkPos;\nvarying vec3 vTkNrm;' : ''}
-${NOISE}`);
+${panel > 0 ? 'uniform mat3 normalMatrix;' : ''}
+${NOISE}${dirt > 0 ? DIRT : ''}`);
     if (dirt > 0) {
-      frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-float tkDirt;
-{
-  vec3 p = vTkPos;
-  float n1 = tk_noise(p * vec3(3.1, 2.3, 3.1));
-  float n2 = tk_noise(p * vec3(11.0, 4.0, 11.0) + 7.3);
-  float streak = tk_noise(vec3(p.x * 9.0 + p.z * 9.0, p.y * 0.8, p.z * 2.0));
-  float lvl = min(uDirt, 1.0), cake = max(uDirt - 1.0, 0.0);
-  float line = 0.25 + 0.25 * lvl + 0.9 * cake;
-  float low = 1.0 - smoothstep(line, line + 0.42 + 0.16 * n1, p.y + 0.10 * streak);
-  float arch = smoothstep(0.55 + 0.5 * lvl + 0.4 * cake, 0.4, length(vec2(abs(p.z) - 1.4, p.y - 0.38)) + 0.15 * n1);
-  low = max(low, arch * (0.5 + 0.5 * lvl + 0.5 * cake));
-  float up = smoothstep(0.6, 0.95, normalize(vTkNrm).y) * smoothstep(0.35, 0.8, n2);
-  tkDirt = clamp(low * (0.35 + 0.6 * n1 * n1 + 0.2 * n2) * (0.5 + 0.5 * lvl) * (1.0 + 1.2 * cake) + up * 0.18 * lvl, 0.0, 1.0) * min(1.0, ${dirt.toFixed(3)} * (1.0 + cake));
-  float mw = uMudWet * smoothstep(0.2, 0.6, tkDirt);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dirtTint.map(v => v.toFixed(3)).join(', ')}) * (0.8 + 0.4 * n2) * (1.0 - 0.6 * mw), tkDirt * (0.8 + 0.17 * min(cake * 2.0, 1.0)));
-  roughnessFactor = mix(roughnessFactor, mix(0.93, 0.38 + 0.2 * n1, mw), tkDirt);
-  roughnessFactor = clamp(roughnessFactor + (n2 - 0.5) * 0.06, 0.03, 1.0);
-}`);
+      frag = frag.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + dirtBlock(dirt));
+      frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (tkMud > 0.0) normal = tk_bump(normal, tkMud * (0.7 + 0.3 * tk_noise(vTkPos * 160.0)) * 0.0011 * (1.0 - smoothstep(0.002, 0.007, length(fwidth(vTkPos)))), faceDirection);`);
       frag = frag.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
-  material.clearcoat *= 1.0 - tkDirt;
+  material.clearcoat *= (1.0 - tkFilm) * (1.0 - tkMud);
 #endif`);
+    }
+    if (wear > 0) {
+      frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{
+  vec3 p = vTkPos;
+  float a = tk_noise(p * 6.0 + 2.0), b = tk_noise(p * 31.0), up = smoothstep(0.5, 0.95, vTkNrm.y);
+  diffuseColor.rgb *= 1.0 + ${wear.toFixed(3)} * ((a - 0.5) * 0.5 + (b - 0.5) * 0.35);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.25, 0.19), ${wear.toFixed(3)} * up * (0.05 + 0.1 * a * b));
+  roughnessFactor = clamp(roughnessFactor + ${wear.toFixed(3)} * ((a - 0.5) * 0.22 + (b - 0.5) * 0.1), 0.05, 1.0);
+}`);
+    }
+    if (panel > 0) {
+      frag = frag.replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+{
+  vec3 p = vTkPos;
+  float s1 = sin(dot(p, vec3(5.1, 11.3, 7.7)) + 2.0 * sin(p.z * 2.9 + p.x * 4.1));
+  float s2 = sin(dot(p, vec3(9.7, -6.1, 12.9)) + 1.7 * sin(p.y * 5.3 + 1.0));
+  float s3 = sin(dot(p, vec3(-7.3, 15.1, 4.3)) + 1.3 * sin(p.z * 4.7));
+  vec3 w = vec3(s1 * 0.6 + s3 * 0.4, s2 * 0.6 + s1 * 0.4, s3 * 0.5 + s2 * 0.5) * ${(panel * 0.006).toFixed(5)};
+  float peel = 1.0 - smoothstep(0.0012, 0.003, length(fwidth(p)));
+  if (peel > 0.0) w += (vec3(tk_noise(p * 170.0), tk_noise(p * 170.0 + 31.0), tk_noise(p * 170.0 + 67.0)) - 0.5) * ${(panel * 0.011).toFixed(5)} * peel;
+  w = normalMatrix * w;
+  #ifdef USE_CLEARCOAT
+    clearcoatNormal = normalize(clearcoatNormal + w);
+  #endif
+  normal = normalize(normal + w * 0.5);
+}`);
+    }
+    if (weave > 0) {
+      frag = frag.replace('#include <map_fragment>', `#include <map_fragment>
+float tkWeave = 0.0;
+{
+  vec3 an = abs(vTkNrm);
+  vec2 q = (an.y > 0.6 ? vTkPos.xz : an.x > 0.6 ? vTkPos.zy : vTkPos.xy) * ${(Math.PI * 2 / (weave * 0.001)).toFixed(1)};
+  tkWeave = sin(q.x) * sin(q.y) * (1.0 - smoothstep(0.9, 2.4, length(fwidth(q))));
+  diffuseColor.rgb *= 1.0 + 0.2 * tkWeave + 0.22 * (tk_noise(vTkPos * 7.0) - 0.5) + 0.1 * (tk_noise(vTkPos * 41.0) - 0.5);
+}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (tkWeave != 0.0) normal = tk_bump(normal, tkWeave * ${(weave * 0.00009).toFixed(6)}, faceDirection);`);
     }
     if (grain > 0) {
       frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   vec3 gp = vTkPos * 420.0;
-  float fw = length(fwidth(gp));
-  float amp = ${(grain * 0.002).toFixed(5)} * (1.0 - smoothstep(0.15, 0.5, fw));
-  if (amp > 0.0) {
-    float h = tk_noise(gp) * 0.6 + tk_noise(gp * 2.3) * 0.4;
-    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
-    float dhx = dFdx(h) * amp, dhy = dFdy(h) * amp;
-    vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1) * faceDirection;
-    vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-    vec3 nn = abs(det) * normal - grad;
-    float ln = length(nn);
-    if (abs(det) > 1e-14 && ln > 1e-14) normal = nn / ln;
-  }
+  float amp = ${(grain * 0.002).toFixed(5)} * (1.0 - smoothstep(0.15, 0.5, length(fwidth(gp))));
+  if (amp > 0.0) normal = tk_bump(normal, (tk_noise(gp) * 0.6 + tk_noise(gp * 2.3) * 0.4) * amp, faceDirection);
 }`);
     }
     if (tread > 0) {
@@ -95,16 +161,7 @@ float tkDirt;
   vec2 rq = vec2(f.x + fl * f.y, f.y - fl * f.x) * 0.70710678;
   float h = 1.0 - smoothstep(0.13, 0.2, length(vec2(rq.x * 0.5, rq.y * 2.1)));
   float amp = ${(tread * 0.0011).toFixed(5)} * (1.0 - smoothstep(0.22, 0.55, length(fwidth(q))));
-  if (amp > 0.0) {
-    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
-    float dhx = dFdx(h) * amp, dhy = dFdy(h) * amp;
-    vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1) * faceDirection;
-    vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-    vec3 nn = abs(det) * normal - grad;
-    float ln = length(nn);
-    if (abs(det) > 1e-14 && ln > 1e-14) normal = nn / ln;
-  }
+  if (amp > 0.0) normal = tk_bump(normal, h * amp, faceDirection);
 }`);
     }
     let post = '';
@@ -121,10 +178,31 @@ radiance *= uEnvSpec * ${(+env).toFixed(3)};
     if (glass) {
       frag = frag
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (!gl_FrontFacing) discard;')
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+float tkVeil;
+{
+  vec3 p = vTkPos;
+  float lvl = min(uDirt, 1.0), px = length(fwidth(p));
+  float big = tk_noise(p * 3.1 + 4.0), mid = tk_noise(p * vec3(13.0, 9.0, 13.0)), fine = mix(tk_noise(p * 90.0), 0.5, smoothstep(0.004, 0.01, px));
+  float nv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.3, 1.0);
+  float back = smoothstep(2.1, 2.3, p.z);
+  float dust = lvl * (0.035 + 0.09 * big * big + 0.34 * back * (0.5 + 0.5 * big)) * (0.55 + 0.6 * mid + 0.3 * fine) + lvl * 0.3 * smoothstep(1.56, 1.44, p.y) * mid;
+  vec2 q = abs(vTkNrm.x) > 0.6 ? p.zy : p.xy;
+  dust = max(dust, 0.32 * max(tk_spots(q, 0.034, 0.05 * lvl), tk_spots(q + 1.9, 0.014, 0.12 * lvl)));
+  if (p.z < 0.0 && abs(vTkNrm.x) < 0.5) {
+    float swept = 0.0, v = (p.y - 1.425) * 1.047;
+    ${WIPERS.map(([x, y]) => `{ vec2 d = vec2(p.x - ${x.toFixed(3)}, v - ${y.toFixed(3)}); float r = length(d), a = atan(d.y, d.x);
+      swept = max(swept, smoothstep(0.485, 0.473, r) * smoothstep(0.07, 0.09, r) * smoothstep(-0.02, 0.05, a) * smoothstep(2.12, 2.06, a)); }`).join('\n    ')}
+    dust *= 1.0 - 0.9 * swept;
+  }
+  tkVeil = clamp((1.0 - exp(-dust / nv)) * (1.0 - 0.6 * uMudWet) * mix(1.0, 0.55, uInside), 0.0, 0.9);
+  diffuseColor.rgb = vec3(0.33, 0.27, 0.2);
+}`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uInside > 0.5) normal = -normal;')
         .replace('#include <opaque_fragment>', `float tkNV = abs(dot(normalize(vViewPosition), normal));
-float tkFr = pow(1.0 - tkNV, 3.0);
-float tkA = mix(diffuseColor.a, 1.0, tkFr * 0.55 * (1.0 - 0.75 * uInside));
-gl_FragColor = vec4( totalDiffuse * tkA + totalSpecular * (1.0 - 0.94 * uInside) + totalEmissiveRadiance, tkA );`)
+float tkFr = pow(1.0 - tkNV, 5.0) * 0.95 * (1.0 - 0.9 * uInside);
+float tkA = 1.0 - (1.0 - diffuseColor.a) * (1.0 - tkVeil) * (1.0 - tkFr);
+gl_FragColor = vec4( totalDiffuse * tkVeil + totalSpecular * (1.0 - 0.94 * uInside) * (1.0 - tkVeil) + totalEmissiveRadiance, tkA );`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
   #ifdef FOG_EXP2
     float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
@@ -145,35 +223,38 @@ const phys = (o, p = {}) => patch(new THREE.MeshPhysicalMaterial(o), p);
 
 export function createMaterials() {
   const m = {
-    paint: phys({ color: 0x9e150e, roughness: 0.4, metalness: 0.0, specularIntensity: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.04 }, { dirt: 0.75, env: 0.5 }),
-    black: std({ color: 0x161719, roughness: 0.7, metalness: 0.0 }, { dirt: 0.4, env: 1.0, grain: 0.5 }),
-    blackMetal: std({ color: 0x17181a, roughness: 0.58, metalness: 0.12 }, { dirt: 0.35, env: 0.8 }),
-    chassis: std({ color: 0x1c1d1f, roughness: 0.8, metalness: 0.25 }, { dirt: 0.8 }),
-    steel: std({ color: 0x151618, roughness: 0.45, metalness: 0.5 }, { dirt: 0.2, env: 1.2 }),
+    paint: phys({ color: 0x861a14, roughness: 0.52, metalness: 0.0, specularIntensity: 0.4, clearcoat: 1, clearcoatRoughness: 0.035 }, { dirt: 1, env: 0.7, panel: 1 }),
+    black: std({ color: 0x1d1e1f, roughness: 0.62, metalness: 0.0 }, { dirt: 0.8, env: 1.0, grain: 0.5 }),
+    blackMetal: std({ color: 0x1b1c1d, roughness: 0.46, metalness: 0.0 }, { dirt: 0.75, env: 1.0 }),
+    chassis: std({ color: 0x1c1d1f, roughness: 0.8, metalness: 0.0 }, { dirt: 1.3 }),
+    steel: std({ color: 0x1a1b1c, roughness: 0.42, metalness: 0.0 }, { dirt: 0.55, env: 1.2 }),
     zinc: std({ color: 0xa4a7ab, roughness: 0.3, metalness: 0.95 }, { env: 1.8 }),
-    chequer: std({ color: 0xb4b8bc, roughness: 0.4, metalness: 0.85 }, { dirt: 0.35, env: 1.3, tread: 1 }),
+    chequer: std({ color: 0xb4b8bc, roughness: 0.4, metalness: 0.85 }, { dirt: 0.7, env: 1.3, tread: 1 }),
     chrome: std({ color: 0xd8dadc, roughness: 0.08, metalness: 1.0 }, { env: 1.8 }),
     yellow: std({ color: 0xd9a31a, roughness: 0.45, metalness: 0.1 }, { dirt: 0.6 }),
-    rubber: std({ color: 0x111112, roughness: 0.9, metalness: 0.0 }, { dirt: 0.4 }),
-    galv: std({ color: 0x9a9fa3, roughness: 0.5, metalness: 0.85 }, { dirt: 0.3, env: 1.2 }),
-    axle: std({ color: 0x27292c, roughness: 0.5, metalness: 0.4 }, { dirt: 0.3, env: 1.0 }),
-    alloy: std({ color: 0x8c8f92, roughness: 0.62, metalness: 0.55 }, { dirt: 0.3, env: 1.0 }),
+    rubber: std({ color: 0x151515, roughness: 0.88, metalness: 0.0 }, { dirt: 1.1 }),
+    galv: std({ color: 0x9a9fa3, roughness: 0.5, metalness: 0.85 }, { dirt: 0.8, env: 1.2 }),
+    axle: std({ color: 0x27292c, roughness: 0.55, metalness: 0.0 }, { dirt: 0.9, env: 1.0 }),
+    alloy: std({ color: 0x8c8f92, roughness: 0.62, metalness: 0.9 }, { dirt: 0.8, env: 1.0 }),
     spring: std({ color: 0xe0ab18, roughness: 0.38, metalness: 0.1 }, { dirt: 0.3, env: 1.0 }),
     caliper: std({ color: 0xb3150c, roughness: 0.35, metalness: 0.15 }, { dirt: 0.2, env: 1.0 }),
     disc: std({ color: 0x7c7f82, roughness: 0.32, metalness: 0.9 }, { dirt: 0.2, env: 1.2 }),
-    exhaust: std({ color: 0x6e655d, roughness: 0.5, metalness: 0.75 }, { dirt: 0.25, env: 1.0 }),
+    exhaust: std({ color: 0x6e655d, roughness: 0.5, metalness: 0.75 }, { dirt: 0.6, env: 1.0 }),
     seal: std({ color: 0x0c0c0d, roughness: 0.6, metalness: 0.0 }, { env: 1.0 }),
-    glass: std({ color: 0x0c1418, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true }, { env: 1.6, glass: true }),
-    glassClear: std({ color: 0x0c1418, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true }, { env: 1.6, glass: true }),
+    glass: std({ color: 0x0c1418, roughness: 0.02, metalness: 0.0, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true }, { env: 1.6, glass: true }),
+    glassClear: std({ color: 0x0c1418, roughness: 0.02, metalness: 0.0, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true }, { env: 1.6, glass: true }),
     glassDark: std({ color: 0x06080a, roughness: 0.05, metalness: 0.0 }, { env: 1.6 }),
     mirror: std({ color: 0x646a70, roughness: 0.02, metalness: 1.0 }, { env: 2.0 }),
-    dash: std({ color: 0x2a2b2e, roughness: 0.74, metalness: 0.0 }, { ao: 0.5, grain: 0.4 }),
-    dashSoft: std({ color: 0x333437, roughness: 0.88, metalness: 0.0 }, { ao: 0.5, grain: 0.25 }),
-    seat: std({ color: 0x34363a, roughness: 0.95, metalness: 0.0 }, { ao: 0.5 }),
-    seatTrim: std({ color: 0x26272a, roughness: 0.75, metalness: 0.0 }, { ao: 0.55 }),
-    headliner: std({ color: 0xa9a69f, roughness: 0.96, metalness: 0.0 }, { ao: 0.55 }),
-    carpet: std({ color: 0x18181a, roughness: 1.0, metalness: 0.0 }, { ao: 0.45 }),
-    cabinPaint: phys({ color: 0x9c1710, roughness: 0.4, metalness: 0.0, clearcoat: 0.3, clearcoatRoughness: 0.2 }, { ao: 0.55 }),
+    dash: std({ color: 0x2b2b2c, roughness: 0.7, metalness: 0.0 }, { ao: 0.5, grain: 0.4, wear: 1 }),
+    dashSoft: std({ color: 0x343434, roughness: 0.84, metalness: 0.0 }, { ao: 0.5, grain: 0.3, wear: 1 }),
+    seat: std({ color: 0x393937, roughness: 0.95, metalness: 0.0 }, { ao: 0.5, weave: 4.2 }),
+    seatTrim: std({ color: 0x262627, roughness: 0.7, metalness: 0.0 }, { ao: 0.55, wear: 0.7 }),
+    leather: std({ color: 0x232324, roughness: 0.5, metalness: 0.0 }, { ao: 0.55, grain: 0.7, wear: 1 }),
+    bezel: std({ color: 0x101011, roughness: 0.36, metalness: 0.0 }, { ao: 0.6 }),
+    visor: std({ color: 0x55534f, roughness: 0.78, metalness: 0.0 }, { ao: 0.55, grain: 0.5, wear: 0.6 }),
+    headliner: std({ color: 0x86837b, roughness: 0.97, metalness: 0.0 }, { ao: 0.55, weave: 3.2 }),
+    carpet: std({ color: 0x1d1c1b, roughness: 1.0, metalness: 0.0 }, { ao: 0.45, weave: 5 }),
+    cabinPaint: phys({ color: 0x7c1813, roughness: 0.4, metalness: 0.0, clearcoat: 0.3, clearcoatRoughness: 0.2 }, { ao: 0.55 }),
     cabinMetal: std({ color: 0x8e9196, roughness: 0.35, metalness: 0.9 }, { ao: 0.6 }),
     headLens: std({ color: 0x7a8288, roughness: 0.06, metalness: 0.5, emissive: 0xfff1de, emissiveIntensity: 0 }, { env: 1.2 }),
     auxLens: std({ color: 0xb8bec4, roughness: 0.08, metalness: 0.2, emissive: 0xf2f6ff, emissiveIntensity: 0 }, { env: 1.0 }),
@@ -188,11 +269,16 @@ export function createMaterials() {
     reflector: std({ color: 0x6a0c06, roughness: 0.3 }, { env: 1.0 }),
     olive: std({ color: 0x4a5130, roughness: 0.55, metalness: 0.15 }, { dirt: 0.35, env: 0.8 }),
     oliveCab: std({ color: 0x4a5130, roughness: 0.6, metalness: 0.1 }, { ao: 0.5 }),
-    orange: std({ color: 0xd9531e, roughness: 0.62, metalness: 0.0 }, { dirt: 0.35, env: 0.8 }),
+    orange: std({ color: 0xd9531e, roughness: 0.62, metalness: 0.0 }, { dirt: 0.8, env: 0.8 }),
+    plate: std({ color: 0xffffff, roughness: 0.45, metalness: 0.0 }, { dirt: 0.7, env: 0.8 }),
+    handle: std({ color: 0x8a6843, roughness: 0.68, metalness: 0.0 }, { dirt: 0.8, env: 0.8, wear: 1.6 }),
+    tool: std({ color: 0x5b5c5c, roughness: 0.55, metalness: 0.7 }, { dirt: 1.2, env: 1.0, wear: 1 }),
   };
   m.driveLens.userData.noPair = true;
   return m;
 }
+
+export const dirtyRubber = map => std({ color: 0xffffff, map, roughness: 0.86 }, { dirt: 0.42, env: 1.0 });
 
 export function makeRubberTexture() {
   const S = 128;

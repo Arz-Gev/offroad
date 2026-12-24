@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { D } from './dims.js';
-import { mesh, rbox, span, bar, pipe, extrudeProfile, plate, frame } from '../geom.js';
+import { mesh, rbox, span, bar, pipe, extrudeProfile, plate, frame, mirrorGlass } from '../geom.js';
 
 export const EYE = new THREE.Vector3(D.DX, 1.71, 0.03);
 
@@ -88,6 +88,7 @@ export function buildInterior(mats, body) {
   const add = (o, p = body) => { p.add(o); return o; };
   const sides = [-1, 1];
   const dynamic = [];
+  let inner = null;
 
   const DT = 1.40;
   add(span(-0.84, 0.84, DT - 0.035, DT, SCREEN - 0.005, -0.52, mats.dash, 0.012));
@@ -116,6 +117,15 @@ export function buildInterior(mats, body) {
   for (const x of [-0.08, 0, 0.08]) add(mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.025, 14).rotateX(Math.PI / 2), mats.seatTrim, x, 0.985, -0.41));
   for (let k = 0; k < 4; k++) add(rbox(0.024, 0.032, 0.015, 0.004, mats.seal, -0.27 + k * 0.034, 1.17, -0.445));
 
+  const screw = new THREE.CylinderGeometry(0.0055, 0.0055, 0.003, 10), put = (x, y, z, rx) => { const m = add(mesh(screw, mats.cabinMetal, x, y, z)); m.rotation.x = rx; m.castShadow = false; };
+  for (const x of [-0.79, -0.16, 0.18, 0.49, 0.79]) put(x, DT - 0.055, -0.4545, 1.25);
+  for (const x of [-0.8, -0.5, 0.5, 0.8]) put(x, DT + 0.001, -0.545, 0);
+  for (let k = 0; k < 5; k++) {
+    const x = -0.71 + k * 0.036;
+    add(rbox(0.028, 0.036, 0.012, 0.003, mats.bezel, x, 1.185, -0.499));
+    add(rbox(0.02, 0.026, 0.01, 0.003, mats.seatTrim, x, 1.186, -0.492)).rotation.x = k % 2 ? 0.16 : -0.16;
+  }
+
   const POD = new THREE.Vector3(DX, 1.405, -0.50);
   const pod = new THREE.Group();
   pod.position.copy(POD);
@@ -127,7 +137,7 @@ export function buildInterior(mats, body) {
   add(span(-0.182, 0.182, -0.068, 0.07, -0.012, -0.004, mats.seal), pod);
   const gaugeMat = new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55, metalness: 0, emissive: 0xfff4e6, emissiveIntensity: 0 });
   gaugeMat.emissiveMap = gaugeMat.map;
-  const ringMat = mats.cabinMetal;
+  const ringMat = mats.bezel;
   const needleMat = new THREE.MeshStandardMaterial({ color: 0xff6a2a, emissive: 0xff4a12, emissiveIntensity: 0.35, roughness: 0.4 });
   const needleGeo = new THREE.BoxGeometry(0.0032, 0.05, 0.0015); needleGeo.translate(0, 0.019, 0);
   const smallNeedleGeo = new THREE.BoxGeometry(0.0026, 0.028, 0.0015); smallNeedleGeo.translate(0, 0.011, 0);
@@ -139,7 +149,7 @@ export function buildInterior(mats, body) {
     d.position.set(x, y, 0.0);
     pod.add(d);
     gaugeMeshes.push(d);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.003, 0.0035, 6, 40), ringMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.003, 0.0042, 8, 48), ringMat);
     ring.position.set(x, y, 0.003);
     pod.add(ring);
     const pivot = new THREE.Group();
@@ -167,7 +177,7 @@ export function buildInterior(mats, body) {
   body.add(steeringWheel);
   const swRot = new THREE.Group();
   steeringWheel.add(swRot);
-  const swMat = mats.seatTrim;
+  const swMat = mats.leather;
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.0165, 12, 64), swMat);
   rim.castShadow = true;
   swRot.add(rim);
@@ -184,6 +194,20 @@ export function buildInterior(mats, body) {
     sp.rotation.y = a === -Math.PI / 2 ? 0 : -Math.cos(a) * 0.18;
     sp.castShadow = true;
     swRot.add(sp);
+  }
+  {
+    const st = new THREE.BoxGeometry(0.0075, 0.0011, 0.0016), n = 84;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * Math.PI * 2, m = new THREE.Mesh(st, mats.seat);
+      m.position.set(Math.cos(a) * 0.1775, Math.sin(a) * 0.1775, 0.0104);
+      m.rotation.z = a + Math.PI / 2 + 0.5;
+      swRot.add(m);
+    }
+  }
+  for (const s of sides) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.024, 0.006), mats.bezel);
+    pad.position.set(s * 0.092, 0, -0.0085);
+    swRot.add(pad);
   }
   const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.068, 0.045, 24).rotateX(Math.PI / 2), mats.dash);
   boss.position.z = -0.03;
@@ -283,17 +307,21 @@ export function buildInterior(mats, body) {
     const zH = D.HEADER;
     add(span(-xw, xw, hy - 0.06, hy + 0.005, zH - 0.02, zH + 0.06, mats.dashSoft, 0.015));
     for (const x of [DX, -DX]) {
-      const v = add(rbox(0.38, 0.022, 0.16, 0.012, mats.headliner, x, hy - 0.072, zH + 0.13));
+      const v = add(rbox(0.38, 0.02, 0.16, 0.01, mats.visor, x, hy - 0.072, zH + 0.13));
       v.rotation.x = 0.12;
+      const seam = add(frame(-0.178, -0.069, 0.178, 0.069, 0.012, 0.0022, 0.003, mats.seatTrim));
+      seam.rotation.x = Math.PI / 2 + 0.12; seam.position.set(x, hy - 0.0822, zH + 0.1288); seam.castShadow = false;
+      add(rbox(0.05, 0.004, 0.028, 0.002, mats.bezel, x + (x < 0 ? 0.12 : -0.12), hy - 0.0835, zH + 0.12)).rotation.x = 0.12;
       add(bar([x - 0.2, hy - 0.06, zH + 0.06], [x - 0.2, hy - 0.072, zH + 0.12], 0.006, mats.cabinMetal, 6));
     }
     const mg = new THREE.Group();
     mg.position.set(0, hy - 0.095, zH + 0.05);
-    mg.rotation.set(-0.08, -0.28, 0);
+    mg.rotation.set(0.1, -0.34, 0);
     body.add(mg);
     add(bar([0, hy - 0.05, zH + 0.03], [0, hy - 0.085, zH + 0.05], 0.008, mats.seatTrim, 6));
-    add(rbox(0.215, 0.066, 0.03, 0.02, mats.seatTrim, 0, 0, 0), mg);
-    add(rbox(0.2, 0.053, 0.004, 0.016, mats.mirror, 0, 0, 0.0155), mg).castShadow = false;
+    add(rbox(0.258, 0.076, 0.03, 0.022, mats.seatTrim, 0, 0, 0), mg);
+    inner = add(mirrorGlass(0.242, 0.062, 0.016, mats.mirror, { turn: 2 }), mg);
+    inner.position.z = 0.0155;
   }
   for (const s of sides) {
     const p0 = [s * (WG - 0.045), WAIST + 0.01, D.SCREEN + 0.035], p1 = [s * (WG * D.tumble(EAVE) - 0.045), EAVE - 0.03, D.HEADER + 0.035];
@@ -302,6 +330,6 @@ export function buildInterior(mats, body) {
 
   return {
     needles, gaugeMat, needleMat, warnMat, steeringWheel: swRot, steeringBase: steeringWheel, gearLever, transferLever,
-    driverEye: EYE.clone(), dynamic, gaugeMeshes,
+    driverEye: EYE.clone(), dynamic, gaugeMeshes, mirror: inner,
   };
 }

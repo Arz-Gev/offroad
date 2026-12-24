@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { D } from './dims.js';
 import {
   mesh, rbox, span, bar, pipe, extrudeProfile, extrudeFront, extrudePlan, extrudeShape,
-  plate, frame, rrPath, polyShape, polyPath, warpGroup, tumblehome,
+  plate, frame, mirrorGlass, rrPath, polyShape, polyPath, warpGroup, tumblehome,
 } from '../geom.js';
 import { archOutline, outlineNormals, offsetOutline, flareGeometry, flareBolts } from './arches.js';
 import { RG, buildChassis } from './chassis.js';
+import { buildDetails, rivets } from './details.js';
 
 const crossY = (poly, z) => {
   let best = -Infinity;
@@ -323,6 +324,8 @@ export function buildExterior(mats, body) {
     g(span(x - 0.0015, x + 0.002 * s, WAIST, EAVE - 0.015, 0.972, 0.978, mats.seal));
     g(span(x - 0.0015, x + 0.002 * s, EAVE - 0.018, EAVE - 0.012, pz(EAVE) + 0.02, 0.978, mats.seal));
     g(span(s * (WG - 0.004), s * (WG + 0.018), EAVE - 0.004, EAVE + 0.014, pz(EAVE) - 0.03, REAR - 0.002, mats.paint, 0.005));
+    rivets(g, mats.paint, [x, EAVE - 0.028, pz(EAVE) + 0.05], [x, EAVE - 0.028, REAR - 0.04], 20, [s, 0, 0]);
+    rivets(g, mats.paint, [x, WAIST + 0.028, 1.02], [x, WAIST + 0.028, REAR - 0.05], 10, [s, 0, 0]);
   }
   const CH = 0.085;
   {
@@ -404,16 +407,20 @@ export function buildExterior(mats, body) {
     }
   }
 
-  const mirrorGlass = new THREE.PlaneGeometry(0.135, 0.205, 6, 8);
-  {
-    const p = mirrorGlass.attributes.position, R = 1.0, r2max = 0.0675 ** 2 + 0.1025 ** 2;
-    for (let i = 0; i < p.count; i++) p.setZ(i, (r2max - p.getX(i) ** 2 - p.getY(i) ** 2) / (2 * R));
-    mirrorGlass.computeVertexNormals();
-  }
+  out.mirrors = [];
   for (const s of sides) {
     add(pipe([[s * (W - 0.02), WAIST + 0.02, -0.63], [s * (W + 0.1), WAIST + 0.06, -0.635], [s * (W + 0.14), 1.50, -0.62]], 0.013, mats.black, 0.05, 8));
-    add(rbox(0.16, 0.235, 0.06, 0.025, mats.black, s * (W + 0.19), 1.595, -0.615));
-    add(mesh(mirrorGlass, mats.mirror, s * (W + 0.19), 1.595, -0.585)).castShadow = false;
+    const head = new THREE.Group();
+    head.position.set(s * (W + 0.19), 1.595, -0.6);
+    head.rotation.set(0.02, s < 0 ? 0.35 : -0.5, 0, 'YXZ');
+    add(head);
+    head.add(rbox(0.164, 0.238, 0.05, 0.022, mats.black, 0, 0, -0.012));
+    head.add(rbox(0.12, 0.19, 0.05, 0.024, mats.black, 0, 0, -0.036));
+    head.add(frame(-0.0675, -0.1025, 0.0675, 0.1025, 0.014, 0.011, 0.012, mats.black)).children.at(-1).position.set(0, 0, 0.012);
+    const glass = mirrorGlass(0.137, 0.207, 0.015, mats.mirror, { wide: 0.42 });
+    glass.position.z = 0.0135;
+    head.add(glass);
+    out.mirrors.push(glass);
   }
 
   {
@@ -437,7 +444,7 @@ export function buildExterior(mats, body) {
       const cx = [0.835, 0.75, 0.665];
       const cm = [mats.amber, mats.tail, mats.brake];
       for (let k = 0; k < 3; k++) add(rbox(0.074, 0.092, 0.016, 0.008, cm[k], s * cx[k], 0.835, REAR + 0.017)).castShadow = false;
-      add(rbox(0.06, 0.03, 0.01, 0.006, mats.reflector, s * 0.69, 0.98, REAR + 0.006));
+      if (s > 0) add(rbox(0.06, 0.03, 0.01, 0.006, mats.reflector, s * 0.69, 0.925, REAR + 0.006));
     }
     for (const s of sides) add(span(s * 0.52 - 0.003, s * 0.52 + 0.003, 0.72, WAIST, REAR - 0.001, REAR + 0.003, mats.seal));
     add(span(-0.523, 0.523, 0.717, 0.723, REAR - 0.001, REAR + 0.003, mats.seal));
@@ -502,6 +509,7 @@ export function buildExterior(mats, body) {
   }
   out.rack = rack;
 
+  buildDetails(mats, body);
   buildChassis(mats, add);
   add(span(-0.4, 0.4, 0.8, 1.2, FRONT + 0.06, FRONT + 0.12, mats.chassis));
 

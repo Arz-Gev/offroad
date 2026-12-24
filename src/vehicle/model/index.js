@@ -99,6 +99,7 @@ export async function buildModel(car) {
   }
   if (cockpit) model.cockpit = cockpitKit(cockpit);
 
+  model.mirrors = src?.mirrors || [];
   root.traverse(o => { if (o.isMesh) o.frustumCulled = true; });
   return model;
 }

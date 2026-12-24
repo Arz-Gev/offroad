@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createTireMaterial, makeTireMesh } from './tireMaterial.js';
-import { makeRubberTexture } from './materials.js';
+import { makeRubberTexture, dirtyRubber } from './materials.js';
 import { mesh, mergeStatic, mergeGeometries } from './geom.js';
 import { cornerName } from '../suspension.js';
 
@@ -83,7 +83,7 @@ export function steelWheel(mats, side, deformable = true) {
   const spin = new THREE.Group();
   steer.add(spin);
   mats.rubberTex ||= makeRubberTexture();
-  const tireMat = deformable ? createTireMaterial(mats.rubberTex) : new THREE.MeshStandardMaterial({ color: 0xffffff, map: mats.rubberTex, roughness: 0.88 });
+  const tireMat = deformable ? createTireMaterial(mats.rubberTex) : dirtyRubber(mats.rubberTex);
   const tire = mesh(tireGeometry(), tireMat);
   if (deformable) makeTireMesh(tire, tireMat, { R: 0.42, rim: 0.205, width: 0.27 });
   spin.add(tire);

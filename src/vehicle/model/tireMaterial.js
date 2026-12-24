@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TIRE_FAN, TIRE_ROWS, TIRE_ROW_OFFSET } from '../tire.js';
 
-export const TIRE_DUST = { value: 0.3 };
+export const TIRE_DUST = { value: 0.6 };
+export const TIRE_WET = { value: 0 };
 
 const NF = TIRE_FAN.length, NR = TIRE_ROWS.length;
 const FAN0 = TIRE_FAN[0], FANSTEP = TIRE_FAN[1] - TIRE_FAN[0];
@@ -50,10 +51,17 @@ vec3 tireDeform(vec3 pos) {
 }
 `;
 
-const DUST = [0.19, 0.16, 0.12];
+const DUST = [0.2, 0.156, 0.108];
 
 const RINGS = [0.2, 0.36, 0.7];
 const WALL_GLSL = `
+float tireDust = 0.0;
+float tireHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float tireNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(tireHash(i), tireHash(i + vec3(1,0,0)), f.x), mix(tireHash(i + vec3(0,1,0)), tireHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(tireHash(i + vec3(0,0,1)), tireHash(i + vec3(1,0,1)), f.x), mix(tireHash(i + vec3(0,1,1)), tireHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
 float tireRing(float at, float w) {
   float aa = fwidth(vTireR) + 1e-4, d = vTireR - at;
   return (1.0 - smoothstep(w, w + aa, abs(d))) * clamp(w / aa, 0.25, 1.0);
@@ -61,12 +69,13 @@ float tireRing(float at, float w) {
 
 function patch(sh, uniforms, depth = false) {
   Object.assign(sh.uniforms, uniforms);
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + (depth ? '' : 'varying float vTireR;\nvarying vec2 vTireWall;\n'));
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + (depth ? '' : 'varying float vTireR;\nvarying vec2 vTireWall;\nvarying vec3 vTirePos;\n'));
   if (depth) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = tireDeform(position);');
   else sh.vertexShader = sh.vertexShader
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 vec3 tirePos = tireDeform(position);
 vTireR = tireRf;
+vTirePos = (uToWheel * vec4(position, 1.0)).xyz;
 vTireWall = tireWall;
 {
   vec3 tn = normalize(objectNormal);
@@ -77,15 +86,24 @@ vTireWall = tireWall;
 }`)
     .replace('#include <begin_vertex>', 'vec3 transformed = tirePos;');
   if (!depth) sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vTireR;\nvarying vec2 vTireWall;\nuniform float uTireDust;\n' + WALL_GLSL)
+    .replace('#include <common>', '#include <common>\nvarying float vTireR;\nvarying vec2 vTireWall;\nvarying vec3 vTirePos;\nuniform float uTireDust;\nuniform float uTireWet;\n' + WALL_GLSL)
     .replace('#include <map_fragment>', `#include <map_fragment>
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${DUST.join(', ')}), uTireDust * (0.3 + 0.7 * smoothstep(0.25, 1.0, vTireR)));
 {
   float ridge = ${RINGS.map(r => `tireRing(${r.toFixed(3)}, 0.016)`).join(' + ')};
   float groove = ${RINGS.map(r => `tireRing(${(r + 0.04).toFixed(3)}, 0.013)`).join(' + ')};
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.035, 0.032, 0.028), min(ridge, 1.0) * vTireWall.x);
   diffuseColor.rgb *= 1.0 - 0.45 * min(groove, 1.0) * vTireWall.x;
+  vec3 q = vTirePos;
+  vec2 cd = normalize(q.yz + 1e-5);
+  float blot = tireNoise(q * 9.0 + 3.0), speck = tireNoise(q * 60.0), rad = tireNoise(vec3(cd * 7.0, vTireR * 1.6 + sign(q.x) * 3.0));
+  float gap = 1.0 - smoothstep(0.915, 0.975, vTireR), wall = vTireWall.x * (1.0 - smoothstep(0.86, 0.94, vTireR));
+  float film = (0.26 + 0.6 * gap) * (0.45 + 0.8 * blot) + wall * (0.35 * rad - 0.12) + 0.22 * (speck - 0.5);
+  tireDust = clamp(film * uTireDust * 1.7, 0.0, 0.94);
+  vec3 soil = vec3(${DUST.join(', ')}) * (0.75 + 0.5 * speck) * (1.0 - 0.55 * uTireWet);
+  diffuseColor.rgb = mix(diffuseColor.rgb * (0.85 + 0.3 * blot), soil, tireDust);
 }`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, mix(0.95, 0.5, uTireWet), tireDust);`)
     .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 {
   float upper = smoothstep(0.02, 0.3, vTireR) * (1.0 - smoothstep(0.36, 0.56, vTireR));
@@ -107,11 +125,12 @@ export function createTireMaterial(base) {
     uRim: { value: 0.205 },
     uHalfW: { value: 0.135 },
     uTireDust: TIRE_DUST,
+    uTireWet: TIRE_WET,
   };
   mat.userData.uniforms = uniforms;
   const own = base?.isMaterial && base.userData.realBlack ? base.onBeforeCompile : null;
   mat.onBeforeCompile = sh => { own?.(sh); patch(sh, uniforms); };
-  mat.customProgramCacheKey = () => own ? 'tire-deform-v4-real-black' : 'tire-deform-v4';
+  mat.customProgramCacheKey = () => own ? 'tire-deform-v5-real-black' : 'tire-deform-v5';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => patch(sh, uniforms, true);
   depth.customProgramCacheKey = () => 'tire-deform-depth-v4';

@@ -42,6 +42,7 @@ import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
 import { CarEnv } from './render/carEnv.js';
+import { Mirrors } from './render/mirrors.js';
 import { Grime } from './vehicle/grime.js';
 import { cloudShadowAt } from './world/clouds.js';
 import { createPlacement } from './placement.js';
@@ -157,6 +158,7 @@ async function main() {
   const view = new VehicleView(model, vehicle);
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
   carEnv.setCar(model.root, carBox.c);
+  if (model.mirrors?.length) carEnv.setMirrors(new Mirrors(model.mirrors));
   carEnv.sunDisc = env.sky.uniforms.uSunDisc; carEnv.sun = env.sun;
   env.fog.setLamp(model.lights.head);
   const colliderView = new ColliderView(scene, model, vehicle);
@@ -176,7 +178,7 @@ async function main() {
   const dust = new Dust(scene);
   const grime = new Grime();
   carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.points, dust.mesh].filter(Boolean);
-  carEnv.onFace = cam => { trees.showAll(true); terrainView.captureLod(0.3); terrainView.update(0, cam); };
+  carEnv.onFace = (cam, lod) => { trees.showAll(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.showAll(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
   dust.waterAt = (x, z) => terrain.waterLevelAt(x, z);
@@ -671,7 +673,7 @@ async function main() {
     menu.update(dt);
     mark('hud');
     if (draw && render) {
-      carEnv.update(`${Math.round(env.hour * 50)}|${weather.s.toFixed(2)}|${view.lights.head}|${view.lights.aux}`);
+      carEnv.update(`${Math.round(env.hour * 50)}|${weather.s.toFixed(2)}|${view.lights.head}|${view.lights.aux}`, rig.mode === 'cockpit' ? camera : null);
       pipeline.render(paused ? 1 / 60 : dt);
     }
     mark('render');

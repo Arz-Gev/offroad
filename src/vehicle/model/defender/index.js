@@ -27,6 +27,7 @@ export function defenderBody(mats) {
     body,
     lamps: ext.anchors,
     eye: cab.driverEye,
+    mirrors: [cab.mirror, ...ext.mirrors],
     cockpit: { steeringWheel: cab.steeringWheel, gearLever: cab.gearLever, transferLever: cab.transferLever, needles: cab.needles,
       gaugeMat: cab.gaugeMat, needleMat: cab.needleMat, warnMat: cab.warnMat },
     lenses: { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens, L.driveLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],

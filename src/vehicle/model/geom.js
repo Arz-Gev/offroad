@@ -104,6 +104,15 @@ export function plate(x0, y0, x1, y1, r, depth, mat, bevel = 0.004, holes = []) 
   return mesh(geo, mat);
 }
 
+export function mirrorGlass(w, h, r, mat, opts = {}) {
+  const geo = new THREE.ShapeGeometry(rrShape(-w / 2, -h / 2, w / 2, h / 2, r), 6), p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 - p.getX(i) / w, p.getY(i) / h + 0.5);
+  const m = mesh(geo, mat);
+  m.castShadow = false;
+  m.userData = { keep: true, dynamic: true, mirror: { w, h, ...opts } };
+  return m;
+}
+
 export function frame(x0, y0, x1, y1, r, w, depth, mat, bevel = 0.003) {
   return plate(x0 - w, y0 - w, x1 + w, y1 + w, r + w, depth, mat, bevel, [rrPath(x0, y0, x1, y1, r)]);
 }
