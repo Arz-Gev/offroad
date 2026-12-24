@@ -90,7 +90,7 @@ export function createGraphics(ctx) {
     if (next !== gfx.dyn) { gfx.dyn = next; R.skip = 1; applyResolution(); }
   }
 
-  const AUTO_LADDER = ['low', 'medium', 'high', 'ultra'], AUTO_KEY = 'offroad.autoQuality.v1';
+  const AUTO_LADDER = ['low', 'medium', 'high', 'ultra'], AUTO_KEY = 'offroad.autoQuality.v2';
   const autoSig = `${gfx.auto.gpu}|${Math.round(screen.width * screen.height * (window.devicePixelRatio || 1) ** 2 / 1e5)}`;
   const autoSaved = () => { try { return JSON.parse(storage.get(AUTO_KEY) || '{}'); } catch { return {}; } };
   gfx.auto.guess = gfx.auto.preset;

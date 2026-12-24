@@ -32,7 +32,7 @@ export const QUALITY = {
     bushes: 0.1, bushHeight: 2.15, bushDist: 1.5,
   },
   low: {
-    label: 'Low', dpr: 1.0, upscale: 'off', msaa: 0, fxaa: false, shadows: 'low', gi: 'off', reflect: 'off',
+    label: 'Low', dpr: 1.5, upscale: 'performance', msaa: 0, fxaa: false, taa: true, shadows: 'low', gi: 'off', reflect: 'off',
     treeNear: 40, impostorShadows: false,
     terrainDetail: 0, lodScale: 0.7, bloom: true, veg: 'low', clouds: 'low', fog: 'off', dof: 'off', rain: 0.5,
     grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,

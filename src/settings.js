@@ -37,7 +37,7 @@ export const DEFAULTS = {
   touchSteer: 'stick',
   quality: 'auto',
   renderScale: 1,
-  gDpr: 1.5,
+  gDpr: 2,
   gDynRes: false,
   gAA: 'taa',
   gUpscale: 'performance',
