@@ -202,7 +202,7 @@ ${FOG_APPLY_GLSL}
 ${COMPRESS_GLSL}
 ${MOTION_GLSL}
 float dofCoc(float d) {
-  if (d >= 0.99999) return uDof.x;
+  if (d >= 0.99999) return uDof.x * (uDofMini.y > 0.5 ? 1.0 : 0.3);
   float z = fogLinZ(d);
   if (uDofMini.y > 0.5) return sign(z - uDofMini.x) * uDof.x * min(max(abs(z - uDofMini.x) - 3.0, 0.0) / z * uDofMini.z, 1.0);
   return uDof.x * clamp((z - uDof.y) / (z + uDof.z), 0.0, 1.0);

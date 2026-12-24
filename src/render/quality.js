@@ -60,17 +60,17 @@ export const QUALITY = {
 export const SHADOWS = {
   off: null,
   low: { map: 1024, far: 90, cascades: 2, splits: [28], car: 512 },
-  medium: { map: 2048, far: 130, cascades: 2, splits: [38], car: 1024 },
-  high: { map: 2560, far: 180, cascades: 2, splits: [48], car: 1024 },
-  ultra: { map: 3072, far: 260, cascades: 2, splits: [52], car: 2048 },
+  medium: { map: 2048, far: 170, cascades: 2, splits: [38], car: 1024 },
+  high: { map: 2560, far: 260, cascades: 2, splits: [48], car: 1024 },
+  ultra: { map: 3072, far: 360, cascades: 2, splits: [52], car: 2048 },
 };
 
 export const CLOUDS = {
   off: null,
   low: { scale: 0.25, steps: 28 },
-  medium: { scale: 0.25, steps: 36 },
-  high: { scale: 0.33, steps: 48 },
-  ultra: { scale: 0.5, steps: 64 },
+  medium: { scale: 0.45, steps: 36 },
+  high: { scale: 0.6, steps: 48 },
+  ultra: { scale: 0.75, steps: 64 },
 };
 
 export const FOG = {
