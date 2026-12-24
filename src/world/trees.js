@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MAP_SIZE } from './terrain.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { makeFoliageAtlas, BARK } from './foliage.js';
@@ -66,6 +67,14 @@ vec3 cardLod(float dist) {
   return aCard.xyz * (clamp((keep * 1.09 - aCard.w) * 12.0, 0.0, 1.0) / sqrt(keep) - 1.0);
 }`;
 
+const GRAIN_GLSL = `
+float leafHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec2 leafGrain(vec2 uv, vec2 size) {
+  vec2 q = uv * size, dx = dFdx(q), dy = dFdy(q);
+  float l = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0), l0 = floor(l);
+  return vec2(mix(leafHash(floor(q / exp2(l0))), leafHash(floor(q / exp2(l0 + 1.0)) + 71.0), l - l0) - 0.5, smoothstep(0.7, 2.4, l));
+}`;
+
 const TINT_GLSL = `
 vec3 treeTint(vec2 at) {
   vec3 q = fract(vec3(floor(mod(at, ${PAT_PERIOD.toFixed(1)}) * 2.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -96,6 +105,13 @@ setSway(uSway.x > 0.0 ? blown - windBlow(position, aWind, uWind.w - uSway.x) : v
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>' + SWAY_OUT)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) discard;${lift ? '\ngiLift = vTreeLift;' : ''}`);
+    if (opts.lod) sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + GRAIN_GLSL)
+      .replace('#include <alphatest_fragment>', `{
+  vec2 gr = leafGrain(vMapUv, vec2(textureSize(map, 0)));
+  if (diffuseColor.a < alphaTest + (gr.x + 0.1) * 1.35 * gr.y) discard;
+  diffuseColor.rgb *= 1.0 + gr.x * gr.y;
+}`);
     if (opts.translucent) {
       const cr = opts.crown;
       sh.uniforms.uCrownSun = { value: CLOUD.sun };
@@ -125,7 +141,7 @@ ${LEAF_PATH_GLSL}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= ${LEAF_SKY.toFixed(2)} * (0.68 + 0.32 * vLeaf.y * vLeaf.y); reflectedLight.indirectSpecular *= 0.6;`);
     }
   };
-  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v12';
+  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + (opts.crown ? '-c' + [opts.crown.cy, opts.crown.rx, opts.crown.ry, opts.crown.sigma, opts.crown.through].map(v => v.toFixed(2)).join('_') : '') + '-v13';
 }
 
 function shadowCrown(geo, scale = 1.35) {
@@ -177,6 +193,44 @@ void main() {
   gl_FragColor = uMode < 0.5 ? vec4(c.rgb * uTint * vCol, 1.0) : vec4(n * 0.5 + 0.5, 1.0);
 }`;
 
+const SS = 4;
+const SHRINK_FRAG = `
+uniform sampler2D tSrc; uniform float uMode; uniform vec2 uAt;
+void main() {
+  ivec2 b = ivec2(gl_FragCoord.xy - uAt) * ${SS};
+  vec4 s = vec4(0.0);
+  for (int y = 0; y < ${SS}; y++) for (int x = 0; x < ${SS}; x++) { vec4 q = texelFetch(tSrc, b + ivec2(x, y), 0); s += vec4(q.rgb, 1.0) * q.a; }
+  vec3 c = s.rgb / max(s.a, 1e-3);
+  if (uMode > 0.5) c = normalize(c * 2.0 - 1.0 + vec3(0.0, 1e-4, 0.0)) * 0.5 + 0.5;
+  gl_FragColor = s.a > 0.0 ? vec4(c, s.a / ${(SS * SS).toFixed(1)}) : vec4(0.0);
+}`;
+const PAD_FRAG = `
+uniform sampler2D tSrc; uniform int uStep;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), hi = textureSize(tSrc, 0) - 1;
+  vec4 c = texelFetch(tSrc, p, 0);
+  if (c.a < 0.004) {
+    vec4 s = vec4(0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec4 q = texelFetch(tSrc, clamp(p + ivec2(x, y) * uStep, ivec2(0), hi), 0);
+      s += vec4(q.rgb, 1.0) * step(0.004, q.a);
+    }
+    if (s.a > 0.0) c = vec4(s.rgb / s.a, 0.008);
+  }
+  gl_FragColor = c;
+}`;
+function padEdges(renderer, rt) {
+  const tmp = new THREE.WebGLRenderTarget(rt.width, rt.height, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  tmp.texture.colorSpace = rt.texture.colorSpace;
+  const mat = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: PAD_FRAG, uniforms: { tSrc: { value: null }, uStep: { value: 1 } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+  const quad = new FullScreenQuad(mat);
+  [1, 1, 2, 3, 6, 12].forEach((step, k) => {
+    mat.uniforms.tSrc.value = (k % 2 ? tmp : rt).texture; mat.uniforms.uStep.value = step;
+    renderer.setRenderTarget(k % 2 ? rt : tmp); quad.render(renderer);
+  });
+  mat.dispose(); quad.dispose(); tmp.dispose();
+}
+
 function impostorWidth(v) {
   const p = v.geo.crown.getAttribute('position');
   let r = 0;
@@ -194,6 +248,9 @@ function bakeImpostors(renderer, variants) {
     return rt;
   };
   const albedo = mk(true), normal = mk(false);
+  const big = new THREE.WebGLRenderTarget(CELL_W * SS, CELL_H * SS, { depthBuffer: true, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const shrink = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SHRINK_FRAG, uniforms: { tSrc: { value: big.texture }, uMode: { value: 0 }, uAt: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+  const quad = new FullScreenQuad(shrink);
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   const prevRT = renderer.getRenderTarget();
@@ -219,14 +276,19 @@ function bakeImpostors(renderer, variants) {
         rt.viewport.set(k * CELL_W, (rows - 1 - r) * CELL_H, CELL_W, CELL_H);
         rt.scissor.copy(rt.viewport);
         rt.scissorTest = true;
-        renderer.setRenderTarget(rt);
+        renderer.setRenderTarget(big);
+        renderer.clear();
         renderer.render(scene, cam);
+        shrink.uniforms.uMode.value = mode; shrink.uniforms.uAt.value.set(rt.viewport.x, rt.viewport.y);
+        renderer.setRenderTarget(rt);
+        quad.render(renderer);
       }
       scene.remove(t, c);
       mats.forEach(m => m.dispose());
     }
   }
-  for (const rt of [albedo, normal]) { rt.viewport.set(0, 0, W, Hh); rt.scissor.set(0, 0, W, Hh); rt.scissorTest = false; }
+  for (const rt of [albedo, normal]) { rt.viewport.set(0, 0, W, Hh); rt.scissor.set(0, 0, W, Hh); rt.scissorTest = false; padEdges(renderer, rt); }
+  big.dispose(); shrink.dispose(); quad.dispose();
   renderer.setRenderTarget(prevRT);
   renderer.setClearColor(prevClear, prevAlpha);
   return { albedo: albedo.texture, normal: normal.texture, rows };
@@ -397,10 +459,15 @@ varying vec3 vImpL;
 varying vec3 vImpPos;
 varying vec4 vImpCrown;
 varying vec3 vTint;
-${depth ? '' : LEAF_PARS + LEAF_PATH_GLSL}
+${depth ? '' : LEAF_PARS + LEAF_PATH_GLSL + GRAIN_GLSL}
 float ditherHash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) >= min(smoothstep(uFade.x, uFade.y, vTreeDist), vSubKeep)) discard;`);
+      if (!depth) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{
+  vec2 gr = leafGrain(vImpUv, vec2(textureSize(map, 0)));
+  if (diffuseColor.a < alphaTest * (1.0 - 0.3 * gr.y) + gr.x * 0.6) discard;
+  diffuseColor.rgb *= 1.0 + gr.x * 0.55;
+}`);
       if (!depth) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint;').replace('#include <normal_fragment_begin>', `
 float faceDirection = 1.0;
 giLift = vImpLift;
@@ -420,7 +487,7 @@ vec3 nonPerturbedNormal = normal;`)
 ` + leafLightsBegin())
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(1.0, ${(LEAF_SKY * 0.9).toFixed(2)}, leafK);`);
     };
-    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v14';
+    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v15';
   };
   patchImp(impMat, false);
   const impDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: imp.albedo, alphaTest: 0.45, side: THREE.DoubleSide });

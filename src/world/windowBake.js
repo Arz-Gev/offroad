@@ -381,6 +381,26 @@ export function forestFloor(trees, dims, gd, ld) {
   }
 }
 
+export function placeVistaTrees(terrain, farLand, R = 1300) {
+  const f = terrain.far, n = f.n, half = f.size / 2, S = 4.2, m = Math.ceil(R / S), out = [];
+  const land = (x, z, c) => {
+    const a = (x + half) / f.cell, b = (z + half) / f.cell, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, o = (i * n + j) * 4 + c;
+    return (farLand[o] * (1 - u) + farLand[o + n * 4] * u) * (1 - v) + (farLand[o + 4] * (1 - u) + farLand[o + n * 4 + 4] * u) * v;
+  };
+  for (let i = -m; i <= m; i++) for (let j = -m; j <= m; j++) {
+    const rb = Math.max(Math.abs(i), Math.abs(j)) * S;
+    if (rb < HALF - 8 || rb > R) continue;
+    const rnd = rngAt(i, j, 5107), x = (i + (rnd() - 0.5) * 0.9) * S, z = (j + (rnd() - 0.5) * 0.9) * S;
+    if (Math.max(Math.abs(x), Math.abs(z)) < HALF - 6) continue;
+    const h = land(x, z, 0), round = (land(x + 48, z, 0) + land(x - 48, z, 0) + land(x, z + 48, 0) + land(x, z - 48, 0)) / 4 - h;
+    const crest = sst(1, 9, -round), thin = 0.46 * (1 - sst(HALF + 30, R, rb)) ** 1.5 + 0.03 + 0.3 * crest * (1 - sst(R - 250, R, rb));
+    if (rnd() > sst(0.3, 0.75, land(x, z, 2) + (fbm(nForest, x * 0.02, z * 0.02, 2)) * 0.25) * thin) continue;
+    const roll = rnd(), v = roll < 0.03 ? 5 : roll < 0.14 ? 4 : roll < 0.3 ? 2 + (rnd() < 0.5 ? 0 : 1) : rnd() < 0.55 ? 0 : 1;
+    out.push(x, h, z, 0.8 + rnd() * 0.5, rnd() * Math.PI * 2, v);
+  }
+  return Float32Array.from(out);
+}
+
 export const FAR_TREES = 1024;
 function placeFarTrees(terrain) {
   const W = terrain.world, ox = terrain.ox, oz = terrain.oz, R = FAR_TREES;
@@ -430,7 +450,7 @@ function placeFarTrees(terrain) {
   return Float32Array.from(out);
 }
 
-function makeFarLand(terrain) {
+export function makeFarLand(terrain, { dens = forestDens, dry = [60, 160], green = 0, kindAt = null } = {}) {
   const f = terrain.far, n = f.n, H = f.heights, ox = terrain.ox, oz = terrain.oz, half = f.size / 2;
   const out = new Float32Array(n * n * 4);
   const at = (i, j) => H[Math.max(0, Math.min(n - 1, i)) * n + Math.max(0, Math.min(n - 1, j))];
@@ -443,7 +463,7 @@ function makeFarLand(terrain) {
     }
     return b;
   };
-  const b1 = blur(1), b2 = blur(3);
+  const b1 = blur(1), b2 = blur(3), cover = (v, s) => sst(0.28, 0.8, v) * 1.1 * (1 - sst(0.72, 1.02, s));
   const kn = makeSimplex2D(9137);
   const lakes = terrain.world ? terrain.world.lakesNear(ox, oz, half + 200) : [];
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -454,12 +474,12 @@ function makeFarLand(terrain) {
     let wet = 0;
     for (const l of lakes) wet = Math.max(wet, 1 - Math.hypot((X - l.x) / (l.rx * 1.6), (Z - l.z) / (l.rz * 1.6)));
     const nz = fbm(kn, X * 0.006, Z * 0.006, 3);
-    const lush = 0.58 + 0.45 * hollow - 0.2 * sunny + 0.45 * Math.max(0, wet) - 0.2 * sst(0.35, 0.9, slope) - 0.2 * sst(60, 160, h) + 0.22 * nz;
-    const canopy = sst(0.28, 0.8, forestDens(X, Z, h)) * 0.72 * (slope < 0.75 ? 1 : 0.3);
+    const lush = 0.58 + green + 0.3 * hollow - 0.2 * sunny + 0.45 * Math.max(0, wet) - 0.2 * sst(0.35, 0.9, slope) - 0.2 * sst(dry[0], dry[1], h) + 0.22 * nz;
+    const canopy = cover(dens(X, Z, h), slope);
     let kw = 1, ks = fbm(kn, X * 0.0021 + 31, Z * 0.0021, 2) > 0.05 ? 1 / 3 : 0;
     const sl = fbm(kn, X * 0.0017 - 17, Z * 0.0017, 2);
     if (sl > 0.25) { const w = sst(0.25, 0.4, sl) * 4; kw += w; ks += w; }
-    out[o * 4] = h; out[o * 4 + 1] = Math.max(0, Math.min(1, lush)); out[o * 4 + 2] = Math.min(1, canopy * 1.5); out[o * 4 + 3] = ks / kw;
+    out[o * 4] = h; out[o * 4 + 1] = Math.max(0, Math.min(1, lush)); out[o * 4 + 2] = Math.min(1, canopy); out[o * 4 + 3] = kindAt ? kindAt(X, Z) : ks / kw;
   }
   return out;
 }

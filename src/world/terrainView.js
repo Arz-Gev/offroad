@@ -141,10 +141,10 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     tNoise: { value: opts.noise || null },
     uMorph: { value: morph }, uCamXZ: { value: new THREE.Vector2() },
     uMap: { value: new THREE.Vector4(HALF, CELL, NN, MAP_SIZE) }, uFar: { value: new THREE.Vector4(FAR_HALF, FAR_CELL, FN, 0) },
-    uTile: { value: LAYER_TILE.map(t => 1 / t) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
+    uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
     uWet: { value: 0 }, uDew: { value: 0 }, uTrack: { value: null }, uTrackOrigin: { value: new THREE.Vector2() }, uTrackSize: { value: 64 },
     uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
-    uSnow: { value: 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
+    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
   };
   const onBeforeCompile = (sh) => {
@@ -209,6 +209,7 @@ uniform highp sampler2DArray tGround;
 uniform sampler2DArray tAlb, tLNrm;
 uniform vec4 uMap, uFar;
 uniform float uTile[${LAYER_COUNT}];
+uniform float uFine[${LAYER_COUNT}];
 uniform vec2 uEdge;
 uniform vec3 uRockLines;
 uniform vec3 uAvg[${LAYER_COUNT}];
@@ -244,6 +245,16 @@ void layerAt(float l, vec2 xz, bool two, out vec4 alb, out vec4 nrm) {
     else {
       b = clamp(b + (a2.a - alb.a) * b * (1.0 - b) * 3.0, 0.0, 1.0);
       alb = mix(alb, a2, b); nrm = mix(nrm, n2, b);
+    }
+  }
+  float fine = uFine[int(l)];
+  if (uDetail > 0.5 && fine > 1.5) {
+    float k = smoothstep(0.7, -1.3, log2(max(t * float(textureSize(tAlb, 0).x) * sqrt(length(gDx) * length(gDy)), 1e-4)));
+    if (k > 0.01) {
+      vec4 a2 = textureGrad(tAlb, vec3(uv * fine + 0.37, l), dx * fine, dy * fine), n2 = textureGrad(tLNrm, vec3(uv * fine + 0.37, l), dx * fine, dy * fine);
+      alb.rgb *= mix(vec3(1.0), clamp(a2.rgb / uAvg[int(l)], 0.35, 2.0), 0.7 * k);
+      nrm.xy += (n2.xy - 0.5) * k;
+      nrm.a *= mix(1.0, n2.a, 0.7 * k);
     }
   }
 }
@@ -339,114 +350,113 @@ vec3 tintOf(float l, float lush, vec4 nzP, float mac2, float kind, float kScree,
     * mix(vec3(1.0), vec3(1.15, 0.98, 0.78), step(0.25, litter));
 }
 vec4 kindW(float k) { return max(1.0 - abs(vec4(clamp(k, 0.0, 1.0) * 3.0) - vec4(0.0, 1.0, 2.0, 3.0)), 0.0); }
-const mat4x3 ROCK_L = mat4x3(0.36, 0.34, 0.29, 0.34, 0.31, 0.28, 0.42, 0.26, 0.14, 0.28, 0.27, 0.23);
-const mat4x3 ROCK_D = mat4x3(0.17, 0.16, 0.14, 0.16, 0.145, 0.13, 0.22, 0.11, 0.055, 0.13, 0.125, 0.105);
+const mat4x3 ROCK_L = mat4x3(0.35, 0.34, 0.305, 0.32, 0.305, 0.28, 0.40, 0.295, 0.195, 0.28, 0.275, 0.245);
+const mat4x3 ROCK_D = mat4x3(0.17, 0.165, 0.148, 0.155, 0.147, 0.135, 0.21, 0.14, 0.088, 0.13, 0.127, 0.112);
 vec3 rockTone(float k, float t) { vec4 w = kindW(k); return mix(ROCK_D * w, ROCK_L * w, t); }
 const mat4 BEDS = mat4(2.2, 0.55, 0.45, 2.60560, 4.5, 0.25, 0.25, 3.48299, 0.9, 0.9, 0.75, 1.79649, 0.55, 0.5, 0.35, 0.90062);
 vec4 bedOf(float k) { return BEDS * kindW(k); }
-void structAt(vec3 p, vec3 n0, vec3 w, float sY, vec2 sYd, float jw, float nk, out vec4 alb, out vec4 mat, out vec3 nW) {
-  vec3 sg = vec3(n0.x < 0.0 ? -1.0 : 1.0, n0.y < 0.0 ? -1.0 : 1.0, n0.z < 0.0 ? -1.0 : 1.0);
-  alb = vec4(0.0); mat = vec4(0.0); vec3 acc = vec3(0.0); float ws = 0.0;
-  float su = 1.0 / (jw * 6.0);
-  if (w.x > 0.03) {
-    vec2 uv = vec2(p.z * sg.x * su, sY * 0.125), dx = vec2(gDpx.z * sg.x * su, sYd.x * 0.125), dy = vec2(gDpy.z * sg.x * su, sYd.y * 0.125);
-    vec4 a = textureGrad(tAlb, vec3(uv, ${LAYER.blocks}.0), dx, dy), m = textureGrad(tLNrm, vec3(uv, ${LAYER.blocks}.0), dx, dy);
-    vec2 tn = (m.xy * 2.0 - 1.0) * nk; tn.x *= sg.x;
-    float tz = sqrt(max(1.0 - dot(tn, tn), 0.0));
-    acc += vec3(tz * n0.x, tn.y + n0.y, tn.x + n0.z) * w.x; alb += a * w.x; mat += m * w.x; ws += w.x;
-  }
-  if (w.y > 0.03) {
-    vec4 a = vec4(0.5, 0.0, 0.0, 0.5), m = vec4(0.5, 0.5, 0.8, 1.0); vec3 nT = n0;
-    if (uRockLines.x + uRockLines.y > 0.01) {
-      vec2 uv = vec2(p.x * sg.y, p.z) / ${ppf(12)}, dx = vec2(gDpx.x * sg.y, gDpx.z) / ${ppf(12)}, dy = vec2(gDpy.x * sg.y, gDpy.z) / ${ppf(12)};
-      vec4 sa = textureGrad(tAlb, vec3(uv, ${LAYER.slabs}.0), dx, dy), sm = textureGrad(tLNrm, vec3(uv, ${LAYER.slabs}.0), dx, dy);
-      vec2 tn = (sm.xy * 2.0 - 1.0) * nk; tn.x *= sg.y;
-      float tz = sqrt(max(1.0 - dot(tn, tn), 0.0));
-      float ck = sa.b * uRockLines.y;
-      a = mix(vec4(0.5, ck, 0.0, 0.5 - ck * 0.3), sa, uRockLines.x);
-      m = mix(vec4(0.5, 0.5, 0.8, 1.0 - ck * 0.5), sm, uRockLines.x);
-      nT = normalize(mix(n0, vec3(tn.x + n0.x, tz * n0.y, tn.y + n0.z), uRockLines.x));
-    }
-    acc += nT * w.y; alb += a * w.y; mat += m * w.y; ws += w.y;
-  }
-  if (w.z > 0.03) {
-    vec2 uv = vec2(-p.x * sg.z * su, sY * 0.125), dx = vec2(-gDpx.x * sg.z * su, sYd.x * 0.125), dy = vec2(-gDpy.x * sg.z * su, sYd.y * 0.125);
-    vec4 a = textureGrad(tAlb, vec3(uv, ${LAYER.blocks}.0), dx, dy), m = textureGrad(tLNrm, vec3(uv, ${LAYER.blocks}.0), dx, dy);
-    vec2 tn = (m.xy * 2.0 - 1.0) * nk; tn.x *= -sg.z;
-    float tz = sqrt(max(1.0 - dot(tn, tn), 0.0));
-    acc += vec3(tn.x + n0.x, tn.y + n0.y, tz * n0.z) * w.z; alb += a * w.z; mat += m * w.z; ws += w.z;
-  }
-  alb /= ws; mat /= ws; nW = normalize(acc);
-}
-void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float sY, vec2 sYd, float sF, float sY2,
+#ifndef NO_ROCK
+void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float sY, float sF,
             out vec3 col, out vec3 nW, out float h, out float cav, out float rough, out float moss) {
-  vec4 bed = bedOf(kind);
-  vec3 w = pow(abs(n0), vec3(8.0)); w /= w.x + w.y + w.z;
+  vec3 w = pow(abs(n0) * vec3(1.3, 1.0, 1.3), vec3(8.0)); w /= w.x + w.y + w.z;
   vec4 blot = textureGrad(tNoise, (p.xz + p.y * 0.7) / ${ppf(19)}, gDx / ${ppf(19)}, gDy / ${ppf(19)});
-  #ifdef GROUND_ULTRA
-  vec4 ma, mm; vec3 cN;
-  triAt(${LAYER.cliff}.0, uTile[${LAYER.cliff}], p, n0, w, nk, ma, mm, cN);
-  float photo = mix(1.0, clamp(lum(ma.rgb) / lum(uAvg[${LAYER.cliff}]), 0.25, 2.5), 0.5) * (0.82 + 0.36 * blot.g);
-  cN = normalize(mix(n0, cN, 0.5)); mm.a = mix(1.0, mm.a, 0.5); ma.a = mix(blot.a, ma.a, 0.5);
-  #else
-  vec4 ma = blot, mm = vec4(0.5, 0.5, 0.85, 1.0);
-  float photo = 0.65 + 0.7 * ma.g;
-  vec3 cN = n0;
-  #endif
-  float steep = smoothstep(0.92, 0.6, n0.y), face = smoothstep(mix(0.6, 1.2, uRockLines.z), mix(0.35, 0.9, uRockLines.z), n0.y);
-  vec3 wS = w * vec3(face, 1.0, face) + vec3(0.0, 1e-3, 0.0); wS /= wS.x + wS.y + wS.z;
-  vec4 sa, sm;
-  structAt(p, cN, wS, sY, sYd, bed.w, nk, sa, sm, nW);
-  vec3 hn = normalize(vec3(n0.x, 0.0, n0.z) + vec3(1e-4, 0.0, 0.0));
-  float far = smoothstep(0.3, 0.7, sF);
-  float bi = floor(sY), bf = fract(sY);
-  float hb = hash11(bi), hN = hash11(bi + 1.0);
-  float tone = mix(0.5, hb, bed.z * (1.0 - far) * face) * 0.6 + mix(0.5, hash11(floor(sY2) * 3.1 + 7.0), face) * 0.4;
-  float tb = smoothstep(0.8, 1.0, bf), bell = 4.0 * tb * (1.0 - tb);
-  float dr = (hN - hb) * bed.y;
-  float sheer = smoothstep(0.66, 0.4, n0.y);
-  float ledge = max(-dr, 0.0) * bell * 2.5 * face * mix(0.35, 1.0, sheer), under = max(dr, 0.0) * bell * 2.5 * face * sheer;
-  nW = normalize(nW + vec3(0.0, 1.0, 0.0) * ((hb - 0.5) * 0.5 * bed.y + ledge * 1.6 - under * 1.6) * face * (1.0 - far) * nk);
-  float sand = smoothstep(0.45, 0.67, kind) * smoothstep(0.9, 0.7, kind);
-  col = rockTone(kind, clamp(tone + (sa.r - 0.5) * 0.35, 0.0, 1.0)) * mix(1.0, photo, 0.5 - 0.25 * sand);
-  col = mix(col, vec3(0.4, 0.33, 0.22) * (0.85 + 0.3 * hash11(bi * 2.3)), sand * step(0.68, hash11(bi + 17.0)) * (1.0 - far) * face * 0.8);
-  col *= (1.0 - 0.6 * sa.g) * (1.0 - 0.35 * under);
-  vec3 stain = mix(vec3(0.42, 0.42, 0.44), vec3(0.8, 0.5, 0.3), sand);
-  col = mix(col, col * stain, sa.b * steep * 0.85);
   vec4 lh = textureGrad(tNoise, p.xz / ${ppf(2.3)} + p.y * 0.31, gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)});
-  float lich = smoothstep(0.5, 0.62, lh.r * 0.55 + lh.a * 0.45) * mix(1.0, 0.5, far);
-  float sunSide = clamp(dot(hn.xz, SUN_SIDE), 0.0, 1.0);
-  vec3 lc = mix(vec3(0.4, 0.42, 0.36), vec3(0.3, 0.31, 0.16), smoothstep(0.45, 0.6, lh.g));
-  lc = mix(lc, vec3(0.45, 0.22, 0.06), smoothstep(0.62, 0.7, lh.b) * (0.3 + 0.7 * sunSide) * step(0.2, kind));
-  float lichK = kind < 0.333 ? mix(0.55, 0.85, kind * 3.0) : mix(0.85, 0.15, clamp((kind - 0.333) * 3.0, 0.0, 1.0));
-  col = mix(col, lc, lich * lichK * (1.0 - sa.g) * (1.0 - smoothstep(0.75, 0.95, nW.y) * 0.5));
-  h = clamp(sa.a * 0.7 + ma.a * 0.3 + ledge * 0.3, 0.0, 1.0);
-  cav = mm.a * sm.a * (1.0 - 0.5 * under);
-  #ifdef GROUND_ULTRA
-  rough = mix(mix(mm.b, sm.b, 0.5), 0.92, 0.4);
-  #else
-  rough = mix(sm.b, 0.92, 0.5);
-  #endif
-  float cav0 = cav;
-  float det = uDetail > 0.5 ? 1.0 - smoothstep(20.0, 50.0, dist) : 0.0;
+  float steep = smoothstep(0.92, 0.6, n0.y), t = uTile[${LAYER.cliff}];
+  float gk = gVar * 5.0, gi = floor(gk), gb = smoothstep(0.35, 0.65, fract(gk));
+  if (dist > 140.0) gb = step(0.5, gb);
+  vec4 ma = vec4(0.0), mm = vec4(0.0); vec3 cN = n0;
+  if (gb < 0.999) triAt(${LAYER.cliff}.0, t, p + sin(vec3(3.0, 5.0, 7.0) * gi) * 9.0, n0, w, nk, ma, mm, cN);
+  if (gb > 0.001) {
+    vec4 mb, mn; vec3 bN;
+    triAt(${LAYER.cliff}.0, t, p + sin(vec3(3.0, 5.0, 7.0) * (gi + 1.0)) * 9.0, n0, w, nk, mb, mn, bN);
+    if (gb >= 0.999) { ma = mb; mm = mn; cN = bN; }
+    else {
+      float k = clamp(gb + (mb.a - ma.a) * gb * (1.0 - gb) * 4.0, 0.0, 1.0);
+      ma = mix(ma, mb, k); mm = mix(mm, mn, k); cN = normalize(mix(cN, bN, k));
+    }
+  }
+  vec4 ga, gm; vec3 gN;
+  triAt(${LAYER.crag}.0, uTile[${LAYER.crag}] * 4.0, p, n0, w, 0.9, ga, gm, gN);
+  nW = normalize(cN + (gN - n0) * 0.9); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7);
+  vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * pow(clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0), vec3(1.0));
+  vec4 bed = bedOf(kind);
+  float face = smoothstep(mix(0.45, 0.95, uRockLines.z), mix(0.2, 0.6, uRockLines.z), n0.y) * smoothstep(0.0, 0.3, uRockLines.z) * (1.0 - smoothstep(0.3, 0.7, sF));
+  float bi = floor(sY), bf = fract(sY), hb = hash11(bi), hN = hash11(bi + 1.0);
+  float tb = smoothstep(0.75, 1.0, bf + (h - 0.5) * 0.25), bell = 4.0 * tb * (1.0 - tb), dr = (hN - hb) * bed.y * bell * face;
+  col = rockTone(kind, clamp(0.4 + (blot.g - 0.5) * 0.8 + (hb - 0.5) * bed.z * face * 0.7, 0.0, 1.0)) * 0.92 * mix(vec3(lum(ph)), ph, 0.75);
+  col *= 1.0 - 0.8 * max(dr, 0.0);
+  nW = normalize(nW + vec3(0.0, 1.0, 0.0) * -dr * 1.6 * nk);
+  if (w.y > 0.03 && uRockLines.x + uRockLines.y > 0.01) {
+    vec4 sa = textureGrad(tAlb, vec3(p.xz / ${ppf(12)}, ${LAYER.slabs}.0), gDx / ${ppf(12)}, gDy / ${ppf(12)}), sm = textureGrad(tLNrm, vec3(p.xz / ${ppf(12)}, ${LAYER.slabs}.0), gDx / ${ppf(12)}, gDy / ${ppf(12)});
+    float ck = max(sa.b * uRockLines.y * 0.8, sa.g * uRockLines.x), jt = uRockLines.x * w.y;
+    col *= (1.0 - 0.55 * ck * w.y) * (1.0 + (sa.r - 0.5) * 0.5 * jt);
+    cav *= 1.0 - 0.5 * ck * w.y;
+    nW = normalize(nW + vec3(sm.x * 2.0 - 1.0, 0.0, sm.y * 2.0 - 1.0) * jt * nk);
+  }
+  rough = mix(mm.b, 0.92, 0.3);
+  float det = uDetail > 0.5 ? 1.0 - smoothstep(20.0, 55.0, dist) : 0.0;
   if (det > 0.0) {
     vec4 da, dm; vec3 dn;
     triAt(${LAYER.rock}.0, uTile[${LAYER.rock}], p, nW, w, nk, da, dm, dn);
-    col *= mix(1.0, clamp(lum(da.rgb) / lum(uAvg[${LAYER.rock}]), 0.4, 1.8), det * 0.7);
-    nW = normalize(mix(nW, dn, det * 0.6));
-    h = mix(h, h * 0.5 + da.a * 0.5, det); cav = mix(cav, cav * dm.a, det);
+    vec3 dp = da.rgb / uAvg[${LAYER.rock}];
+    col *= mix(vec3(1.0), clamp(mix(vec3(lum(dp)), dp, 0.6), 0.35, 1.9), det * 0.8);
+    nW = normalize(mix(nW, dn, det * 0.7));
+    h = mix(h, h * 0.6 + da.a * 0.4, det); cav = mix(cav, cav * dm.a, det);
   }
+  float lich = smoothstep(0.5, 0.66, lh.r * 0.5 + lh.a * 0.4 + h * 0.12) * (kind < 0.333 ? mix(0.3, 0.45, kind * 3.0) : mix(0.45, 0.1, clamp((kind - 0.333) * 3.0, 0.0, 1.0)));
+  vec3 lc = mix(vec3(0.36, 0.37, 0.32), vec3(0.27, 0.28, 0.17), smoothstep(0.45, 0.6, lh.g));
+  lc = mix(lc, vec3(0.36, 0.2, 0.07), smoothstep(0.64, 0.72, lh.b) * 0.6 * step(0.2, kind));
+  col = mix(col, lc * (0.6 + 0.8 * h), lich);
+  vec3 hn = normalize(vec3(n0.x, 0.0, n0.z) + vec3(1e-4, 0.0, 0.0));
   float north = clamp(-dot(hn.xz, SUN_SIDE), 0.0, 1.0) * steep;
   vec4 mn = textureGrad(tNoise, p.xz / ${ppf(5.3)} + p.y * 0.07, gDx / ${ppf(5.3)}, gDy / ${ppf(5.3)});
-  float drive = lush * 0.55 + north * 0.35 + ledge * 1.2 + smoothstep(0.55, 0.85, nW.y) * 0.45 + (1.0 - cav0) * 0.25 + sa.g * 0.3 + uWet * 0.2
-    + smoothstep(0.75, 1.0, kind) * 0.25 - 0.62;
-  moss = smoothstep(0.0, 0.18, drive + (mn.r - 0.5) * 0.5 + (blot.a - 0.5) * 0.3);
-  moss *= mix(1.0, smoothstep(0.48, 0.64, mn.b * 0.5 + lh.g * 0.3 + lh.a * 0.2), smoothstep(0.95, 0.78, n0.y));
-  vec3 mossCol = mix(vec3(0.07, 0.092, 0.034), vec3(0.115, 0.125, 0.044), mn.g) * (1.0 + 0.3 * uWet);
-  col = mix(col, mossCol, moss);
+  float drive = lush * 0.45 + north * 0.22 + smoothstep(0.35, 0.85, nW.y) * 0.6 + (1.0 - cav) * 0.35 + uWet * 0.15 + smoothstep(0.75, 1.0, kind) * 0.2 - 0.95;
+  moss = smoothstep(-0.05, 0.3, drive + (mn.r - 0.5) * 0.7 + (blot.a - 0.5) * 0.5 + (h - 0.5) * 0.35);
+  float turf = smoothstep(0.45, 0.62, gN.y * 0.55 + (blot.r - 0.5) * 0.55 + (mn.a - 0.5) * 0.4 + (0.5 - ga.a) * 0.35 + lush * 0.16) * smoothstep(0.45, 0.62, n0.y);
+  col = mix(col, mix(vec3(0.17, 0.148, 0.075), vec3(0.085, 0.108, 0.04), clamp(lush * 1.1 + (mn.g - 0.5) * 0.6, 0.0, 1.0)) * (0.55 + 0.9 * h), turf * mix(0.55, 0.92, smoothstep(12.0, 60.0, dist)));
+  moss = max(moss, turf);
+  col = mix(col, mix(vec3(0.062, 0.08, 0.03), vec3(0.12, 0.128, 0.05), mn.g) * (0.7 + 0.6 * h) * (1.0 + 0.3 * uWet), moss * 0.92 * (1.0 - turf));
   rough = mix(rough, 0.97, moss);
-  nW = normalize(mix(nW, n0, moss * 0.6));
-  cav = mix(cav, 1.0, moss * 0.6);
+  nW = normalize(mix(nW, n0, moss * 0.35));
+}
+#endif
+#ifdef FAR_PIX
+vec4 farTex(vec2 xz, float l) { return textureLod(tFarHeight, vec3((xz.yx + uFar.x + uFar.y * 0.5) / (uFar.z * uFar.y), l), 0.0); }
+#endif
+void farAt(vec3 p, float y, vec3 n0, vec4 F, float hollow, vec3 grass, float kind, vec4 m4, vec4 dz1, vec4 dz2, vec4 nzP, out vec3 col, out vec3 nW, out float rough, out float cav) {
+  float t = uTile[${LAYER.alpine}], slope = 1.0 - n0.y;
+  vec2 uv = p.xz * t, dx = gDx * t, dy = gDy * t;
+  vec4 aA = textureGrad(tAlb, vec3(uv, ${LAYER.alpine}.0), dx, dy), aN = textureGrad(tLNrm, vec3(uv, ${LAYER.alpine}.0), dx, dy);
+  float br = (dz1.r - 0.5) + (dz2.g - 0.5) * 0.7, high = smoothstep(240.0, 560.0, y);
+  float wC = smoothstep(0.215, 0.255, slope + br * 0.16 - hollow * 0.12 + high * 0.03 + (aA.a - 0.5) * 0.05);
+  float wS = smoothstep(0.14, 0.18, slope + br * 0.13 + hollow * 0.16 + high * 0.045 + (aA.a - 0.5) * 0.05) * (1.0 - wC);
+  float wF = smoothstep(0.34, 0.5, F.b + br * 0.6 + (aA.a - 0.5) * 0.1) * (1.0 - wC * 0.75);
+  wS *= 1.0 - wF;
+  col = grass * pow(clamp(aA.rgb / uAvg[${LAYER.alpine}], 0.1, 3.0), vec3(1.15));
+  vec2 tn = aN.xy; cav = aN.a; rough = aN.b;
+  vec3 tone = rockTone(kind, clamp(0.5 + (m4.r - 0.5) * 0.9, 0.0, 1.0));
+  if (wS > 0.01) {
+    vec4 b = textureGrad(tAlb, vec3(uv, ${LAYER.scree}.0), dx, dy), bn = textureGrad(tLNrm, vec3(uv, ${LAYER.scree}.0), dx, dy);
+    float k = smoothstep(0.0, 1.0, clamp(wS * 1.3 + (b.a - 0.5) * 0.5 * step(0.02, wS) - 0.12, 0.0, 1.0));
+    col = mix(col, tone * 1.08 * pow(clamp(b.rgb / uAvg[${LAYER.scree}], 0.1, 3.0), vec3(1.2)), k); tn = mix(tn, bn.xy, k); cav = mix(cav, bn.a, k);
+  }
+  if (wF > 0.01) {
+    vec4 b = textureGrad(tAlb, vec3(uv, ${LAYER.canopy}.0), dx, dy), bn = textureGrad(tLNrm, vec3(uv, ${LAYER.canopy}.0), dx, dy);
+    float k = smoothstep(0.0, 1.0, clamp(wF * 1.3 + (b.a - 0.5) * 0.6 - 0.12, 0.0, 1.0));
+    col = mix(col, b.rgb * mix(vec3(0.95, 0.92, 0.95), vec3(1.5, 1.3, 1.0), smoothstep(0.35, 0.7, nzP.g)), k); tn = mix(tn, bn.xy, k); cav = mix(cav, bn.a, k); rough = mix(rough, 0.97, k);
+  }
+  nW = onPlanar(tn * 2.0 - 1.0, n0);
+  if (wC > 0.01) {
+    vec3 w = pow(abs(n0) * vec3(3.0, 1.0, 3.0), vec3(8.0)); w /= w.x + w.y + w.z;
+    vec4 b, bn; vec3 cn;
+    triAt(${LAYER.crag}.0, uTile[${LAYER.crag}], p, n0, w, 1.0, b, bn, cn);
+    float k = smoothstep(0.0, 1.0, clamp(wC * 1.4 + (b.a - 0.5) * 0.8 - 0.2, 0.0, 1.0));
+    vec3 rc = tone * 0.86 * pow(clamp(b.rgb / uAvg[${LAYER.crag}], 0.05, 3.0), vec3(1.35));
+    rc = mix(rc, grass * 0.8, smoothstep(0.8, 0.93, cn.y) * (1.0 - high) * 0.7);
+    col = mix(col, rc, k); nW = normalize(mix(nW, cn, k)); cav = mix(cav, bn.a, k); rough = mix(rough, 0.92, k);
+  }
+  float snow = smoothstep(0.0, 40.0, y - uSnow - 60.0 + br * 120.0 + hollow * 420.0 - dot(n0.xz, SUN_SIDE) * 60.0 + (aA.a - 0.5) * 60.0) * smoothstep(0.32, 0.18, slope);
+  col = mix(col, vec3(0.56, 0.59, 0.63), snow); nW = normalize(mix(nW, n0, snow * 0.5)); cav = mix(cav, 1.0, snow); rough = mix(rough, 0.7, snow);
 }
 vec4 hash42(vec2 p) { vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
 float stoneDensOf(vec4 nt, vec4 sp, vec4 gd, vec4 ld, out float big, out float rutQ) {
@@ -481,7 +491,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float aa = abs(dot(gr, gDx)) + abs(dot(gr, gDy)) + 0.04;
   float k = (1.0 - smoothstep(1.0 - aa, 1.0 + aa, e)) * fade;
   vec3 n = normalize(n0 * 2.4 * sqrt(max(1.0 - e * e, 0.03)) + vec3(dv.x, 0.0, dv.y) / r * 0.8);
-  vec3 col = mix(rockTone(kind, 0.1 + 0.6 * h2.z), vec3(0.24, 0.16, 0.1), 0.14 + 0.18 * h2.w) * (0.75 + 0.3 * fract(h2.z * 7.31)) * vec3(1.0, 1.01, 0.95);
+  vec3 col = mix(rockTone(kind, 0.1 + 0.6 * h2.z), vec3(0.2, 0.158, 0.115), 0.14 + 0.18 * h2.w) * (0.72 + 0.4 * fract(h2.z * 7.31));
   scol = mix(scol, col, k); sn = normalize(mix(sn, n, k)); cov = max(cov, k);
   float res = 1.0 - smoothstep(0.12, 0.35, aa);
   cav *= 1.0 - 0.25 * smoothstep(1.35, 1.0, e) * (1.0 - k) * fade * res;
@@ -512,28 +522,26 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float mac2 = texture2D(tNoise, p.xz / ${ppf(97)} + 0.3).g;
   vec3 nG = vec3(nt.r * 2.0 - 1.0, 0.0, nt.g * 2.0 - 1.0);
   nG.y = sqrt(max(0.0, 1.0 - nG.x * nG.x - nG.z * nG.z));
-  float vistaK = inMap ? 0.0 : 1.0;
+  float farK = 0.0; vec4 dz1, dz2, F; vec3 nFar;
   if (!inMap) {
-    #ifndef FAR_LAND
-    float edgeOut = max(abs(pL.x), abs(pL.z)) - uMap.x;
-    vistaK = smoothstep(5.0, 90.0, edgeOut + (mac2 - 0.5) * 90.0 * smoothstep(0.0, 30.0, edgeOut));
-    vec3 nEdge = nG; vec4 spEdge = vec4(0.0, 0.0, sp.b, sp.a), gdEdge = vec4(gd.rg, 0.0, gd.a), ldEdge = ld;
-    float visEdge = nt.b;
-    #endif
-    nG = normalize(vFarN);
-    vec4 dz1 = textureGrad(tNoise, p.xz / ${ppf(41)}, gDx / ${ppf(41)}, gDy / ${ppf(41)}), dz2 = textureGrad(tNoise, p.xz / ${ppf(13)} + 0.5, gDx / ${ppf(13)}, gDy / ${ppf(13)});
-    nG = normalize(nG + vec3(dz1.r - 0.5, 0.0, dz1.g - 0.5) * 0.7 + vec3(dz2.b - 0.5, 0.0, dz2.a - 0.5) * 0.35);
-    sp = vec4(0.0); nt.b = 1.0;
-    #ifdef FAR_LAND
-    gd = vec4(1.0 - 0.3 * vFarLand.y, vFarLand.y, 0.0, 1.0 - 0.55 * vFarLand.y);
-    ld = vec4(vFarLand.x, 0.0, 0.0, vFarLand.z);
+    float edgeOut = max(abs(pL.x), abs(pL.z)) - uMap.x, hollow;
+    #ifdef FAR_PIX
+    float e = uFar.y;
+    F = farTex(pL.xz, 0.0);
+    nFar = normalize(vec3(farTex(pL.xz - vec2(e, 0.0), 0.0).r - farTex(pL.xz + vec2(e, 0.0), 0.0).r, 2.0 * e, farTex(pL.xz - vec2(0.0, e), 0.0).r - farTex(pL.xz + vec2(0.0, e), 0.0).r));
+    hollow = farTex(pL.xz, 1.0).a - 0.5;
     #else
-    gd = vec4(1.0, 0.0, 0.0, 1.0);
-    ld = vec4(clamp(0.45 + (mac2 - 0.5) * 0.8 - smoothstep(120.0, 320.0, p.y) * 0.35 - dot(nG.xz, SUN_SIDE) * 0.4, 0.0, 1.0), 0.0, 0.0,
-              smoothstep(0.4, 0.6, mac) * 0.333 + smoothstep(0.62, 0.72, wq.g) * 0.4);
-    nG = normalize(mix(nEdge, nG, smoothstep(0.0, 12.0, edgeOut)));
-    sp = mix(spEdge, sp, vistaK); gd = mix(gdEdge, gd, vistaK); ld = mix(ldEdge, ld, vistaK); nt.b = mix(visEdge, 1.0, vistaK);
+    F = vec4(p.y, vFarLand); nFar = normalize(vFarN); hollow = 0.0;
     #endif
+    farK = smoothstep(80.0, 200.0, dist);
+    dz1 = textureGrad(tNoise, p.xz / ${ppf(41)}, gDx / ${ppf(41)}, gDy / ${ppf(41)}); dz2 = textureGrad(tNoise, p.xz / ${ppf(13)} + 0.5, gDx / ${ppf(13)}, gDy / ${ppf(13)});
+    float vistaK = smoothstep(5.0, 90.0, edgeOut + (mac2 - 0.5) * 90.0 * smoothstep(0.0, 30.0, edgeOut));
+    nG = normalize(mix(nG, normalize(nFar + vec3(dz1.r - 0.5, 0.0, dz1.g - 0.5) * 0.3 * (1.0 - farK)), smoothstep(0.0, 12.0, edgeOut)));
+    sp = mix(vec4(0.0, 0.0, sp.b, sp.a), vec4(0.0), vistaK);
+    gd = mix(vec4(gd.rg, 0.0, gd.a), vec4(1.0 - 0.3 * F.b, F.b, 0.0, 1.0 - 0.55 * F.b), vistaK);
+    ld = mix(ld, vec4(F.g, 0.0, 0.0, F.a), vistaK);
+    nt.b = mix(nt.b, 1.0 - 0.5 * smoothstep(0.02, 0.35, hollow), vistaK);
+    F.r = hollow;
   }
   float td = inMap ? nt.a * 6.0 : 6.0;
   float vis = nt.b;
@@ -542,9 +550,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   vec4 bed = bedOf(kind);
   vec2 dip = vec2(0.035, -0.02);
   float sY = (p.y + (wq.x - 0.5) * 14.0 + dot(pL.xz, dip) + uDipOff) / bed.x;
-  vec2 sYd = vec2(dFdx(sY), dFdy(sY)) * lodK;
-  float sF = abs(sYd.x) + abs(sYd.y);
-  float sY2 = sY / 7.0;
+  float sF = (abs(dFdx(sY)) + abs(dFdy(sY))) * lodK;
   float slope = 1.0 - nG.y;
   float wRock = max(sp.b, smoothstep(0.24, 0.36, slope + (mac2 - 0.5) * 0.08));
   float wMud = sp.g, wTrail = sp.r;
@@ -556,9 +562,6 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float wDirt = wTrail * (1.0 - 0.8 * verge) * (1.0 - 0.85 * crown);
   float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree);
   float wForest = gd.g * (1.0 - wTrail) * (1.0 - wMud);
-  #ifndef FAR_LAND
-  if (!inMap) wForest = mix(wForest, smoothstep(0.35, 0.65, mac2) * smoothstep(0.32, 0.18, slope) * smoothstep(260.0, 120.0, p.y), vistaK);
-  #endif
   float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil);
   #define TINT(L) tintOf(L, lush, nzP, mac2, kind, kScree, ld.b)
   float w1 = wGrass, l1 = 0.0, w2 = 0.0, l2 = 0.0;
@@ -568,7 +571,8 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float wob = (textureGrad(tNoise, p.xz / ${ppf(9)}, gDx / ${ppf(9)}, gDy / ${ppf(9)}).b - 0.5) * uEdge.y;
   vec3 c; vec4 nn; float hgt = 0.5;
   vec3 nW = nG;
-  if (dist < 600.0) {
+  if (farK >= 1.0) { c = vec3(0.0); nn = vec4(0.5, 0.5, 0.9, 1.0); }
+  else if (dist < 600.0) {
     bool two = dist < 160.0;
     vec4 a1, n1, a2, n2;
     vec2 pxz = p.xz;
@@ -642,7 +646,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
       float dP = stoneDensOf(nt, sp, gd, ld, bigP, rqP) * (1.0 - rqP);
       float fS = dP * (1.0 - bigP) * 0.0093 * inS * (1.0 - kS / max(inS, 1e-3)), fB = dP * bigP * 0.083 * inB * (1.0 - kB / max(inB, 1e-3));
       float f = min(0.6, fS + fB);
-      c = mix(c, mix(rockTone(kind, 0.4), vec3(0.24, 0.16, 0.1), 0.2) * vec3(1.0, 1.01, 0.95), f);
+      c = mix(c, mix(rockTone(kind, 0.4), vec3(0.2, 0.158, 0.115), 0.2) * 0.92, f);
     }
   } else {
     vec3 tSoil = TINT(1.0);
@@ -651,17 +655,24 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     c /= max(1e-3, wGrass + wDirt + wMud + wSand + wForest + wSoil);
     nn = vec4(0.5, 0.5, 0.9, 1.0);
   }
+  if (wGrass > 0.02 && farK < 1.0 && uDetail > 0.5) {
+    float bk = smoothstep(18.0, 90.0, dist) * wGrass;
+    if (bk > 0.0) {
+      vec4 bg = textureGrad(tAlb, vec3(p.xz * uTile[${LAYER.alpine}], ${LAYER.alpine}.0), gDx * uTile[${LAYER.alpine}], gDy * uTile[${LAYER.alpine}]);
+      c *= mix(vec3(1.0), clamp(bg.rgb / uAvg[${LAYER.alpine}], 0.35, 1.8), bk * 0.6);
+    }
+  }
   float kRock = 0.0, rMoss = 0.0;
-  if (wRock > 0.01) {
+  if (wRock > 0.01 && farK < 1.0) {
     vec3 rc, rn; float rh, rcav, rrough;
     #ifndef NO_ROCK
-    if (dist < 600.0) rockAt(p, nG, dist, nk, kind, lush, sY, sYd, sF, sY2, rc, rn, rh, rcav, rrough, rMoss);
+    if (dist < 600.0) rockAt(p, nG, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
     else
     #endif
     {
-      rc = rockTone(kind, mix(0.5, hash11(floor(sY2) * 3.1 + 7.0), smoothstep(mix(0.6, 1.2, uRockLines.z), mix(0.35, 0.9, uRockLines.z), nG.y)) * 0.6 + 0.2);
-      rMoss = smoothstep(0.55, 0.9, lush + nG.y * 0.4 - 0.25) * 0.6;
-      rc = mix(rc, vec3(0.075, 0.09, 0.036), rMoss);
+      rc = rockTone(kind, 0.45);
+      rMoss = smoothstep(0.55, 0.9, lush + nG.y * 0.4 - 0.25) * 0.3;
+      rc = mix(rc, vec3(0.085, 0.098, 0.04), rMoss);
       rn = nG; rh = 0.5; rcav = 1.0; rrough = 0.85;
     }
     float hR = rh + wRock * 1.3 + wob, hB = hgt + (1.0 - wRock) * 1.3, hm = max(hR, hB) - uEdge.x * 0.86;
@@ -670,11 +681,12 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     c = mix(c, rc, kRock); nW = normalize(mix(nW, rn, kRock));
     nn = mix(nn, vec4(0.5, 0.5, rrough, rcav), kRock); hgt = mix(hgt, rh, kRock);
   }
-  if (!inMap) {
-    float snow = smoothstep(uSnow, uSnow + 60.0, p.y + (mac - 0.5) * 80.0) * smoothstep(0.55, 0.3, slope);
-    c = mix(c, vec3(0.42, 0.44, 0.48), snow * 0.8);
-  }
   c *= 0.9 + 0.2 * mac2;
+  if (farK > 0.0) {
+    vec3 fc, fn; float fr, fv;
+    farAt(p, pL.y, nFar, F, F.r, uAvg[0] * TINT(0.0), kind, m4, dz1, dz2, nzP, fc, fn, fr, fv);
+    c = mix(c, fc, farK); nW = normalize(mix(nW, fn, farK)); nn.ba = mix(nn.ba, vec2(fr, fv), farK); hgt = mix(hgt, 0.5, farK); kRock *= 1.0 - farK;
+  }
   vec2 tuv = (pL.xz - uTrackOrigin) / uTrackSize + 0.5;
   float track = inMap ? texture2D(uTrack, tuv).r : 0.0;
   c *= 1.0 - track * 0.3;
@@ -735,13 +747,13 @@ reflectedLight.indirectSpecular *= gAO;
 #endif`);
   };
   let ultra = false, ssr = true;
-  const defines = (lite) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(opts.farLand ? { FAR_LAND: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
+  const defines = (lite) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
   const makeMaterial = (lite) => {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v16' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '') + (opts.farLand ? '-fl' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-v18' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);
@@ -761,9 +773,9 @@ reflectedLight.indirectSpecular *= gAO;
   let mins = win.pyramid.mins, maxs = win.pyramid.maxs, rocks = win.pyramid.rocks;
 
   const ranges = new Float32Array(LEVELS);
-  let lodScale = 1, lodK = 1;
+  let lodScale = 1, lodK = 1, farScale = 1;
   const setRanges = () => {
-    for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * lodK * Math.pow(2, k);
+    for (let k = 0; k < LEVELS; k++) ranges[k] = 44 * lodScale * lodK * Math.pow(2, k) * (k > 4 ? farScale : 1);
     for (let k = 0; k < LEVELS; k++) {
       const end = ranges[k], prev = k > 0 ? ranges[k - 1] : 0;
       const start = prev + (end - prev) * 0.62;
@@ -823,7 +835,7 @@ reflectedLight.indirectSpecular *= gAO;
       for (const t of old) (t.userData.rt || t).dispose();
     },
     configure(q) {
-      lodScale = q.lodScale || 1; setRanges();
+      lodScale = q.lodScale || 1; farScale = Math.max(1, 2.6 / lodScale); setRanges();
       uniforms.uDetail.value = q.terrainDetail ?? 2;
       const u = (q.terrainDetail ?? 2) >= 3, s = q.water;
       if (u !== ultra || s !== ssr) {
@@ -859,6 +871,7 @@ reflectedLight.indirectSpecular *= gAO;
       t[LAYER.grass] = 1 / pp(LAYER_TILE[LAYER.grass] * grass);
       t[LAYER.dirt] = 1 / pp(LAYER_TILE[LAYER.dirt] * road); t[LAYER.soil] = 1 / pp(LAYER_TILE[LAYER.soil] * road);
       t[LAYER.sand] = 1 / pp(LAYER_TILE[LAYER.sand] * gravel);
+      for (const l of [LAYER.grass, LAYER.dirt, LAYER.soil, LAYER.sand]) uniforms.uFine.value[l] = Math.max(1, Math.round(1 / (t[l] * LAYER_TILE[l])));
       uniforms.uEdge.value.set(0.15 + soft, wander * 1.6);
     },
     setRockLines({ joints, cracks, beds }) { uniforms.uRockLines.value.set(joints, cracks, beds); },

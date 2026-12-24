@@ -8,7 +8,8 @@ const HALF = MAP_SIZE / 2, NN = N + 1;
 const CHUNK = 16;
 const PER_FRAME = 3;
 const SPLIT = 40;
-const KINDS = { blob: { max: 24000 }, pebble: { max: 40000 }, flat: { max: 40000 }, stick: { max: 6000 } };
+const NEAR = 11;
+const KINDS = { near: { max: 3000 }, blob: { max: 24000 }, pebble: { max: 40000 }, flat: { max: 40000 }, stick: { max: 6000 } };
 const LEVELS = {
   normal: { r: { blob: 42.5, pebble: 27.5, flat: 30, stick: 35 }, scree: 0.9, rockFoot: 1.5, sand: 0.8, wetSand: 1.2, small: 0.12, sizeFade: 1 },
   dense: { r: { blob: 50, pebble: 32.5, flat: 37.5, stick: 42.5 }, scree: 2.0, rockFoot: 2.5, sand: 1.1, wetSand: 1.5, small: 0.07, sizeFade: 0 },
@@ -18,7 +19,7 @@ const STRIDE = 12;
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const pack = (r, g, b) => Math.round(Math.min(1, r) * 255) + Math.round(Math.min(1, g) * 255) * 256 + Math.round(Math.min(1, b) * 255) * 65536;
 
-const ROCK = [[[0.36, 0.34, 0.29], [0.17, 0.16, 0.14]], [[0.34, 0.31, 0.28], [0.16, 0.145, 0.13]], [[0.42, 0.26, 0.14], [0.22, 0.11, 0.055]], [[0.28, 0.27, 0.23], [0.13, 0.125, 0.105]]];
+const ROCK = [[[0.35, 0.34, 0.305], [0.17, 0.165, 0.148]], [[0.32, 0.305, 0.28], [0.155, 0.147, 0.135]], [[0.4, 0.295, 0.195], [0.21, 0.14, 0.088]], [[0.28, 0.275, 0.245], [0.13, 0.127, 0.112]]];
 function rockColour(kind, t) {
   const k = Math.max(0, Math.min(0.999, kind)) * 3, i = Math.floor(k), f = k - i, j = Math.min(3, i + 1);
   const c = [0, 1, 2].map(e => {
@@ -27,7 +28,7 @@ function rockColour(kind, t) {
   });
   return c;
 }
-const SOIL = [0.24, 0.16, 0.1];
+const SOIL = [0.2, 0.158, 0.115];
 const rutOf = td => Math.exp(-(((td - 0.8) / 0.3) ** 2));
 function stoneDensity(td, trail, rock, sand, mud, grass, wet, scree, L) {
   const verge = smooth(1.05, 1.5, td) * (1 - smooth(2.4, 3.2, td));
@@ -41,11 +42,16 @@ const LEAVES = [[0.2, 0.1, 0.035], [0.32, 0.2, 0.08], [0.42, 0.3, 0.07], [0.3, 0
 
 function stoneGeometry(detail) {
   const g = mergeByPosition(new THREE.IcosahedronGeometry(1, detail));
-  const p = g.getAttribute('position'), rnd = mulberry32(77), v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).multiplyScalar(0.85 + rnd() * 0.25); p.setXYZ(i, v.x, v.y, v.z); }
-  for (let c = 0; c < 4; c++) {
-    const n = new THREE.Vector3(rnd() * 2 - 1, rnd() * 1.4 - 0.2, rnd() * 2 - 1).normalize(), d = 0.6 + rnd() * 0.25;
-    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const e = v.dot(n) - d; if (e > 0) { v.addScaledVector(n, -e); p.setXYZ(i, v.x, v.y, v.z); } }
+  const p = g.getAttribute('position'), rnd = mulberry32(77), v = new THREE.Vector3(), q = new THREE.Vector3();
+  const lump = [1.3, 2.4].map(f => [f, rnd() * 6, rnd() * 6, rnd() * 6]);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i); let r = 1;
+    for (const [f, a, b, c] of lump) r += 0.16 / f * (Math.sin(v.x * f * 2 + a) + Math.sin(v.y * f * 2 + b) + Math.sin(v.z * f * 2 + c));
+    p.setXYZ(i, v.x * r, v.y * r, v.z * r);
+  }
+  for (let c = 0; c < 9; c++) {
+    const n = new THREE.Vector3(rnd() * 2 - 1, rnd() * 1.5 - 0.4, rnd() * 2 - 1).normalize(), d = 0.66 + rnd() * 0.24;
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const e = v.dot(n) - d; if (e > 0) { v.addScaledVector(n, -e * 0.86); p.setXYZ(i, v.x, v.y, v.z); } }
   }
   for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < -0.3) p.setY(i, -0.3 + (y + 0.3) * 0.25); }
   g.computeVertexNormals();
@@ -91,6 +97,8 @@ function stickGeometry() {
   return g;
 }
 
+const stone = kind => kind === 'blob' || kind === 'near' || kind === 'pebble';
+
 const VERT_PARS = `
 attribute vec4 aA, aB, aC;
 uniform vec3 uCam;
@@ -110,40 +118,47 @@ vec3 dS = aB.xyz * dFade;
 `;
 
 function makeMaterial(kind, uniforms) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: kind === 'flat' ? THREE.DoubleSide : THREE.FrontSide, flatShading: kind === 'blob' || kind === 'pebble' });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: kind === 'flat' ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS);
     sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `${VERT_BASIS}
 vec3 objectNormal = normalize(dT * (normal.x / max(aB.x, 1e-4)) + dUp * (normal.y / max(aB.y, 1e-4)) + dB * (normal.z / max(aB.z, 1e-4)));`);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
-vec3 transformed = aA.xyz + dT * (position.x * dS.x) + dUp * (position.y * dS.y - aC.w * aB.y) + dB * (position.z * dS.z);
+vec3 dPosL = position;${stone(kind) ? `
+float dq = aC.z * 6.2832, dq2 = fract(aC.z * 7.31) * 6.2832;
+dPosL *= 1.0 + 0.13 * sin(position.x * 2.3 + dq) * cos(position.z * 1.9 + dq2) + 0.1 * sin(position.y * 2.7 + dq2 * 1.7);
+dPosL.xz += vec2(sin(dq * 3.0), cos(dq2 * 2.0)) * 0.22 * position.y;` : ''}
+vec3 transformed = aA.xyz + dT * (dPosL.x * dS.x) + dUp * (dPosL.y * dS.y - aC.w * aB.y) + dB * (dPosL.z * dS.z);
 vDCol = dUnpack(aB.w);
 vDK = vec2(position.y - aC.w, ${kind === 'flat' || kind === 'stick' ? '0.8' : 'mix(0.3, 0.7, smoothstep(-0.3, 0.6, position.y))'});`);
-    const stone = kind === 'blob' || kind === 'pebble';
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D tNoise;
-uniform sampler2DArray tAlb;
-uniform float uWet, uRockLum;
+precision highp sampler2DArray;
+uniform sampler2DArray tAlb, tLNrm;
+uniform float uWet;
+uniform vec3 uRockAvg;
 uniform vec2 uPat;
 varying vec3 vDCol;
 varying vec2 vDK;
-float gDH = 0.5;`)
-      .replace('#include <map_fragment>', stone ? `
+vec3 gDN = vec3(0.0); float gDC = 1.0;`)
+      .replace('#include <map_fragment>', stone(kind) ? `
 {
   vec3 dPos = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
   vec4 nz = texture2D(tNoise, (dPos.xz + uPat) * ${(1 / pp(1 / 1.7)).toFixed(6)} + dPos.y * 0.9);
-  vec3 fn = normalize((vec4(cross(dFdx(vViewPosition), dFdy(vViewPosition)), 0.0) * viewMatrix).xyz);
+  vec3 fn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
   vec3 tw = pow(abs(fn), vec3(4.0)); tw /= tw.x + tw.y + tw.z;
   vec3 tp = (dPos + vec3(uPat.x, 0.0, uPat.y)) / ${pp(0.8).toFixed(6)};
   vec4 ta = texture(tAlb, vec3(tp.zy, ${LAYER.rock}.0), giLod) * tw.x + texture(tAlb, vec3(tp.xz, ${LAYER.rock}.0), giLod) * tw.y + texture(tAlb, vec3(tp.xy, ${LAYER.rock}.0), giLod) * tw.z;
-  gDH = ta.a;
-  float grain = clamp(dot(ta.rgb, vec3(0.2126, 0.7152, 0.0722)) / uRockLum, 0.45, 1.7);
-  vec3 col = vDCol * grain * (0.85 + 0.3 * nz.a);
+  vec4 n0 = texture(tLNrm, vec3(tp.zy, ${LAYER.rock}.0), giLod), n1 = texture(tLNrm, vec3(tp.xz, ${LAYER.rock}.0), giLod), n2 = texture(tLNrm, vec3(tp.xy, ${LAYER.rock}.0), giLod);
+  gDN = vec3(0.0, n0.y * 2.0 - 1.0, n0.x * 2.0 - 1.0) * tw.x + vec3(n1.x * 2.0 - 1.0, 0.0, n1.y * 2.0 - 1.0) * tw.y + vec3(n2.xy * 2.0 - 1.0, 0.0) * tw.z;
+  gDC = n0.a * tw.x + n1.a * tw.y + n2.a * tw.z;
+  vec3 grain = clamp(ta.rgb / uRockAvg, 0.3, 1.9);
+  vec3 col = vDCol * mix(vec3(dot(grain, vec3(0.2126, 0.7152, 0.0722))), grain, 0.6) * (0.85 + 0.3 * nz.a) * mix(1.0, gDC, 0.5);
   float foot = smoothstep(0.32, 0.02, vDK.x + (nz.r - 0.5) * 0.25);
-  col = mix(col, vec3(0.2, 0.14, 0.09) * (0.8 + 0.4 * nz.g), foot * 0.7);
-  diffuseColor.rgb *= col * vec3(1.0, 1.01, 0.95) * (1.0 - 0.35 * uWet);
+  col = mix(col, vec3(0.175, 0.138, 0.1) * (0.8 + 0.4 * nz.g), foot * 0.7);
+  diffuseColor.rgb *= col * (1.0 - 0.35 * uWet);
 }` : `
 {
   vec3 dPos = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
@@ -152,13 +167,10 @@ float gDH = 0.5;`)
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.9, 0.3, uWet);')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vDK.y; reflectedLight.indirectSpecular *= vDK.y;');
-    if (stone) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `
+    if (stone(kind)) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `
 {
-  vec2 dH = vec2(dFdx(gDH), dFdy(gDH)) * 0.015 * (1.0 - smoothstep(6.0, 14.0, length(vViewPosition)));
-  vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
-  vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
-  float det = dot(sX, r1) * faceDirection;
-  normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+  vec3 facet = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  normal = normalize(mix(normal, facet, 0.35) + (viewMatrix * vec4(gDN, 0.0)).xyz * 0.9);
 }`);
     if (kind === 'flat') {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
@@ -168,19 +180,18 @@ if (normal.z < 0.0) normal = -normal;
 vec3 nonPerturbedNormal = normal;`);
     }
   };
-  mat.customProgramCacheKey = () => `debris-${kind}-v4`;
+  mat.customProgramCacheKey = () => `debris-${stone(kind) ? 'stone' : kind}-v5`;
   return mat;
 }
 
 export function buildDebris(terrain, terrainView, cull) {
   const U = terrainView.uniforms;
   const ra = terrainView.layers.avg[LAYER.rock];
-  const shared = { uCam: { value: new THREE.Vector3() }, tNoise: U.tNoise, uWet: U.uWet, uSizeFade: { value: 1 }, tAlb: U.tAlb, uPat: PAT,
-    uRockLum: { value: Math.max(0.02, 0.2126 * ra.x + 0.7152 * ra.y + 0.0722 * ra.z) } };
+  const shared = { uCam: { value: new THREE.Vector3() }, tNoise: U.tNoise, uWet: U.uWet, uSizeFade: { value: 1 }, tAlb: U.tAlb, tLNrm: U.tLNrm, uPat: PAT, uRockAvg: { value: ra } };
   let L = LEVELS.normal;
   const group = new THREE.Group();
   group.name = 'debris';
-  const geos = { blob: stoneGeometry(1), pebble: stoneGeometry(0), flat: leafGeometry(), stick: stickGeometry() };
+  const geos = { near: stoneGeometry(5), blob: stoneGeometry(1), pebble: stoneGeometry(1), flat: leafGeometry(), stick: stickGeometry() };
   const meshes = {};
   for (const k of Object.keys(KINDS)) {
     const base = geos[k];
@@ -195,7 +206,7 @@ export function buildDebris(terrain, terrainView, cull) {
     g.setAttribute('aC', new THREE.InterleavedBufferAttribute(buf, 4, 8));
     g.instanceCount = 0;
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-    const uniforms = { ...shared, uRad: { value: L.r[k] } };
+    const uniforms = { ...shared, uRad: { value: L.r[k] ?? L.r.blob } };
     const m = new THREE.Mesh(g, makeMaterial(k, uniforms));
     m.frustumCulled = false;
     m.receiveShadow = true;
@@ -238,7 +249,8 @@ export function buildDebris(terrain, terrainView, cull) {
         const inRut = trail > 0.3 ? rutOf(terrain.trailDist[Math.round((sx + HALF) / CELL) * NN + Math.round((sz + HALF) / CELL)]) : 0;
         if (inRut > 0.3 && s > 0.045) continue;
         const t = 0.1 + rnd() * 0.6, dust = 0.14 + rnd() * 0.18;
-        const c = rockColour(kind, t).map((e, k) => (e * (1 - dust) + SOIL[k] * dust) * (0.75 + rnd() * 0.3));
+        const shade = (0.72 + rnd() * 0.4) * (rnd() < 0.05 ? 1.45 : 1), warm = (rnd() - 0.45) * 0.2, cast = [1 + warm, 1, 1 - warm * 1.2];
+        const c = rockColour(kind, t).map((e, k) => (e * cast[k] * (1 - dust) + SOIL[k] * dust) * shade);
         const sink = inRut > 0.3 ? 0.45 + rnd() * 0.15 : big && trail + scree > 0.3 ? 0.28 + rnd() * 0.15 : 0.2 + rnd() * 0.15;
         put(s < L.small ? out.pebble : out.blob, sx, sz, s * (0.8 + rnd() * 0.5), s * (0.45 + rnd() * 0.35), s * (0.8 + rnd() * 0.5), pack(...c), sink);
       }
@@ -284,6 +296,8 @@ export function buildDebris(terrain, terrainView, cull) {
     for (const k of Object.keys(KINDS)) {
       const M = meshes[k], R = L.r[k] + cull.margin, rc = Math.ceil(R / CHUNK) + 1, D = M.data;
       let n = 0;
+      if (k === 'near') continue;
+      const N = k === 'blob' ? meshes.near : null; let m = 0;
       for (let a = -rc; a <= rc; a++) for (let b = -rc; b <= rc; b++) {
         const src = cache.get((cxC + a) * NC + czC + b)?.[k];
         if (!src?.length) continue;
@@ -292,14 +306,17 @@ export function buildDebris(terrain, terrainView, cull) {
         if (d > SPLIT) { if (n + src.length <= D.length) { D.set(src, n); n += src.length; } continue; }
         for (let i = 0; i < src.length && n < D.length; i += STRIDE) {
           if (!cull.ball(src[i], src[i + 1], src[i + 2], 1)) continue;
+          if (N && m < N.data.length && Math.hypot(src[i] - cull.x, src[i + 1] - cull.y, src[i + 2] - cull.z) < NEAR) { for (let j = 0; j < STRIDE; j++) N.data[m++] = src[i + j]; continue; }
           for (let j = 0; j < STRIDE; j++) D[n++] = src[i + j];
         }
       }
-      M.count = n / STRIDE;
-      M.mesh.geometry.instanceCount = M.count;
-      M.mesh.visible = n > 0;
-      M.buf.clearUpdateRanges(); M.buf.addUpdateRange(0, n); M.buf.needsUpdate = true;
-      M.rad.value = L.r[k];
+      for (const [X, c] of N ? [[M, n], [N, m]] : [[M, n]]) {
+        X.count = c / STRIDE;
+        X.mesh.geometry.instanceCount = X.count;
+        X.mesh.visible = c > 0;
+        X.buf.clearUpdateRanges(); X.buf.addUpdateRange(0, c); X.buf.needsUpdate = true;
+        X.rad.value = L.r[k];
+      }
     }
   }
 

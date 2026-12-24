@@ -40,8 +40,8 @@ export const STREAM = [[437, -412], [429, -394], [428, -336], [348, -244], [312,
   [252, -128], [260, -120], [260, -84], [288, -56], [276, -20], [288, 12], [292, 24]];
 
 export class ClassicTerrain extends Terrain {
-  constructor(seed = 7) {
-    super({ seed }, 0, 0);
+  constructor(seed = 7, vista = null) {
+    super({ seed, vista }, 0, 0);
     this.world = null;
   }
 
@@ -123,12 +123,12 @@ export class ClassicTerrain extends Terrain {
 
   generate() {
     this.setupNoise();
-    const NN = this.NN, H = this.heights, half = MAP_SIZE / 2;
+    const NN = this.NN, H = this.heights, half = MAP_SIZE / 2, vista = this.world.vista, reach = vista ? 640 : Infinity;
 
     const RN = FAR_SIZE / 16 + 1, rh = new Float32Array(RN * RN);
     for (let i = 0; i < RN; i++) for (let j = 0; j < RN; j++) {
       const x = -FAR_SIZE / 2 + i * 16, z = -FAR_SIZE / 2 + j * 16;
-      rh[i * RN + j] = Math.hypot(x, z) > 480 ? this.ranges(x, z) : 0;
+      if (Math.max(Math.abs(x), Math.abs(z)) <= reach) rh[i * RN + j] = Math.hypot(x, z) > 480 ? this.ranges(x, z) : 0;
     }
     this.rangeGrid = { h: rh, n: RN };
     const FN = FAR_N + 1, fh = new Float32Array(FN * FN);
@@ -136,7 +136,7 @@ export class ClassicTerrain extends Terrain {
       const x = -FAR_SIZE / 2 + i * FAR_CELL;
       for (let j = 0; j < FN; j++) {
         const z = -FAR_SIZE / 2 + j * FAR_CELL;
-        fh[i * FN + j] = this.coarse(x, z);
+        if (Math.max(Math.abs(x), Math.abs(z)) <= reach) fh[i * FN + j] = this.coarse(x, z);
       }
     }
     const sm = new Float32Array(fh.length);
@@ -149,6 +149,7 @@ export class ClassicTerrain extends Terrain {
       }
       sm[i * FN + j] = s / w;
     }
+    if (vista) for (let i = 0; i < FN; i++) for (let j = 0; j < FN; j++) if (Math.max(Math.abs(i - FAR_N / 2), Math.abs(j - FAR_N / 2)) * FAR_CELL > 560) sm[i * FN + j] = vista[i * FN + j];
     this.far = { heights: sm, n: FN, size: FAR_SIZE, cell: FAR_CELL };
 
     const C2 = 4, CN = N / C2 + 1;
@@ -156,6 +157,13 @@ export class ClassicTerrain extends Terrain {
     for (let i = 0; i < CN; i++) for (let j = 0; j < CN; j++) {
       cg[i * CN + j] = this.coarse(-half + i * C2 * CELL, -half + j * C2 * CELL);
       lakeW[i * CN + j] = this._lakeW;
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      const o = Float32Array.from(cg);
+      for (let i = 1; i < CN - 1; i++) for (let j = 1; j < CN - 1; j++) {
+        const k = i * CN + j, over = o[k] - (o[k - 1] + o[k + 1] + o[k - CN] + o[k + CN] + o[k - CN - 1] + o[k - CN + 1] + o[k + CN - 1] + o[k + CN + 1]) / 8;
+        if (over > 0.35) cg[k] = o[k] - (over - 0.35) * 0.8;
+      }
     }
     const M2 = 2, MN = N / M2 + 1;
     const mg = new Float32Array(MN * MN);
@@ -441,6 +449,45 @@ export class ClassicTerrain extends Terrain {
       if (dmin < 2.7) this.surface[i] = SURF.dirt;
     });
     this.trailBand = { list: Int32Array.from(touchedAll), detail, weight };
+    this.easeBanks();
+  }
+
+  easeBanks() {
+    const { NN, heights: H, trailDist: D, n3, n5 } = this, half = MAP_SIZE / 2, R = 15, S2 = Math.SQRT2 * CELL;
+    const dist = new Float32Array(NN * NN).fill(99), was = Float32Array.from(H), steep = new Float32Array(NN * NN);
+    for (let i = 0; i < dist.length; i++) if (D[i] < 2.8) dist[i] = 0;
+    const near = [-NN, -1, -NN - 1, -NN + 1], len = [CELL, CELL, S2, S2];
+    const sweep = (fn) => {
+      for (let ix = 1; ix < N; ix++) for (let iz = 1; iz < N; iz++) fn(ix * NN + iz, 1);
+      for (let ix = N - 1; ix > 0; ix--) for (let iz = N - 1; iz > 0; iz--) fn(ix * NN + iz, -1);
+    };
+    sweep((i, d) => { let m = dist[i]; if (m > 0) { for (let q = 0; q < 4; q++) { const v = dist[i + near[q] * d] + len[q]; if (v < m) m = v; } dist[i] = m; } });
+    const list = [];
+    for (let ix = 1; ix < N; ix++) for (let iz = 1; iz < N; iz++) {
+      const i = ix * NN + iz, d = dist[i];
+      if (d <= 0 || d > R) continue;
+      const x = -half + ix * CELL, z = -half + iz * CELL;
+      steep[i] = 0.95 + 0.4 * n5(x * 0.045, z * 0.045) + 0.25 * n3(x * 0.16, z * 0.16) + Math.max(0, d - 6) * 0.22;
+      list.push(i);
+    }
+    for (let round = 0; round < 2; round++) sweep((i, d) => {
+      const s = steep[i];
+      if (s === 0) return;
+      let m = H[i];
+      for (let q = 0; q < 4; q++) { const v = H[i + near[q] * d] + len[q] * s; if (v < m) m = v; }
+      H[i] = m;
+    });
+    const out = new Float32Array(list.length);
+    for (let pass = 0; pass < 3; pass++) {
+      list.forEach((i, k) => { out[k] = H[i] * 0.4 + (H[i - 1] + H[i + 1] + H[i - NN] + H[i + NN]) * 0.15; });
+      list.forEach((i, k) => { const cut = Math.min(1, (was[i] - H[i]) * 1.5); if (cut > 0) H[i] = lerp(H[i], out[k], cut); });
+    }
+    for (const i of list) {
+      const cut = Math.min(1, (was[i] - H[i]) * 0.8);
+      if (cut <= 0.02) continue;
+      const ix = Math.floor(i / NN), x = -half + ix * CELL, z = -half + (i - ix * NN) * CELL;
+      H[i] += cut * Math.min(1, dist[i] / 1.5) * (fbm(n3, x * 0.32, z * 0.32, 3) * 0.2 + n5(x * 0.11, z * 0.11) * 0.18);
+    }
   }
 
   smoothTrailBeds(sigma = 2.0) {

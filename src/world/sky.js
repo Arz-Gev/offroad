@@ -33,7 +33,7 @@ void main() {
   vDir = position;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_Position.z = gl_Position.w * 0.99999;
+  gl_Position.z = gl_Position.w;
 }`;
 
 const DOME_FRAG = `

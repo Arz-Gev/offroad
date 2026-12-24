@@ -133,7 +133,10 @@ export function scatter(v, l, steps = 24, noMie = false) {
 }
 
 const SPREAD = [0.15, 0.13, 0.93];
-const toSrgb = (c) => [c[0] + SPREAD[0] * c[2], c[1] + SPREAD[1] * c[2], SPREAD[2] * c[2]];
+const toSrgb = (c) => {
+  const r = c[0] + SPREAD[0] * c[2], g = c[1] + SPREAD[1] * c[2], b = SPREAD[2] * c[2], x = Math.log(Math.max(r, 1e-20) / Math.max(b, 1e-20));
+  return [r, Math.min(g, Math.sqrt(Math.max(r * b, 0)) * 1.03 * (x < 0 ? 1 + 0.06 * x : 1 + 0.01 * x + 0.055 * x * x)), b];
+};
 
 export const ATMOSPHERE_GLSL = `
 const float A_Re = ${ATM.Re.toFixed(1)};
@@ -205,6 +208,9 @@ vec3 aScatter(vec3 v, vec3 l, float mieScale) {
     od += vec2(hr, hm) * 0.5;
   }
   vec3 c = sR * A_betaR * pr + sM * A_betaM * pm * mieScale + many;
-  return vec3(c.r + ${SPREAD[0]} * c.b, c.g + ${SPREAD[1]} * c.b, ${SPREAD[2]} * c.b);
+  c = vec3(c.r + ${SPREAD[0]} * c.b, c.g + ${SPREAD[1]} * c.b, ${SPREAD[2]} * c.b);
+  float x = log(max(c.r, 1e-20) / max(c.b, 1e-20));
+  c.g = min(c.g, sqrt(max(c.r * c.b, 0.0)) * 1.03 * (x < 0.0 ? 1.0 + 0.06 * x : 1.0 + 0.01 * x + 0.055 * x * x));
+  return c;
 }
 `;

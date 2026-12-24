@@ -76,7 +76,7 @@ const FOG_PARS_FRAGMENT = `
 				vec2 ad = abs( d.xz ) + 1e-4;
 				vec2 te = ( atmoVista.y - cameraPosition.xz * sign( d.xz ) ) / ad;
 				od += atmoVista.x * dist * ( 1.0 - clamp( min( te.x, te.y ), 0.0, 1.0 ) );
-				if ( atmoVista.z > 0.0 ) edgeF = smoothstep( atmoVista.z * 0.6, atmoVista.z * 0.78, length( d.xz ) );
+				if ( atmoVista.z > 0.0 ) edgeF = smoothstep( atmoVista.z * 0.7, atmoVista.z * 0.92, length( d.xz ) );
 			}
 			return mix( min( 1.0 - exp( - od ), atmoToward.w ), 1.0, edgeF );
 		}

@@ -83,7 +83,7 @@ void main() {
   float dz = texture2D(tDepth, vUv).r;
   vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 dir = normalize(wp.xyz / wp.w - uCam);
-  float tEnd = dz >= 0.99999 ? uMaxDist : min(linZ(dz) / max(dot(dir, uFwd), 1e-3), uMaxDist);
+  float tEnd = dz >= 0.9999985 ? uMaxDist : min(linZ(dz) / max(dot(dir, uFwd), 1e-3), uMaxDist);
   float mu = dot(dir, uLightDir);
   float phase = mix(hg(mu, uPhase.z), hg(mu, uPhase.x), uPhase.y);
   float jit = fract(fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) + uFrame * 0.6180340);

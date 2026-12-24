@@ -67,7 +67,7 @@ void main() {
     c += min(texelFetch(tScene, q, 0).rgb, vec3(6.0));
     d = min(d, texelFetch(tDepth, q, 0).r);
   }
-  float z = d >= 0.999999 ? ${SKY_Z.toFixed(1)} : uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x));
+  float z = d >= 0.9999985 ? ${SKY_Z.toFixed(1)} : uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x));
   gl_FragColor = vec4(c * 0.25, z);
 }`;
 

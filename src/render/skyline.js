@@ -49,6 +49,10 @@ export function setSkylineLand(terrain, farLand) {
       H[k] = Math.abs(x) <= half && Math.abs(z) <= half ? terrain.heightAt(x, z) : farLand[k * 4];
     }
   }
+  for (let i = 0; i < FN; i++) for (let j = 0; j < FN; j++) {
+    const k = i * FN + j, at = (r) => (H[Math.max(0, i - r) * FN + j] + H[Math.min(FN - 1, i + r) * FN + j] + H[i * FN + Math.max(0, j - r)] + H[i * FN + Math.min(FN - 1, j + r)]) / 4 - H[k];
+    data[L1 + k * 4 + 3] = Math.min(1, Math.max(0, 0.5 + at(2) * 0.018 + at(6) * 0.0065));
+  }
   tex.addLayerUpdate(0);
   SKYLINE.solved = false; SKYLINE.land++;
   solve();

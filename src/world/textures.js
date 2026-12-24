@@ -3,20 +3,24 @@ import { pp } from './origin.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { mulberry32 } from './noise.js';
 
-export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9 };
-export const LAYER_COUNT = 10;
-export const LAYER_TILE = [2.2, 2.6, 2.6, 2.2, 2.4, 2.4, 1.8, 1, 12, 30].map(pp);
+export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9, canopy: 10, scree: 11, alpine: 12, crag: 13 };
+export const LAYER_COUNT = 14;
+export const LAYER_TILE = [2.2, 2.6, 2.3, 2.2, 2.4, 2.4, 1.8, 1, 12, 11, 128, 128, 128, 256].map(pp);
 const PHOTO = {
   0: { name: 'grass', rough: 0.92, nrm: 1.1, gain: 1.0, sat: 1.0, tint: [0.13, 0.2, 0.05], recolor: 0.85 },
-  1: { name: 'dirt', rough: 0.82, nrm: 1.3, gain: 1.0, sat: 1.0 },
-  2: { name: 'rock', rough: 0.8, nrm: 1.4, gain: 1.0, sat: 1.0 },
-  3: { name: 'mud', rough: 0.72, nrm: 1.2, gain: 1.0, sat: 1.0 },
-  4: { name: 'sand', rough: 0.86, nrm: 1.2, gain: 1.0, sat: 1.0 },
-  5: { name: 'forest', rough: 0.92, nrm: 1.2, gain: 1.0, sat: 1.0 },
-  6: { name: 'soil', rough: 0.88, nrm: 1.3, gain: 1.0, sat: 1.0 },
-  9: { name: 'cliff', rough: 0.84, nrm: 1.5, gain: 1.0, sat: 1.0 },
+  1: { name: 'dirt', rough: 0.86, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.262, 0.209, 0.152], recolor: 0.8 },
+  2: { name: 'rock', rough: 0.84, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.6 },
+  3: { name: 'mud', rough: 0.72, nrm: 1.2, gain: 1.0, sat: 0.85 },
+  4: { name: 'sand', rough: 0.86, nrm: 1.2, gain: 1.0, sat: 0.8 },
+  5: { name: 'forest', rough: 0.92, nrm: 1.2, gain: 1.0, sat: 0.85 },
+  6: { name: 'soil', rough: 0.9, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.186, 0.142, 0.1], recolor: 0.75 },
+  9: { name: 'cliff', rough: 0.86, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.4 },
+  10: { name: 'canopy', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.2 },
+  11: { name: 'scree', rough: 0.93, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.6 },
+  12: { name: 'alpine', rough: 0.94, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.2 },
+  13: { name: 'crag', rough: 0.9, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.4 },
 };
-const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2];
+const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2, 5, 4, 0, 2];
 
 export function loadGroundPhotos(base) {
   const get = async (f) => {
@@ -24,7 +28,7 @@ export function loadGroundPhotos(base) {
     if (!r.ok) throw new Error(`${f}: ${r.status}`);
     return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   };
-  return Promise.all(Object.entries(PHOTO).map(async ([l, p]) => [l, { a: await get(p.name + '-a.avif'), n: await get(p.name + '-n.avif') }]))
+  return Promise.all(Object.entries(PHOTO).map(async ([l, p]) => [l, { a: await get(p.name + '-a.avif'), n: p.relief ? null : await get(p.name + '-n.avif') }]))
     .then(Object.fromEntries)
     .catch(e => { console.warn('ground photos unavailable, using the procedural layers', e); return null; });
 }
@@ -268,14 +272,21 @@ void main() {
 }`;
 const PHOTO_NORMAL_FRAG = `
 uniform sampler2D tA, tN;
-uniform float uStrength, uRough;
+uniform float uStrength, uRough, uRelief;
 uniform vec2 uTexel;
 varying vec2 vUv;
 float H(vec2 o) { return texture2D(tA, vec2(vUv.x, 1.0 - vUv.y) + o * uTexel).a; }
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
-  vec3 n = texture2D(tN, uv).xyz * 2.0 - 1.0;
-  n = normalize(vec3(n.xy * uStrength, max(n.z, 0.05)));
+  vec3 n;
+  if (uRelief > 0.0) {
+    vec2 g = vec2(0.0);
+    for (int i = -1; i <= 1; i++) { float w = i == 0 ? 2.0 : 1.0; g += w * vec2(H(vec2(-1, i)) - H(vec2(1, i)), H(vec2(i, 1)) - H(vec2(i, -1))) * 0.125; g += w * vec2(H(vec2(-3, i * 3)) - H(vec2(3, i * 3)), H(vec2(i * 3, 3)) - H(vec2(i * 3, -3))) * 0.16; }
+    n = normalize(vec3(g * uRelief, 1.0));
+  } else {
+    n = texture2D(tN, uv).xyz * 2.0 - 1.0;
+    n = normalize(vec3(n.xy * uStrength, max(n.z, 0.05)));
+  }
   float hc = H(vec2(0.0)), avg = 0.0, avg2 = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = float(i) * 0.785398;
@@ -311,7 +322,7 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
   });
   const pnMat = new THREE.ShaderMaterial({
     vertexShader: BAKE_VERT, fragmentShader: PHOTO_NORMAL_FRAG, depthTest: false, depthWrite: false,
-    uniforms: { tA: { value: null }, tN: { value: null }, uStrength: { value: 1 }, uRough: { value: 0.85 }, uTexel: { value: new THREE.Vector2() } },
+    uniforms: { tA: { value: null }, tN: { value: null }, uStrength: { value: 1 }, uRough: { value: 0.85 }, uRelief: { value: 0 }, uTexel: { value: new THREE.Vector2() } },
   });
   const quad = new FullScreenQuad(aMat);
   const prev = renderer.getRenderTarget();
@@ -327,12 +338,12 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
   for (let l = 0; l < LAYER_COUNT; l++) {
     const ph = photos?.[l], p = PHOTO[l];
     if (ph) {
-      const ta = bitmapTex(ph.a, true), tn = bitmapTex(ph.n, false);
+      const ta = bitmapTex(ph.a, true), tn = ph.n && bitmapTex(ph.n, false);
       Object.assign(paMat.uniforms, { tA: { value: ta }, uGain: { value: p.gain }, uSat: { value: p.sat }, uRecolor: { value: p.recolor ?? 0 } });
       paMat.uniforms.uTint.value.fromArray(p.tint ?? [1, 1, 1]);
       quad.material = paMat;
       renderer.setRenderTarget(albedo, l); quad.render(renderer);
-      Object.assign(pnMat.uniforms, { tA: { value: ta }, tN: { value: tn }, uStrength: { value: p.nrm }, uRough: { value: p.rough } });
+      Object.assign(pnMat.uniforms, { tA: { value: ta }, tN: { value: tn }, uStrength: { value: p.nrm }, uRough: { value: p.rough }, uRelief: { value: p.relief || 0 } });
       pnMat.uniforms.uTexel.value.set(1 / ph.a.width, 1 / ph.a.height);
       quad.material = pnMat;
       renderer.setRenderTarget(normal, l); quad.render(renderer);
@@ -363,7 +374,7 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
   renderer.setRenderTarget(prev);
   aMat.dispose(); nMat.dispose(); paMat.dispose(); pnMat.dispose(); quad.dispose();
   for (const t of tex) t.dispose();
-  if (photos) for (const ph of Object.values(photos)) { ph.a.close(); ph.n.close(); }
+  if (photos) for (const ph of Object.values(photos)) { ph.a.close(); ph.n?.close(); }
   return { albedo: albedo.texture, normal: normal.texture, avg, targets: [albedo, normal] };
 }
 

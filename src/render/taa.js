@@ -24,7 +24,7 @@ uniform vec4 uCarBody[CARS];
 vec2 motion(vec2 uv, float d) {
   vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   vec3 P = w.xyz / w.w;
-  if (d >= 0.999999) P = uCam + normalize(P - uCam) * 1e5;
+  if (d >= 0.9999985) P = uCam + normalize(P - uCam) * 1e5;
   vec4 cn = uCurVP * vec4(P, 1.0);
   for (int i = 0; i < CARS; i++) {
     vec4 bb = uCarBody[i];

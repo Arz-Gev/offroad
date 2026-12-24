@@ -117,7 +117,7 @@ vec3 viewPos(vec2 uv) {
 float z0v(vec3 p) { return -p.z; }
 void main() {
   float d0 = texture2D(tDepth, vUv).r;
-  if (d0 >= 0.999999) { gl_FragColor = vec4(1.0, 1e5, 0.0, 1.0); return; }
+  if (d0 >= 0.9999985) { gl_FragColor = vec4(1.0, 1e5, 0.0, 1.0); return; }
   vec3 P = viewPos(vUv);
   vec3 pr = viewPos(vUv + vec2(uTexel.x, 0.0)), pl = viewPos(vUv - vec2(uTexel.x, 0.0));
   vec3 pu = viewPos(vUv + vec2(0.0, uTexel.y)), pd = viewPos(vUv - vec2(0.0, uTexel.y));
@@ -171,7 +171,7 @@ uniform vec2 uSun;
 uniform float uAspect, uCloudsOn;
 varying vec2 vUv;
 void main() {
-  float sky = step(0.99999, texture2D(tDepth, vUv).r);
+  float sky = step(0.9999985, texture2D(tDepth, vUv).r);
   if (uCloudsOn > 0.5) sky *= texture2D(tClouds, vUv).a;
   vec2 dv = (vUv - uSun) * vec2(uAspect, 1.0);
   gl_FragColor = vec4(sky * exp(-dot(dv, dv) * 5.0), 0.0, 0.0, 1.0);
@@ -217,7 +217,7 @@ ${COMPRESS_GLSL}
 ${MOTION_GLSL}
 ${SWAY_READ_GLSL}
 float dofCoc(float d) {
-  if (d >= 0.99999) return uDof.x * (uDofMini.y > 0.5 ? 1.0 : 0.3);
+  if (d >= 0.9999985) return uDof.x * (uDofMini.y > 0.5 ? 1.0 : 0.3);
   float z = fogLinZ(d);
   if (uDofMini.y > 0.5) return sign(z - uDofMini.x) * uDof.x * min(max(abs(z - uDofMini.x) - 3.0, 0.0) / z * uDofMini.z, 1.0);
   return uDof.x * clamp((z - uDof.y) / (z + uDof.z), 0.0, 1.0);
@@ -391,7 +391,7 @@ void main() {
     float dz = texture2D(tDepth, vUv).r;
     vec4 vp = uProjInv * vec4(vUv * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0);
     vec3 v = vp.xyz / vp.w;
-    float far = dz >= 0.99999 ? 1.0 : smoothstep(120.0, 400.0, length(v));
+    float far = dz >= 0.9999985 ? 1.0 : smoothstep(120.0, 400.0, length(v));
     float th = degrees(acos(clamp(dot(normalize(uCamRot * v), uBow.xyz), -1.0, 1.0)));
     c += rainbow(th) * uBowCol * ex * far;
   }

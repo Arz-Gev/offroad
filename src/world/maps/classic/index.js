@@ -2,13 +2,14 @@ import { ClassicTerrain, SPAWN, LANES, HILL, POI } from './terrain.js';
 import { bakeClassic } from './bake.js';
 import { buildProvingGround } from './provingGround.js';
 import { TREE_DIMS } from '../../treeKinds.js';
+import { loadVista } from './vista.js';
 
 export const classic = {
   id: 'classic',
-  async open() {
-    const terrain = new ClassicTerrain(7);
+  async open({ base }) {
+    const terrain = new ClassicTerrain(7, await loadVista(base));
     const win = bakeClassic(terrain, TREE_DIMS);
-    return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
+    return { terrain, win, spawn: { ...SPAWN }, streamer: null, snow: 640, edge: 0, fallY: -60 };
   },
   extras: ({ RAPIER, world, terrain, colliderSurface, bark }) => buildProvingGround(RAPIER, world, terrain, colliderSurface, bark),
   places: (terrain, trailSpot) => [

@@ -18,8 +18,8 @@ uniform vec2 uNearFar, uScale;
 void main() {
   ivec2 q = min(ivec2(gl_FragCoord.xy * uScale), textureSize(tDepth, 0) - 1);
   float d = texelFetch(tDepth, q, 0).r;
-  float z = d >= 0.999999 ? ${SKY.toFixed(1)} : uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x));
-  gl_FragColor = vec4(d >= 0.999999 ? vec3(0.0) : min(texelFetch(tScene, q, 0).rgb, vec3(4.0)), z);
+  float z = d >= 0.9999985 ? ${SKY.toFixed(1)} : uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x));
+  gl_FragColor = vec4(d >= 0.9999985 ? vec3(0.0) : min(texelFetch(tScene, q, 0).rgb, vec3(4.0)), z);
 }`;
 
 const GATHER_FRAG = `

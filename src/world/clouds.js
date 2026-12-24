@@ -214,7 +214,7 @@ void main() {
   float sky = 0.0;
   for (int i = 0; i < 4; i++) {
     vec2 o = (vec2(float(i & 1), float(i >> 1)) - 0.5) * uTexel;
-    sky = max(sky, step(0.99999, texture2D(tDepth, vUv + o).r));
+    sky = max(sky, step(0.9999985, texture2D(tDepth, vUv + o).r));
   }
   vec4 ndc = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec4 wp = uInvViewProj * ndc;

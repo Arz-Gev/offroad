@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { installShaderPatches } from './render/shaderPatches.js';
+import { installShaderPatches, ATMO } from './render/shaderPatches.js';
 import { RenderPipeline } from './render/pipeline.js';
 
 import { MAPS, mapById } from './world/maps/index.js';
@@ -77,7 +77,7 @@ async function main() {
   initSkyline(renderer);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 6000);
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
   const pipeline = new RenderPipeline(renderer, scene, camera);
 
   setLoading('Generating terrain…', 0.2); await frame();
@@ -86,7 +86,8 @@ async function main() {
   world.timestep = H;
   const map = mapById(MAPS.some(m => m.id === mapFromURL()) ? mapFromURL() : settings.get('map'));
   const hooks = {};
-  const { terrain, win: win0, spawn: spawnW, streamer, farLand, fallY } = await map.open({ hooks });
+  const { terrain, win: win0, spawn: spawnW, streamer, snow, edge, fallY } = await map.open({ hooks, base: import.meta.env.BASE_URL });
+  ATMO.atmoVista.z = edge;
   if (win0.times) console.info('first window', win0.times);
   setOrigin(win0.ox, win0.oz);
   terrain.createCollider(RAPIER, world, GROUP_GROUND);
@@ -94,11 +95,12 @@ async function main() {
   const scenery = { parts: [], configure(q) { for (const p of this.parts) p.configure?.(q); }, update(dt, cam, focus) { for (const p of this.parts) p.update?.(dt, cam, focus); } };
   const env = new Environment(renderer, scene, pipeline);
   setLoading('Painting the ground…', 0.4); await frame();
-  const terrainView = buildTerrainView(terrain, renderer, win0, { noise: env.sky.noise, photos: await groundPhotos, farLand });
+  const terrainView = buildTerrainView(terrain, renderer, win0, { noise: env.sky.noise, photos: await groundPhotos, snow });
   scene.add(terrainView.mesh);
   const cull = new ViewCull(terrain, terrainView);
   scenery.parts.push(terrainView, cull);
   const grass = buildGrass(terrainView, cull);
+  grass.pixels = () => pipeline.hdr.height;
   scene.add(grass.group);
   scenery.parts.push(grass);
   const water = buildWater(terrain, terrainView, renderer);
@@ -126,7 +128,7 @@ async function main() {
   const debris = buildDebris(terrain, terrainView, cull);
   scene.add(debris.group);
   scenery.parts.push(debris);
-  const life = buildLife(terrainView, env);
+  const life = buildLife(terrainView, env, import.meta.env.BASE_URL);
   scene.add(life.group);
   scenery.parts.push(life);
   const weather = new Weather({ env, terrainView, water });
@@ -278,7 +280,7 @@ async function main() {
   const TIME_NAMES = { day: 'Day', dusk: 'Dusk', night: 'Night' };
   const quickTime = h => QUICK_ORDER.find(q => Math.abs(QUICK_HOURS[q] - h) < 0.01);
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
-  const DOF_AMOUNT = { off: 0, soft: 0.6, strong: 1.2, miniature: 2.0 };
+  const DOF_AMOUNT = { off: 0, soft: 0.26, strong: 0.9, miniature: 2.0 };
   const MOTION_BLUR = { off: 0, light: 0.4, strong: 0.8 };
   const applyMotionBlur = () => { pipeline.params.motionBlur = rig.mode === 'gunner' ? 0 : MOTION_BLUR[settings.get('motionBlur')] ?? 0; };
   const applyDof = () => { pipeline.params.dof = rig.mode === 'gunner' ? 0 : DOF_AMOUNT[settings.get('dof')] ?? 1; pipeline.params.dofMini = settings.get('dof') === 'miniature';

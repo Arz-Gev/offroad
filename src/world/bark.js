@@ -37,7 +37,7 @@ const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b);
 const MOSS = lin(0.1, 0.14, 0.03);
 const WOOD = {
   spruce: { bark: 'spruce', tint: lin(0.95, 0.92, 0.9), rough: 0.92, relief: 1.1 },
-  pine: { bark: 'pine', top: lin(0.3, 0.115, 0.05), tint: lin(1.05, 1.02, 1.0), rough: 0.9, relief: 1.25 },
+  pine: { bark: 'pine', top: lin(0.25, 0.142, 0.086), tint: lin(1.05, 1.02, 1.0), rough: 0.9, relief: 1.25 },
   birch: { bark: 'birch', alt: 'birchfoot', gain: lin(0.85, 0.85, 0.85), marks: true, tint: lin(0.76, 0.76, 0.75), rough: 0.78, relief: 1.0 },
   dead: { bark: 'pine', alt: 'wood', gain: lin(1.75, 1.8, 1.9), tint: lin(0.9, 0.9, 0.9), rough: 0.88, relief: 1.2 },
   apple: { bark: 'oak', tint: lin(1.3, 1.25, 1.2), rough: 0.92, relief: 1.1 },

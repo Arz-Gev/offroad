@@ -78,7 +78,7 @@ void main() {
   float g = 0.7, hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
   float tw = 0.65 + 0.35 * sin(uTime * (1.7 + aSeed.x * 2.0) + ph * 9.0);
   float inSun = 1.0 - 0.9 * clamp((1.0 - lData(p.xz).r) * 1.64, 0.0, 1.0);
-  vCol = mix(uSunCol * vec3(1.0, 0.88, 0.62) * (0.14 + 0.16 * hg) * tw, uSunCol * 0.2, big) * inSun;
+  vCol = mix(uSunCol * vec3(1.0, 0.88, 0.62) * (0.03 + 0.17 * hg) * tw, uSunCol * 0.12, big) * inSun;
   vColShade = uFill * (0.8 * big) * inSun;
   vA = fade * uDay;
   vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -92,8 +92,8 @@ void main() {
       break;
     }
   }
-  float size = mix(0.028, 0.07, big);
-  gl_PointSize = clamp(size * projectionMatrix[1][1] * uHalfH / max(0.3, -mv.z), 1.5, max(2.0, uHalfH * mix(0.009, 0.022, big)));
+  float size = mix(0.012, 0.03, big);
+  gl_PointSize = clamp(size * projectionMatrix[1][1] * uHalfH / max(0.3, -mv.z), 1.2, max(2.0, uHalfH * mix(0.006, 0.012, big)));
   if (vA < 0.002) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
 }`;
 
@@ -131,7 +131,7 @@ attribute vec4 aSeed;
 attribute vec3 aWing;
 uniform float uBox;
 varying vec2 vUv;
-varying vec3 vTint;
+varying float vKind;
 varying float vLit;
 void main() {
   float ph = aSeed.w * 6.2831853;
@@ -147,7 +147,7 @@ void main() {
   c.y = lGround(c.xz) + 1.35 + aSeed.y * 1.3 + sin(uTime * 1.3 + ph) * 0.3 + sin(flapT) * 0.03;
   vec3 rel = c - uCam;
   float fade = smoothstep(0.5 * uBox, 0.42 * uBox, length(rel.xz)) * smoothstep(1.0, 2.5, length(rel));
-  float scale = 0.12 * (0.8 + 0.4 * aSeed.z) * home * fade * uDay;
+  float scale = 0.036 * (0.8 + 0.4 * aSeed.z) * home * fade * uDay;
   float flap = sin(flapT);
   float ang = 0.2 + 0.95 * (0.5 + 0.5 * flap * abs(flap) * 0.9 + 0.05 * flap);
   vec3 lp = vec3(aWing.x * aWing.y * cos(ang), aWing.y * sin(ang), (aWing.z - 0.45) * 1.15) * scale;
@@ -155,8 +155,7 @@ void main() {
   float cy = cos(yaw), sy = sin(yaw);
   vec3 wp = c + vec3(lp.x * cy + lp.z * sy, lp.y, -lp.x * sy + lp.z * cy);
   vUv = aWing.yz;
-  float k = fract(aSeed.w * 7.31);
-  vTint = k < 0.25 ? vec3(0.95, 0.42, 0.08) : k < 0.5 ? vec3(0.98, 0.86, 0.25) : k < 0.7 ? vec3(0.95, 0.94, 0.88) : k < 0.88 ? vec3(0.35, 0.62, 0.98) : vec3(0.95, 0.55, 0.7);
+  vKind = floor(fract(aSeed.w * 7.31) * 6.0);
   vLit = 0.6 + 0.4 * abs(sin(ang));
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   if (scale < 1e-4) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
@@ -164,22 +163,15 @@ void main() {
 
 const WING_FRAG = `
 ${COMMON_UNIFORMS}
+uniform sampler2D tWings;
 varying vec2 vUv;
-varying vec3 vTint;
+varying float vKind;
 varying float vLit;
 void main() {
-  vec2 u = vUv;
-  float fore = length((u - vec2(0.42, 0.68)) / vec2(0.58, 0.36));
-  float hind = length((u - vec2(0.3, 0.26)) / vec2(0.38, 0.28));
-  float m = min(fore, hind);
-  if (m > 1.0 || u.x < 0.02) discard;
-  vec3 col = vTint;
-  col = mix(col, vec3(0.06, 0.05, 0.05), smoothstep(0.78, 0.9, m) * 0.85);
-  float spot = length((u - vec2(0.72, 0.78)) / vec2(0.09, 0.07));
-  col = mix(col, vec3(1.0), (1.0 - smoothstep(0.7, 1.0, spot)) * 0.8);
-  col *= 0.75 + 0.25 * u.x;
-  vec3 light = uSunCol * 0.18 * vLit + uFill * 0.9 + vec3(0.04);
-  gl_FragColor = vec4(col * light, 1.0);
+  float k = floor(vKind + 0.5);
+  vec4 c = texture2D(tWings, vec2((mod(k, 3.0) + clamp(vUv.x, 0.01, 0.99)) / 3.0, 1.0 - (floor(k / 3.0) + 1.0 - clamp(vUv.y, 0.01, 0.99)) * 0.5));
+  if (c.a < 0.5) discard;
+  gl_FragColor = vec4(c.rgb * (uSunCol * 0.2 * vLit + uFill * 0.9 + vec3(0.02)), 1.0);
 }`;
 
 const BIRD_VERT = `
@@ -271,7 +263,7 @@ function seeds(n, rnd = Math.random) {
   return a;
 }
 
-export function buildLife(terrainView, env) {
+export function buildLife(terrainView, env, base = '/') {
   const TU = terrainView.uniforms;
   const group = new THREE.Group();
   group.name = 'life';
@@ -304,6 +296,8 @@ export function buildLife(terrainView, env) {
   const pollen = points(900, POLLEN_VERT, 40, { uSeedK: { value: 0.02 }, ...sunShade }, POLLEN_FRAG);
   const flies = points(420, FLY_VERT, 56);
 
+  const wingTex = new THREE.TextureLoader().load(`${base}fx/butterflies.webp`);
+  wingTex.colorSpace = THREE.SRGBColorSpace;
   const wingGeo = new THREE.InstancedBufferGeometry();
   {
     const w = [], idx = [];
@@ -315,13 +309,13 @@ export function buildLife(terrainView, env) {
     wingGeo.setAttribute('aWing', new THREE.Float32BufferAttribute(w, 3));
     wingGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(w.length), 3));
     wingGeo.setIndex(idx);
-    const N = 150;
+    const N = 220;
     wingGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds(N), 4));
     wingGeo.instanceCount = N;
     wingGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
   }
   const wings = new THREE.Mesh(wingGeo, new THREE.ShaderMaterial({
-    vertexShader: WING_VERT, fragmentShader: WING_FRAG, uniforms: { ...shared, uBox: { value: 64 } }, side: THREE.DoubleSide,
+    vertexShader: WING_VERT, fragmentShader: WING_FRAG, uniforms: { ...shared, uBox: { value: 64 }, tWings: { value: wingTex } }, side: THREE.DoubleSide,
   }));
   wings.frustumCulled = false;
   group.add(wings);
@@ -358,7 +352,7 @@ export function buildLife(terrainView, env) {
     group.add(m);
     return m;
   };
-  const leaves = quads(500, LEAF_VERT, { uBox: { value: 34 } });
+  const leaves = quads(90, LEAF_VERT, { uBox: { value: 34 } });
 
   let enabled = true, time = 0;
   const col = new THREE.Color();
