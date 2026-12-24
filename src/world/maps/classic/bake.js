@@ -3,7 +3,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF } from '../../terrain.js';
-import { rocksByCell, makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData, makeFarLand, placeVistaTrees } from '../../windowBake.js';
+import { rocksByCell, soilFeet, makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData, makeFarLand, placeVistaTrees } from '../../windowBake.js';
 import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
@@ -238,6 +238,7 @@ function placeRocks(terrain) {
     vo += n; io += gi.length;
     g.dispose();
   }
+  soilFeet(terrain, pos, col);
   return { rocks: { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) }, hutSeed: rnd2.a };
 }
 

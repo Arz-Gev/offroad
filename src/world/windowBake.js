@@ -564,6 +564,15 @@ function rockShape(rnd, r, flat) {
 const shapeCache = new Map();
 const ROCK_CELL = 96;
 
+const FOOT = [0.5, 0.42, 0.33];
+export function soilFeet(terrain, pos, col) {
+  for (let i = 0; i < pos.length; i += 3) {
+    const h = pos[i + 1] - terrain.heightAt(pos[i], pos[i + 2]) + 0.05 * Math.sin(pos[i] * 7.3 + pos[i + 2] * 5.1);
+    const k = 1 - smoothstep(-0.02, 0.3, h);
+    if (k > 0) for (let c = 0; c < 3; c++) col[i + c] *= 1 + (FOOT[c] - 1) * k;
+  }
+}
+
 export function rocksByCell(pos, idx, stones) {
   const cells = new Map(), out = new Uint32Array(idx.length);
   for (const st of stones) {
@@ -639,6 +648,7 @@ function placeRocks(terrain) {
     stones.push({ v: vo, nv: n, i: io, ni: s.idx.length });
     vo += n; io += s.idx.length;
   });
+  soilFeet(terrain, pos, col);
   return { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) };
 }
 

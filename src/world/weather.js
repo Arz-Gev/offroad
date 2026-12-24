@@ -54,7 +54,7 @@ uniform float uAmount;
 varying float vA;
 varying vec2 vC;
 void main() {
-  float a = vA * uAmount * (1.0 - vC.x * vC.x) * smoothstep(0.0, 0.5, vC.y) * 0.3;
+  float a = vA * uAmount * (1.0 - vC.x * vC.x) * smoothstep(0.0, 0.5, vC.y) * smoothstep(1.0, 0.8, vC.y) * 0.17;
   gl_FragColor = vec4(uCol * a, a);
 }`;
 
@@ -92,7 +92,7 @@ void main() {
   float r = length(d) * 2.0;
   if (r > 1.0) discard;
   float ring = smoothstep(0.35, 0.0, abs(r - mix(0.3, 0.9, vT)));
-  float a = vA * uAmount * ring * (1.0 - vT) * 0.22;
+  float a = vA * uAmount * ring * (1.0 - vT) * 0.15;
   gl_FragColor = vec4(uCol * a, a);
 }`;
 

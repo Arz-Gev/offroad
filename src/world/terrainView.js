@@ -261,7 +261,7 @@ void layerAt(float l, vec2 xz, bool two, out vec4 alb, out vec4 nrm) {
 vec4 gPomO; float gPomB;
 float gPomLod;
 #define POM_RISE 0.4
-const float RELIEF[7] = float[7]( 0.008, 0.011, 0.0, 0.025, 0.015, 0.03, 0.012 );
+const float RELIEF[7] = float[7]( 0.008, 0.008, 0.0, 0.025, 0.013, 0.03, 0.009 );
 float reliefOf(float l) { int i = int(l + 0.5); return clamp(RELIEF[i] / uTile[i], 0.035, 0.12); }
 float pomH(float l, float t, vec2 xz) {
   vec2 uv = xz * t;
@@ -271,7 +271,7 @@ float pomH(float l, float t, vec2 xz) {
 }
 vec2 pomAt(float l, vec2 xz, vec3 V, vec3 n, float depth, float dist, out float hitD) {
   float t = uTile[int(l)];
-  gPomLod = floor(max(log2(t * float(textureSize(tAlb, 0).x) * sqrt(length(gDx) * length(gDy))), 0.0) + 0.5);
+  gPomLod = floor(1.0 + max(log2(t * float(textureSize(tAlb, 0).x) * sqrt(length(gDx) * length(gDy))), 0.0) + 0.5);
   float k = gVar * 7.0, i = floor(k);
   gPomO = uDetail > 0.5 ? vec4(sin(vec2(3.0, 7.0) * i), sin(vec2(3.0, 7.0) * (i + 1.0))) : vec4(0.0);
   gPomB = uDetail > 0.5 ? smoothstep(0.3, 0.7, fract(k)) : 0.0;
@@ -378,7 +378,8 @@ void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float
   vec4 ga, gm; vec3 gN;
   triAt(${LAYER.crag}.0, uTile[${LAYER.crag}] * 4.0, p, n0, w, 0.9, ga, gm, gN);
   nW = normalize(cN + (gN - n0) * 0.9); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7);
-  vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * pow(clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0), vec3(1.0));
+  vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0);
+  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.62, 0.9, smoothstep(40.0, 180.0, dist))));
   vec4 bed = bedOf(kind);
   float face = smoothstep(mix(0.45, 0.95, uRockLines.z), mix(0.2, 0.6, uRockLines.z), n0.y) * smoothstep(0.0, 0.3, uRockLines.z) * (1.0 - smoothstep(0.3, 0.7, sF));
   float bi = floor(sY), bf = fract(sY), hb = hash11(bi), hN = hash11(bi + 1.0);
@@ -753,7 +754,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v18' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-v19' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);

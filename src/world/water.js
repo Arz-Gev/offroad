@@ -128,6 +128,9 @@ vec4 r1 = texture2D(tRipple, (fp + vec2(0.0, -uTime * spd)) / 7.0 + vec2(uTime *
 vec4 r2 = texture2D(tRipple, mat2(0.8, -0.6, 0.6, 0.8) * (fp + vec2(0.0, -uTime * spd * 1.6)) / 2.3 - vec2(uTime * 0.017, -uTime * 0.012));
 vec2 sl = ((r1.xy * 2.0 - 1.0) * 0.8 + (r2.xy * 2.0 - 1.0) * 0.6) * uRipple * (1.0 + spd * 0.6);
 sl *= 1.0 - 0.6 * smoothstep(40.0, 260.0, dist);
+float breeze = texture2D(tRipple, vec2(vWPos.x + uPat.x, (vWPos.z + uPat.y) * 0.5) / 64.0 + uTime * 0.0012).a * 0.6 + texture2D(tRipple, (vWPos.zx + uPat.yx) / 32.0 - uTime * 0.002).b * 0.4;
+sl *= mix(mix(0.3, 1.2, smoothstep(0.42, 0.58, breeze)), 1.0, uStream);
+roughnessFactor = sqrt(roughnessFactor * roughnessFactor + 0.05 * uRipple * uRipple * smoothstep(0.015, 0.7, length(fwidth(vWPos.xz))) * mix(0.4, 1.3, smoothstep(0.42, 0.58, breeze)));
 vec2 across = vec2(vDir.y, -vDir.x);
 vec2 slW = across * sl.x + vDir * sl.y;
 if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat) * 0.35 * uRain * (1.0 - smoothstep(25.0, 70.0, dist));
@@ -163,7 +166,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     vec3 jit = vec3((r3.x + r4.y - 1.0) * 0.45, 0.0, (r3.y + r4.x - 1.0) * 0.45);
     vec3 nGl = normalize(normal + (viewMatrix * vec4(jit, 0.0)).xyz);
     vec3 Rv = reflect(-geometryViewDir, nGl);
-    float glit = pow(max(dot(Rv, sunLights[0].direction), 0.0), 700.0) * smoothstep(0.5, 0.75, r3.b * r4.b * 1.6);
+    float glit = pow(max(dot(Rv, sunLights[0].direction), 0.0), 700.0) * smoothstep(0.5, 0.75, r3.b * r4.b * 1.6) * (1.0 - smoothstep(12.0, 45.0, dist) * 0.8);
     col += sunLights[0].color * glit * 25.0 * (1.0 - wFoam) * uGlitter;
   }
   #endif
@@ -188,7 +191,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v5';
+    m.customProgramCacheKey = () => 'water-v6';
     m.userData.uniforms = uniforms;
     return m;
   };

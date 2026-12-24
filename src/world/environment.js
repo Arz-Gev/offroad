@@ -237,10 +237,10 @@ export class Environment {
     c.cloudAlpha = c.cloudAlpha + (1 - c.cloudAlpha) * k;
     c.fogD *= 1 + 2.2 * k; c.haze *= 1 + 7 * k; c.vista *= 1 + 4 * k;
     c.exposure *= 1 + 0.3 * k; c.minEx *= 1 + 0.3 * k; c.maxEx *= 1 + 0.3 * k;
-    if (c.meter > 0.5) { c.key *= 1 - (this.traced ? 0.1 : 0.25) * k; c.maxEx += (c.minEx - c.maxEx) * 0.5 * k; }
+    if (c.meter > 0.5) { c.key *= 1 - (this.traced ? 0.16 : 0.28) * k; c.maxEx += (c.minEx - c.maxEx) * 0.5 * k; }
     c.sat += (0.9 - c.sat) * k; c.contrast += (1.24 - c.contrast) * k;
     c.mist += 0.15 * k; c.vfog *= 1 + 1.5 * k; c.glow *= 1 - 0.85 * k; c.shafts *= 1 - k; c.stars *= 1 - k;
-    c.fill += 0.1 * k; c.env *= 1 + 0.25 * k;
+    c.fill += 0.1 * k;
   }
 
   apply() {
@@ -298,7 +298,7 @@ export class Environment {
     }
     for (let i = 0; i < 3; i++) {
       skyE[i] += c.nightBase[i] * Math.PI * 0.8;
-      if (c.storm > 0) skyE[i] += ((zen[i] * 0.8 + side[i] * 0.9) * Math.PI * 0.85 - skyE[i]) * c.storm;
+      if (c.storm > 0) skyE[i] += ((zen[i] * 0.8 + side[i] * 0.9) * Math.PI * 1.1 - skyE[i]) * c.storm;
     }
     GI.sky.x = skyE[0]; GI.sky.y = skyE[1]; GI.sky.z = skyE[2];
     const area = this.appliedArea = GI.sun.w = this.sunArea;
@@ -329,7 +329,7 @@ export class Environment {
     su.uCloudLit.value.set(lit[0], lit[1], lit[2]).multiplyScalar(0.55);
     su.uCloudAmb.value.set(zen[0] * 3.2 + side[0] * 0.8, zen[1] * 3.2 + side[1] * 0.8, zen[2] * 3.2 + side[2] * 0.8);
     su.uOvercast.value = c.storm;
-    su.uOvercastCol.value.set(zen[0] * 0.8 + side[0] * 0.9, zen[1] * 0.8 + side[1] * 0.9, zen[2] * 0.8 + side[2] * 0.9);
+    su.uOvercastCol.value.set(zen[0] * 0.8 + side[0] * 0.9, zen[1] * 0.8 + side[1] * 0.9, zen[2] * 0.8 + side[2] * 0.9).multiplyScalar(1.3);
     const cwu = this.clouds.mat.uniforms;
     su.uHazeCol.value.set(side[0] * k, side[1] * k, side[2] * k);
     cwu.uOvercast.value = c.storm; cwu.uOvercastCol.value.copy(su.uOvercastCol.value); cwu.uHazeCol.value.copy(su.uHazeCol.value);
@@ -343,7 +343,7 @@ export class Environment {
     cu.uHaze.value = 0.00004 * (1 + 6 * c.storm);
     cu.uLightCol.value.copy(su.uCloudLit.value);
     cu.uAmbTop.value.copy(su.uCloudAmb.value);
-    cu.uAmbBot.value.copy(su.uCloudAmb.value).multiplyScalar(0.42);
+    cu.uAmbBot.value.copy(su.uCloudAmb.value).multiplyScalar(0.42).lerp(su.uOvercastCol.value.clone().multiplyScalar(3.4), c.storm);
 
     const bounce = (c.sunE * sunUp * Ts[1] + c.moonE * moonUp * Tm[1]) * 0.04 * (0.15 + 0.85 * area);
     this.hemi.groundColor.setRGB(0.36 * bounce, 0.30 * bounce, 0.22 * bounce);
