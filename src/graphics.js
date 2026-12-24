@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, REFLECT_LEVELS, upscaleFactor, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
+import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, CAR_REFLECT, screenDpr, densityOf, upscaleFactor, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
 import { storage } from './settings.js';
 import { setSkylinePerPixel } from './render/skyline.js';
 
@@ -9,7 +9,7 @@ export function createGraphics(ctx) {
   const { renderer, pipeline, env, scenery, settings, dust, life, weather, gunnery, game, say } = ctx;
   const gfx = { auto: autoQuality(renderer), preset: null, q: null, dyn: 1 };
   const _db = new THREE.Vector2();
-  const outDpr = q => Math.min(window.devicePixelRatio || 1, q.dynamicDpr ? gfx.dyn : q.dpr);
+  const outDpr = q => q.dynamicDpr ? Math.min(gfx.dyn, densityOf(q)) : densityOf(q);
 
   function apply() {
     const sel = settings.get('quality');
@@ -24,10 +24,11 @@ export function createGraphics(ctx) {
       const g = presetToGfx(q);
       for (const k of GFX_KEYS) settings.set(k, g[k], { silent: true, sync: true });
     }
-    q = { ...q, vegetation: q.veg !== 'off', ssr: !!REFLECT_LEVELS[q.reflect]?.ssr };
+    if (q.res && q.dynamicDpr && !gfx.q?.dynamicDpr) gfx.dyn = densityOf(q);
     gfx.q = q;
-    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: !!q.taa, upscale: upscaleFactor(q.upscale, outDpr(q)), ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
-    pipeline.params.bloom = q.bloom !== false;
+    pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: q.taa, ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
+    pipeline.touch = q.contact;
+    Object.assign(pipeline.params, { bloom: q.bloom, softGlow: q.glow, rays: q.rays });
     applyResolution();
     const S = SHADOWS[q.shadows], sh = env.sun.shadow;
     env.sun.castShadow = !!S;
@@ -46,9 +47,8 @@ export function createGraphics(ctx) {
       if (env.traced !== gi.enabled) { env.traced = gi.enabled; env.dirty = true; }
       if (gi.enabled) { gi.screen.configure(G); gi.world.turns = G.turns.slice(); }
     }
-    const R = REFLECT_LEVELS[q.reflect] || null;
-    pipeline.reflect.setEnabled(!!R?.ssr);
-    pipeline.carEnv?.configure(R ? { size: R.car, every: R.every } : null);
+    pipeline.reflect.setEnabled(q.water);
+    pipeline.carEnv?.configure(CAR_REFLECT[q.carReflect]);
     env.setCloudQuality(CLOUDS[q.clouds] ?? null);
     env.setFogQuality(FOG[q.fog] ?? null);
     scenery.configure(q);
@@ -57,7 +57,8 @@ export function createGraphics(ctx) {
 
   function applyResolution() {
     const q = gfx.q;
-    renderer.setPixelRatio(outDpr(q) * settings.get('renderScale'));
+    pipeline.configure({ upscale: upscaleFactor(q.upscale, densityOf(q)) });
+    renderer.setPixelRatio(outDpr(q));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.getDrawingBufferSize(_db);
     pipeline.setSize(_db.x, _db.y);
@@ -73,13 +74,14 @@ export function createGraphics(ctx) {
   const DYN_STEP = 0.125, DYN_MIN = 1;
   function updateDynamicResolution(dt, paused) {
     const q = gfx.q, R = dynRes;
-    if (!q?.dynamicDpr || paused || document.hidden || (window.devicePixelRatio || 1) <= DYN_MIN) { R.t = R.n = 0; return; }
+    if (!q?.dynamicDpr || paused || document.hidden || densityOf(q) <= DYN_MIN) { R.t = R.n = 0; return; }
     R.t += dt; R.n++;
     if (R.t < 2.5) return;
     const fps = R.n / R.t, now = performance.now();
     R.t = R.n = 0;
     if (R.skip > 0) { R.skip--; return; }
-    const max = Math.min(q.dpr, window.devicePixelRatio || 1);
+    const max = densityOf(q);
+    gfx.dyn = Math.min(gfx.dyn, max);
     if (now > R.ceilUntil) R.ceil = Infinity;
     let next = gfx.dyn;
     if (fps < 45 || (R.raised && fps < 50)) {
@@ -137,11 +139,16 @@ export function createGraphics(ctx) {
 
   function qualityNote() {
     const sel = settings.get('quality'), auto = QUALITY[gfx.auto.preset].label;
-    const top = Math.min(gfx.q?.dpr || 1, window.devicePixelRatio || 1);
-    const dyn = gfx.q?.dynamicDpr && top > 1 ? ` Pixel density adjusts itself between 1× and ${top}× to hold 45–60 fps (now ${Math.min(gfx.dyn, top)}×).` : '';
+    const top = gfx.q ? densityOf(gfx.q) : 1, pc = d => `${Math.round(d / screenDpr() * 100)}%`;
+    const dyn = gfx.q?.dynamicDpr && top > DYN_MIN ? ` The resolution moves between ${pc(DYN_MIN)} and ${pc(top)} to hold 45–60 fps (now ${pc(outDpr(gfx.q))}).` : '';
     const how = gfx.auto.preset === 'mobile' ? 'for this device.' : tune.on ? 'measuring the frame rate while you drive…' : tune.measured ? 'measured on this computer. Pick another preset and Auto again to measure again.' : 'for this graphics chip.';
     return (sel === 'auto' ? `Auto: ${auto}, ${how}` : sel === 'custom' ? `Custom: your own settings below. Auto would pick ${auto}.` : `Auto would pick ${auto} here.`) + dyn;
   }
 
-  return Object.assign(gfx, { tune, dynRes, apply, applyResolution, updateDynamicResolution, updateAutoQuality, startAutoTune, qualityNote });
+  function resolutionNote() {
+    const { width: w, height: h, outWidth: W } = pipeline, own = [window.innerWidth, window.innerHeight].map(v => Math.round(v * screenDpr()));
+    return w >= own[0] - 1 ? `Draws every pixel: ${w} × ${h}` : `Draws ${w} × ${h} of ${own[0]} × ${own[1]}${w < W ? ', upscaled' : ''}`;
+  }
+
+  return Object.assign(gfx, { tune, resolutionNote, dynRes, apply, applyResolution, updateDynamicResolution, updateAutoQuality, startAutoTune, qualityNote });
 }

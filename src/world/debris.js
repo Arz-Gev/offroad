@@ -9,8 +9,8 @@ const CHUNK = 16;
 const PER_FRAME = 3;
 const KINDS = { blob: { max: 24000 }, pebble: { max: 40000 }, flat: { max: 40000 }, stick: { max: 6000 } };
 const LEVELS = {
-  normal: { r: { blob: 34, pebble: 22, flat: 24, stick: 28 }, scree: 0.9, rockFoot: 1.5, sand: 0.8, wetSand: 1.2, small: 0.12, sizeFade: 1 },
-  ultra: { r: { blob: 40, pebble: 26, flat: 30, stick: 34 }, scree: 2.0, rockFoot: 2.5, sand: 1.1, wetSand: 1.5, small: 0.07, sizeFade: 0 },
+  normal: { r: { blob: 42.5, pebble: 27.5, flat: 30, stick: 35 }, scree: 0.9, rockFoot: 1.5, sand: 0.8, wetSand: 1.2, small: 0.12, sizeFade: 1 },
+  dense: { r: { blob: 50, pebble: 32.5, flat: 37.5, stick: 42.5 }, scree: 2.0, rockFoot: 2.5, sand: 1.1, wetSand: 1.5, small: 0.07, sizeFade: 0 },
 };
 const STRIDE = 12;
 
@@ -279,12 +279,12 @@ export function buildDebris(terrain, terrainView) {
     return { blob: Float32Array.from(out.blob), pebble: Float32Array.from(out.pebble), flat: Float32Array.from(out.flat), stick: Float32Array.from(out.stick) };
   }
 
-  const NC = MAP_SIZE / CHUNK, REACH = Math.max(...Object.values(LEVELS.ultra.r));
-  let lastKey = '', dirty = true, enabled = true, radiusScale = 1;
+  const NC = MAP_SIZE / CHUNK, REACH = Math.max(...Object.values(LEVELS.dense.r));
+  let lastKey = '', dirty = true, enabled = true;
   const want = [];
   function refill(cxC, czC) {
     for (const k of Object.keys(KINDS)) {
-      const M = meshes[k], R = L.r[k] * radiusScale, rc = Math.ceil(R / CHUNK) + 1;
+      const M = meshes[k], R = L.r[k], rc = Math.ceil(R / CHUNK) + 1;
       let n = 0;
       for (let a = -rc; a <= rc; a++) for (let b = -rc; b <= rc; b++) {
         const c = cache.get((cxC + a) * NC + czC + b), src = c?.[k];
@@ -315,13 +315,12 @@ export function buildDebris(terrain, terrainView) {
       dirty = true; lastKey = '';
     },
     configure(q) {
-      enabled = q.vegetation !== false && (q.bushes ?? 1) > 0 && q.veg !== 'off';
+      enabled = q.stones !== 'off';
       group.visible = enabled;
-      radiusScale = Math.min(1.25, Math.max(0.6, q.bushDist ?? 1));
-      const level = q.veg === 'ultra' ? LEVELS.ultra : LEVELS.normal;
+      const level = q.stones === 'dense' ? LEVELS.dense : LEVELS.normal;
       if (level !== L) { L = level; cache.clear(); }
       shared.uSizeFade.value = L.sizeFade;
-      U.uStoneR.value.set(enabled ? L.r.pebble * radiusScale * (L.sizeFade ? 0.6 : 1) : 1e5, enabled ? L.r.blob * radiusScale : 1e5);
+      U.uStoneR.value.set(enabled ? L.r.pebble * (L.sizeFade ? 0.6 : 1) : 1e5, enabled ? L.r.blob : 1e5);
       U.uStoneK.value.set(L.scree, L.rockFoot, L.sand, L.wetSand);
       dirty = true;
     },
@@ -330,7 +329,7 @@ export function buildDebris(terrain, terrainView) {
       const p = camera.position;
       shared.uCam.value.copy(p);
       const cxC = Math.floor((p.x + HALF) / CHUNK), czC = Math.floor((p.z + HALF) / CHUNK);
-      const rc = Math.ceil(REACH * radiusScale / CHUNK) + 2;
+      const rc = Math.ceil(REACH / CHUNK) + 2;
       want.length = 0;
       for (let a = -rc; a <= rc; a++) for (let b = -rc; b <= rc; b++) {
         const cx = cxC + a, cz = czC + b;

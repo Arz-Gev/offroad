@@ -456,7 +456,7 @@ export class RenderPipeline {
     this.fxaa = false;
     this.bloomLevels = 6;
     this.params = {
-      bloom: true, bloomStrength: 0.06, bloomThreshold: 1.6, bloomKnee: 0.6, bloomRadius: 1.0,
+      bloom: true, softGlow: true, rays: true, bloomStrength: 0.06, bloomThreshold: 1.6, bloomKnee: 0.6, bloomRadius: 1.0,
       mist: 0,
       mistRef: 1e6,
       exposure: 0.72, autoExposure: false, auto: 1, key: 0.18, minExposure: 0.72, maxExposure: 0.72, adaptRate: 1.5, exposureBias: 0,
@@ -697,7 +697,7 @@ export class RenderPipeline {
 
     const cu0 = this.compMat.uniforms;
     cu0.tShafts.value = this.blackTex;
-    if (P.shaftCol.lengthSq() > 1e-8) {
+    if (P.rays && P.shaftCol.lengthSq() > 1e-8) {
       const cam = this.camera;
       _sunNdc.copy(P.shaftDir).multiplyScalar(1000).add(cam.position).project(cam);
       cam.getWorldDirection(_camFwd);
@@ -761,7 +761,7 @@ export class RenderPipeline {
       }
       r.autoClear = true;
     }
-    const mistOn = P.bloom && P.mist > 0;
+    const mistOn = P.softGlow && P.mist > 0;
     if (mistOn) {
       const dm = this.downMat.uniforms;
       dm.tExposure.value = exposureTex;

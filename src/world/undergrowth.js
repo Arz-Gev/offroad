@@ -264,7 +264,7 @@ vSunShadowWorldPosition.xyz += normalize(uPlantSun.xyz) * plPush;
     group, kinds,
     configure(q) {
       const dens = q.bushes ?? 1, dist = q.bushDist ?? 1, hs = q.bushHeight ?? 1;
-      enabled = q.vegetation !== false && dens > 0 && dist > 0;
+      enabled = q.veg !== 'off' && dens > 0 && dist > 0;
       group.visible = enabled;
       if (!enabled) return;
       for (const K of kinds) {

@@ -397,7 +397,7 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
       const dens = d => Math.max(0, evalCurve(c.density, Math.min(d, R), c.smooth, true, c.lin));
       let dMax = 0;
       for (let i = 0; i <= CURVE_N; i++) if (curveD(i) <= R) dMax = Math.max(dMax, dens(curveD(i)));
-      enabled = q.vegetation !== false && dMax > 0.01;
+      enabled = q.veg !== 'off' && dMax > 0.01;
       group.visible = enabled;
       if (!enabled) return;
       let s = 1 / Math.sqrt(dMax);

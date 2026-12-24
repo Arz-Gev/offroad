@@ -816,7 +816,7 @@ reflectedLight.indirectSpecular *= gAO;
     configure(q) {
       lodScale = q.lodScale || 1; setRanges();
       uniforms.uDetail.value = q.terrainDetail ?? 2;
-      const u = (q.terrainDetail ?? 2) >= 3, s = !!q.ssr;
+      const u = (q.terrainDetail ?? 2) >= 3, s = q.water;
       if (u !== ultra || s !== ssr) {
         ultra = u; ssr = s;
         material.defines = defines(false); materialLite.defines = defines(true);

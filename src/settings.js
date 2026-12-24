@@ -1,5 +1,6 @@
 import { CAR_IDS, DEFAULT_CAR } from './cars/index.js';
 import { MAPS } from './world/maps/index.js';
+import { QUALITY, presetToGfx, screenDpr, treeNearOf } from './render/quality.js';
 
 const KEY = 'offroad.settings.v1';
 
@@ -36,22 +37,28 @@ export const DEFAULTS = {
   touchControls: 'auto',
   touchSteer: 'stick',
   quality: 'auto',
-  renderScale: 1,
-  gDpr: 2,
+  gRes: 1,
   gDynRes: false,
   gAA: 'taa',
   gUpscale: 'performance',
   gShadows: 'high',
   gTreeShadows: true,
+  gContact: true,
   gGI: 'medium',
-  gReflect: 'high',
+  gWater: true,
+  gCarReflect: 'high',
   gClouds: 'high',
   gFog: 'medium',
+  gRain: 'high',
   gBloom: true,
+  gGlow: true,
+  gRays: true,
   gDof: 'medium',
   gVeg: 'high',
+  gStones: 'normal',
   gTerrain: 2,
-  gViewDist: 1,
+  gViewDist: 0.85,
+  gTreeDist: 40,
   groundGrass: 3.7, groundRoad: 4.1, groundGravel: 3.2, groundSoft: 0.45, groundWander: 1,
   rockJoints: 0.35, rockCracks: 1, rockBeds: 0.6,
   dust: true,
@@ -89,13 +96,15 @@ const CHOICES = {
   gClouds: ['off', 'low', 'medium', 'high', 'ultra'],
   gFog: ['off', 'low', 'medium', 'high'],
   gDof: ['off', 'low', 'medium', 'high'],
-  gReflect: ['off', 'low', 'high', 'ultra'],
+  gCarReflect: ['off', 'low', 'high'],
+  gRain: ['low', 'high'],
+  gStones: ['off', 'normal', 'dense'],
   gVeg: ['off', 'low', 'medium', 'high', 'ultra'],
   gTerrain: [0, 1, 2, 3],
 };
 const RANGES = {
-  time: [0, 24], fov: [45, 110], volume: [0, 1], hudScale: [0.7, 1.5], renderScale: [0.5, 1], brightness: [0.6, 2],
-  gDpr: [1, 2], gViewDist: [0.6, 1.5],
+  time: [0, 24], fov: [45, 110], volume: [0, 1], hudScale: [0.7, 1.5], brightness: [0.6, 2],
+  gRes: [0.25, 1], gViewDist: [0.6, 1.5], gTreeDist: [30, 80],
   groundGrass: [1, 8], groundRoad: [1, 8], groundGravel: [1, 8], groundSoft: [0, 1], groundWander: [0, 1], rockJoints: [0, 1], rockCracks: [0, 1], rockBeds: [0, 1],
 };
 
@@ -112,21 +121,37 @@ function valid(k, v) {
   return true;
 }
 
+function carryOver(saved) {
+  if (typeof saved.time === 'string') saved.time = OLD_TIMES[saved.time];
+  if (saved.vegetation === false && !('gVeg' in saved)) {
+    saved.gVeg = 'off';
+    if (saved.quality !== 'mobile') saved.quality = 'custom';
+  }
+  if ('gShadows' in saved && !('gClouds' in saved)) {
+    const lvl = { medium: 'low', high: 'medium', ultra: 'high' }[saved.gShadows] || 'off';
+    saved.gClouds = saved.gShadows; saved.gFog = lvl; saved.gDof = lvl;
+    if (saved.gGI === 'off' && (saved.gSSAO === 'low' || saved.gSSAO === 'high')) saved.gGI = 'ssao';
+  }
+  if ('gDpr' in saved && !('gRes' in saved)) {
+    const scale = saved.renderScale ?? 1;
+    if (scale < 1 && QUALITY[saved.quality]) { Object.assign(saved, presetToGfx(QUALITY[saved.quality])); saved.quality = 'custom'; }
+    else {
+      saved.gRes = Math.min(1, saved.gDpr / screenDpr());
+      saved.gGlow = saved.gBloom;
+      saved.gStones = { off: 'off', ultra: 'dense' }[saved.gVeg] || 'normal';
+      saved.gTreeDist = treeNearOf(saved.gViewDist);
+      if (saved.gReflect) { saved.gWater = saved.gReflect !== 'off'; saved.gCarReflect = saved.gReflect === 'ultra' ? 'high' : saved.gReflect; }
+    }
+    saved.gRes = Math.max(RANGES.gRes[0], saved.gRes * scale);
+  }
+}
+
 export class Settings {
   constructor() {
     this.v = { ...DEFAULTS };
     try {
       const saved = JSON.parse(storage.get(KEY) || '{}');
-      if (typeof saved.time === 'string') saved.time = OLD_TIMES[saved.time];
-      if (saved.vegetation === false && !('gVeg' in saved)) {
-        saved.gVeg = 'off';
-        if (saved.quality !== 'mobile') saved.quality = 'custom';
-      }
-      if ('gShadows' in saved && !('gClouds' in saved)) {
-        const lvl = { medium: 'low', high: 'medium', ultra: 'high' }[saved.gShadows] || 'off';
-        saved.gClouds = saved.gShadows; saved.gFog = lvl; saved.gDof = lvl;
-        if (saved.gGI === 'off' && (saved.gSSAO === 'low' || saved.gSSAO === 'high')) saved.gGI = 'ssao';
-      }
+      carryOver(saved);
       for (const k in saved) if (valid(k, saved[k])) this.v[k] = saved[k];
     } catch {}
     this.subs = [];

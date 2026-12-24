@@ -324,7 +324,6 @@ async function main() {
       if (o.sync || o.startup || o.reset) return;
       if (settings.get('quality') !== 'custom') settings.set('quality', 'custom', { silent: true }); else applyGraphics();
     }])),
-    renderScale: () => applyGraphics(),
     ...Object.fromEntries(['groundGrass', 'groundRoad', 'groundGravel', 'groundSoft', 'groundWander'].map(key => [key, () => terrainView.setGround({
       grass: settings.get('groundGrass'), road: settings.get('groundRoad'), gravel: settings.get('groundGravel'),
       soft: settings.get('groundSoft'), wander: settings.get('groundWander'),
@@ -455,6 +454,7 @@ async function main() {
         case 'mpNote': return mp.note;
         case 'name': return mp.name;
         case 'qualityNote': return gfx.qualityNote();
+        case 'resolutionNote': return gfx.resolutionNote();
         default: return settings.get(key);
       }
     },
