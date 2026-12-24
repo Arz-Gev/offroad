@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { Drivetrain } from './drivetrain.js';
-import { SURFACES, tireCoefs, tireForces, tireRelax, tireRadialStiffness, tireRadialDamping, TIRE_FAN, TIRE_ROWS, TIRE_ROW_OFFSET, TIRE_SUB, TIRE_BELT } from './tire.js';
+import { SURFACES, tireCoefs, tireForces, tireRelax, tireRadialStiffness, tireRadialDamping, sinkRate, TIRE_FAN, TIRE_ROWS, TIRE_ROW_OFFSET, TIRE_SUB, TIRE_BELT } from './tire.js';
 import { axleShares, steerRefLength, ackermann, cornerKin } from './suspension.js';
 import { Gear } from './gear.js';
 import { TyreStops } from './tyreRoom.js';
+import { Crush, shellDepth } from './crush.js';
+import { Hydro } from './hydro.js';
 
 const V3 = THREE.Vector3;
 const G = 9.81;
@@ -54,6 +56,7 @@ export class Vehicle {
       .setAngularDamping(0.02);
     this.body = world.createRigidBody(desc);
     this.chassisColliders = [];
+    this.crush = new Crush(this);
     this.setColliders(P.colliders);
 
     this.drivetrain = new Drivetrain(P);
@@ -89,6 +92,7 @@ export class Vehicle {
         rayN: new Float64Array(TIRE_ROWS.length * NF), rayCol: new Array(TIRE_ROWS.length * NF).fill(null),
         raySurfs: new Array(TIRE_ROWS.length * NF).fill(SURFACES.dirt), raySurfAt: new Int32Array(TIRE_ROWS.length * NF).fill(-1),
         F0: 0, kEff: 0, pen0: 0, muRatio: 1, crrRatio: 1, ct: 0,
+        sink: 0, dug: 0, ground: false,
         c: ax.c, vz: 0, vMountU: 0, accS: 0, accD: 0, Qc: 0, camber: 0, out: 0,
       });
     }
@@ -99,6 +103,7 @@ export class Vehicle {
     this.makeWheelColliders();
     this.gear = new Gear(this);
     this.stops = new TyreStops(this);
+    this.hydro = opts.water ? new Hydro(this, opts.water) : null;
 
     this.ctl = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, cut: 1, lat: 0 };
     this.steerAngle = 0;
@@ -111,6 +116,7 @@ export class Vehicle {
     this.loadSide = 0;
     this.steerAxle = this.axles.find(a => a.p.steered) || this.axles[0];
     this.latG = 0;
+    this.wet = 0;
     this.esc = true;
     this.escActive = 0;
     this.escCut = 1;
@@ -146,12 +152,16 @@ export class Vehicle {
   setColliders(list) {
     const { RAPIER, world } = this;
     for (const c of this.chassisColliders) world.removeCollider(c, false);
-    this.chassisColliders = list.map(([cx, cy, cz, hx, hy, hz, r]) => {
+    const box = ([cx, cy, cz, hx, hy, hz, r], s = 0) => {
+      hx -= s; hy -= s; hz -= s;
       r = Math.max(0, Math.min(r, hx - 0.002, hy - 0.002, hz - 0.002));
-      const cd = RAPIER.ColliderDesc.roundCuboid(hx - r, hy - r, hz - r, r)
-        .setTranslation(cx, cy, cz).setDensity(0).setFriction(0.55).setRestitution(0.05);
-      return world.createCollider(cd, this.body);
-    });
+      return RAPIER.ColliderDesc.roundCuboid(hx - r, hy - r, hz - r, r).setTranslation(cx, cy, cz).setDensity(0)
+        .setFriction(0.55).setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min);
+    };
+    const depth = list.map((b, i) => shellDepth(b, this.P.colliderNames?.[i]));
+    this.chassisColliders = list.map((b, i) => world.createCollider(box(b, depth[i]), this.body));
+    this.crush.setBoxes(list.map((box, i) => ({ i, box })).filter(b => depth[b.i] > 0));
+    this.hydro?.setBoxes(list);
   }
 
   makeWheelColliders() {
@@ -452,7 +462,8 @@ export class Vehicle {
     const R = this.R, margin = 0.06;
     const ray = this.ray, rp = w.rayPen, rt = w.rayT, rn = w.rayN, rc = w.rayCol;
     const crown = (T.crown || 0) * R / T.radius;
-    let any = false;
+    const HF = this.RAPIER.ShapeType.HeightField;
+    let any = false, ground = false;
     for (let r = 0; r < 3; r++) {
       const row = r - 1, o = row * TIRE_ROW_OFFSET * T.width, Rr = R - (row ? crown : 0);
       const ox = w.hub.x + w.spinAxis.x * o, oy = w.hub.y + w.spinAxis.y * o, oz = w.hub.z + w.spinAxis.z * o;
@@ -463,12 +474,15 @@ export class Vehicle {
         ray.dir.x = -w.up.x * cs + w.fwd.x * sn; ray.dir.y = -w.up.y * cs + w.fwd.y * sn; ray.dir.z = -w.up.z * cs + w.fwd.z * sn;
         const hit = this.world.castRayAndGetNormal(ray, R + margin, true, undefined, undefined, undefined, this.body);
         if (!hit) { rt[i] = R + margin; rc[i] = null; rp[i] = Rr - rt[i]; continue; }
-        rt[i] = hit.timeOfImpact; rc[i] = hit.collider;
-        rn[i] = hit.normal.x * w.spinAxis.x + hit.normal.y * w.spinAxis.y + hit.normal.z * w.spinAxis.z;
-        rp[i] = Rr - hit.timeOfImpact;
+        const col = hit.collider, n = hit.normal, g = col.isGround ??= col.shape.type === HF;
+        rt[i] = hit.timeOfImpact; rc[i] = col;
+        if (g) { ground = true; if (w.sink > 0) rt[i] += w.sink / Math.max(0.35, -(ray.dir.x * n.x + ray.dir.y * n.y + ray.dir.z * n.z)); }
+        rn[i] = n.x * w.spinAxis.x + n.y * w.spinAxis.y + n.z * w.spinAxis.z;
+        rp[i] = Rr - rt[i];
         any = true;
       }
     }
+    w.ground = ground;
     if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; return; }
     const kt = tireRadialStiffness(this.pressures[w.axle.front ? 0 : 1], T.kScale ?? 1);
     const K = kt * Math.sqrt(R / (2 * (1 + TIRE_BELT))) * (2 / Math.PI) / 3;
@@ -599,7 +613,7 @@ export class Vehicle {
   }
 
   step(h, raw) {
-    const P = this.P, dt = this.drivetrain, T = P.tire;
+    const P = this.P, dt = this.drivetrain, T = P.tire, b = this.body;
     this.time += h;
     this.stepNo++;
     this.morphGeometry(h);
@@ -639,7 +653,7 @@ export class Vehicle {
     for (const w of this.wheels) {
       this.castContact(w);
       const psi = this.pressures[w.axle.front ? 0 : 1];
-      tireCoefs(T, psi, w.surf, w.co);
+      tireCoefs(T, psi, w.surf, w.co, this.hydro && this.hydro.depth[w.i] > 0.03 ? 1 : this.wet, w.dug, R0);
       w.ct = tireRadialDamping(T, psi, dt.w[2 + w.i] * R0);
       if (w.muRatio !== 1) w.co.mu *= w.muRatio;
       if (w.crrRatio !== 1) w.co.crr *= w.crrRatio;
@@ -659,11 +673,15 @@ export class Vehicle {
       w.FnAvg = 0;
     }
     this.gear.detect(h);
+    this.crush.detect();
+    b.resetForces(true);
+    b.resetTorques(true);
+    this.hydro?.step(h);
 
     const S = this.substeps, hs = h / S;
     const hbT = c.handbrake * P.brakes.handbrake;
     const holdT = c.handbrake > 0.5 ? P.brakes.handbrakeHold * Math.max(0, Math.min(1, 2 - Math.abs(this.speed))) : 0;
-    const nW = this.nW;
+    const nW = this.nW, wetK = 1 - 0.35 * (this.hydro?.wetBrakes || 0);
     for (let i = 0; i < nW; i++) {
       const w = this.wheels[i];
       let f = this.absFactor[i];
@@ -672,7 +690,7 @@ export class Vehicle {
       if (this.abs && c.brake > 0.05 && vx > 1.8 && w.Fn > 0 && slip < -0.16) { f = Math.max(0.05, f - 9 * h); this.absActive = 0.15; }
       else f = Math.min(1, f + 3.5 * h);
       this.absFactor[i] = f;
-      this.brakeT[i] = c.brake * f * (w.axle.front ? P.brakes.front : P.brakes.rear);
+      this.brakeT[i] = c.brake * f * wetK * (w.axle.front ? P.brakes.front : P.brakes.rear);
     }
     this.absActive = Math.max(0, this.absActive - h);
     for (let i = 0; i < nW; i++) {
@@ -743,9 +761,6 @@ export class Vehicle {
       this.gear.advance(hs);
     }
 
-    const b = this.body;
-    b.resetForces(true);
-    b.resetTorques(true);
     const inv = 1 / S;
     for (const w of this.wheels) {
       w.accF.multiplyScalar(inv);
@@ -784,13 +799,18 @@ export class Vehicle {
     b.addTorque(_v, true);
     this.gear.apply(h, inv);
     this.stops.apply(inv);
+    this.crush.apply(h);
     const v2 = this.vel.lengthSq();
     if (v2 > 0.01) {
       _v.copy(this.vel).multiplyScalar(-0.5 * P.aero.rho * P.aero.cdA * Math.sqrt(v2));
       b.addForce(_v, true);
     }
 
-    for (let i = 0; i < nW; i++) this.wheels[i].spin += dt.w[2 + i] * h;
+    for (let i = 0; i < nW; i++) {
+      const w = this.wheels[i];
+      w.spin += dt.w[2 + i] * h;
+      sinkRate(w, h, this.wet, this.pressures[w.axle.front ? 0 : 1], T.fnRef ?? 5200, R0);
+    }
     this.steerCompliance(h);
   }
 
@@ -862,7 +882,7 @@ export class Vehicle {
     const DL = this.damperForce(p, cd - d2 * cs * pd);
     const DR = this.damperForce(p, cd + d2 * cs * pd);
     const arb = -p.arb * ax.phi;
-    const heave = (FuL + FuR + ax.gFu - SL - SR - DL - DR) / p.mass + gU;
+    const heave = (FuL + FuR + ax.gFu + (ax.hFu || 0) - SL - SR - DL - DR) / p.mass + gU;
     const roll = (tyreRoll + ax.gM - (SR - SL) * s2 * cs - (DR - DL) * d2 * cs + arb + propT) / p.rollInertia;
     ax.vz += hs * heave;
     ax.Om += hs * roll;
@@ -891,7 +911,7 @@ export class Vehicle {
       const cd = w.vz - w.vMountU;
       const S = this.springForce(p, w.c, cd, ax.k) + (w === wl ? bar : -bar);
       const D = this.damperForce(p, cd);
-      w.vz += hs * ((w.Qc - S - D) / m + gU);
+      w.vz += hs * ((w.Qc + (w.hFu || 0) - S - D) / m + gU);
       w.c += hs * (w.vz - w.vMountU);
       w.accS += S; w.accD += D;
     }
@@ -913,9 +933,11 @@ export class Vehicle {
     b.setLinvel({ x: 0, y: 0, z: 0 }, true);
     b.setAngvel({ x: 0, y: 0, z: 0 }, true);
     for (const ax of this.axles) { ax.vz = 0; ax.Om = 0; ax.phi = 0; }
-    for (const w of this.wheels) { w.ux = w.uy = 0; w.vz = 0; }
+    for (const w of this.wheels) { w.ux = w.uy = 0; w.vz = 0; w.sink = w.dug = 0; }
     this.gear.reset();
     this.stops.reset();
+    this.crush.reset();
+    this.hydro?.reset();
     const d = this.drivetrain;
     for (let i = 2; i < d.nB; i++) d.w[i] = 0;
     d.lockup = 0;

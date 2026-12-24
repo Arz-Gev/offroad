@@ -12,6 +12,12 @@ export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES
 export const FAR_SIZE = 8192, FAR_CELL = 16, FAR_N = FAR_SIZE / FAR_CELL;
 export const WINDOW_STEP = 256;
 
+export function streamSpeed(w, k) {
+  const p = w.pts[k], q = w.pts[k + 1];
+  const drop = q ? (w.level[k] - w.level[k + 1]) / Math.max(0.5, Math.hypot(q.x - p.x, q.z - p.z)) : 0;
+  return Math.min(2.2, 0.35 + drop * 45);
+}
+
 export class Path {
   constructor(xs, zs) {
     this.xs = xs; this.zs = zs;
@@ -535,6 +541,24 @@ export class Terrain {
       }
     }
     return best;
+  }
+
+  waterFlowAt(x, z, out) {
+    out.x = out.z = 0;
+    for (const w of this.water) {
+      if (w.type !== 'stream') continue;
+      const pts = w.pts, n = pts.length;
+      let bd = 1e9, bk = -1;
+      for (let k = 0; k < n; k += 4) { const d = (pts[k].x - x) ** 2 + (pts[k].z - z) ** 2; if (d < bd) { bd = d; bk = k; } }
+      if (bd > 400) continue;
+      for (let k = Math.max(0, bk - 4); k < Math.min(n, bk + 5); k++) { const d = (pts[k].x - x) ** 2 + (pts[k].z - z) ** 2; if (d < bd) { bd = d; bk = k; } }
+      const off = Math.sqrt(bd) / (w.width[bk] + 0.5);
+      if (off >= 1) continue;
+      const a = pts[Math.max(0, bk - 1)], b = pts[Math.min(n - 1, bk + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const s = streamSpeed(w, bk) * (1 - 0.7 * off * off) / l;
+      out.x = (b.x - a.x) * s; out.z = (b.z - a.z) * s;
+    }
+    return out;
   }
 
   createCollider(RAPIER, world, groups, x = 0, z = 0) {

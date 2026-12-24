@@ -145,7 +145,7 @@ async function main() {
   const P = applySetup(makeCarParams(), tuning.setup);
   const surfaceAt = (col, p) => (col && colliderSurface.get(col.handle)) || terrain.surfaceAt(p.x, p.z);
   const spawnY = terrain.heightAt(SPAWN.x, SPAWN.z) + 0.12 + rideRaise(P);
-  const vehicle = new Vehicle(RAPIER, world, P, { position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw, surfaceAt });
+  const vehicle = new Vehicle(RAPIER, world, P, { position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw, surfaceAt, water: { level: (x, z) => terrain.waterLevelAt(x, z), flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } });
   vehicle.pressures = [tuning.setup.tyres.pressF, tuning.setup.tyres.pressR];
   world.step();
   const model = await buildCarModel(car);
@@ -650,6 +650,7 @@ async function main() {
       scenery.update(dt, camera, rPos);
     }
     mark('view');
+    vehicle.wet = weather.wet;
     if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused && dust.enabled) {
       dust.spawnFromVehicle(vehicle, dt);

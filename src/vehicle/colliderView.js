@@ -257,6 +257,7 @@ export class ColliderView {
       const k = touchPoints(world, cols[i], p => { if (n < 48) this.dots.setMatrixAt(n++, _m.makeTranslation(p.x, p.y, p.z)); });
       if (k > 0) this.touching.add(i);
     }
+    v.crush.touches((p, box) => { this.touching.add(box.i); if (n < 48) this.dots.setMatrixAt(n++, _m.makeTranslation(p.x, p.y, p.z)); });
     v.gear.touches(p => { if (n < 48) this.dots.setMatrixAt(n++, _m.makeTranslation(p.x, p.y, p.z)); });
     this.contacts = n;
     this.dots.count = n;

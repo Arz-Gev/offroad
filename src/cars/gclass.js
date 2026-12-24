@@ -9,6 +9,7 @@ export default {
     name: 'G-Class G 500',
     engine: { preset: 'g500', choices: ROAD_ENGINES },
     bodyMass: 2105, bodyInertia: [4100, 5300, 1300], com: [0, 0.86, -0.03], aero: { cdA: 1.65 },
+    intake: [0.3, 1.16, -1.9],
     wheelbase: 2.907, track: 1.635,
     archTop: 0.86,
     axles: [

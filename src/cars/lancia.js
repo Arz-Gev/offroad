@@ -9,6 +9,7 @@ export default {
     name: 'Delta HF Integrale',
     engine: { preset: 'lancia', choices: ROAD_ENGINES },
     bodyMass: 1170, bodyInertia: [1450, 1900, 450], com: [0, 0.50, -0.22], aero: { cdA: 0.68 },
+    intake: [-0.4, 0.68, -1.7],
     wheelbase: 2.477, track: 1.401,
     archTop: 0.67,
     raise: 0.06,

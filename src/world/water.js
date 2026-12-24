@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { NOISE_GLSL } from './textures.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, mod } from './origin.js';
-import { MAP_SIZE } from './terrain.js';
+import { MAP_SIZE, streamSpeed } from './terrain.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 
 const HALF = MAP_SIZE / 2;
@@ -258,8 +258,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
           }
           if (k > 0) along += Math.hypot(p.x - pts[k - 1].x, p.z - pts[k - 1].z);
           const hw = w.width[k] + 1.6, back = k0 < 0 ? (-k0 / head) * hw : 0;
-          const drop = k < n - 1 ? (w.level[k] - w.level[k + 1]) / Math.max(0.5, Math.hypot(pts[k + 1].x - p.x, pts[k + 1].z - p.z)) : 0;
-          const spd = Math.min(2.2, 0.35 + drop * 45);
+          const spd = streamSpeed(w, k);
           for (const s of ACROSS) {
             const off = s * hw;
             const vx = p.x + tz * off - tx * back, vz = p.z - tz * back - tx * off;

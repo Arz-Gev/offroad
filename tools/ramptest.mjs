@@ -48,6 +48,7 @@ function climb(deg, colliders, names) {
       let pt = null;
       if (touchPoints(w, c, p => { pt = pt || p.clone(); }) > 0 && !touched.has(names[i])) touched.set(names[i], { first: t, z: v.pos.z, pt });
     });
+    v.crush.touches((p, box) => { if (!touched.has(names[box.i])) touched.set(names[box.i], { first: t, z: v.pos.z, pt: p.clone() }); });
     for (const p of v.gear.parts) {
       const name = `${p.ax.i ? 'rear' : 'front'} ${p.name.toLowerCase()}`;
       if (p.load > 0 && !touched.has(name)) touched.set(name, { first: t, z: v.pos.z, pt: p.wA.clone() });

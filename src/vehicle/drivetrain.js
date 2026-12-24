@@ -223,14 +223,19 @@ export class Drivetrain {
   startEngine() {
     const E0 = this.P.engine;
     if (this.running) { this.say('Engine is already running (O switches it off)'); return; }
+    if (this.drowned) { this.say('The air intake is under water: get the truck out first'); return; }
     if (this.mode === 'manual' && !this.clutchAssist && this.manualGear !== 0 && this.clutchPedal < 0.6) {
       this.say('In gear: hold the clutch (Shift) or select neutral, then press I');
       return;
     }
-    this.starterTime = 3; this.crankTime = 0; this.catchAt = (E0.catchMin ?? 0.35) + (E0.catchSpread ?? 0.15) * Math.random();
+    this.starterTime = 3; this.crankTime = 0; this.catchAt = (E0.catchMin ?? 0.35) + (E0.catchSpread ?? 0.15) * Math.random() + (this.soaked ? 1.4 : 0);
     this.say('Starting...');
   }
   stopEngine() { this.running = false; }
+  drown() {
+    this.running = false; this.stalled = true; this.soaked = true;
+    this.say('Water in the air intake: the engine drowned');
+  }
   setSelector(s) {
     if (this.selector === s) return;
     this.selector = s;
@@ -272,7 +277,7 @@ export class Drivetrain {
       this.crankTime += h;
       this.cranking = true;
       if (!this.running && rpm > 120 && this.crankTime > this.catchAt) {
-        this.running = true; this.stalled = false; this.fire = 0; this.idleInt = 0; this.startGrace = 1.2; this.sinceCatch = 0;
+        this.running = true; this.stalled = false; this.soaked = false; this.fire = 0; this.idleInt = 0; this.startGrace = 1.2; this.sinceCatch = 0;
       }
       if (this.running && rpm > 600 && this.fire > 0.95) { this.starterTime = 0; this.cranking = false; }
       if (this.starterTime <= 0 && !this.running) { this.cranking = false; this.say('Engine did not start: select N/P or press the clutch'); }
