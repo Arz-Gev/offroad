@@ -9,7 +9,7 @@ export default {
   physics: {
     name: 'BTR-80',
     engine: { preset: 'kamaz', choices: ['kamaz', 'yamz'],
-      starterTorque: 1500, starterRpm: 190, compressionTorque: 900, startFlare: 350, catchMin: 0.6, catchSpread: 0.3, fireRamp: 0.35, stallRpm: 250 },
+      starterTorque: 1500, starterRpm: 190, compressionTorque: 900, startFlare: 350, catchMin: 1, catchSpread: 0.4, fireRamp: 0.35, stallRpm: 250 },
     manualOnly: true,
     bodyMass: 11800, bodyInertia: [60000, 66000, 13500], com: [0, 1.12, 0.10], aero: { cdA: 6.0 },
     hull: { sealed: true, jet: 14000 },

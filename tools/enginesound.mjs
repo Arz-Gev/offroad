@@ -31,13 +31,13 @@ const SCRIPT = [
 ];
 const total = SCRIPT.reduce((s, r) => s + r[0], 0);
 const N = Math.round(total * SR);
-const buf = new Float32Array(N), chans = Array.from({ length: 4 }, () => new Float32Array(N));
+const buf = new Float32Array(N), chans = Array.from({ length: 3 }, () => new Float32Array(N));
 const block = 128;
 const stats = [];
 let i = 0;
 for (const [secs, rpm, load, thr, label] of SCRIPT) {
   const n = Math.round(secs * SR), start = i;
-  const params = { rpm: [rpm], load: [load], throttle: [thr], starter: [0], running: [1] };
+  const params = { rpm: [rpm], load: [load], throttle: [thr], running: [1] };
   for (let k = 0; k < n; k += block) {
     const m = Math.min(block, n - k), ch = chans.map(c => c.subarray(i, i + m));
     p.process([], [ch], params);
@@ -47,7 +47,7 @@ for (const [secs, rpm, load, thr, label] of SCRIPT) {
 const lp = (x, f) => { const k = 1 - Math.exp(-2 * Math.PI * f / SR); let a = 0, b = 0; for (let j = 0; j < x.length; j++) { a += k * (x[j] - a); b += k * (a - b); x[j] = b; } return x; };
 const conv = (x, h) => { const y = new Float32Array(x.length), T = []; h.forEach((g, j) => { if (Math.abs(g) > 2e-3) T.push([j, g]); }); for (const [j, g] of T) for (let q = j; q < x.length; q++) y[q] += x[q - j] * g; return y; };
 const ex = lp(conv(chans[0], exhaustIR(SR)[0]), mix.exCut), en = lp(conv(chans[1], bayIR(SR)[0]), mix.enCut);
-for (let j = 0; j < N; j++) buf[j] = ex[j] * mix.ex + en[j] * mix.en + chans[2][j] * mix.body + chans[3][j];
+for (let j = 0; j < N; j++) buf[j] = ex[j] * mix.ex + en[j] * mix.en + chans[2][j] * mix.body;
 i = 0;
 for (const [secs, , , , label] of SCRIPT) {
   const start = i; i += Math.round(secs * SR);

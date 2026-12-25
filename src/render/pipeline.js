@@ -228,7 +228,7 @@ void main() {
   vec3 c = s.rgb;
   if (uAOOn > 0.5) c *= texture2D(tAO, vUv).r;
   if (uFogOn > 0.5) { vec4 f = fogAt(vUv, tDepth); c = c * f.a + f.rgb; }
-  float coc = uDof.w > 0.5 ? dofCoc(texelFetch(tDepth, q, 0).r) * smoothstep(0.9, 1.0, s.a) : 0.0;
+  float coc = uDof.w > 0.5 ? dofCoc(texelFetch(tDepth, q, 0).r) * (s.a < 0.0 ? 1.0 : smoothstep(0.9, 1.0, s.a)) : 0.0;
   gl_FragColor = vec4(uCompress > 0.5 ? compress(c) : c, coc);
   gMotion = vec4(0.0);
   if (uMove > 0.5) {
@@ -239,8 +239,9 @@ void main() {
       float d = texelFetch(tDepth, k, 0).r;
       if (d < dn) { dn = d; qn = k; }
     }
-    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn);
-    if (gMotion.x > -8.0) gMotion.xy += swayOf(texelFetch(tScene, qn, 0).a) * uSwayPx;
+    float id = texelFetch(tScene, qn, 0).a;
+    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn, id < 0.0);
+    if (gMotion.x > -8.0) gMotion.xy += swayOf(id) * uSwayPx;
   }
 }`;
 const DOF_PRE_FRAG = `
@@ -423,9 +424,12 @@ const _sunNdc = new THREE.Vector3(), _camFwd = new THREE.Vector3(), _giP = new T
 
 function followTruck(screen) {
   screen.trackCars();
-  GI_TRACED.giCarNow.value.copy(screen.carNow[0]);
-  GI_TRACED.giCarPrev.value.copy(screen.carPrev[0]);
-  GI_TRACED.giCarBody.value.copy(screen.carBody[0]);
+  const c = screen.cars[0], at = GI_TRACED.giCarAt.value;
+  GI_TRACED.giCarMove.value.copy(screen.carMove);
+  if (!c?.root.visible) { at.w = 0; return; }
+  _giP.copy(c.c).applyMatrix4(c.root.matrixWorld);
+  at.set(_giP.x, _giP.y, _giP.z, Math.max(c.half.z - c.half.x, 0.01));
+  GI_TRACED.giCarDir.value.set(0, 0, 1).transformDirection(c.root.matrixWorld);
 }
 
 export class RenderPipeline {

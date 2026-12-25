@@ -53,10 +53,12 @@ export class Crush {
   reset() { this.n = 0; this.load = 0; this.grips.clear(); for (const b of this.boxes) b.seen.fill(-9); }
 
   hit(box, key, x, P, n, col) {
-    const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, x: 0, mu: 0, box: null, other: null });
+    const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, x: 0, mu: 0, box: null, other: null, mat: 'soft', vn: 0, vt: 0, fn: 0 });
     this.n++;
     h.box = box; h.x = x; h.P.copy(P); h.n.copy(n); h.other = null;
-    h.mu = this.v.surfaceAt(col, P)?.steel ?? MU;
+    const surf = this.v.surfaceAt(col, P);
+    h.mu = surf?.steel ?? MU;
+    h.mat = this.v.hits.material(col, surf);
     const b = col.parent();
     if (b) h.other = b;
     if (typeof key === 'number') {
@@ -135,7 +137,9 @@ export class Crush {
       const im = 1 / m + _t.x * _t.x / I[0] + _t.y * _t.y / I[1] + _t.z * _t.z / I[2];
       const C = (C_IN + (C_OUT - C_IN) * Math.max(0, Math.min(1, vn * 5))) * m * share;
       const fn = Math.max(0, (K * m * share * c.x * (1 + (c.x / KX) ** 2) - C * vn) / (1 + C * h * im * this.n));
+      c.vn = -vn; c.fn = fn;
       const o = c.o, u = c.u, vx = _v.x - n.x * vn, vy = _v.y - n.y * vn, vz = _v.z - n.z * vn;
+      c.vt = Math.hypot(vx, vy, vz);
       let ux = u[o] + vx * h, uy = u[o + 1] + vy * h, uz = u[o + 2] + vz * h;
       const un = ux * n.x + uy * n.y + uz * n.z;
       ux -= n.x * un; uy -= n.y * un; uz -= n.z * un;

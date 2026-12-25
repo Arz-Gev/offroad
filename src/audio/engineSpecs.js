@@ -2,12 +2,12 @@ const V8 = [0, 1, 1, 0, 1, 0, 0, 1], V8M = [0, 1, 0, 0, 1, 0, 1, 1], ROW = n => 
 const CAST = [0.5, 0.14, 0.38, 0.38, 0.26, 0.26, 0.14, 0.5], LOG = [0.32, 0.22, 0.36, 0.2];
 const BOX = (L, A, cut = 2600, g = 0.9) => [L, A, cut, g], TUBE = (L, cut = 6500, g = 0.97) => [L, 1, cut, g];
 
-const petrol = { diesel: false, idleP: 0.15, pump: 0.07, jitter: 0.16, uneven: 0.09, ripple: 0.012, wander: 16, body: 0.5, starter: 1 };
-const diesel = { diesel: true, idleP: 0.3, pump: 0.12, jitter: 0.08, uneven: 0.07, ripple: 0.03, wander: 7, body: 0.9, starter: 0.85 };
+const petrol = { diesel: false, idleP: 0.15, pump: 0.07, jitter: 0.16, uneven: 0.09, ripple: 0.012, wander: 16, body: 0.5, crank: ['petrol'] };
+const diesel = { diesel: true, idleP: 0.3, pump: 0.12, jitter: 0.08, uneven: 0.07, ripple: 0.03, wander: 7, body: 0.9, crank: ['diesel'] };
 
 export const SOUND = {
   v8: {
-    ...petrol, tunedStart: true, idle: 720, red: 5000, bank: V8, pop: 0.008, jitter: 0.24, crowd: 1.1, bankGain: [1, 0.7],
+    ...petrol, idle: 720, red: 5000, bank: V8, pop: 0.008, jitter: 0.24, crowd: 1.1, bankGain: [1, 0.7],
     exhaust: { hp: 24, runner: CAST, front: [1.25, 2.15], systems: 1, chain: [BOX(0.5, 5), TUBE(0.85), BOX(0.42, 4.5), TUBE(0.62)], evo: 128, width: 24, steep: 0.22, back: 0.62, valve: 0.35, hiss: 0.5, gain: 0.88 },
     engine: { throttled: true, click: 0.5, intake: { f: [92, 265], q: [1.6, 2.2], a: 0.55, noise: 0.5, hiss: 1300 }, fan: { blades: 7, ratio: 1.15, a: 0.12 }, gain: 1 },
   },
@@ -54,12 +54,12 @@ export const SOUND = {
     engine: { throttled: true, click: 0.35, ticks: { modes: [[4200, 10, 0.6], [6400, 12, 0.6], [8200, 13, 0.4]] }, intake: { f: [110, 290], q: [1.5, 2], a: 0.35, noise: 0.5, hiss: 1900 }, fan: { blades: 9, ratio: 0.8, a: 0.05 }, turbo: { f: [1500, 3300], a: 0.035, hiss: 0.09, lag: 0.35, full: 2100, bov: 0.12 }, gain: 1 },
   },
   lancia: {
-    ...petrol, idle: 900, red: 6500, bank: ROW(4), pop: 0.03, jitter: 0.16, ripple: 0.02, idleP: 0.17,
+    ...petrol, crank: ['petrol', 1.14, 230], idle: 900, red: 6500, bank: ROW(4), pop: 0.03, jitter: 0.16, ripple: 0.02, idleP: 0.17,
     exhaust: { hp: 88, runner: [0.42, 0.34, 0.44, 0.32], front: [1.7], systems: 1, chain: [BOX(0.3, 2.6, 3800, 0.93), TUBE(1.1), BOX(0.38, 3.2, 3600, 0.92), TUBE(0.35)], evo: 120, width: 23, steep: 0.32, back: 0.55, valve: 0.5, hiss: 0.65, gain: 0.45, top: 8500 },
     engine: { throttled: true, click: 0.75, intake: { f: [145, 390], q: [1.6, 2.1], a: 0.5, noise: 0.7, hiss: 1900 }, fan: { blades: 7, ratio: 0, a: 0 }, gear: { z: 22, a: 0.03 }, turbo: { f: [1300, 3000], a: 0.085, hiss: 0.12, lag: 0.5, full: 3000, bov: 0.3 }, gain: 0.72, bay: 7500 },
   },
   kamaz: {
-    ...diesel, idle: 600, red: 2600, bank: V8M, ripple: 0.012, jitter: 0.08, crowd: 0.5, starter: 0.62, body: 1.1, rear: true,
+    ...diesel, idle: 600, red: 2600, bank: V8M, ripple: 0.012, jitter: 0.08, crowd: 0.5, crank: ['heavy', 1, 150], body: 1.1, rear: true,
     exhaust: { hp: 24, runner: [0.6, 0.44, 0.3, 0.5, 0.6, 0.34, 0.46, 0.3], front: [1.9, 2.1], systems: 2, chain: [BOX(0.9, 4.2, 1500, 0.88), TUBE(0.45)], evo: 138, width: 30, steep: 0.2, back: 0.5, valve: 0.35, hiss: 0.75, gain: 1.05, top: 4500, open: 1300 },
     engine: {
       knock: { a: 0.62, len: 0.001, band: [260, 4600], peak: 980, q: 17, hiss: 0.5, rattle: 2300 },
@@ -68,7 +68,7 @@ export const SOUND = {
     },
   },
   yamz: {
-    ...diesel, idle: 550, red: 2100, bank: V8M, ripple: 0.012, jitter: 0.09, crowd: 0.5, starter: 0.58, body: 1.2, idleP: 0.34, rear: true,
+    ...diesel, idle: 550, red: 2100, bank: V8M, ripple: 0.012, jitter: 0.09, crowd: 0.5, crank: ['heavy', 0.92, 140], body: 1.2, idleP: 0.34, rear: true,
     exhaust: { hp: 24, runner: [0.6, 0.44, 0.3, 0.5, 0.6, 0.34, 0.46, 0.3], front: [1.9, 2.15], systems: 2, chain: [BOX(0.9, 3.6, 1900, 0.9), TUBE(0.45)], evo: 134, width: 28, steep: 0.24, back: 0.55, valve: 0.35, hiss: 0.6, gain: 1, top: 5000, open: 1400 },
     engine: {
       knock: { a: 0.8, len: 0.0011, band: [230, 4200], peak: 860, q: 17, hiss: 0.6, rattle: 2100 },

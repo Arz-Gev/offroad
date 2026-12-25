@@ -164,7 +164,7 @@ async function main() {
   scene.add(model.root);
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
   pipeline.gi.screen.setCars([{ root: model.root, c: carBox.c, half: carBox.half, clear: 1.3 * vehicle.P.tire.radius }]);
-  pipeline.taa.setCars([{ root: model.root, c: carBox.c, half: carBox.half }]);
+  pipeline.taa.setCar(model.root);
   env.sun.shadow.setCar?.(model.root, camera);
   giSticky(model.root);
   model.batch = batchByMaterial(model.root);
@@ -591,7 +591,7 @@ async function main() {
   }
 
   let lookUntil = 0, settle = 0;
-  const dustSun = [1, 1, 1], dustAmb = [0, 0, 0];
+  const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
     let tm = performance.now();
@@ -683,7 +683,7 @@ async function main() {
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
-    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', rain: weather.rain, wet: weather.wet, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,

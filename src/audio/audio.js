@@ -1,4 +1,5 @@
 import { Ambience } from './ambience.js';
+import { HitSounds } from './hitSounds.js';
 import { soundSpec } from './engineSpecs.js';
 import { exhaustIR, bayIR, outdoorIR, engineMix } from './space.js';
 
@@ -21,11 +22,6 @@ export class GameAudio {
     if (preset === this.preset) return;
     this.preset = preset;
     this.engine?.port.postMessage({ spec: soundSpec(preset) });
-  }
-
-  setStarterTune(t) {
-    this.starterTune = { ...t };
-    this.engine?.port.postMessage({ starter: this.starterTune });
   }
 
   async start() {
@@ -52,16 +48,9 @@ export class GameAudio {
     this.echoOut = level(0.8);
     this.echo.connect(room(outdoorIR(ctx.sampleRate))).connect(this.echoOut).connect(master);
 
-    this.engine = new AudioWorkletNode(ctx, 'engine', { numberOfInputs: 0, outputChannelCount: [4], processorOptions: { spec: soundSpec(this.preset) } });
-    if (this.starterTune) this.engine.port.postMessage({ starter: this.starterTune });
-    this.engineGain = ctx.createGain();
-    this.engineGain.gain.value = 0.9;
-    this.engineFilter = ctx.createBiquadFilter();
-    this.engineFilter.type = 'lowpass';
-    this.engineFilter.frequency.value = 9000;
-    const split = ctx.createChannelSplitter(4);
+    this.engine = new AudioWorkletNode(ctx, 'engine', { numberOfInputs: 0, outputChannelCount: [3], processorOptions: { spec: soundSpec(this.preset) } });
+    const split = ctx.createChannelSplitter(3);
     this.engine.connect(split);
-    split.connect(this.engineFilter, 3).connect(this.engineGain).connect(master);
     const bus = this.bus = level(0.95), boom = filter('peaking', 58, 1.1), boom2 = filter('peaking', 124, 1.4);
     this.part = { ex: level(1), en: level(0.5), body: level(0.12), exCut: filter('lowpass', 12000), enCut: filter('lowpass', 6000), boom, boom2, send: level(0.05) };
     const P = this.part, exRoom = room(exhaustIR(ctx.sampleRate)), enRoom = room(bayIR(ctx.sampleRate));
@@ -95,6 +84,8 @@ export class GameAudio {
     this.mesh = [chain('bandpass', 400, 34), chain('bandpass', 800, 40)];
     this.ambience = new Ambience(ctx, master);
     this.ambience.load(import.meta.env.BASE_URL);
+    this.hits = new HitSounds(ctx, master, this.echo);
+    this.hits.load(import.meta.env.BASE_URL);
     this.ready = true;
   }
 
@@ -149,13 +140,17 @@ export class GameAudio {
     p.get('rpm').setTargetAtTime(d.rpm, t, 0.01);
     p.get('load').setTargetAtTime(Math.max(0, Math.min(1, d.load)), t, 0.03);
     p.get('throttle').setTargetAtTime(d.thr, t, 0.03);
-    p.get('starter').setValueAtTime(d.cranking ? 1 : 0, t);
     p.get('running').setValueAtTime(d.running ? d.fire : 0, t);
     const inside = opts.cockpit;
-    this.engineFilter.frequency.setTargetAtTime(inside ? 2600 : 9000, t, 0.05);
-    this.engineGain.gain.setTargetAtTime(this.muted ? 0 : (inside ? 0.75 : 0.95), t, 0.05);
     const L = this.listener, dx = L ? L.x - v.pos.x : 0, dy = L ? L.y - v.pos.y : 0, dz = L ? L.z - v.pos.z : 0, dist = Math.max(0.5, Math.hypot(dx, dy, dz));
     const M = engineMix({ inside, ahead: -(dx * v.back.x + dy * v.back.y + dz * v.back.z) / dist, dist, rear: soundSpec(this.preset).rear }), E = this.part;
+    const [crank, crankRate = 1, crankRpm = 200] = soundSpec(this.preset).crank;
+    this.hits.starter(d.cranking && (!d.running || d.rpm < 2.2 * crankRpm), crank, crankRate * Math.min(1.1, Math.max(0.88, 0.5 + 0.5 * d.rpm / crankRpm)));
+    this.hits.update(dt, v, { inside, far: Math.min(1.1, Math.pow(7 / Math.max(3, dist), 0.7)), muted: this.muted, panOf: e => {
+      if (!L || !opts.right) return 0;
+      const x = e.x - L.x, y = e.y - L.y, z = e.z - L.z;
+      return 0.6 * (x * opts.right.x + y * opts.right.y + z * opts.right.z) / Math.max(1, Math.hypot(x, y, z));
+    } });
     this.bus.gain.setTargetAtTime(this.muted ? 0 : 0.95, t, 0.05);
     for (const k of ['ex', 'en', 'body']) E[k].gain.setTargetAtTime(M[k], t, 0.08);
     E.exCut.frequency.setTargetAtTime(M.exCut, t, 0.08); E.enCut.frequency.setTargetAtTime(M.enCut, t, 0.08);

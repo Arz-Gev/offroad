@@ -29,7 +29,7 @@ d.stopEngine();
 for (let i = 0; i < 240 * 3; i++) { v.step(H, raw); world.step(); }
 
 const N = Math.round(secs * SR), buf = new Float32Array(N);
-const prm = { rpm: [0], load: [0], throttle: [0], starter: [0], running: [0] };
+const prm = { rpm: [0], load: [0], throttle: [0], running: [0] };
 const tgt = { rpm: 0, load: 0, throttle: 0 };
 let t = 0, physT = 0, frameT = 0, started = false;
 const log = [];
@@ -40,16 +40,16 @@ for (let i = 0; i < N; i += 128) {
   if (tb >= frameT) {
     frameT += 1 / 60;
     tgt.rpm = d.rpm; tgt.load = Math.max(0, Math.min(1, d.load)); tgt.throttle = d.thr;
-    prm.starter[0] = d.cranking ? 1 : 0; prm.running[0] = d.running ? d.fire : 0;
+    prm.running[0] = d.running ? d.fire : 0;
     if (Math.round(tb * 60) % 6 === 0) log.push(`${tb.toFixed(2)}s ${Math.round(d.rpm)}rpm${d.cranking ? ' crank' : ''}${d.running ? ' run' : ''}`);
   }
   const k = 1 - Math.exp(-(128 / SR) / 0.01);
   prm.rpm[0] += (tgt.rpm - prm.rpm[0]) * k;
   prm.load[0] += (tgt.load - prm.load[0]) * (1 - Math.exp(-(128 / SR) / 0.03));
   prm.throttle[0] += (tgt.throttle - prm.throttle[0]) * (1 - Math.exp(-(128 / SR) / 0.03));
-  const ch = [0, 1, 2, 3].map(() => new Float32Array(Math.min(128, N - i)));
+  const ch = [0, 1, 2].map(() => new Float32Array(Math.min(128, N - i)));
   p.process([], [ch], prm);
-  for (let j = 0; j < ch[0].length; j++) buf[i + j] = ch[0][j] + ch[1][j] * 0.5 + ch[2][j] * 0.12 + ch[3][j];
+  for (let j = 0; j < ch[0].length; j++) buf[i + j] = ch[0][j] + ch[1][j] * 0.5 + ch[2][j] * 0.12;
 }
 const data = Buffer.alloc(44 + N * 2);
 data.write('RIFF', 0); data.writeUInt32LE(36 + N * 2, 4); data.write('WAVE', 8);

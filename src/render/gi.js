@@ -21,8 +21,9 @@ export const GI_TRACED = {
   giPrevVP: { value: new THREE.Matrix4() },
   giAtlas: { value: new THREE.Vector4(0, 0, 1, 1) },
   giRes: { value: new THREE.Vector2(1, 1) },
-  giCarNow: { value: new THREE.Matrix4() }, giCarPrev: { value: new THREE.Matrix4() },
-  giCarBody: { value: new THREE.Vector4(0, 0, 0, -1) },
+  giCarMove: { value: new THREE.Matrix4() },
+  giCarAt: { value: new THREE.Vector4(0, 0, 0, 0) },
+  giCarDir: { value: new THREE.Vector3(0, 0, 1) },
   giPart: { value: 1 / 3 },
   giLod: { value: 0 },
   giTouch: { value: new THREE.Vector4(0, 0, 0.7, 0.35) },
@@ -72,11 +73,9 @@ uniform mat4 giPrevVP;
 uniform vec4 giAtlas;
 uniform vec2 giRes;
 uniform vec4 giTouch;
-#ifdef GI_STICKY
-uniform mat4 giCarNow;
-uniform mat4 giCarPrev;
-uniform vec4 giCarBody;
-#endif
+uniform mat4 giCarMove;
+uniform vec4 giCarAt;
+uniform vec3 giCarDir;
 uniform float giPart;
 #ifndef GI_LOCAL
 uniform sampler2D giMap;
@@ -94,12 +93,15 @@ const GI_DIFFUSE = `
 			#if defined( STANDARD ) && ! defined( GI_OFF )
 			if ( giAtlas.x > 0.5 ) {
 				vec3 giP = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
-				vec3 giPp = giP;
 				#ifdef GI_STICKY
-				{
-					vec3 giQl = ( giCarNow * vec4( giP, 1.0 ) ).xyz;
-					if ( abs( giQl.x ) < giCarBody.x && abs( giQl.z ) < giCarBody.y && giQl.y > giCarBody.z && giQl.y < giCarBody.w ) giPp = ( giCarPrev * vec4( giQl, 1.0 ) ).xyz;
-				}
+				vec3 giPp = ( giCarMove * vec4( giP, 1.0 ) ).xyz;
+				float giMine = 1.0;
+				#else
+				vec3 giQ = giP - giCarAt.xyz;
+				giQ -= giCarDir * clamp( dot( giQ, giCarDir ), - giCarAt.w, giCarAt.w );
+				float giNear = giCarAt.w > 0.0 ? 1.0 - smoothstep( 1.4, 3.0, length( giQ ) ) : 0.0;
+				vec3 giPp = giNear > 0.0 ? mix( giP, ( giCarMove * vec4( giP, 1.0 ) ).xyz, giNear ) : giP;
+				float giMine = 0.0;
 				#endif
 				vec4 giC = giPrevVP * vec4( giPp, 1.0 );
 				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : giAtlas.x > 1.5 ? vec2( 0.5, 0.3 ) : gl_FragCoord.xy * giAtlas.zw;
@@ -107,31 +109,31 @@ const GI_DIFFUSE = `
 				giUv = clamp( giUv, vec2( giAtlas.y, 0.002 ), vec2( 1.0 - giAtlas.y, 0.998 ) );
 				vec2 giU3 = vec2( giUv.x * giPart, giUv.y );
 				vec4 giA = texture2D( tGI, giU3 ), giY;
-				vec2 giX;
+				vec3 giX = texture2D( tGI, vec2( giU3.x + 2.0 * giPart, giU3.y ) ).xyz;
 				#ifdef GI_FAST
 				if ( false ) {
 				#else
-				if ( abs( giA.a - giZ ) > 0.08 * giZ + 0.06 ) {
+				if ( abs( giA.a - giZ ) > 0.08 * giZ + 0.06 || abs( giX.z - giMine ) > 0.3 ) {
 				#endif
 					vec2 giS = giUv * giRes - 0.5, giF = fract( giS );
 					ivec2 giI = ivec2( floor( giS ) ), giMax = ivec2( giRes ) - 1, giW = ivec2( int( giRes.x ), 0 );
-					vec4 giSA = vec4( 0.0 ), giSY = vec4( 0.0 ); vec2 giSX = vec2( 0.0 ); float giWs = 0.0;
+					vec4 giSA = vec4( 0.0 ), giSY = vec4( 0.0 ); vec3 giSX = vec3( 0.0 ); float giWs = 0.0;
 					for ( int giK = 0; giK < 4; giK ++ ) {
 						ivec2 giO = ivec2( giK & 1, giK >> 1 ), giQ = clamp( giI + giO, ivec2( 0 ), giMax );
 						vec4 giT = texelFetch( tGI, giQ, 0 );
-						float giWk = ( ( giO.x == 1 ? giF.x : 1.0 - giF.x ) * ( giO.y == 1 ? giF.y : 1.0 - giF.y ) + 0.02 ) / ( 0.02 * giZ + 0.01 + abs( giT.a - giZ ) );
-						giSA += giT * giWk; giSY += texelFetch( tGI, giQ + giW, 0 ) * giWk; giSX += texelFetch( tGI, giQ + 2 * giW, 0 ).xy * giWk; giWs += giWk;
+						vec3 giTX = texelFetch( tGI, giQ + 2 * giW, 0 ).xyz;
+						float giWk = ( ( giO.x == 1 ? giF.x : 1.0 - giF.x ) * ( giO.y == 1 ? giF.y : 1.0 - giF.y ) + 0.02 ) / ( 0.02 * giZ + 0.01 + abs( giT.a - giZ ) ) * ( abs( giTX.z - giMine ) > 0.5 ? 0.02 : 1.0 );
+						giSA += giT * giWk; giSY += texelFetch( tGI, giQ + giW, 0 ) * giWk; giSX += giTX * giWk; giWs += giWk;
 					}
 					giA = giSA / giWs; giY = giSY / giWs; giX = giSX / giWs;
 				} else {
 					giY = texture2D( tGI, vec2( giU3.x + giPart, giU3.y ) );
-					giX = texture2D( tGI, vec2( giU3.x + 2.0 * giPart, giU3.y ) ).xy;
 				}
 				vec3 giNw = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz;
 				#ifdef GI_LEAF
 				giNw = giNw * 0.35 + vec3( 0.0, 0.55, 0.0 );
 				#endif
-				vec3 giE = PI * max( giA.rgb + 0.6666667 * ( giY.rgb * giNw.y + giA.rgb * ( dot( giX, giNw.xz ) / max( dot( giA.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ) ), 0.1 * giA.rgb );
+				vec3 giE = PI * max( giA.rgb + 0.6666667 * ( giY.rgb * giNw.y + giA.rgb * ( dot( giX.xy, giNw.xz ) / max( dot( giA.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ) ), 0.1 * giA.rgb );
 				giOpen = min( giY.a * 2.2, 1.0 );
 				#ifdef GI_CABIN
 				float giCab = giCabin * mix( 0.4, 1.0, uInside );
@@ -185,6 +187,7 @@ export function installGI() {
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
       '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
+  C.opaque_fragment += '\n#if defined( GI_STICKY ) && defined( OPAQUE )\ngl_FragColor.a = - 1.0;\n#endif\n';
   C.common += '\nuniform float giLod;\n';
   C.map_fragment = C.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, giLod )');
   C.normal_fragment_maps = C.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv, giLod )');

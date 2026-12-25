@@ -18,7 +18,7 @@ void main() {
   vec2 uv = (vec2(ip) + 0.5) / uRes;
   vec2 v = texture2D(tMotion, uv).xy;
   if (v.x < -8.0) { gl_FragColor = c0; return; }
-  vec2 vp = v * uRes * uShutter;
+  vec2 v0 = v * uRes, vp = v0 * uShutter;
   float len = length(vp);
   if (len < 0.8) { gl_FragColor = c0; return; }
   if (len > uMaxPx) vp *= uMaxPx / len;
@@ -28,7 +28,7 @@ void main() {
   vec3 sum = c0.rgb; float ws = 1.0;
   for (int i = 0; i < TAPS; i++) {
     vec2 s = uv + v * ((float(i) + jit) / float(TAPS) - 0.5);
-    float w = linZ(texture2D(tDepth, s).r) < z0 * 0.9 - 0.15 ? 0.0 : 1.0;
+    float w = linZ(texture2D(tDepth, s).r) < z0 * 0.9 - 0.15 ? 0.0 : smoothstep(0.25, 0.55, dot(texture2D(tMotion, s).xy * uRes, v0) / dot(v0, v0));
     sum += texture2D(tSrc, s).rgb * w; ws += w;
   }
   gl_FragColor = vec4(sum / ws, c0.a);
