@@ -360,7 +360,8 @@ export function buildDebris(terrain, terrainView, cull) {
       }
       if (want.length) {
         want.sort((u, v) => u[0] - v[0]);
-        for (let i = 0; i < Math.min(PER_FRAME, want.length); i++) { cache.set(want[i][1] * NC + want[i][2], generate(want[i][1], want[i][2])); dirty = true; }
+        const until = cache.size ? performance.now() + (want.length > 60 ? 5 : 1.5) : Infinity;
+        for (let i = 0; i < want.length && (i === 0 || i < PER_FRAME && performance.now() < until); i++) { cache.set(want[i][1] * NC + want[i][2], generate(want[i][1], want[i][2])); dirty = true; }
       }
       const key = cxC + ',' + czC;
       if (dirty || seen !== cull.epoch) { dirty = false; seen = cull.epoch; refill(); }

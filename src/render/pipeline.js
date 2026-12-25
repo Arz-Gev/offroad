@@ -571,14 +571,15 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
   passes() {
     const { gi, clouds, fog, reflect, taa, motionBlur } = this, giOn = !!gi?.enabled, cloudsOn = !!clouds?.enabled, taaOn = taa.enabled, fxaa = this.fxaa && !taaOn;
     const all = o => Object.values(o).filter(v => v?.isShaderMaterial);
-    const off = new Set([this.compMat, this.fxaaMat, this.copyMat]);
+    const skip = new Set([this.compMat, this.fxaaMat, this.copyMat]), off = new Set();
     if (!this.ssao || giOn) { off.add(this.aoMat); off.add(this.aoBlurMat); }
     if (!this.dofTaps) { off.add(this.dofPreMat); off.add(this.dofGatherMat); }
     if (!cloudsOn) off.add(this.cloudCompMat);
-    const out = [fxaa ? this.fxaaMat : this.compMat, ...all(this).filter(m => !off.has(m))];
-    if (fxaa) out.push(this.compMat);
-    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur]]) if (on) out.push(...all(o));
-    return out;
+    const now = [[fxaa ? this.fxaaMat : this.compMat, true]], later = [[fxaa ? this.compMat : this.fxaaMat, true]];
+    (fxaa ? now : later).push([this.compMat, false]);
+    for (const m of all(this)) if (!skip.has(m)) (off.has(m) ? later : now).push([m, false]);
+    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur]]) if (o) (on ? now : later).push(...all(o).map(m => [m, false]));
+    return { now, later };
   }
 
   pass(material, target) {

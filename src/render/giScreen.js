@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { SKYLINE_GLSL } from './skyline.js';
 import { giVolumeGLSL } from './giWorld.js';
 
-const CARS = 2;
+const CARS = 2, SLICES = 2;
 const _m = new THREE.Matrix4(), _v = new THREE.Vector3();
 
 const SKY = 3e4;
@@ -57,6 +57,7 @@ uniform mat3 uCamRot;
 uniform vec3 uCam;
 uniform vec2 uRes, uFull, uTan, uScale;
 uniform float uProjScale, uRadius, uMaxPx, uFrame, uThick;
+uniform int uSteps;
 ${SKYLINE_GLSL}
 ${giVolumeGLSL()}
 const float PI = 3.14159265, HPI = 1.57079633;
@@ -102,8 +103,8 @@ void main() {
         float sd = side == 0 ? 1.0 : -1.0;
         float tPrev = gamma + sd * HPI;
         vec3 Sprev = P; float rPrev = 0.0;
-        for (int k = 0; k < STEPS; k++) {
-          float t = (float(k) + n2) / float(STEPS), r = t * t * rpx + 1.5;
+        for (int k = 0; k < uSteps; k++) {
+          float t = (float(k) + n2) / float(uSteps), r = t * t * rpx + 1.5;
           vec2 suv = uv + sd * dss * r * tx;
           if (suv.x <= 0.0 || suv.y <= 0.0 || suv.x >= 1.0 || suv.y >= 1.0) break;
           int lvl = r > 28.0 ? 1 : 0;
@@ -223,7 +224,6 @@ export class ScreenGI {
     this.width = 1; this.height = 1;
     this.w = 1; this.h = 1;
     this.rows = 540;
-    this.slices = 2; this.steps = 4;
     this.radius = 4;
     this.thick = 0.3;
     this.blend = 0.2;
@@ -251,11 +251,11 @@ export class ScreenGI {
     this.carWas = perCar(() => false);
     this.gatherMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: GATHER_FRAG, depthTest: false, depthWrite: false,
-      defines: { SLICES: this.slices, STEPS: this.steps, CARS, WEDGE: (1.2 / this.slices).toFixed(3) },
+      defines: { SLICES, CARS, WEDGE: (1.2 / SLICES).toFixed(3) },
       uniforms: {
         ...world.uniforms, tPre: { value: this.pre.texture }, uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() },
         uCam: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2(1, 1) }, uFull: { value: new THREE.Vector2(1, 1) }, uTan: { value: new THREE.Vector2(1, 1) }, uScale: this.preMat.uniforms.uScale,
-        uProjScale: { value: 1 }, uRadius: { value: 4 }, uMaxPx: { value: 100 }, uFrame: { value: 0 }, uThick: { value: 0.3 },
+        uProjScale: { value: 1 }, uRadius: { value: 4 }, uMaxPx: { value: 100 }, uFrame: { value: 0 }, uSteps: { value: 4 }, uThick: { value: 0.3 },
         uCarM: { value: this.carNow }, uCarBox: { value: Array.from({ length: CARS }, () => new THREE.Vector4()) }, tScene: this.preMat.uniforms.tScene,
       },
     });
@@ -295,11 +295,7 @@ export class ScreenGI {
 
   configure(q) {
     if (q.height !== this.rows) { this.rows = q.height; const w = this.width, h = this.height; this.width = 0; this.setSize(w, h); }
-    if (q.slices !== this.slices || q.steps !== this.steps) {
-      this.slices = q.slices; this.steps = q.steps;
-      this.gatherMat.defines.SLICES = q.slices; this.gatherMat.defines.STEPS = q.steps; this.gatherMat.defines.WEDGE = (1.2 / q.slices).toFixed(3);
-      this.gatherMat.needsUpdate = true;
-    }
+    this.gatherMat.uniforms.uSteps.value = q.steps;
   }
 
   setSize(w, h) {

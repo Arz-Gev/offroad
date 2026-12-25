@@ -9,7 +9,8 @@ import { PAT, PAT_PERIOD, ppf, pp, ORIGIN } from './origin.js';
 import { makeSimplex2D, fbm } from './noise.js';
 import { cloudDFGTexture, CLOUD_DFG_GLSL, lightsFragmentBeginDFG } from './clouds.js';
 import { setLightMap } from '../render/gi.js';
-import { SKYLINE, setSkylineLand } from '../render/skyline.js';
+import { SKYLINE, setSkylineLand, prepareSkylineLand, applySkylineLand } from '../render/skyline.js';
+import { slices } from './slices.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import { SHADOWS } from '../render/quality.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
@@ -948,7 +949,7 @@ reflectedLight.indirectSpecular *= gAO;
     get patchCount() { return lists[0].count + lists[1].count; },
     prepareWindow(terrain, w) {
       const next = { win: w };
-      return { next, steps: windowTextureSteps(renderer, terrain, w, floatLinear, next) };
+      return { next, steps: [...windowTextureSteps(renderer, terrain, w, floatLinear, next), slices(() => prepareSkylineLand(w.farLand, next), 1.5)] };
     },
     applyWindow(next) {
       const old = [uniforms.tHeight.value, uniforms.tNrm.value, uniforms.tSplat.value, uniforms.tGround.value];
@@ -958,12 +959,21 @@ reflectedLight.indirectSpecular *= gAO;
       uniforms.tGround.value = view.groundTex = next.groundTex;
       view.groundData = next.win.groundData; view.landData = next.win.landData;
       setLightMap(renderer, next.win.light);
-      setSkylineLand(next.win.farLand);
+      applySkylineLand(next.sky);
       mins = next.win.pyramid.mins; maxs = next.win.pyramid.maxs; rocks = next.win.pyramid.rocks;
       uniforms.uDipOff.value = ORIGIN.x * 0.035 - ORIGIN.z * 0.02;
       for (const L of lists) L.sent.fill(NaN);
       cast.x = NaN;
-      for (const t of old) (t.userData.rt || t).dispose();
+      return old.map(t => () => (t.userData.rt || t).dispose());
+    },
+    look(q) {
+      const u = (q.terrainDetail ?? 2) >= 3, s = q.water, was = [ultra, ssr], old = [material.defines, materialLite.defines];
+      if (u === ultra && s === ssr) return null;
+      [ultra, ssr] = [u, s];
+      const next = [defines(false), defines(true)];
+      [ultra, ssr] = was;
+      const turn = (k, d) => { [ultra, ssr] = k; [material.defines, materialLite.defines] = d; };
+      return { enter: () => turn([u, s], next), leave: () => turn(was, old) };
     },
     configure(q) {
       lodScale = q.lodScale || 1; farScale = Math.max(1, Math.min(2.6 / lodScale, 3 * lodScale)); setRanges();

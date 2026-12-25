@@ -192,7 +192,9 @@ vSunPush = plPush;
       depth.customProgramCacheKey = () => 'undergrowth-depth-v2';
     }
     const meshes = [false, ...(depth ? [true] : [])].map((caster) => {
-      const m = new THREE.Mesh(new THREE.InstancedBufferGeometry(), mat);
+      const g = new THREE.InstancedBufferGeometry(), m = new THREE.Mesh(g, mat);
+      for (const a of ['position', 'normal', 'uv', 'aWind']) g.setAttribute(a, geoBase.getAttribute(a));
+      g.instanceCount = 0;
       m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 0.3;
       m.castShadow = caster; m.receiveShadow = !caster;
       if (caster) { m.layers.set(NEAR_SHADOW_LAYER); m.customDepthMaterial = depth; }
@@ -222,10 +224,11 @@ vSunPush = plPush;
 
   const noise = U.tNoise.value.image, hA = [0, 0], hB = [0, 0], gd = [0, 0, 0, 0], sp = [0, 0, 0, 0], nz = [0, 0, 0, 0], ld = [0, 0, 0, 0];
   const noiseAt = (x, z, period, off, out) => { const k = noise.width; texel(noise.data, k, (x / period + off) * k - 0.5, (z / period + off) * k - 0.5, true, out); };
-  let enabled = true, seen = -1;
+  const SLICE = 3;
+  let enabled = true, seen = -1, begun = false;
 
-  const grows = (K, i, j) => {
-    const { x: px, y: py, z: pc } = K.uniforms.uCellPat.value, { z: thin, w: seed } = K.uniforms.uShape.value, s = K.spacing, { kind, field } = K;
+  const grows = (K, i, j, s, px, py, pc) => {
+    const { z: thin, w: seed } = K.uniforms.uShape.value, { kind, field } = K;
     const cx = mod(i + px, pc), cz = mod(j + py, pc);
     hash22(F(F(cx + F(seed)) + F5), F(F(cz + F(seed)) + F5), hB);
     if (hB[0] >= K.share) return false;
@@ -260,15 +263,74 @@ vSunPush = plPush;
     return hB[0] < dens * thin;
   };
 
-  const resize = (K) => {
-    K.reach = Math.max(8, K.radius * 0.08);
-    K.W = 2 * Math.ceil((K.radius + K.reach) / K.spacing) + 2;
-    K.on = new Uint8Array(K.W * K.W); K.spare = new Uint8Array(K.W * K.W);
-    K.n = 0; K.cx = NaN;
-    const most = Math.ceil(K.W * K.W * Math.min(1, K.share * 1.1)) + 64;
-    K.plants = new Float32Array(most * 5);
+  const TILE = 8;
+  const tilings = new Map();
+  const tiling = (W, s) => {
+    const c = Math.max(1, Math.round(TILE / s)), key = W * 4096 + c;
+    if (tilings.has(key)) return tilings.get(key);
+    const n = Math.ceil(W / c), rank = new Uint16Array(n * n), far = k => Math.hypot((k % n + 0.5) * c - W / 2, (Math.floor(k / n) + 0.5) * c - W / 2);
+    const order = Uint16Array.from({ length: n * n }, (_, k) => k).sort((a, b) => far(a) - far(b));
+    order.forEach((k, r) => { rank[k] = r; });
+    const T = { c, n, order, rank };
+    tilings.set(key, T);
+    return T;
+  };
+  const pattern = (s, out) => { const pc = Math.round(PAT_PERIOD / s); out[0] = Math.round(PAT.value.x / s) % pc; out[1] = Math.round(PAT.value.y / s) % pc; out[2] = pc; return out; };
+  const sow = (K) => {
+    const L = K.want || K, s = L.spacing, reach = Math.max(8, L.radius * 0.08), W = 2 * Math.ceil((L.radius + reach) / s) + 2, same = !!K.on && K.W === W && K.spacing === s, tl = tiling(W, s), n = tl.n * tl.n;
+    const most = Math.ceil(W * W * Math.min(1, K.share * 1.1)) + 64;
+    K.job = {
+      L, s, W, reach, same, tl, most, on: same ? K.spare : new Uint8Array(W * W), plants: same ? K.back : new Float32Array(most * 5), cx: cull.x, cz: cull.z,
+      wx: Math.floor(cull.x / s) - W / 2, wz: Math.floor(cull.z / s) - W / 2, j: 0, n: 0, starts: new Uint32Array(n + 1), at: null, put: 0, lo: new Float32Array(n), hi: new Float32Array(n),
+    };
+  };
+  const pat = [0, 0, 1];
+  const work = (K, until) => {
+    const J = K.job, { W, s, on, wx, wz, starts, most, lo, hi, plants: P } = J, { c, n: tn, rank } = J.tl, old = K.on, ox = K.wx, oz = K.wz;
+    const [px, py, pc] = pattern(s, pat);
+    for (; J.j < W; J.j++) {
+      if (performance.now() > until) return false;
+      const j = J.j, b = j + wz - oz, row = J.same && b >= 0 && b < W, tj = Math.floor(j / c) * tn;
+      for (let i = 0, o = j * W; i < W; i++, o++) {
+        const a = i + wx - ox;
+        if (!(on[o] = row && a >= 0 && a < W ? old[b * W + a] : grows(K, wx + i, wz + j, s, px, py, pc) ? 1 : 0)) continue;
+        J.n++; starts[rank[tj + Math.floor(i / c)] + 1]++;
+      }
+    }
+    if (!J.at) {
+      if (!J.summed) { J.summed = true; for (let k = 1; k < starts.length; k++) starts[k] += starts[k - 1]; }
+      J.at = starts.slice(); J.put = 0; lo.fill(1e9); hi.fill(-1e9);
+    }
+    const at = J.at, seed = K.uniforms.uShape.value.w;
+    for (; J.put < W; J.put++) {
+      if (performance.now() > until) return false;
+      const j = J.put, tj = Math.floor(j / c) * tn, v = wz + j;
+      for (let i = 0, o = j * W; i < W; i++, o++) {
+        if (!on[o]) continue;
+        const t = rank[tj + Math.floor(i / c)], k = at[t]++;
+        if (k >= most) continue;
+        const u = wx + i;
+        hash22(F(mod(u + px, pc) + F(seed)), F(mod(v + py, pc) + F(seed)), hA);
+        const x = (u + hA[0]) * s, z = (v + hA[1]) * s, y = terrain.surfaceHeight(x, z), q = k * 5;
+        P[q] = x; P[q + 1] = y; P[q + 2] = z; P[q + 3] = u; P[q + 4] = v;
+        if (y < lo[t]) lo[t] = y;
+        if (y > hi[t]) hi[t] = y;
+      }
+    }
+    if (!J.same) adopt(K, J);
+    K.back = J.same ? K.plants : new Float32Array(most * 5); K.plants = P; K.tiles = { tl: J.tl, starts, lo, hi };
+    K.n = Math.min(J.n, most); K.spare = J.same ? old : new Uint8Array(W * W); K.on = on; K.wx = wx; K.wz = wz; K.cx = J.cx; K.cz = J.cz; K.fresh = true;
+    K.job = null;
+    return true;
+  };
+
+  const adopt = (K, J) => {
+    const { L, W, s, most } = J, U = K.uniforms;
+    K.radius = L.radius; K.spacing = U.uSpacing.value = s; K.reach = J.reach; K.W = W;
+    if (K.want === L) K.want = null;
+    U.uRad.value.set(L.radius * 0.7, L.radius, 0, 0);
     for (const M of K.meshes) {
-      const g = new THREE.InstancedBufferGeometry(), cap = M.caster ? Math.min(most, Math.ceil((2 * CAST_RANGE / K.spacing + 2) ** 2)) : most;
+      const g = new THREE.InstancedBufferGeometry(), cap = M.caster ? Math.min(most, Math.ceil((2 * CAST_RANGE / s + 2) ** 2)) : most;
       for (const a of ['position', 'normal', 'uv', 'aWind']) g.setAttribute(a, K.geoBase.getAttribute(a));
       g.setIndex(K.geoBase.getIndex());
       M.data = new Float32Array(cap * 2);
@@ -280,41 +342,26 @@ vSunPush = plPush;
     }
   };
 
-  const RINGS = 64, starts = new Uint32Array(RINGS + 1);
-  const grow = (K) => {
-    const { W, spacing: s, on: old, spare: on, wx: ox, wz: oz, plants: P } = K, cx = cull.x, cz = cull.z, known = K.cx === K.cx;
-    const wx = Math.floor(cx / s) - W / 2, wz = Math.floor(cz / s) - W / 2, ring = RINGS / (W * 0.75), ringOf = (i, j) => Math.min(RINGS - 1, Math.hypot(i - W / 2, j - W / 2) * ring) | 0;
-    starts.fill(0);
-    let n = 0;
-    for (let j = 0, o = 0; j < W; j++) for (let i = 0; i < W; i++, o++) {
-      const a = i + wx - ox, b = j + wz - oz;
-      if (!(on[o] = known && a >= 0 && b >= 0 && a < W && b < W ? old[b * W + a] : grows(K, wx + i, wz + j) ? 1 : 0)) continue;
-      n++; starts[ringOf(i, j) + 1]++;
-    }
-    for (let k = 0; k < RINGS; k++) starts[k + 1] += starts[k];
-    const { x: px, y: py, z: pc } = K.uniforms.uCellPat.value, seed = K.uniforms.uShape.value.w, most = P.length / 5;
-    for (let j = 0, o = 0; j < W; j++) for (let i = 0; i < W; i++, o++) {
-      if (!on[o]) continue;
-      const at = starts[ringOf(i, j)]++;
-      if (at >= most) continue;
-      const u = wx + i, v = wz + j;
-      hash22(F(mod(u + px, pc) + F(seed)), F(mod(v + py, pc) + F(seed)), hA);
-      const x = (u + hA[0]) * s, z = (v + hA[1]) * s, q = at * 5;
-      P[q] = x; P[q + 1] = terrain.surfaceHeight(x, z); P[q + 2] = z; P[q + 3] = u; P[q + 4] = v;
-    }
-    K.n = Math.min(n, most); K.on = on; K.spare = old; K.wx = wx; K.wz = wz; K.cx = cx; K.cz = cz; K.fresh = true;
-  };
-
   const fill = (K) => {
-    const P = K.plants, R = K.radius + cull.margin, half = K.spacing * 0.75, r = half + K.tall, cast = CAST_RANGE + cull.margin;
+    const P = K.plants, { tl, starts, lo, hi } = K.tiles, s = K.spacing, R = K.radius + cull.margin, half = s * 0.75, r = half + K.tall, cast = CAST_RANGE + cull.margin, wide = tl.c * s * 0.7072;
     for (const M of K.meshes) {
-      const D = M.data, lim = M.caster ? Math.min(R, cast) : R;
+      const D = M.data, lim = (M.caster ? Math.min(R, cast) : R) + half, lim2 = lim * lim, by = M.caster ? 6 : 0;
       let n = 0;
-      for (let i = 0, o = 0; i < K.n && n < M.cap; i++, o += 5) {
-        const x = P[o], z = P[o + 2], dx = x - cull.x, dz = z - cull.z;
-        if (dx * dx + dz * dz > (lim + half) ** 2) continue;
-        if (!(M.caster ? cull.ball(x, P[o + 1], z, r + 6) : cull.sees(x, P[o + 1], z, r, P[o + 1] + K.tall + half))) continue;
-        D[n * 2] = P[o + 3]; D[n * 2 + 1] = P[o + 4]; n++;
+      for (let t = 0; t < lo.length && n < M.cap; t++) {
+        const from = starts[t], to = Math.min(starts[t + 1], K.n);
+        if (from >= to) continue;
+        const k = tl.order[t], x = (K.wx + (k % tl.n + 0.5) * tl.c) * s, z = (K.wz + (Math.floor(k / tl.n) + 0.5) * tl.c) * s, y = (lo[t] + hi[t]) / 2, d = Math.hypot(x - cull.x, z - cull.z);
+        const ball = Math.hypot(wide, (hi[t] - lo[t]) / 2) + r + by;
+        if (d - wide > lim || !cull.ball(x, y, z, ball) || !M.caster && cull.behindHill(x, z, wide + r, hi[t] + K.tall + half)) continue;
+        if (d + wide < lim && cull.ball(x, y, z, -ball)) {
+          for (let o = from * 5, end = Math.min(to, from + M.cap - n) * 5; o < end; o += 5) { D[n * 2] = P[o + 3]; D[n * 2 + 1] = P[o + 4]; n++; }
+          continue;
+        }
+        for (let o = from * 5; o < to * 5 && n < M.cap; o += 5) {
+          const px = P[o], pz = P[o + 2], dx = px - cull.x, dz = pz - cull.z;
+          if (dx * dx + dz * dz > lim2 || !cull.ball(px, P[o + 1], pz, r + by)) continue;
+          D[n * 2] = P[o + 3]; D[n * 2 + 1] = P[o + 4]; n++;
+        }
       }
       M.mesh.geometry.instanceCount = n;
       M.mesh.visible = n > 0;
@@ -329,8 +376,10 @@ vSunPush = plPush;
     shift(dx, dz) {
       for (const K of kinds) {
         const i = Math.round(dx / K.spacing), j = Math.round(dz / K.spacing);
-        for (let o = 0; o < K.n * 5; o += 5) { K.plants[o] -= dx; K.plants[o + 2] -= dz; K.plants[o + 3] -= i; K.plants[o + 4] -= j; }
+        const P = K.plants;
+        for (let o = 0, end = K.n * 5; o < end; o += 5) { P[o] -= dx; P[o + 2] -= dz; P[o + 3] -= i; P[o + 4] -= j; }
         K.cx -= dx; K.cz -= dz; K.wx -= i; K.wz -= j;
+        if (K.job) { const J = K.job; J.cx -= dx; J.cz -= dz; J.wx -= Math.round(dx / J.s); J.wz -= Math.round(dz / J.s); J.at = null; }
       }
     },
     configure(q) {
@@ -341,30 +390,38 @@ vSunPush = plPush;
       for (const K of kinds) {
         const r = Math.min(K.baseRadius * dist, K.field[0] > 0 ? FIELD_RADIUS : Infinity, K.maxRadius);
         const spacing = 256 / Math.max(1, Math.round(256 * Math.sqrt(dens) / K.baseSpacing));
-        const same = K.on && K.radius === r && K.spacing === spacing;
-        K.radius = r;
-        K.spacing = K.uniforms.uSpacing.value = spacing;
-        K.uniforms.uRad.value.set(r * 0.7, r, 0, 0);
+        const now = K.want || K;
+        if (!(now.radius === r && now.spacing === spacing)) { K.want = { radius: r, spacing }; K.job = null; }
         K.uniforms.uShape.value.x = K.baseScale[0] * Math.min(hs, K.maxGrow);
         K.uniforms.uShape.value.y = K.baseScale[1] * Math.min(hs, K.maxGrow);
         K.tall = K.baseTall * Math.min(hs, K.maxGrow);
-        if (!same) resize(K);
         K.fresh = true;
       }
     },
     update(dt, camera) {
+      const first = !begun;
+      begun = true;
       if (!enabled) return;
       viewXZ.value.set(camera.position.x, camera.position.z);
       const moved = cull.epoch !== seen;
       seen = cull.epoch;
-      let asked = false;
+      const t0 = performance.now(), far = K => !K.on || K.want ? 9 : Math.hypot(cull.x - K.cx, cull.z - K.cz) / K.reach;
+      if (first) for (const K of kinds) { sow(K); work(K, Infinity); }
+      let late = null, most = 0.4, gap = 0;
       for (const K of kinds) {
-        const pc = Math.round(PAT_PERIOD / K.spacing);
-        K.uniforms.uCellPat.value.set(Math.round(PAT.value.x / K.spacing) % pc, Math.round(PAT.value.y / K.spacing) % pc, pc);
-        const off = Math.hypot(cull.x - K.cx, cull.z - K.cz);
-        if (!(off < K.reach)) grow(K);
-        else if (off > K.reach * 0.4 && !asked) { asked = true; grow(K); }
-        if (moved || K.fresh) fill(K);
+        const d = far(K), due = K.job ? 100 : d;
+        if (d > gap) gap = d;
+        if (due > most) { late = K; most = due; }
+      }
+      const until = t0 + (gap > 1.5 ? 2 * SLICE : SLICE);
+      while (late) {
+        if (!late.job) sow(late);
+        if (!work(late, until) || performance.now() > until) break;
+        late = kinds.find(K => far(K) > 1) || null;
+      }
+      for (const K of kinds) {
+        K.uniforms.uCellPat.value.fromArray(pattern(K.spacing, pat));
+        if (K.on && (moved || K.fresh)) fill(K);
       }
     },
   };

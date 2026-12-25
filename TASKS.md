@@ -7,9 +7,9 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 - **Better G-Class and Lancia models**: the player would rather swap the models than have new cabins built into these (no dials, vents or working mirrors in either; the G-Class cabin is a bare grey shell).
 - **More cars**, picked by the player: Lada Niva, Jeep Wrangler (free), Jeep Wrangler 1997 (54 MB, needs slimming), HMMWV M998A1, Toyota GR Yaris Rally, classic G-Class W463 (Lexyc16, very low detail), a Land Cruiser (not the J200; e.g. the beige FJ40 "4x4 toyota Bj"). Recipe: `src/cars/README.md`.
 - **Suspension and wheel arches, model + animation**: axles, springs and shocks are drawn, follow the physics and stretch with lift and tyre size; the wheel arches and the links are still the stock model. Ask the player what's still missing before starting.
-- **Endless map, swap hitch**: each window swap costs one ~35 ms frame about every 10 s at speed. Rock walls on cliffs can change pattern about every 2 km.
+- **Endless map**: rock walls on cliffs can change pattern about every 2 km.
+- **Physics engine crash, seen once**: Rapier threw "recursive use of an object" every frame after a fast drive on Endless with window swaps (an earlier panic inside it). Not found again in 12 minutes of rough driving.
 - **Frame rate of the realistic look**: about a quarter more GPU time than before it on the RTX 3070 (Ultra and High); not measured on the M1 Pro.
-- **Waiting for the player**: their verdict on the engine sounds, the new start and the crash and hit sounds, which were only measured, never heard.
 - **Waiting for the player**: a tuning setup they like. It goes through Export into the car's file (`src/cars/<id>.js`) and becomes the stock.
 
 ## Decided by the player (don't redo unasked)

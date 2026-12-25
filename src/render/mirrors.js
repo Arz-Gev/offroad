@@ -11,6 +11,11 @@ export class Mirrors {
     this.cam.matrixAutoUpdate = false;
     this.cam.layers.enable(CAR_LAYER);
     this.on = false;
+    for (const g of this.list) {
+      g.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true });
+      g.mat = new THREE.MeshBasicMaterial({ map: g.rt.texture, color: 0xcfd6d8, toneMapped: false, fog: false });
+      g.mat.defines = { GI_STICKY: '' };
+    }
   }
 
   configure(width) {
@@ -21,10 +26,8 @@ export class Mirrors {
       if (on) {
         const px = Math.round(width * Math.sqrt(g.w / 0.24)), py = Math.max(16, Math.round(px * g.h / g.w));
         const k = Math.min(1, 640 / Math.max(px, py));
-        g.rt = new THREE.WebGLRenderTarget(Math.round(px * k), Math.round(py * k), { type: THREE.HalfFloatType, depthBuffer: true });
-        g.mat = new THREE.MeshBasicMaterial({ map: g.rt.texture, color: 0xcfd6d8, toneMapped: false, fog: false });
-        g.mat.defines = { GI_STICKY: '' };
-      } else { g.rt?.dispose(); g.mat?.dispose(); g.rt = g.mat = null; g.drawn = false; g.mesh.material = g.plain; }
+        g.rt.setSize(Math.round(px * k), Math.round(py * k));
+      } else { g.rt.dispose(); g.drawn = false; g.mesh.material = g.plain; }
     }
   }
 
@@ -62,7 +65,7 @@ export class Mirrors {
     return cam;
   }
 
-  spares() { return this.on ? this.list.slice(0, 1).map(g => Object.create(g.mesh, { material: { value: g.mat } })) : []; }
+  spares() { return this.list.slice(0, 1).map(g => Object.create(g.mesh, { material: { value: g.mat } })); }
 
   hide(on) { for (const g of this.list) g.mesh.visible = !on; }
 
