@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ATMOSPHERE_GLSL, multiScatterData } from './atmosphere.js';
-import { CLOUD_GLSL, cloudUniforms } from './clouds.js';
 import { mulberry32 } from './noise.js';
 
 const LUT_W = 256, LUT_H = 128;
@@ -46,7 +45,7 @@ uniform vec3 uCamPos;
 #ifdef NO_SUN
 uniform float uHoriz[32];
 uniform float uEnvClouds;
-${CLOUD_GLSL}
+uniform samplerCube tEnvClouds;
 #endif
 varying vec3 vDir;
 
@@ -88,15 +87,17 @@ void main() {
   vec3 col = lut(d);
   float up = d.y;
 
+  #ifndef NO_SUN
+  col = mix(col, lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, smoothstep(0.0, -0.08, up));
+  #endif
+  if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
   #ifdef NO_SUN
+  if (up > 0.0 && uEnvClouds > 0.0) { vec4 c = textureLod(tEnvClouds, d, 0.0); col = col * c.a + c.rgb; }
   float hzA = fract(atan(d.x, d.z) / 6.2831853) * 32.0;
   int hz0 = int(hzA) % 32;
   float hz = mix(uHoriz[hz0], uHoriz[(hz0 + 1) % 32], hzA - floor(hzA));
   col = mix(col, uBounce + lut(normalize(vec3(d.x, 0.0, d.z))) * uLowFill, smoothstep(0.0, -0.05, up - hz));
-  #else
-  col = mix(col, lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, smoothstep(0.0, -0.08, up));
   #endif
-  if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
 
   if (uStars > 0.001 && up > -0.02) {
     float hz = smoothstep(-0.02, 0.25, up);
@@ -128,15 +129,6 @@ void main() {
 
   vec3 L = uSunDir.y > -0.05 ? uSunDir : uMoonDir;
   float mu = dot(d, L);
-  #ifdef NO_SUN
-  if (up > 0.02 && uEnvClouds > 0.0) {
-    vec2 at = uCamPos.xz + d.xz * (1700.0 / up), to = L.xz / max(L.y, 0.2) * 260.0;
-    float cov = cloudCover(at), thick = cloudCover(at + to);
-    float g = 0.6, ph = 0.55 + 0.1 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
-    vec3 cc = uCloudAmb * 0.8 + uCloudLit * ph * mix(1.0, 0.32, thick * smoothstep(0.1, 0.9, up));
-    col = mix(col, cc, cov * uEnvClouds * smoothstep(0.02, 0.16, up));
-  }
-  #endif
   if (up > 0.0 && uCloudAlpha > 0.001) {
     float h = 1800.0;
     vec2 p = (d.xz * (h / max(up, 0.02)) + uCamPos.xz) / 13000.0 + uWind * uTime;
@@ -230,7 +222,7 @@ export class Sky {
     this.dome.renderOrder = 1e6;
     this.dome.scale.setScalar(2500);
     this.envScene = new THREE.Scene();
-    this.envUniforms = { ...this.uniforms, ...cloudUniforms(), uEnvClouds: { value: 0 } };
+    this.envUniforms = { ...this.uniforms, uEnvClouds: { value: 0 }, tEnvClouds: { value: null } };
     this.envDome = new THREE.Mesh(this.dome.geometry, new THREE.ShaderMaterial({
       vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.envUniforms, side: THREE.BackSide, depthWrite: false, defines: { NO_SUN: '' },
     }));

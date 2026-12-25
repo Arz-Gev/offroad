@@ -1,10 +1,12 @@
 export const ATM = {
   Re: 6360e3, Ra: 6420e3, Hr: 8000, Hm: 1200,
-  betaR: [5.8e-6, 13.5e-6, 33.1e-6],
-  betaO: [0.65e-6, 1.881e-6, 0.085e-6], kO: 1.4,
-  betaM: 12e-6, mieExt: 1.11, g: 0.76,
+  betaR: [7.21e-6, 14.62e-6, 34.0e-6],
+  betaO: [2.7e-6, 1.56e-6, 0], hO: 25000, wO: 15000,
+  betaM: [10.95e-6, 12.69e-6, 15.16e-6], mieExt: 1.11, g: 0.76,
   eyeH: 400,
 };
+const ozone = h => Math.max(0, 1 - Math.abs(h - ATM.hO) / ATM.wO);
+const thin = (r, m, o) => c => Math.exp(-(ATM.betaR[c] * r + ATM.betaM[c] * ATM.mieExt * m + ATM.betaO[c] * o));
 
 const raySphere = (oy, dx, dy, dz, ox, oz, R) => {
   const b = ox * dx + oy * dy + oz * dz;
@@ -20,20 +22,19 @@ function lightDepth(px, py, pz, dx, dy, dz, steps = 8) {
   if (g && g[0] > 0) return null;
   const t = raySphere(py, dx, dy, dz, px, pz, ATM.Ra)[1];
   const ds = t / steps;
-  let r = 0, m = 0;
+  let r = 0, m = 0, o = 0;
   for (let i = 0; i < steps; i++) {
     const s = ds * (i + 0.5);
     const x = px + dx * s, y = py + dy * s, z = pz + dz * s;
     const h = Math.hypot(x, y, z) - ATM.Re;
-    r += Math.exp(-h / ATM.Hr) * ds; m += Math.exp(-h / ATM.Hm) * ds;
+    r += Math.exp(-h / ATM.Hr) * ds; m += Math.exp(-h / ATM.Hm) * ds; o += ozone(h) * ds;
   }
-  return [r, m];
+  return [r, m, o];
 }
 
-export function transmittance(l) {
-  const od = lightDepth(0, ATM.Re + ATM.eyeH, 0, l[0], Math.max(l[1], -0.2), l[2], 32);
-  if (!od) return [0, 0, 0];
-  return ATM.betaR.map((b, c) => Math.exp(-((b + ATM.betaO[c] * ATM.kO) * od[0] + ATM.betaM * ATM.mieExt * od[1])));
+export function transmittance(l, h = ATM.eyeH) {
+  const od = lightDepth(0, ATM.Re + h, 0, l[0], Math.max(l[1], -0.2), l[2], 32);
+  return od ? [0, 1, 2].map(thin(...od)) : [0, 0, 0];
 }
 
 const MS = { mu: 28, h: 8, top: 40000, lo: -0.25, albedo: 0.16 };
@@ -48,7 +49,8 @@ function multiScatter() {
   const STEPS = 10, tau = [0, 0, 0], seen = (x, y, z, l) => {
     const od = lightDepth(x, y, z, l[0], l[1], 0, 5);
     if (!od) return null;
-    for (let c = 0; c < 3; c++) tau[c] = Math.exp(-((ATM.betaR[c] + ATM.betaO[c] * ATM.kO) * od[0] + ATM.betaM * ATM.mieExt * od[1]));
+    const f = thin(...od);
+    for (let c = 0; c < 3; c++) tau[c] = f(c);
     return tau;
   };
   for (let j = 0; j < MS.h; j++) for (let i = 0; i < MS.mu; i++) {
@@ -62,9 +64,9 @@ function multiScatter() {
         const f = (s + 1) / STEPS, t1 = tmax * f * f, ds = t1 - prev, t = prev + ds * 0.5;
         prev = t1;
         const x = d[0] * t, y = oy + d[1] * t, z = d[2] * t, h = Math.hypot(x, y, z) - ATM.Re;
-        const er = Math.exp(-h / ATM.Hr), em = Math.exp(-h / ATM.Hm), sun = seen(x, y, z, l);
+        const er = Math.exp(-h / ATM.Hr), em = Math.exp(-h / ATM.Hm), eo = ozone(h), sun = seen(x, y, z, l);
         for (let c = 0; c < 3; c++) {
-          const ss = ATM.betaR[c] * er + ATM.betaM * em, st = (ATM.betaR[c] + ATM.betaO[c] * ATM.kO) * er + ATM.betaM * ATM.mieExt * em;
+          const ss = ATM.betaR[c] * er + ATM.betaM[c] * em, st = ATM.betaR[c] * er + ATM.betaM[c] * ATM.mieExt * em + ATM.betaO[c] * eo;
           const seg = Math.exp(-st * ds), w = T[c] * ss * (1 - seg) / Math.max(st, 1e-12);
           if (sun) L[c] += w * sun[c] / (4 * Math.PI);
           F[c] += w;
@@ -106,7 +108,7 @@ export function scatter(v, l, steps = 24, noMie = false) {
   const pr = 3 / (16 * Math.PI) * (1 + mu * mu);
   const g = ATM.g;
   const pm = noMie ? 0 : 3 / (8 * Math.PI) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * Math.pow(1 + g * g - 2 * g * mu, 1.5));
-  let odR = 0, odM = 0;
+  let odR = 0, odM = 0, odO = 0;
   const sR = [0, 0, 0], sM = [0, 0, 0], many = [0, 0, 0];
   let tPrev = 0;
   for (let i = 0; i < steps; i++) {
@@ -117,22 +119,22 @@ export function scatter(v, l, steps = 24, noMie = false) {
     tPrev = t1;
     const x = v[0] * s, y = oy + v[1] * s, z = v[2] * s, r = Math.hypot(x, y, z);
     const h = r - ATM.Re;
-    const hr = Math.exp(-h / ATM.Hr) * ds, hm = Math.exp(-h / ATM.Hm) * ds;
-    odR += hr; odM += hm;
+    const hr = Math.exp(-h / ATM.Hr) * ds, hm = Math.exp(-h / ATM.Hm) * ds, ho = ozone(h) * ds;
+    odR += hr; odM += hm; odO += ho;
     msAt(h, (x * l[0] + y * l[1] + z * l[2]) / r, _ms);
-    const ld = lightDepth(x, y, z, l[0], l[1], l[2]);
+    const ld = lightDepth(x, y, z, l[0], l[1], l[2]), seen = thin(odR - hr * 0.5, odM - hm * 0.5, odO - ho * 0.5), lit = ld && thin(...ld);
     for (let c = 0; c < 3; c++) {
-      const k = ATM.betaR[c] + ATM.betaO[c] * ATM.kO, m = ATM.betaM * ATM.mieExt;
-      many[c] += Math.exp(-(k * (odR - hr * 0.5) + m * (odM - hm * 0.5))) * (ATM.betaR[c] * hr + ATM.betaM * hm) * _ms[c];
+      const T = seen(c);
+      many[c] += T * (ATM.betaR[c] * hr + ATM.betaM[c] * hm) * _ms[c];
       if (!ld) continue;
-      const a = Math.exp(-(k * (odR - hr * 0.5 + ld[0]) + m * (odM - hm * 0.5 + ld[1])));
+      const a = T * lit(c);
       sR[c] += a * hr; sM[c] += a * hm;
     }
   }
-  return toSrgb([0, 1, 2].map(c => sR[c] * ATM.betaR[c] * pr + sM[c] * ATM.betaM * pm + many[c]));
+  return toSrgb([0, 1, 2].map(c => sR[c] * ATM.betaR[c] * pr + sM[c] * ATM.betaM[c] * pm + many[c]));
 }
 
-const SPREAD = [0.15, 0.13, 0.93];
+const SPREAD = [0.13, 0.11, 0.93];
 const toSrgb = (c) => {
   const r = c[0] + SPREAD[0] * c[2], g = c[1] + SPREAD[1] * c[2], b = SPREAD[2] * c[2], x = Math.log(Math.max(r, 1e-20) / Math.max(b, 1e-20));
   return [r, Math.min(g, Math.sqrt(Math.max(r * b, 0)) * 1.03 * (x < 0 ? 1 + 0.06 * x : 1 + 0.01 * x + 0.055 * x * x)), b];
@@ -144,8 +146,8 @@ const float A_Ra = ${ATM.Ra.toFixed(1)};
 const float A_Hr = ${ATM.Hr.toFixed(1)};
 const float A_Hm = ${ATM.Hm.toFixed(1)};
 const vec3 A_betaR = vec3(${ATM.betaR.map(b => b.toExponential(3)).join(', ')});
-const vec3 A_betaO = vec3(${ATM.betaO.map(b => (b * ATM.kO).toExponential(3)).join(', ')});
-const float A_betaM = ${ATM.betaM.toExponential(3)};
+const vec3 A_betaO = vec3(${ATM.betaO.map(b => b.toExponential(3)).join(', ')});
+const vec3 A_betaM = vec3(${ATM.betaM.map(b => b.toExponential(3)).join(', ')});
 const float A_mieExt = ${ATM.mieExt.toFixed(3)};
 const float A_g = ${ATM.g.toFixed(3)};
 const float A_eyeH = ${ATM.eyeH.toFixed(1)};
@@ -162,16 +164,17 @@ vec2 aRaySphere(vec3 o, vec3 d, float R) {
   float s = sqrt(disc);
   return vec2(-b - s, -b + s);
 }
-bool aLightDepth(vec3 p, vec3 l, out vec2 od) {
-  od = vec2(0.0);
+vec3 aDens(float h) { return vec3(exp(-h / A_Hr), exp(-h / A_Hm), max(1.0 - abs(h - ${ATM.hO.toFixed(1)}) / ${ATM.wO.toFixed(1)}, 0.0)); }
+vec3 aThin(vec3 od) { return exp(-(A_betaR * od.x + A_betaM * (A_mieExt * od.y) + A_betaO * od.z)); }
+bool aLightDepth(vec3 p, vec3 l, out vec3 od) {
+  od = vec3(0.0);
   vec2 g = aRaySphere(p, l, A_Re);
   if (g.x > 0.0) return false;
   float t = aRaySphere(p, l, A_Ra).y;
   float ds = t / 8.0;
   for (int i = 0; i < 8; i++) {
     vec3 q = p + l * (ds * (float(i) + 0.5));
-    float h = length(q) - A_Re;
-    od += vec2(exp(-h / A_Hr), exp(-h / A_Hm)) * ds;
+    od += aDens(length(q) - A_Re) * ds;
   }
   return true;
 }
@@ -184,7 +187,7 @@ vec3 aScatter(vec3 v, vec3 l, float mieScale) {
   float pr = 3.0 / (16.0 * 3.14159265) * (1.0 + mu * mu);
   float g = A_g;
   float pm = 3.0 / (8.0 * 3.14159265) * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
-  vec2 od = vec2(0.0);
+  vec3 od = vec3(0.0);
   vec3 sR = vec3(0.0), sM = vec3(0.0), many = vec3(0.0);
   float tPrev = 0.0;
   const int STEPS = 32;
@@ -196,16 +199,16 @@ vec3 aScatter(vec3 v, vec3 l, float mieScale) {
     tPrev = t1;
     vec3 p = o + v * s;
     float r = length(p), h = r - A_Re;
-    float hr = exp(-h / A_Hr) * ds, hm = exp(-h / A_Hm) * ds;
-    od += vec2(hr, hm) * 0.5;
-    vec3 Tv = exp(-((A_betaR + A_betaO) * od.x + A_betaM * A_mieExt * od.y));
-    many += Tv * (A_betaR * hr + A_betaM * hm) * aMulti(h, dot(p, l) / r);
-    vec2 ld;
+    vec3 dn = aDens(h) * ds;
+    od += dn * 0.5;
+    vec3 Tv = aThin(od);
+    many += Tv * (A_betaR * dn.x + A_betaM * dn.y) * aMulti(h, dot(p, l) / r);
+    vec3 ld;
     if (aLightDepth(p, l, ld)) {
-      vec3 a = Tv * exp(-((A_betaR + A_betaO) * ld.x + A_betaM * A_mieExt * ld.y));
-      sR += a * hr; sM += a * hm;
+      vec3 a = Tv * aThin(ld);
+      sR += a * dn.x; sM += a * dn.y;
     }
-    od += vec2(hr, hm) * 0.5;
+    od += dn * 0.5;
   }
   vec3 c = sR * A_betaR * pr + sM * A_betaM * pm * mieScale + many;
   c = vec3(c.r + ${SPREAD[0]} * c.b, c.g + ${SPREAD[1]} * c.b, ${SPREAD[2]} * c.b);

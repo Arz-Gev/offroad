@@ -1,6 +1,7 @@
 import { smoothstep, lerp, fbm, hyp } from './noise.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { lakeShape, lakeE } from './worldgen.js';
+import { roughen } from './relief.js';
 
 export const MAP_SIZE = 1024;
 export const CELL = 0.5;
@@ -208,6 +209,8 @@ export class Terrain {
       }
     }
     lap('surfaces');
+    roughen(this);
+    lap('relief');
   }
 
   setFar(fh, reach = Infinity) {

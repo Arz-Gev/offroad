@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp, hyp } from '../../noise.js';
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
+import { roughen } from '../../relief.js';
 
 export const SPAWN = { x: 0, z: 46, yaw: 0 };
 export const PAD = { x0: -80, x1: -12, z0: -38, z1: 52 };
@@ -229,6 +230,7 @@ export class ClassicTerrain extends Terrain {
         if (H[i] > 70 && slope > 0.35) this.surface[i] = SURF.rock;
       }
     }
+    roughen(this, (x, z) => 0.35 + 0.65 * smoothstep(46, 62, Math.hypot(x - HILL.x, z - HILL.z)));
 
     this.lakes = [this.lake];
     this.sites = [{ type: 'hut', id: 'hut', x: POI.hut.x, z: POI.hut.z, ax: POI.hut.x, az: POI.hut.z, yaw: POI.hut.yaw }];

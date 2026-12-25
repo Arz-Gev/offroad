@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF } from '../../terrain.js';
-import { rockBall, rocksByCell, soilFeet, makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData, makeFarLand, placeVistaTrees } from '../../windowBake.js';
+import { bakeRocks, rockKind } from '../../rocks.js';
+import { footing } from '../../relief.js';
+import { makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData, makeFarLand, placeVistaTrees } from '../../windowBake.js';
 import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
@@ -28,7 +29,7 @@ const ROCK_REGIONS = [
 ];
 
 function placeTrees(terrain, dims) {
-  const rnd = rng(777);
+  const rnd = rng(777), was = terrain.before;
   const nForest = makeSimplex2D(5), nKind = makeSimplex2D(9);
   const trees = [];
   const lake = terrain.lake, q = POI.quarry;
@@ -43,11 +44,11 @@ function placeTrees(terrain, dims) {
   };
   const nrm = new THREE.Vector3();
   const forestFit = (x, z) => {
-    if (terrain.waterLevelAt(x, z) > -1e8) return false;
-    const sid = terrain.surfaceId(x, z);
-    return sid !== SURF.mud && sid !== SURF.sand && terrain.normalAt(x, z, nrm).y >= 0.8;
+    if (was.waterLevelAt(x, z) > -1e8) return false;
+    const sid = was.surfaceId(x, z);
+    return sid !== SURF.mud && sid !== SURF.sand && was.normalAt(x, z, nrm).y >= 0.8;
   };
-  const meadowFit = (x, z) => terrain.waterLevelAt(x, z) <= -1e8 && terrain.surfaceId(x, z) === SURF.grass && terrain.normalAt(x, z, nrm).y > 0.88;
+  const meadowFit = (x, z) => was.waterLevelAt(x, z) <= -1e8 && was.surfaceId(x, z) === SURF.grass && was.normalAt(x, z, nrm).y > 0.88;
   for (let gx = -HALF + 6; gx < HALF - 6; gx += G) for (let gz = -HALF + 6; gz < HALF - 6; gz += G) {
     const x = gx + (rnd() - 0.5) * G * 0.9, z = gz + (rnd() - 0.5) * G * 0.9;
     const dens = forestDens(x, z);
@@ -60,7 +61,7 @@ function placeTrees(terrain, dims) {
     if (Math.hypot((x - q.x) / (q.rx + 4), (z - q.z) / (q.rz + 4)) < 1) continue;
     if (Math.hypot(x - POI.hut.x, z - POI.hut.z) < 16) continue;
     if (!forestFit(x, z)) continue;
-    const y = terrain.surfaceHeight(x, z);
+    const y = was.surfaceHeight(x, z);
     const wet = Math.max(0, 1 - Math.hypot((x - lake.x) / (lake.rx + 70), (z - lake.z) / (lake.rz + 70)));
     const k = nKind(x * 0.01, z * 0.01);
     let vi;
@@ -70,7 +71,7 @@ function placeTrees(terrain, dims) {
     else if (y > 30 || k < -0.35 || roll < 0.2) vi = rnd() < 0.5 ? 2 : 3;
     else vi = rnd() < 0.55 ? 0 : 1;
     const s = 0.75 + rnd() * 0.5;
-    trees.push({ x, y, z, s, yaw: rnd() * Math.PI * 2, v: vi });
+    trees.push({ x, y: footing(terrain, x, z), z, s, yaw: rnd() * Math.PI * 2, v: vi });
   }
 
   {
@@ -102,7 +103,7 @@ function placeTrees(terrain, dims) {
         const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
         if (k > 0 && !ok(px, pz, 4)) continue;
         const vi = oak ? 8 : rnd() < 0.5 ? 6 : 7;
-        trees.push({ x: px, y: terrain.surfaceHeight(px, pz), z: pz, s: oak ? 0.85 + rnd() * 0.35 : 0.8 + rnd() * 0.4, yaw: rnd() * Math.PI * 2, v: vi });
+        trees.push({ x: px, y: footing(terrain, px, pz), z: pz, s: oak ? 0.85 + rnd() * 0.35 : 0.8 + rnd() * 0.4, yaw: rnd() * Math.PI * 2, v: vi });
         occ[cellOf(px, pz)] = 1;
         placed++;
       }
@@ -123,11 +124,11 @@ function placeTrees(terrain, dims) {
     for (const f of [-1, 0, 1]) {
       const px = x + dx * f, pz = z + dz * f;
       if (terrain.isTrail(px, pz, 6) || Math.abs(px) > HALF - 20 || Math.abs(pz) > HALF - 20) ok = false;
-      else if (terrain.waterLevelAt(px, pz) > -1e8) dry = false;
+      else if (was.waterLevelAt(px, pz) > -1e8) dry = false;
     }
     if (!ok || !dry || (x > PAD.x0 - 10 && x < PAD.x1 + 10 && z > PAD.z0 - 10 && z < PAD.z1 + 10) || Math.hypot(x - POI.hut.x, z - POI.hut.z) < 14) continue;
     const r = 0.14 + rnd() * 0.16 * (L / 6);
-    if (Math.abs(terrain.surfaceHeight(x + dx, z + dz) - terrain.surfaceHeight(x - dx, z - dz)) > L * 0.45) continue;
+    if (Math.abs(was.surfaceHeight(x + dx, z + dz) - was.surfaceHeight(x - dx, z - dz)) > L * 0.45) continue;
     nLogs++;
     const rest = logRest(terrain, x, z, yaw, LOG_LEN, LOG_LEN.indexOf(L), r);
     if (rest) logs.push(x, rest.y, z, yaw, rest.pitch, r, rest.len);
@@ -139,62 +140,18 @@ function placeTrees(terrain, dims) {
 }
 
 function placeRocks(terrain) {
-  const rnd = rng(1234), rnd2 = rng(4321);
-  const noise = makeSimplex2D(99);
-  const _v = new THREE.Vector3();
-  const geos = [], hulls = [];
-  const dry = (x, z) => terrain.waterLevelAt(x, z) < -1e8;
-  const addRock = (x, z, r, flat = 0.75, sink = 0.3) => {
-    const g = rockBall(r);
-    const pos = g.attributes.position;
-    const seed = rnd() * 100;
-    const sx = r * (0.8 + rnd() * 0.5), sy = r * flat * (0.75 + rnd() * 0.4), sz = r * (0.8 + rnd() * 0.5);
-    const colors = new Float32Array(pos.count * 3);
-    const tint = 0.85 + rnd() * 0.25;
-    const planes = [];
-    for (let k = 0, n = 5 + Math.floor(rnd2() * 4); k < n; k++) {
-      const a = rnd2() * Math.PI * 2, e = (rnd2() - 0.35) * 1.4;
-      planes.push([Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e), 0.74 + rnd2() * 0.22]);
-    }
-    for (let i = 0; i < pos.count; i++) {
-      _v.fromBufferAttribute(pos, i).normalize();
-      let rad = 1;
-      for (const [px, py, pz, d] of planes) { const c = _v.x * px + _v.y * py + _v.z * pz; if (c > 1e-3) rad = Math.min(rad, d / c); }
-      const vx = _v.x * rad, vy = _v.y * rad, vz = _v.z * rad;
-      const n = 1 + 0.16 * fbm(noise, vx * 1.3 + seed, vz * 1.3 + vy * 0.7 + seed, 3) + 0.05 * noise(vx * 5 + seed, vy * 5 - vz * 5);
-      pos.setXYZ(i, vx * sx * n, vy * sy * n, vz * sz * n);
-      const c = tint * (0.98 + 0.27 * (vy * 0.5 + 0.5));
-      colors[i * 3] = c; colors[i * 3 + 1] = c * 0.97; colors[i * 3 + 2] = c * 0.92;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    g.rotateY(rnd() * Math.PI * 2);
-    g.rotateX((rnd() - 0.5) * 0.4);
-    const pts3 = [];
-    for (let i = 0; i < pos.count; i++) pts3.push(new THREE.Vector3().fromBufferAttribute(pos, i));
-    const hull = new ConvexHull().setFromPoints(pts3);
-    const nf = hull.faces.length, fp = new Float64Array(nf * 4);
-    const onHull = new Set();
-    hull.faces.forEach((f, k) => {
-      fp[k * 4] = f.normal.x; fp[k * 4 + 1] = f.normal.y; fp[k * 4 + 2] = f.normal.z; fp[k * 4 + 3] = f.constant;
-      let e = f.edge; do { onHull.add(e.vertex.point); e = e.next; } while (e !== f.edge);
-    });
-    for (let i = 0; i < pts3.length; i++) {
-      if (onHull.has(pts3[i])) continue;
-      const p = pts3[i];
-      let t = Infinity;
-      for (let k = 0; k < nf * 4; k += 4) { const d = fp[k] * p.x + fp[k + 1] * p.y + fp[k + 2] * p.z; if (d > 1e-9) { const tt = fp[k + 3] / d; if (tt < t) t = tt; } }
-      if (t > 1 && t < 2) pos.setXYZ(i, p.x * t, p.y * t, p.z * t);
-    }
-    const ground = Math.min(terrain.heightAt(x - sx * 0.5, z), terrain.heightAt(x + sx * 0.5, z), terrain.heightAt(x, z - sz * 0.5), terrain.heightAt(x, z + sz * 0.5), terrain.heightAt(x, z));
-    const cy = ground + sy * (1 - sink);
-    g.computeVertexNormals();
-    hulls.push({ x, y: cy, z, pts: new Float32Array(g.attributes.position.array) });
-    g.translate(x, cy, z);
-    geos.push(g);
+  const rnd = rng(1234), rnd2 = rng(4321), was = terrain.before;
+  const list = [];
+  const dry = (x, z) => was.waterLevelAt(x, z) < -1e8;
+  const addRock = (x, z, r, flat = 0.75, sink = 0.55) => {
+    const seed = Math.floor(rnd() * 4294967296), size = [r * (0.76 + rnd() * 0.48), r * flat * (0.72 + rnd() * 0.38), r * (0.76 + rnd() * 0.48)];
+    rnd();
+    for (let k = 3 * (5 + Math.floor(rnd2() * 4)); k > 0; k--) rnd2();
+    list.push({ x, z, r, size, sink, seed, yaw: rnd() * Math.PI * 2, lean: (rnd() - 0.5) * 0.4 });
   };
   const clear = (x, z, m) => !terrain.isTrail(x, z, m) && !(x > PAD.x0 - m && x < PAD.x1 + m && z > PAD.z0 - m && z < PAD.z1 + m)
     && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 25 && Math.hypot(x - POI.hut.x, z - POI.hut.z) > 14 && dry(x, z);
-  const slopeAt = (x, z) => Math.hypot(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z), terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1)) / 2;
+  const slopeAt = (x, z) => Math.hypot(was.heightAt(x + 1, z) - was.heightAt(x - 1, z), was.heightAt(x, z + 1) - was.heightAt(x, z - 1)) / 2;
 
   for (let k = 0; k < 46; k++) {
     const z = 40 - rnd() * 62, x = LANES.C + (rnd() - 0.5) * 6.4;
@@ -204,12 +161,12 @@ function placeRocks(terrain) {
   for (let tries = 0; tries < 9000 && placed < 260; tries++) {
     const x = (rnd() - 0.5) * (MAP_SIZE - 40), z = (rnd() - 0.5) * (MAP_SIZE - 40);
     if (!clear(x, z, 6)) continue;
-    const sl = slopeAt(x, z), rocky = terrain.surfaceId(x, z) === SURF.rock ? 1 : Math.min(1, Math.max(0, (sl - 0.2) / 0.35));
+    const sl = slopeAt(x, z), rocky = was.surfaceId(x, z) === SURF.rock ? 1 : Math.min(1, Math.max(0, (sl - 0.2) / 0.35));
     if (rnd() > 0.3 + 0.7 * rocky) continue;
     const big = rnd() < 0.15 + rocky * 0.15;
     const r = big ? 1.2 + rnd() * 1.4 : 0.35 + rnd() * 0.7;
-    addRock(x, z, r, 0.65 + rnd() * 0.3, 0.3);
-    if (rnd() < 0.5) for (let c = 0; c < 3; c++) addRock(x + (rnd() - 0.5) * r * 4, z + (rnd() - 0.5) * r * 4, r * (0.3 + rnd() * 0.4), 0.7, 0.35);
+    addRock(x, z, r, 0.65 + rnd() * 0.3, 0.5);
+    if (rnd() < 0.5) for (let c = 0; c < 3; c++) addRock(x + (rnd() - 0.5) * r * 4, z + (rnd() - 0.5) * r * 4, r * (0.3 + rnd() * 0.4), 0.7, 0.5);
     placed++;
   }
   placed = 0;
@@ -218,25 +175,14 @@ function placeRocks(terrain) {
     if (!clear(x, z, 10)) continue;
     const sl = slopeAt(x, z);
     if (sl < 0.3 || sl > 0.9) continue;
-    addRock(x, z, 2.4 + rnd() * 2.2, 0.55 + rnd() * 0.2, 0.5);
+    addRock(x, z, 2.4 + rnd() * 2.2, 0.55 + rnd() * 0.2, 0.7);
     placed++;
   }
-  let nv = 0, ni = 0;
-  for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
-  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
-  const stones = [];
-  let vo = 0, io = 0;
-  for (const g of geos) {
-    const n = g.attributes.position.count;
-    pos.set(g.attributes.position.array, vo * 3); nrm.set(g.attributes.normal.array, vo * 3); col.set(g.attributes.color.array, vo * 3);
-    const gi = g.index.array;
-    for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
-    stones.push({ v: vo, nv: n, i: io, ni: gi.length });
-    vo += n; io += gi.length;
-    g.dispose();
-  }
-  soilFeet(terrain, pos, col);
-  return { rocks: { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) }, hutSeed: rnd2.a };
+  const wood = makeSimplex2D(5);
+  return {
+    rocks: bakeRocks(terrain, list, (x, z) => rockKind(x, z, x, z, ROCK_REGIONS, false), (x, z) => smoothstep(-0.15, 0.35, fbm(wood, x * 0.0065, z * 0.0065, 4))),
+    hutSeed: rnd2.a,
+  };
 }
 
 export function bakeSoil(terrain, dims) {

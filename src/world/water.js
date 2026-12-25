@@ -203,7 +203,7 @@ if (wk.z > 0.01) {
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v7';
+    m.customProgramCacheKey = () => 'water-v8';
     m.userData.uniforms = uniforms;
     return m;
   };

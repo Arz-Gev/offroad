@@ -25,9 +25,9 @@ const DAY = {
 const DUSK = {
   sunE: 6.2, moonE: 0, skyScale: 2.3, nightBase: [0.0004, 0.0006, 0.0012],
   cover: 0.5, cloudAlpha: 1.0, stars: 0.08, fogD: 0.00022, fogFall: 0.012, haze: 0.00005, vista: 0.00006, fogMax: 1, env: 1.0, glow: 0.6, shafts: 0.08,
-  exposure: 2.0, auto: 0, key: 0.3, minEx: 2.0, maxEx: 2.0, meter: 1, bloom: 0.05, bloomThr: 1.4, mist: 0.12, vmist: 0.0006, vfog: 0.0008,
-  sat: 1.02, contrast: 1.4, vignette: 0.18, tint: [0.87, 1.0, 1.2], lift: [0, 0, 0],
-  fill: 0.34, fillCol: [0.5, 0.45, 1.0],
+  exposure: 3.0, auto: 1, key: 0.245, minEx: 1.7, maxEx: 5.5, meter: 1, bloom: 0.05, bloomThr: 1.4, mist: 0.12, vmist: 0.0006, vfog: 0.0008,
+  sat: 1.02, contrast: 1.4, vignette: 0.18, tint: [0.97, 1.0, 1.03], lift: [0, 0, 0],
+  fill: 0.34, fillCol: [0.55, 0.6, 1.0],
 };
 const NIGHT = {
   sunE: 5.0, moonE: 0.22, skyScale: 2.4, nightBase: [0.0011, 0.0016, 0.003],
@@ -54,16 +54,16 @@ const wrapHour = h => ((h % 24) + 24) % 24;
 const KEYS = [
   { h: 1.5, ...NIGHT, nightBase: [0.0009, 0.0013, 0.0025], cover: 0.3, vmist: 0.0025 },
   { h: 6, ...NIGHT, moonE: 0.14, nightBase: [0.0008, 0.0012, 0.0024], cover: 0.36, cloudAlpha: 0.82, stars: 0.5,
-    exposure: 3.2, key: 0.17, sat: 0.95, tint: [0.96, 0.99, 1.05], fill: 0.02, vmist: 0.004, vfog: 0.0016 },
+    exposure: 5, key: 0.17, maxEx: 13, sat: 0.95, tint: [0.96, 0.99, 1.05], fill: 0.02, vmist: 0.004, vfog: 0.0016 },
   { h: 7.5, ...DUSK, fogD: 0.0003, pin: [4.5, 2 * SOUTH - 250], fill: 0.3, vmist: 0.0025, vfog: 0.0012 },
   { h: 10, ...DAY, cover: 0.46, exposure: 1.55, minEx: 1.36, maxEx: 3.2, fill: 0.14, shafts: 0.05, vmist: 0.0003, vfog: 0.0004 },
   { h: 13, ...DAY, pin: [40, 145] },
   { h: 18.25, ...DAY, sunE: 4.8, skyScale: 2.5, cover: 0.48, cloudAlpha: 0.98, fogD: 0.00016, haze: 0.00004,
     nightBase: [0.0001, 0.00015, 0.0003], exposure: 1.9, minEx: 1.6, maxEx: 3.5, key: 0.29, bloomThr: 1.5, glow: 0.5, shafts: 0.07,
-    tint: [0.93, 1.0, 1.1], fill: 0.24, fillCol: [0.55, 0.5, 1.0], vmist: 0.0002, vfog: 0.0005 },
+    tint: [0.98, 1.0, 1.02], fill: 0.24, fillCol: [0.55, 0.6, 1.0], vmist: 0.0002, vfog: 0.0005 },
   { h: 19.5, ...DUSK, pin: [4.5, 250] },
   { h: 20.5, ...NIGHT, moonE: 0.18, nightBase: [0.0007, 0.001, 0.002], cover: 0.4, cloudAlpha: 0.88, stars: 0.4,
-    exposure: 3.1, key: 0.17, sat: 0.97, tint: [0.93, 0.98, 1.1], fill: 0.05, fillCol: [0.45, 0.45, 1.0] },
+    exposure: 5, key: 0.17, maxEx: 13, sat: 0.97, tint: [0.96, 0.99, 1.05], fill: 0.05, fillCol: [0.45, 0.5, 1.0] },
   { h: 23, ...NIGHT, pin: [-16, 250] },
 ];
 for (const k of KEYS) {
@@ -108,7 +108,7 @@ const sstep = THREE.MathUtils.smoothstep;
 const lowDir = d => [d[0], Math.max(d[1], -0.006), d[2]];
 
 const SKY_RINGS = [[0, 14], [14, 32], [32, 54], [54, 90]].map(([a, b]) => [(a + b) / 2 * RAD, (Math.sin(b * RAD) ** 2 - Math.sin(a * RAD) ** 2) / 2]);
-const LOW_FILL = [0.15, 0.6];
+const LOW_FILL = [0.15, 0.6], CLOUD_AT = 2600, CLOUD_FILL = 0.14, SHADE_AIR = 0.2;
 const SKY_AZ = [[0, 1], [60, 2], [120, 2], [180, 1]].map(([a, w]) => [a * RAD, w * Math.PI / 3]);
 
 const NIGHT_ON = 0.7, NIGHT_OFF = 0.45;
@@ -174,6 +174,7 @@ export class Environment {
     this.shaftBase = new THREE.Vector3();
     this.horizon = { at: new THREE.Vector3(1e9, 0, 0), land: -1, next: new Float32Array(32) };
     this.envDirty = true;
+    this.cloudsDue = false;
     this.envTimer = 0;
     this.shadowScale = 1;
     this.flush();
@@ -263,7 +264,6 @@ export class Environment {
     su.uStars.value = c.stars;
     su.uCover.value = c.cover;
     su.uCloudAlpha.value = this.clouds.enabled ? 0 : c.cloudAlpha;
-    sky.envUniforms.uEnvClouds.value = this.clouds.enabled ? c.cloudAlpha : 0;
 
     const parts = [];
     const wTwi = sstep(c.sunElev, -14, -2);
@@ -300,6 +300,8 @@ export class Environment {
       skyE[i] += c.nightBase[i] * Math.PI * 0.8;
       if (c.storm > 0) skyE[i] += ((zen[i] * 0.8 + side[i] * 0.9) * Math.PI * 1.1 - skyE[i]) * c.storm;
     }
+    const Cs = transmittance(sd, CLOUD_AT), Cm = transmittance(md, CLOUD_AT), lit = Cs.map((v, i) => 0.58 * (v * c.sunE + Cm[i] * c.moonE * moonTint[i]));
+    if (this.clouds.enabled) for (let i = 0; i < 3; i++) skyE[i] += lit[i] * CLOUD_FILL * (1 - c.storm);
     GI.sky.x = skyE[0]; GI.sky.y = skyE[1]; GI.sky.z = skyE[2];
     const area = this.appliedArea = GI.sun.w = this.sunArea;
     const bk = 1 / (Math.PI * Math.max(c.env, 1e-3));
@@ -308,10 +310,10 @@ export class Environment {
     su.uLowFill.value = lowDay * (0.2 + 0.8 * area) * (1 - this.darkness) + 0.92 * this.darkness;
     const k = 0.92;
     setVec4(ATMO.atmoSun, Lf.x, Lf.y, Lf.z, c.fogFall);
-    const sh = 1 - area, ks = k * (1 - 0.2 * sh);
-    setVec4(ATMO.atmoAway, away[0] * k, away[1] * k, away[2] * k, 0);
-    setVec4(ATMO.atmoSide, side[0] * ks, side[1] * ks, side[2] * ks, c.haze);
-    setVec4(ATMO.atmoToward, (toward[0] + (side[0] * 0.7 - toward[0]) * sh) * k, (toward[1] + (side[1] * 0.7 - toward[1]) * sh) * k, (toward[2] + (side[2] * 0.7 - toward[2]) * sh) * k, c.fogMax);
+    const sh = 1 - area, hid = 0.85 * sh * (1 - c.storm), air = (v) => v.map((x, i) => (x + (skyE[i] * SHADE_AIR - x) * hid) * k);
+    setVec4(ATMO.atmoAway, ...air(away), 0);
+    setVec4(ATMO.atmoSide, ...air(side), c.haze);
+    setVec4(ATMO.atmoToward, ...air(toward), c.fogMax);
     const gk = c.glow * sunUp * 0.004 * (0.3 + 0.7 * area);
     setVec4(ATMO.atmoGlow, sunRGB[0] * gk, sunRGB[1] * gk, sunRGB[2] * gk, 0.75);
     setVec4(ATMO.atmoMist, Math.max(0, c.vmist), 0.11, -6, 0);
@@ -319,14 +321,12 @@ export class Environment {
     const F = this.fog.params;
     F.density = c.vfog * this.fogAmount; F.falloff = 0.022; F.floor = 0;
     const sl = 0.2126 * side[0] + 0.7152 * side[1] + 0.0722 * side[2];
-    F.amb.set(side[0] + (sl - side[0]) * 0.4, side[1] + (sl - side[1]) * 0.4, side[2] + (sl - side[2]) * 0.4).multiplyScalar(0.75);
+    F.amb.set(...air(side.map(v => v + (sl - v) * 0.4))).multiplyScalar(0.8);
 
     this.scene.fog.density = c.fogD;
     this.scene.fog.color.setRGB(side[0], side[1], side[2]);
 
-    const cloudSun = sstep(c.sunElev, -8, 1.5);
-    const lit = Ts.map((v, i) => Math.pow(v, 0.6) * c.sunE * cloudSun + Math.pow(Tm[i], 0.6) * c.moonE * moonTint[i] * moonUp);
-    su.uCloudLit.value.set(lit[0], lit[1], lit[2]).multiplyScalar(0.55);
+    su.uCloudLit.value.set(...lit);
     su.uCloudAmb.value.set(zen[0] * 3.2 + side[0] * 0.8, zen[1] * 3.2 + side[1] * 0.8, zen[2] * 3.2 + side[2] * 0.8);
     su.uOvercast.value = c.storm;
     su.uOvercastCol.value.set(zen[0] * 0.8 + side[0] * 0.9, zen[1] * 0.8 + side[1] * 0.9, zen[2] * 0.8 + side[2] * 0.9).multiplyScalar(1.3);
@@ -355,7 +355,7 @@ export class Environment {
     if (this.pipeline) {
       const P = this.pipeline.params;
       const shadeEx = 1 + (this.traced ? 0.8 : 0.25) * sh * (1 - this.darkness);
-      const woodEx = this.traced && c.meter > 0.5 ? 1.9 : 1;
+      const woodEx = this.traced ? 1 + 0.9 * sstep(c.meter, 0.2, 0.8) : 1;
       P.exposure = c.exposure * shadeEx;
       P.auto = c.auto;
       P.autoExposure = c.auto > 0.001;
@@ -472,13 +472,21 @@ export class Environment {
   updateProbe(dt) {
     if (this.envJob) { this.probeStep(); return; }
     this.envTimer -= dt;
-    if (!this.envDirty || this.envTimer > 0) return;
+    if (!(this.envDirty || this.cloudsDue && this.clouds.ready) || this.envTimer > 0) return;
     if (!this.envRT || !this.probeStart()) { this.probeSync(); return; }
     this.envDirty = false;
     this.probeStep();
   }
 
+  seeClouds() {
+    const u = this.sky.envUniforms, cube = this.clouds.enabled ? this.clouds.skyCube(this.camPos) : null;
+    u.uEnvClouds.value = cube ? 1 : 0;
+    if (cube) u.tEnvClouds.value = cube;
+    this.cloudsDue = this.clouds.enabled && !cube;
+  }
+
   probeSync() {
+    this.seeClouds();
     this.setProbe(this.pmrem.fromScene(this.sky.envScene, 0, 0.1, 1000));
     this.envDirty = false;
   }
@@ -505,6 +513,7 @@ export class Environment {
     const job = this.envJob, p = this.pmrem, r = this.renderer;
     const prevRT = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel(), autoClear = r.autoClear;
     try {
+      if (job.step === 0) this.seeClouds();
       if (job.step === 0) p._sceneToCubeUV(this.sky.envScene, 0.1, 1000, job.rt, _origin);
       else { r.autoClear = false; p._applyGGXFilter(job.rt, job.step - 1, job.step); }
     } catch (e) {

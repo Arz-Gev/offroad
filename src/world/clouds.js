@@ -275,6 +275,8 @@ void main() {
   gl_FragColor = res;
 }`;
 
+const PROBE_N = 48;
+
 export class Clouds {
   constructor(renderer, sky) {
     this.renderer = renderer;
@@ -305,7 +307,35 @@ export class Clouds {
     });
     this.quad = new FullScreenQuad(this.mat);
     this.width = 1; this.height = 1;
+    this.cube = null;
   }
+  get ready() { return !!this.renderer.properties.get(this.mat).currentProgram?.isReady(); }
+  skyCube(at) {
+    const r = this.renderer, u = this.mat.uniforms;
+    if (!this.ready) return null;
+    if (!this.cube) {
+      const rt = new THREE.WebGLCubeRenderTarget(PROBE_N, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      const cam = new THREE.CubeCamera(1, 10, rt), clear = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      cam.coordinateSystem = r.coordinateSystem; cam.updateCoordinateSystem(); cam.updateMatrixWorld(true);
+      clear.needsUpdate = true;
+      this.cube = { rt, clear, faces: cam.children.map(c => new THREE.Matrix4().multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse)) };
+    }
+    const { rt, clear, faces } = this.cube, prev = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
+    u.uCam.value.copy(at);
+    this.blow();
+    u.uTexel.value.set(1 / PROBE_N, 1 / PROBE_N);
+    u.uFrame.value = 0; u.uBlend.value = 1; u.uSteps.value = 40; u.uPixAngle.value = 2 / PROBE_N;
+    u.tDepth.value = clear; u.tPrev.value = null;
+    faces.forEach((m, i) => {
+      if (i === 3) return;
+      u.uInvViewProj.value.makeTranslation(at.x, at.y, at.z).multiply(m);
+      r.setRenderTarget(rt, i);
+      this.quad.render(r);
+    });
+    r.setRenderTarget(prev, face, mip);
+    return rt.texture;
+  }
+  blow() { this.mat.uniforms.uWind3.value.set(mod(this.wind.x * 1.35 + ORIGIN.x, 3600), mod(this.wind.y * 1.35 + ORIGIN.z, 3600)); }
   get texture() { return this.rts[this.idx].texture; }
   setSize(w, h) {
     const cw = Math.max(1, Math.round(w * this.scale)), ch = Math.max(1, Math.round(h * this.scale));
@@ -325,7 +355,7 @@ export class Clouds {
     u.uInvViewProj.value.copy(_vp).invert();
     u.uPrevViewProj.value.copy(this.reset ? _vp : this.prevViewProj);
     u.uCam.value.copy(camera.position);
-    u.uWind3.value.set(mod(this.wind.x * 1.35 + ORIGIN.x, 3600), mod(this.wind.y * 1.35 + ORIGIN.z, 3600));
+    this.blow();
     u.uTexel.value.set(1 / this.width, 1 / this.height);
     u.uFrame.value = this.frame++ % 1024;
     u.uBlend.value = this.reset ? 1 : 0.06;

@@ -32,9 +32,11 @@ vec4 ssrMarch(vec3 P, vec3 R, float jit, float lod, int n, float grow, float dlo
         vec4 cm = reflVP * vec4(P + R * m, 1.0);
         if (cm.w > textureLod(tRefl, ssrUv(cm), dlod).a) hi = m; else lo = m;
       }
-      vec2 uh = ssrUv(reflVP * vec4(P + R * hi, 1.0));
-      if (textureLod(tRefl, uh, 0.0).a > ${(SKY_Z * 0.5).toFixed(1)}) break;
-      return vec4(textureLod(tRefl, uh, lod).rgb, ssrEdge(uh));
+      vec4 ch = reflVP * vec4(P + R * hi, 1.0);
+      vec2 uh = ssrUv(ch);
+      float sh = textureLod(tRefl, uh, 0.0).a;
+      if (sh > ${(SKY_Z * 0.5).toFixed(1)}) break;
+      if (t > 4.0 || abs(ch.w - sh) < 0.1 + 0.05 * t) return vec4(textureLod(tRefl, uh, lod).rgb, ssrEdge(uh));
     }
     tPrev = t; t += dt; dt *= grow;
   }
