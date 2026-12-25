@@ -4,6 +4,7 @@ import { NOISE_GLSL } from './textures.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, mod } from './origin.js';
 import { MAP_SIZE, streamSpeed } from './terrain.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
+import { LOCAL_ENV } from '../render/carEnv.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
 
 const HALF = MAP_SIZE / 2;
@@ -54,6 +55,8 @@ uniform highp sampler2D tHeight;
 uniform vec4 uMap;
 uniform float uTime, uAbsorb, uRipple, uFoam, uShore, uStream, uGlitter, uRain, uUnder;
 uniform vec3 uScatter;
+uniform samplerCube tLocal;
+uniform vec4 uLocal;
 ${PAT_GLSL}varying vec4 vEdge;
 varying vec3 vFlow;
 varying vec2 vDir;
@@ -108,7 +111,7 @@ export function buildWater(terrain, terrainView, renderer) {
       uPat: PAT,
       uAbsorb: { value: opts.absorb }, uRipple: { value: opts.ripple }, uFoam: { value: opts.foam }, uShore: { value: opts.shore ?? 0.7 }, uStream: { value: kind === 'stream' ? 1 : 0 }, uScatter: { value: new THREE.Color(...opts.scatter) },
       uGlitter: { value: opts.glitter ?? 1 }, uUnder: under,
-      ...REFLECT, ...WAKE,
+      ...REFLECT, ...WAKE, ...LOCAL_ENV,
     };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
@@ -146,10 +149,11 @@ float r3Foam = texture2D(tRipple, vec2(fp.x * 0.5, fp.y - uTime * spd * 0.3) / 3
 wFoam = uFoam * (smoothstep(0.1, 0.0, wDepth) * uShore + smoothstep(0.3, 0.05, wDepth) * smoothstep(0.9, 1.9, spd) * 0.8 * smoothstep(0.4, 0.7, r3Foam));
 wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));
 wWhite = 0.0;
-if (wk.z > 0.01) {
+float cover = min(wk.z * 1.25, 1.0);
+if (uStream < 0.5) { cover = max(cover, wFoam * 0.62); wFoam = 0.0; }
+if (cover > 0.012) {
   vec2 lq = fp + vec2(0.0, -uTime * spd) + slW * 0.12;
   float lace = texture2D(tLace, lq / 1.7).r * 0.65 + texture2D(tLace, lq.yx / 0.74 + 0.3).r * 0.45;
-  float cover = min(wk.z * 1.25, 1.0);
   wWhite = smoothstep(1.02 - cover, 1.35 - cover * 0.95, lace) * smoothstep(0.0, 0.25, cover) * 0.9;
   wFoam = max(wFoam, wWhite);
 }`)
@@ -166,7 +170,14 @@ if (wk.z > 0.01) {
     Rw.y = abs(Rw.y);
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
     vec4 hit = ssrTrace(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0);
-    if (hit.a > 0.0) spec += (hit.rgb - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness) * hit.a;
+    vec3 seen = radiance, q = vWPos - uLocal.xyz;
+    float near = uLocal.w * (1.0 - smoothstep(60.0, 170.0, length(q)));
+    if (near > 0.0 && hit.a < 0.99) {
+      float b = dot(q, Rw);
+      seen = mix(seen, min(texture(tLocal, q + Rw * (sqrt(max(b * b - dot(q, q) + 32400.0, 0.0)) - b)).rgb, vec3(6.0)), near);
+    }
+    seen = mix(seen, hit.rgb, hit.a);
+    spec += (seen - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness);
   }
   vec3 col = irr * uScatter * (1.0 - T) * (1.0 - Fr) + spec;
   float a = 1.0 - T * (1.0 - Fr);
@@ -203,7 +214,7 @@ if (wk.z > 0.01) {
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v8';
+    m.customProgramCacheKey = () => 'water-v9';
     m.userData.uniforms = uniforms;
     return m;
   };

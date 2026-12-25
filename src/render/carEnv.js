@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GI_TRACED } from './gi.js';
 import { REFLECT } from './reflect.js';
 
+export const LOCAL_ENV = { tLocal: { value: null }, uLocal: { value: new THREE.Vector4() } };
+
 export class CarEnv {
   constructor(renderer, scene) {
     this.renderer = renderer;
@@ -73,13 +75,16 @@ export class CarEnv {
     }
   }
 
-  cut() { this.ready = false; }
+  cut() { this.ready = false; LOCAL_ENV.uLocal.value.w = 0; }
 
   update(lightKey, view = null) {
+    LOCAL_ENV.uLocal.value.w = 0;
     if (!this.enabled || !this.focus || (this.sun?.castShadow && !this.sun.shadow.map)) return;
     const root = this.focus;
     root.updateWorldMatrix(true, false);
     this.pos.copy(this.center).applyMatrix4(root.matrixWorld);
+    LOCAL_ENV.uLocal.value.set(this.pos.x, this.pos.y, this.pos.z, this.ready ? 1 : 0);
+    LOCAL_ENV.tLocal.value = this.cube.texture;
     if (this.pos.distanceToSquared(this.lastPos) > 1e-4 || lightKey !== this.lightKey) {
       this.due = 6; this.lastPos.copy(this.pos); this.lightKey = lightKey;
     }
@@ -126,18 +131,22 @@ export class CarEnv {
     if (disc) this.sunDisc.value.set(0, 0, 0);
     r.autoClear = true; sm.autoUpdate = false; sm.needsUpdate = false;
     GI_TRACED.giAtlas.value.x = giX > 0.5 ? 2 : 0; REFLECT.reflInfo.value.x = 0;
+    const near = LOCAL_ENV.uLocal.value.w;
+    LOCAL_ENV.tLocal.value = null; LOCAL_ENV.uLocal.value.w = 0;
     try { draw(); } finally {
       after?.();
       for (let i = 0; i < this.hide.length; i++) this.hide[i].visible = shown[i];
       if (disc) this.sunDisc.value.copy(disc);
       this.onDone?.();
       GI_TRACED.giAtlas.value.x = giX; REFLECT.reflInfo.value.x = reflX;
+      LOCAL_ENV.tLocal.value = this.cube.texture; LOCAL_ENV.uLocal.value.w = near;
       r.autoClear = autoClear; sm.autoUpdate = smAuto; sm.needsUpdate = smNeeds;
       r.setRenderTarget(prevRT, prevFace, prevMip);
     }
   }
 
   dispose() {
+    LOCAL_ENV.tLocal.value = null; LOCAL_ENV.uLocal.value.w = 0;
     this.cube?.dispose(); this.envRT?.dispose(); this.pmrem?.dispose();
     this.cube = this.cam = this.pmrem = this.envRT = null;
   }
