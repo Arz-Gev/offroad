@@ -306,7 +306,9 @@ export class Gear {
       c.vG.set(P.x - wc.x, P.y - wc.y, P.z - wc.z);
       c.vG.set(av.y * c.vG.z - av.z * c.vG.y + lv.x, av.z * c.vG.x - av.x * c.vG.z + lv.y, av.x * c.vG.y - av.y * c.vG.x + lv.z);
     }
-    c.mu = v.surfaceAt(col, P)?.steel ?? MU;
+    const surf = v.surfaceAt(col, P);
+    c.mu = surf?.steel ?? MU;
+    c.mat = v.hits.material(col, surf);
     let br = this.bristles.get(key);
     if (!br) { br = { u: new V3(), seen: 0 }; this.bristles.set(key, br); }
     else if (br.seen < this.stepNo - 1) br.u.set(0, 0, 0);

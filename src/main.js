@@ -591,7 +591,7 @@ async function main() {
   }
 
   let lookUntil = 0, settle = 0;
-  const dustSun = [1, 1, 1], dustAmb = [0, 0, 0];
+  const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
     let tm = performance.now();
@@ -683,7 +683,7 @@ async function main() {
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
-    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', rain: weather.rain, wet: weather.wet, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,

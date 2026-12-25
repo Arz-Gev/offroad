@@ -5,6 +5,7 @@ import { axleShares, steerRefLength, ackermann, cornerKin } from './suspension.j
 import { Gear } from './gear.js';
 import { TyreStops } from './tyreRoom.js';
 import { Crush, shellDepth } from './crush.js';
+import { Hits } from './hits.js';
 import { Hydro } from './hydro.js';
 
 const V3 = THREE.Vector3;
@@ -103,6 +104,7 @@ export class Vehicle {
     this.makeWheelColliders();
     this.gear = new Gear(this);
     this.stops = new TyreStops(this);
+    this.hits = new Hits(this);
     this.hydro = opts.water ? new Hydro(this, opts.water) : null;
 
     this.ctl = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, cut: 1, lat: 0 };
@@ -618,6 +620,7 @@ export class Vehicle {
     this.stepNo++;
     this.morphGeometry(h);
     this.readBody();
+    this.hits.begin(h);
     this.accel.subVectors(this.vel, this._lastVel).divideScalar(h);
     this._lastVel.copy(this.vel);
     this.speed = this.vel.dot(this.fwd);
@@ -812,6 +815,7 @@ export class Vehicle {
       sinkRate(w, h, this.wet, this.pressures[w.axle.front ? 0 : 1], T.fnRef ?? 5200, R0);
     }
     this.steerCompliance(h);
+    this.hits.end(h);
   }
 
   steerCompliance(h) {
@@ -937,6 +941,7 @@ export class Vehicle {
     this.gear.reset();
     this.stops.reset();
     this.crush.reset();
+    this.hits.reset();
     this.hydro?.reset();
     const d = this.drivetrain;
     for (let i = 2; i < d.nB; i++) d.w[i] = 0;

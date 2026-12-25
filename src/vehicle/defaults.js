@@ -14,8 +14,8 @@ export const PARAM_DEFAULTS = {
   engine: {
     stallRpm: 280,
     starterTorque: 260, starterRpm: 265,
-    compressionTorque: 120, startFlare: 1000,
-    catchMin: 0.35, catchSpread: 0.15, fireRamp: 0.2,
+    compressionTorque: 120, startFlare: 700,
+    catchMin: 0.75, catchSpread: 0.3, fireRamp: 0.2,
   },
   clutch: { capacity: 680, inputInertia: 0.035 },
   auto: {

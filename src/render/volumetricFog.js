@@ -11,6 +11,7 @@ const MARCH_FRAG = `
 precision highp float;
 precision highp sampler3D;
 precision highp sampler2DShadow;
+layout(location = 1) out highp vec4 gFar;
 ${CLOUD_GLSL}
 ${SKYLINE_GLSL}
 ${giVolumeGLSL()}
@@ -22,7 +23,7 @@ vec3 hazeColor(vec3 v) {
   vec3 col = a > 0.0 ? mix(atmoSide.rgb, atmoToward.rgb, aw) : mix(atmoSide.rgb, atmoAway.rgb, aw);
   return mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.3) * 0.8;
 }
-uniform sampler2D tDepth, tPrev;
+uniform sampler2D tDepth, tPrev, tPrevFar;
 uniform sampler3D tNoise;
 uniform sampler2DShadow tShadow;
 uniform mat4 uInvViewProj, uPrevViewProj, uShadowMat[2];
@@ -125,10 +126,13 @@ void main() {
   vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
   if (uBlend < 1.0 && pp.w > 0.0 && all(greaterThan(puv, vec2(0.0))) && all(lessThan(puv, vec2(1.0)))) {
     vec4 h = texture2D(tPrev, puv);
-    float a = mix(uBlend, 0.7, smoothstep(0.04, 0.2, abs(h.a - res.a)));
+    float was = texture2D(tPrevFar, puv).r, off = abs(h.a - res.a);
+    float a = mix(uBlend, 0.7, smoothstep(0.04, 0.2, off));
+    a = mix(a, 1.0, smoothstep(0.12, 0.4, abs(was - pp.w) / max(was, pp.w)) * smoothstep(0.002, 0.015, off));
     res = mix(h, res, a);
   }
   gl_FragColor = res;
+  gFar = vec4(tEnd * dot(dir, uFwd));
 }`;
 
 export const FOG_APPLY_GLSL = `
@@ -159,7 +163,11 @@ export class VolumetricFog {
     this.sun = null;
     this.lamp = null;
     const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
-    this.rts = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
+    this.rts = [0, 1].map(() => {
+      const rt = new THREE.WebGLRenderTarget(1, 1, { ...opt, count: 2 });
+      Object.assign(rt.textures[1], { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+      return rt;
+    });
     this.idx = 0; this.frame = 0; this.reset = true;
     this.width = 1; this.height = 1;
     this.prevViewProj = new THREE.Matrix4();
@@ -175,7 +183,7 @@ export class VolumetricFog {
       fragmentShader: MARCH_FRAG, depthTest: false, depthWrite: false,
       uniforms: {
         ...cloudUniforms(), ...skylineUniforms(), ...atmosphereUniforms(),
-        tDepth: { value: null }, tPrev: { value: null }, tNoise: { value: noise3D }, tShadow: { value: NO_SHADOW_MAP },
+        tDepth: { value: null }, tPrev: { value: null }, tPrevFar: { value: null }, tNoise: { value: noise3D }, tShadow: { value: NO_SHADOW_MAP },
         uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() },
         uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uCascade: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uCam: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() },
@@ -236,7 +244,7 @@ export class VolumetricFog {
       u.tLampCookie.value = L.map;
     }
     u.uBlend.value = this.reset ? 1 : lampOn ? 0.3 : 0.12;
-    u.tPrev.value = this.rts[this.idx].texture;
+    u.tPrev.value = this.rts[this.idx].textures[0]; u.tPrevFar.value = this.rts[this.idx].textures[1];
     this.idx = 1 - this.idx;
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.rts[this.idx]);
