@@ -4,6 +4,7 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 
 ## To do
 
+- **Better G-Class and Lancia models**: the player would rather swap the models than have new cabins built into these (no dials, vents or working mirrors in either; the G-Class cabin is a bare grey shell).
 - **More cars**, picked by the player: Lada Niva, Jeep Wrangler (free), Jeep Wrangler 1997 (54 MB, needs slimming), HMMWV M998A1, Toyota GR Yaris Rally, classic G-Class W463 (Lexyc16, very low detail), a Land Cruiser (not the J200; e.g. the beige FJ40 "4x4 toyota Bj"). Recipe: `src/cars/README.md`.
 - **Suspension and wheel arches, model + animation**: axles, springs and shocks are drawn, follow the physics and stretch with lift and tyre size; the wheel arches and the links are still the stock model. Ask the player what's still missing before starting.
 - **Endless map, swap hitch**: each window swap costs one ~35 ms frame about every 10 s at speed. Rock walls on cliffs can change pattern about every 2 km.
@@ -24,7 +25,6 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 ## Known gaps (not asked for)
 
 - Tuning: only the Defender has a tyre stop at the arches (`room`); tyre width doesn't change grip. Cargo and roof gear show on the Defender only, and friends' trucks show none (the masses aren't sent).
-- Imported cars: cockpits have no working gauges.
 - BTR-80: no 30 mm BTR-82A turret, no damage model; the muzzle flash light casts no shadows.
 - Multiplayer: friends' trucks have no engine sound and no headlight beams; friends on some mobile or work networks can't connect (needs a relay).
 - Driving: the rock garden can wedge the chassis on boulders; with the steering assist on Light or Off and no stability control, corner rollovers at 60–70 km/h are plausible (threshold ≈ 0.7 g vs dirt μ 0.72) and a left-right on the keys spins the truck. Stability control has no key (every letter is taken). The chase camera does not turn round when backing up. No gamepad rumble.
