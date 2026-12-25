@@ -14,6 +14,7 @@ import { turretRig } from './turretRig.js';
 import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
+import { Flex, tagShell } from './flex.js';
 
 export async function buildCarModel(id) {
   return buildModel(carDef(id));
@@ -32,7 +33,7 @@ export async function buildModel(car) {
 
   let shell = null, hubY = 0, src = null;
   if (look.body === 'defender') {
-    src = defenderBody(mats);
+    src = defenderBody(mats, car);
     root.add(src.body);
     model.body = src.body;
     model.kits.push(...src.kits);
@@ -103,5 +104,14 @@ export async function buildModel(car) {
 
   model.mirrors = src?.mirrors || [];
   root.traverse(o => { if (o.isMesh) o.frustumCulled = true; });
+  if (!look.rigid) {
+    const { parts = [], panes = [] } = car;
+    if (shell) tagShell(shell, root, parts, panes, new Set(Object.values(model.lenses).flat()));
+    model.flex = new Flex(model, parts, panes);
+    if (src) for (const [o, part] of src.riders) model.flex.ride(o, part);
+    else if (model.cockpit) for (const k of ['steeringWheel', 'gearLever', 'transferLever']) if (model.cockpit[k]) model.flex.ride(model.cockpit[k].parent);
+    model.flex.dress(new Map(Object.entries(mats).map(([k, m]) => [m, k])));
+    root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
+  }
   return model;
 }

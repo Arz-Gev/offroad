@@ -1,9 +1,10 @@
 import shell from './shell/defender.js';
+import { parts, panes } from './parts/defender.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'defender',
-  shell,
+  shell, parts, panes,
   label: 'Defender 110',
   saveKey: 'offroad.tuning.v1',
 

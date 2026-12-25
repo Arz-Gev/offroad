@@ -629,6 +629,7 @@ async function main() {
         }
         vehicle.step(H, raw);
         world.step();
+        vehicle.loose.track();
         const t = vehicle.body.translation(), q = vehicle.body.rotation();
         curPos.set(t.x, t.y, t.z); curQ.set(q.x, q.y, q.z, q.w);
         trees.updatePhysics(t.x, t.z);
@@ -656,7 +657,7 @@ async function main() {
       const alpha = acc / H;
       rPos.lerpVectors(prevPos, curPos, alpha);
       rQ.slerpQuaternions(prevQ, curQ, alpha);
-      view.update(rPos, rQ, paused ? 0 : dt, { night: env.night, darkness: env.darkness, shadows: true, inside: rig.mode === 'cockpit' });
+      view.update(rPos, rQ, paused ? 0 : dt, { night: env.night, darkness: env.darkness, shadows: true, inside: rig.mode === 'cockpit', alpha });
       colliderView.update();
       rig.update(dt, input, rPos, rQ, vehicle, model);
       pipeline.params.dofFocus = camera.position.distanceTo(rPos);

@@ -106,7 +106,7 @@ export class Crush {
     this.HF = v.RAPIER.ShapeType.HeightField;
     this.tgt = new v.RAPIER.ShapeContact(0, new V3(), new V3(), new V3(), new V3());
     this.lattice = null;
-    this.onYield = null;
+    this.off = new Uint8Array(32); this.sum = new Float64Array(32);
   }
 
   setBoxes(list, core) {
@@ -130,15 +130,16 @@ export class Crush {
     this.boxes = list.map(({ i, box, zone }, b) => {
       const pts = Float64Array.from(bins[b].length > 30 ? bins[b] : boxPoints(box, zone.frame)), n = pts.length / 3, [cx, cy, cz, hx, hy, hz, r] = box;
       lo.min(_p.set(cx - hx, cy - hy, cz - hz)); hi.max(_p.set(cx + hx, cy + hy, cz + hz));
-      const reach = new V3(hx, hy, hz), idx = new Int32Array(n * 8), wgt = new Float32Array(n * 8), give = new Float32Array(n);
+      const reach = new V3(hx, hy, hz), idx = new Int32Array(n * 8), wgt = new Float32Array(n * 8), give = new Float32Array(n), part = new Int8Array(n);
       for (let k = 0; k < n; k++) {
         const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
         reach.max(_p.set(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)));
         lo.min(_p.set(x, y, z)); hi.max(_p.set(x, y, z));
         this.lattice.locate(x, y, z, idx, wgt, k * 8);
+        part[k] = this.v.loose.partAt(x, y, z);
         give[k] = zone.yield * (cy + hy > 1.2 && !zone.armour ? 1 + 0.7 * THREE.MathUtils.smoothstep(cy + hy - y, 0.45, 0.85) : 1);
       }
-      return { i, box, zone, pts, cur: Float64Array.from(pts), idx, wgt, give, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
+      return { i, box, zone, pts, cur: Float64Array.from(pts), idx, wgt, give, part, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
         shape: new RoundCuboid(Math.max(0.01, hx - r), Math.max(0.01, hy - r), Math.max(0.01, hz - r), r), u: new Float64Array(pts.length), seen: new Int32Array(n).fill(-9) };
     });
     const wide = P.track / 2 + P.tire.width / 2 + 0.05;
@@ -148,7 +149,15 @@ export class Crush {
     this.follow();
   }
 
-  reset() { this.n = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.lattice?.reset(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
+  reset() { this.n = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.off.fill(0); this.lattice?.reset(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
+
+  drop(i) { this.off[i] = 1; }
+
+  inside(c, p, out) {
+    const S = solidOf(c, this.v.RAPIER.ShapeType), ro = c.rotation();
+    S.rot.set(ro.x, ro.y, ro.z, ro.w); S.inv.copy(S.rot).invert();
+    return depthIn(S, c, p, c.translation(), out);
+  }
 
   follow() {
     const L = this.lattice;
@@ -202,14 +211,14 @@ export class Crush {
       Math.abs(R.z) * H.x + Math.abs(U.z) * H.y + Math.abs(B.z) * H.z);
     v.world.collidersWithAabbIntersectingAabb(_c, _r, this.near || (this.near = c => {
       const pb = c.parent();
-      if (pb && pb.handle === this.v.body.handle || c.isSensor()) return true;
+      if (pb && pb.handle === this.v.body.handle || c.isSensor() || this.v.loose.skip.has(c.handle)) return true;
       if (c.shape.type === this.HF) hfs.push(gear.hfData(c)); else others.push(c);
       return true;
     }));
     const q = v.quat, px = v.pos.x, py = v.pos.y, pz = v.pos.z;
     const m00 = R.x, m10 = R.y, m20 = R.z, m01 = U.x, m11 = U.y, m21 = U.z, m02 = B.x, m12 = B.y, m22 = B.z;
     for (const b of this.boxes) {
-      const [cx, cy, cz] = b.box, P = b.cur, E = b.reach;
+      const [cx, cy, cz] = b.box, P = b.cur, E = b.reach, part = b.part, off = this.off;
       b.wc.set(cx, cy, cz).applyQuaternion(q).add(v.pos);
       for (const d of hfs) {
         const g = gear.hfGap(d, b.wc, _n);
@@ -218,7 +227,7 @@ export class Crush {
           const x = P[o], y = P[o + 1], z = P[o + 2];
           _p.set(px + m00 * x + m01 * y + m02 * z, py + m10 * x + m11 * y + m12 * z, pz + m20 * x + m21 * y + m22 * z);
           const s = gear.hfGap(d, _p, _n);
-          if (s < 0 && s > -1.5) this.hit(b, i, -s, _p, _n, d.c);
+          if (s < 0 && s > -1.5 && !(part[i] >= 0 && off[part[i]])) this.hit(b, i, -s, _p, _n, d.c);
         }
       }
       for (const c of others) {
@@ -231,6 +240,7 @@ export class Crush {
         f.set(m02, m12, m22).applyQuaternion(S.inv); const a02 = f.x, a12 = f.y, a22 = f.z;
         f.set(px - tr.x, py - tr.y, pz - tr.z).applyQuaternion(S.inv); const ox = f.x, oy = f.y, oz = f.z;
         for (let i = 0, o = 0; o < P.length; i++, o += 3) {
+          if (part[i] >= 0 && off[part[i]]) continue;
           const x = P[o], y = P[o + 1], z = P[o + 2];
           const lx = ox + a00 * x + a01 * y + a02 * z, ly = oy + a10 * x + a11 * y + a12 * z, lz = oz + a20 * x + a21 * y + a22 * z;
           let s = 0;
@@ -306,6 +316,7 @@ export class Crush {
     const share = 1 / Math.sqrt(this.n), iMin = Math.min(I[0], I[1], I[2]), inv = _q.copy(v.quat).invert();
     const all = this.rims ? this.zoned ||= [...this.boxes, ...this.rims] : this.boxes;
     for (const b of all) { b.sum = 0; b.deep = 0; b.touch = 0; }
+    const loose = v.loose, defs = loose.parts, sum = this.sum.fill(0);
     for (let i = 0; i < this.n; i++) {
       const c = this.hits[i], n = c.n, B = c.box;
       v.pointVel(c.P, _v);
@@ -330,7 +341,7 @@ export class Crush {
     let pushed = false;
     for (let i = 0; i < this.n; i++) {
       const c = this.hits[i], n = c.n, B = c.box, b = c.other;
-      const fn = c.fn *= B.scale, vn = -c.vn;
+      const fn = c.fn *= B.scale, vn = -c.vn, pi = c.k >= 0 ? B.part[c.k] : -1;
       _r.subVectors(c.P, v.com);
       const o = c.o, u = c.u, vx = c.vx - n.x * vn, vy = c.vy - n.y * vn, vz = c.vz - n.z * vn;
       c.vt = Math.hypot(vx, vy, vz);
@@ -344,7 +355,8 @@ export class Crush {
       _f.set(-kt * ux - ct * vx, -kt * uy - ct * vy, -kt * uz - ct * vz);
       const ft = _f.length();
       if (ft > lim) _f.multiplyScalar(lim / ft);
-      if (this.soft && !B.zone.wheel && !B.zone.armour) {
+      if (pi >= 0) sum[pi] += defs[pi].d.shear ? fn * Math.sqrt(Math.max(0, 1 - n.dot(v.up) ** 2)) + Math.min(ft, lim) : fn;
+      if (this.soft && !B.zone.wheel && !B.zone.armour && !(pi >= 0 && defs[pi].d.brittle)) {
         const over = c.x - Math.max(fn, c.lim * B.scale) / c.stiff;
         if (over > 0.0005) {
           _t.copy(n).addScaledVector(_f, 0.35 / Math.max(fn, 1)).normalize().applyQuaternion(inv);
@@ -361,6 +373,7 @@ export class Crush {
     }
     v.body.addForce(F, true);
     v.body.addTorque(T, true);
+    for (let i = 0; i < defs.length; i++) if (sum[i] > 0) loose.pound(i, sum[i]);
     if (pushed || L.live) { L.relax(pushed ? 2 : 1); this.follow(); }
   }
 

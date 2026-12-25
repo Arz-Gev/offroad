@@ -5,13 +5,19 @@ const sigOf = geo => Object.keys(geo.attributes).sort().map(k => {
   return k + a.itemSize + (a.normalized ? 'n' : '') + a.array.constructor.name;
 }).join(',') + (geo.index ? '|i' : '');
 
+const _i = new THREE.Matrix4(), _w = new THREE.Matrix4(), ONE = new THREE.Matrix4().elements;
+function fixed(o, root) {
+  _w.multiplyMatrices(_i.copy(root.matrixWorld).invert(), o.matrixWorld);
+  return !o.userData.moves && _w.elements.every((x, i) => Math.abs(x - ONE[i]) < 1e-6);
+}
+
 export function batchByMaterial(root) {
   root.updateMatrixWorld(true);
   const groups = new Map();
   root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.dynamic) return;
     const m = o.material, geo = o.geometry;
-    if (Array.isArray(m) || m.transparent || o.customDepthMaterial || o.customDistanceMaterial) return;
+    if (Array.isArray(m) || m.transparent || (o.customDepthMaterial && !o.userData.flex) || o.customDistanceMaterial) return;
     if (Object.keys(geo.morphAttributes).length || geo.drawRange.start !== 0 || geo.drawRange.count !== Infinity) return;
     if (Object.values(geo.attributes).some(a => a.isInterleavedBufferAttribute)) return;
     const key = `${m.uuid}|${o.castShadow}${o.receiveShadow}|${o.layers.mask}|${sigOf(geo)}`;
@@ -21,7 +27,7 @@ export function batchByMaterial(root) {
 
   const batches = [];
   for (const parts of groups.values()) {
-    if (parts.length < 2 && !parts[0].material.userData.bodyDirt) continue;
+    if (parts.length < 2 && !parts[0].material.userData.bodyDirt && !(parts[0].userData.flex && !fixed(parts[0], root))) continue;
     const geos = [...new Set(parts.map(o => o.geometry))];
     let vertices = 0, indices = 0;
     for (const g of geos) { vertices += g.attributes.position.count; indices += g.index ? g.index.count : 0; }
@@ -29,6 +35,7 @@ export function batchByMaterial(root) {
     const ids = new Map(geos.map(g => [g, b.addGeometry(g)]));
     const inst = parts.map(o => b.addInstance(ids.get(o.geometry)));
     b.castShadow = parts[0].castShadow; b.receiveShadow = parts[0].receiveShadow;
+    if (parts[0].customDepthMaterial) b.customDepthMaterial = parts[0].customDepthMaterial.userData.twin;
     b.layers.mask = parts[0].layers.mask;
     b.frustumCulled = false; b.perObjectFrustumCulled = false; b.sortObjects = false;
     root.add(b);

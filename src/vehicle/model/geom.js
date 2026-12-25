@@ -145,6 +145,32 @@ export function reshape(o, fn) {
   return o;
 }
 
+export function punch(o, { x0, x1, z0, z1 }, above) {
+  const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, names = Object.keys(g.attributes), A = names.map(k => g.attributes[k]), at = names.indexOf('position');
+  const { x: ox, y: oy, z: oz } = o.position, out = names.map(() => []);
+  const read = i => A.map(a => Array.from({ length: a.itemSize }, (_, k) => a.getComponent(i, k)));
+  const emit = poly => { for (let k = 2; k < poly.length; k++) for (const v of [poly[0], poly[k - 1], poly[k]]) v.forEach((x, i) => out[i].push(...x)); };
+  const planes = [v => x0 - v[at][0] - ox, v => v[at][0] + ox - x1, v => z0 - v[at][2] - oz, v => v[at][2] + oz - z1];
+  for (let t = 0; t < A[at].count; t += 3) {
+    let poly = [read(t), read(t + 1), read(t + 2)];
+    if (poly.some(v => v[at][1] + oy < above)) { emit(poly); continue; }
+    for (const d of planes) {
+      const keep = [], rest = [];
+      poly.forEach((a, i) => {
+        const b = poly[(i + 1) % poly.length], da = d(a), db = d(b);
+        (da > 0 ? keep : rest).push(a);
+        if ((da > 0) !== (db > 0)) { const f = da / (da - db), m = a.map((x, q) => x.map((y, k) => y + (b[q][k] - y) * f)); keep.push(m); rest.push(m); }
+      });
+      if (keep.length > 2) emit(keep);
+      poly = rest;
+      if (poly.length < 3) break;
+    }
+  }
+  o.geometry = new THREE.BufferGeometry();
+  names.forEach((k, i) => o.geometry.setAttribute(k, new THREE.Float32BufferAttribute(out[i], A[i].itemSize)));
+  return o;
+}
+
 export function extrudeProfile(points, depth, mat, bevel = 0.015, holes = [], curveSegments = 6) {
   const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
   for (const h of holes) shape.holes.push(h);
@@ -256,8 +282,13 @@ export function mergeStatic(group, skip = () => false) {
         g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, c.matrixWorld));
         for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
         if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        if (c.userData.tag !== undefined) {
+          const n = g.attributes.position.count, a = new Float32Array(n).fill(c.userData.tag), f = c.userData.fold;
+          if (f) for (let i = 0; i < n; i++) if (g.attributes.position.getZ(i) < f.z) a[i] += f.step;
+          g.setAttribute('aPart', new THREE.BufferAttribute(a, 1));
+        }
         g.morphAttributes = {};
-        const key = c.material.uuid + (c.castShadow ? 'c' : 'n');
+        const key = c.material.uuid + (c.castShadow ? 'c' : 'n') + (c.userData.tag !== undefined ? 'p' : '');
         if (!buckets.has(key)) buckets.set(key, { mat: c.material, geos: [], cast: c.castShadow });
         buckets.get(key).geos.push(g);
         remove.push(c);

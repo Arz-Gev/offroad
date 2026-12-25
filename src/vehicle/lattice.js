@@ -79,6 +79,22 @@ export class Lattice {
     return sum;
   }
 
+  moved(x, y, z, out) {
+    const i = this.oneI ||= new Int32Array(8), w = this.oneW ||= new Float32Array(8), d = this.d;
+    out.set(0, 0, 0);
+    if (!(this.locate(x, y, z, i, w, 0) > 0)) return out;
+    for (let k = 0; k < 8; k++) { const q = i[k] * 3; out.x += d[q] * w[k]; out.y += d[q + 1] * w[k]; out.z += d[q + 2] * w[k]; }
+    return out;
+  }
+
+  strain(x, y, z) {
+    const i = this.oneI ||= new Int32Array(8), w = this.oneW ||= new Float32Array(8);
+    if (!(this.locate(x, y, z, i, w, 0) > 0)) return 0;
+    let h = 0;
+    for (let k = 0; k < 8; k++) h += this.hurt[i[k]] * w[k];
+    return h;
+  }
+
   push(idx, wgt, at, nx, ny, nz, amount) {
     let q = 0;
     for (let k = 0; k < 8; k++) q += wgt[at + k] * wgt[at + k];

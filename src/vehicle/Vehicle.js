@@ -5,6 +5,7 @@ import { axleShares, steerRefLength, ackermann, cornerKin } from './suspension.j
 import { Gear } from './gear.js';
 import { TyreStops } from './tyreRoom.js';
 import { Crush, zoneOf, coreBox } from './crush.js';
+import { Loose } from './loose.js';
 import { Hits } from './hits.js';
 import { Hydro } from './hydro.js';
 
@@ -57,6 +58,8 @@ export class Vehicle {
       .setAngularDamping(0.02);
     this.body = world.createRigidBody(desc);
     this.chassisColliders = [];
+    this.loose = new Loose(this);
+    this.loose.setDefs(P.parts, P.panes);
     this.crush = new Crush(this);
     this.setColliders(P.colliders);
 
@@ -818,6 +821,7 @@ export class Vehicle {
     }
     this.steerCompliance(h);
     this.hits.end(h);
+    this.loose.step(h);
   }
 
   steerCompliance(h) {
@@ -930,6 +934,7 @@ export class Vehicle {
     b.setTranslation({ x: t.x - dx, y: t.y, z: t.z - dz }, false);
     for (const w of this.wheels) for (const v of [w.hub, w.P]) { v.x -= dx; v.z -= dz; }
     for (const ax of this.axles) for (const v of [ax.A, ax.mount]) { v.x -= dx; v.z -= dz; }
+    this.loose.shift(dx, dz);
     this.readBody();
   }
 
@@ -945,6 +950,7 @@ export class Vehicle {
     this.gear.reset();
     this.stops.reset();
     this.crush.reset();
+    this.loose.reset();
     this.hits.reset();
     this.hydro?.reset();
     const d = this.drivetrain;

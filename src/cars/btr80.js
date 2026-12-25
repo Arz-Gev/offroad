@@ -53,6 +53,7 @@ export default {
   },
 
   look: {
+    rigid: true,
     url: 'models/btr80.glb',
     author: 'Goga.Danelia',
     credit: 'BTR 80 by Goga.Danelia, CC BY 4.0, https://sketchfab.com/3d-models/2980ab7cbc4d41b7893e3233e9dcc1ce',

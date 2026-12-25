@@ -7,6 +7,7 @@ import {
 } from '../geom.js';
 import { archOutline, outlineNormals, offsetOutline, flareGeometry, flareBolts } from './arches.js';
 import { RG, buildChassis } from './chassis.js';
+import { buildBay } from './bay.js';
 import { buildDetails, rivets, bolts, hinge, doorHandle, wiper, shackle, lettering } from './details.js';
 
 const clipBelow = (poly, y0) => {
@@ -34,7 +35,7 @@ export function buildExterior(mats, body) {
   for (let k = 0; k <= 6; k++) { const a = Math.PI - k / 6 * Math.PI / 2; nose.push([FRONT + 0.045 + 0.045 * Math.cos(a), 1.333 + 0.045 * Math.sin(a)]); }
   const WING = -0.757, POST = [-0.752, -0.690], DOOR_F = [-0.684, 0.226], DOOR_R = [0.234, 0.971], QUART = 0.979;
   const side = (n, p) => { n.y += (p.y - 1.12) * 0.34; n.z += Math.sin((p.z + 0.2) * 2.1) * 0.012; };
-  add(crown(reshape(extrudeProfile([
+  const block = add(crown(reshape(extrudeProfile([
     [FRONT, 0.80], ...nose, [WING, 1.383], [WING, SILL],
     ...AFh, [FRONT + 0.02, 0.80],
   ], 2 * W, mats.paint, 0.022), v => { if (v.z > WING - 0.0225) v.z = WING - (WING - v.z) * 0.2; }), 0, side));
@@ -127,6 +128,9 @@ export function buildExterior(mats, body) {
       return [x, d > 0.02 ? Math.min(y, zz < FRONT + 0.03 ? lo : BON_Y - 0.004) : y, zz];
     }, mats.paint, { crease: 0.6 }));
     lettering(add, mats.black, 'DEFENDER', { x: 0, y: 1.367, z: NZ - 0.001, dir: -1 });
+    const nu = 13, nv = 11, iz = i => NZ + 0.02 + (z1 - 0.02 - NZ - 0.02) * i / (nu - 1), ix = j => -(hw - 0.014) + 2 * (hw - 0.014) * j / (nv - 1);
+    const under = (x, z) => { const a = Math.abs(x), rib = Math.max(sm(0.035 - Math.abs(a - 0.3), 0, 0.02), sm(0.035 - Math.abs(z + 1.4), 0, 0.02), sm(a, hw - 0.075, hw - 0.05), sm(z, z1 - 0.075, z1 - 0.05), sm(-z, -NZ - 0.075, -NZ - 0.05)); return top(x, z) - 0.010 - 0.014 * rib; };
+    add(grid(nu * 3 - 2, nv * 3 - 2, (i, j) => { const z = iz(i / 3), x = ix(j / 3); return [x, under(x, z), z]; }, mats.paint, { flip: true, crease: 0.6 }));
   }
   for (const s of sides) add(span(s * 0.6465 - 0.003, s * 0.6465 + 0.003, BON_Y - 0.006, BON_Y + 0.008, FRONT + 0.1, SCREEN - 0.04, mats.seal));
   add(span(-0.647, 0.647, BON_Y - 0.006, BON_Y + 0.008, SCREEN - 0.046, SCREEN - 0.04, mats.seal));
@@ -542,6 +546,7 @@ export function buildExterior(mats, body) {
   }
   out.rack = rack;
 
+  buildBay(mats, body, block);
   buildDetails(mats, body);
   buildChassis(mats, add);
   add(span(-0.4, 0.4, 0.8, 1.2, FRONT + 0.06, FRONT + 0.12, mats.chassis));
