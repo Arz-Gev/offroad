@@ -9,7 +9,6 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 - **Suspension and wheel arches, model + animation**: axles, springs and shocks are drawn, follow the physics and stretch with lift and tyre size; the wheel arches and the links are still the stock model. Ask the player what's still missing before starting.
 - **Endless map, swap hitch**: each window swap costs one ~35 ms frame about every 10 s at speed. Rock walls on cliffs can change pattern about every 2 km.
 - **Frame rate of the realistic look**: about a quarter more GPU time than before it on the RTX 3070 (Ultra and High); not measured on the M1 Pro.
-- **Waiting for the player**: their verdict on the engine sounds, the new start and the crash and hit sounds, which were only measured, never heard.
 - **Waiting for the player**: a tuning setup they like. It goes through Export into the car's file (`src/cars/<id>.js`) and becomes the stock.
 
 ## Decided by the player (don't redo unasked)
