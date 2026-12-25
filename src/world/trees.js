@@ -799,6 +799,13 @@ vec3 nonPerturbedNormal = normal;`)
       lastX = 1e9; seen = -1;
       for (const n of near) n.crownMat.alphaToCoverage = q.msaa > 0;
     },
+    around(x, z, r, cb) {
+      const a0 = Math.max(0, Math.floor((x - r + HALF) / CHUNK)), a1 = Math.min(CN - 1, Math.floor((x + r + HALF) / CHUNK)), b0 = Math.max(0, Math.floor((z - r + HALF) / CHUNK)), b1 = Math.min(CN - 1, Math.floor((z + r + HALF) / CHUNK));
+      for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) for (const i of cur.chunks[b * CN + a]) {
+        const t = cur.trees[i];
+        if (!t.down && Math.abs(t.x - x) < r && Math.abs(t.z - z) < r) cb(i, t, variants[t.v].kind, variants[t.v].geo);
+      }
+    },
     seeThrough(camera, target, on) {
       if (!on) { see.value.w = 0; return; }
       const v = lifted.copy(target).setY(target.y + 1).applyMatrix4(camera.matrixWorldInverse), l = v.length();

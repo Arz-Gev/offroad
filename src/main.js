@@ -40,6 +40,7 @@ import { loadLog, setLoading, setProgress, frame, hideLoading, showError } from 
 import { createGraphics, GFX_KEYS } from './graphics.js';
 import { GI, airLight, giSticky } from './render/gi.js';
 import { Movers } from './world/movers.js';
+import { Brush } from './world/brush.js';
 import { Uploader } from './render/uploader.js';
 import { Warmup } from './render/warmup.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
@@ -209,6 +210,7 @@ async function main() {
   Object.assign(trees.timber, { soil, bits, dust, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
   vehicle.crush.onStill = (c, fx, fy, fz, P) => movers.strike(c.handle, fx, fy, fz, P) || trees.timber.strike(c, fx, fy, fz, P);
+  const brush = new Brush({ vehicle, undergrowth, trees, bits, heightAt: (x, z) => terrain.surfaceHeight(x, z) });
   const wreck = new Wreck({ vehicle, dust, bits, paint: carDef(car).look.flake || model.mats.paint.color.toArray(), say: (key, html, kind) => say(key, html, kind) });
   carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh, bits.mesh, bits.sparks];
   carEnv.onFace = (cam, lod) => { trees.asPictures(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
@@ -236,7 +238,7 @@ async function main() {
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); say('place', 'Recovered', 'good'); };
 
-  const game = { movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { brush, movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -268,7 +270,7 @@ async function main() {
     movers.settleAll();
     vehicle.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
-    rig.shift(dx, dz); dust.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); trees.timber.shift(dx, dz); wake.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
+    rig.shift(dx, dz); dust.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
@@ -645,6 +647,7 @@ async function main() {
           gunnery.step(H, !!raw.fire);
         }
         vehicle.step(H, raw);
+        brush.step();
         trees.timber.step(H);
         movers.step(H);
         world.step();
@@ -704,8 +707,11 @@ async function main() {
       for (let i = 0; i < 3; i++) dustAmb[i] = Math.max(dustAmb[i], floor);
       dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, floor, 1.3 * vehicle.R);
       wreck.update(dt);
+      brush.update(dt);
+      if (brush.bump) rig.trauma = Math.min(1, rig.trauma + 0.06 * brush.bump * Math.min(1, Math.abs(vehicle.speed) / 10));
       if (dust.enabled) dust.update(dt, camera);
       bits.update(dt);
+      for (const s of [trees.timber, movers, brush]) s.events.length = 0;
     }
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;

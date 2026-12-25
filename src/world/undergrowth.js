@@ -299,7 +299,7 @@ vSunPush = plPush;
       wx: Math.floor(cull.x / s) - W / 2, wz: Math.floor(cull.z / s) - W / 2, j: 0, n: 0, starts: new Uint32Array(n + 1), at: null, put: 0, lo: new Float32Array(n), hi: new Float32Array(n),
     };
   };
-  const pat = [0, 0, 1];
+  const pat = [0, 0, 1], pat2 = [0, 0, 1], hC = [0, 0];
   const work = (K, until) => {
     const J = K.job, { W, s, on, wx, wz, starts, most, lo, hi, plants: P } = J, { c, n: tn, rank } = J.tl, old = K.on, ox = K.wx, oz = K.wz;
     const [px, py, pc] = pattern(s, pat);
@@ -388,6 +388,16 @@ vSunPush = plPush;
   return {
     group, kinds,
     get count() { return kinds.reduce((n, K) => n + K.meshes[0].mesh.geometry.instanceCount, 0); },
+    each(K, x, z, r, cb) {
+      if (!K.on || !enabled) return;
+      const { spacing: s, W, on, wx, wz } = K, [px, py, pc] = pattern(s, pat2), seed = K.uniforms.uShape.value.w;
+      const u0 = Math.max(wx, Math.floor((x - r) / s)), u1 = Math.min(wx + W - 1, Math.floor((x + r) / s)), v0 = Math.max(wz, Math.floor((z - r) / s)), v1 = Math.min(wz + W - 1, Math.floor((z + r) / s));
+      for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) {
+        if (!on[(v - wz) * W + u - wx]) continue;
+        hash22(F(mod(u + px, pc) + F(seed)), F(mod(v + py, pc) + F(seed)), hC);
+        cb((u + hC[0]) * s, (v + hC[1]) * s, u, v);
+      }
+    },
     shift(dx, dz) {
       for (const K of kinds) {
         const i = Math.round(dx / K.spacing), j = Math.round(dz / K.spacing);
