@@ -14,7 +14,7 @@ attribute vec4 iPos, iCol, iFx;
 varying vec2 vUv, vCell, vSunUv;
 varying vec4 vCol, vSh;
 varying vec3 vO;
-varying float vBox, vPuff, vPhase, vUp;
+varying float vBox, vPuff, vPhase, vUp, vFree;
 uniform float uShadowOn;
 uniform vec3 uSunDir, uCarC, uCarBox;
 uniform mat4 uShadowMat[2], uCarInv;
@@ -22,7 +22,8 @@ uniform vec4 uCascade[2];
 void main() {
   vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
   float vz = -mv.z, c = cos(iFx.y), s = sin(iFx.y);
-  vPuff = iFx.z;
+  vPuff = min(iFx.z, 1.0);
+  vFree = iFx.z > 1.5 ? 1.0 : 0.0;
   vCol = iCol;
   vCol.a *= mix(smoothstep(0.35, 1.3, vz), smoothstep(0.7, 5.0, vz - 0.25 * iPos.w), vPuff);
   vUv = vCell = vSunUv = vec2(0.0); vSh = vec4(0.0); vO = vec3(0.0); vBox = vPhase = vUp = 1.0;
@@ -60,14 +61,14 @@ precision highp sampler2DShadow;
 varying vec2 vUv, vCell, vSunUv;
 varying vec4 vCol, vSh;
 varying vec3 vO;
-varying float vBox, vPuff, vPhase, vUp;
+varying float vBox, vPuff, vPhase, vUp, vFree;
 uniform vec3 uSun, uAmb, uCarBox;
 uniform float uAmbFloor;
 uniform sampler2D tFx, tHere;
 uniform sampler2DShadow tShadow;
 void main() {
   vec4 t = texture2D(tFx, vUv);
-  float gap = length(max(abs(vO) - uCarBox, 0.0));
+  float gap = length(max(abs(vO) - uCarBox, 0.0)) + vFree;
   float a = t.a * vCol.a * mix(smoothstep(0.0, 0.05, gap), smoothstep(0.0, 0.5, gap) * smoothstep(0.0, 1.0, vUp), vPuff);
   if (a < 0.003) discard;
   float sun = vBox, lit = 1.0;
@@ -130,7 +131,7 @@ export class Particles {
   }
 
   fling(kind, v, w, T, lo, hi, size, life, col, alpha, spread) {
-    const sg = T < 0 ? -1 : 1, speed = Math.abs(T), th = between(lo, hi), c = Math.cos(th), s = Math.sin(th), k = between(0.5, 0.95), R = v.R;
+    const sg = T < 0 ? -1 : 1, speed = Math.abs(T), th = lo + (hi - lo) * Math.pow(rnd(), 1.5), c = Math.cos(th), s = Math.sin(th), k = between(0.5, 0.95), R = v.R;
     const up = Math.min(7.5, speed * s * k) + rnd() * 0.5, back = -sg * speed * c * k, off = between(-0.5, 0.5), side = off * (0.7 + 0.12 * speed);
     const P = w.P, f = w.fc, a = w.sc, W = v.P.tire.width;
     this.emit(kind, P.x - f.x * sg * R * s + a.x * off * W, P.y + R * (1 - c) + 0.03, P.z - f.z * sg * R * s + a.z * off * W,
@@ -196,11 +197,11 @@ export class Particles {
       const earth = EARTH[key];
       if (earth) {
         const mud = s.mud ? 1 : wet * s.soft * 1.2;
-        if (mud > 0.05) for (let n = times((roll * 1.3 + slip * 3) * mud * load * dt); n > 0; n--)
-          this.fling(MUD, v, w, T || 0.5, 0.05, 0.55, between(0.1, 0.24) + Math.min(0.2, (roll + slip) * 0.012), between(0.5, 1.1), s.mud ? EARTH.mud : earth, between(0.7, 1), between(0.25, 0.6));
+        if (mud > 0.05) for (let n = times((roll * 1.9 + slip * 4) * mud * load * dt); n > 0; n--)
+          this.fling(MUD, v, w, T || 0.5, 0.05, 1.05, between(0.12, 0.28) + Math.min(0.24, (roll + slip) * 0.014), between(0.6, 1.3), s.mud ? EARTH.mud : earth, between(0.7, 1), between(0.25, 0.7));
         const crumbs = s.mud ? 0.5 : s.soft * (1 - 0.4 * wet);
         for (let n = times((roll * 0.16 + Math.max(0, slip - 0.7) * 5) * crumbs * load * dt); n > 0; n--)
-          this.fling(CLOD, v, w, T || 0.5, 0.05, 0.6, between(0.05, 0.15) + Math.min(0.08, slip * 0.01), between(0.6, 1.2), earth, 1, between(0.12, 0.3));
+          this.fling(CLOD, v, w, T || 0.5, 0.05, 0.9, between(0.05, 0.15) + Math.min(0.08, slip * 0.01), between(0.6, 1.2), earth, 1, between(0.12, 0.3));
       }
       if (wet > 0.2 && roll > 5) {
         const hard = earth ? 0.6 : 1.5;
@@ -236,7 +237,7 @@ export class Particles {
       p[k + 4] = p[k + 4] * d - 9.81 * p[k + 17] * dt;
       p[k] += p[k + 3] * dt; p[k + 1] += p[k + 4] * dt; p[k + 2] += p[k + 5] * dt;
       p[k + 11] += p[k + 12] * dt;
-      if (puff) { puffs++; if (this.heightAt && i % 8 === this.turn) p[k + 15] = this.heightAt(p[k], p[k + 2]); }
+      if (puff) { puffs++; if (this.heightAt && i % 8 === this.turn && p[k + 15] > -9e3) p[k + 15] = this.heightAt(p[k], p[k + 2]); }
       i++;
     }
     this.n = n; this.puffs = puffs;
@@ -257,7 +258,7 @@ export class Particles {
       out[o] = p[k]; out[o + 1] = p[k + 1]; out[o + 2] = p[k + 2]; out[o + 3] = size;
       out[o + 4] = p[k + 18]; out[o + 5] = p[k + 19]; out[o + 6] = p[k + 20];
       out[o + 7] = p[k + 10] * (puff ? Math.min(1, age * 7) * Math.pow(1 - t, 1.3) * Math.min(1, 2 / (0.8 + size)) : 1 - t * t * t);
-      out[o + 8] = p[k + 13]; out[o + 9] = p[k + 11]; out[o + 10] = puff ? 1 : 0; out[o + 11] = p[k + 15];
+      out[o + 8] = p[k + 13]; out[o + 9] = p[k + 11]; out[o + 10] = puff ? (p[k + 15] < -9e3 ? 2 : 1) : 0; out[o + 11] = p[k + 15];
     }
     this.buf.clearUpdateRanges();
     this.buf.addUpdateRange(0, n * I);

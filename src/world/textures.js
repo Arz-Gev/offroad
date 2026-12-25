@@ -276,12 +276,19 @@ uniform float uStrength, uRough, uRelief;
 uniform vec2 uTexel;
 varying vec2 vUv;
 float H(vec2 o) { return texture2D(tA, vec2(vUv.x, 1.0 - vUv.y) + o * uTexel).a; }
+float HL(vec2 o, float l) { return textureLod(tA, vec2(vUv.x, 1.0 - vUv.y) + o * uTexel, l).a; }
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
   vec3 n;
   if (uRelief > 0.0) {
     vec2 g = vec2(0.0);
-    for (int i = -1; i <= 1; i++) { float w = i == 0 ? 2.0 : 1.0; g += w * vec2(H(vec2(-1, i)) - H(vec2(1, i)), H(vec2(i, 1)) - H(vec2(i, -1))) * 0.125; g += w * vec2(H(vec2(-3, i * 3)) - H(vec2(3, i * 3)), H(vec2(i * 3, 3)) - H(vec2(i * 3, -3))) * 0.16; }
+    for (int k = 0; k < 3; k++) {
+      float r = k == 0 ? 1.5 : k == 1 ? 4.0 : 10.0, l = k == 0 ? 1.0 : k == 1 ? 2.0 : 3.3, m = k == 0 ? 0.3 : k == 1 ? 0.55 : 0.6;
+      for (int i = -1; i <= 1; i++) {
+        float w = (i == 0 ? 0.25 : 0.125) * m, f = float(i) * r;
+        g += w * vec2(HL(vec2(-r, f), l) - HL(vec2(r, f), l), HL(vec2(f, r), l) - HL(vec2(f, -r), l));
+      }
+    }
     n = normalize(vec3(g * uRelief, 1.0));
   } else {
     n = texture2D(tN, uv).xyz * 2.0 - 1.0;
@@ -293,6 +300,7 @@ void main() {
     avg += H(vec2(cos(a), sin(a)) * 3.0); avg2 += H(vec2(cos(a + 0.39), sin(a + 0.39)) * 12.0);
   }
   float ao = clamp(1.0 - max(avg / 8.0 - hc, 0.0) * 2.4 - max(avg2 / 8.0 - hc, 0.0) * 1.2, 0.3, 1.0);
+  if (uRelief > 0.0) ao = clamp(1.0 - max(avg2 / 8.0 - HL(vec2(0.0), 1.5), 0.0) * 1.3, 0.55, 1.0);
   float rough = clamp(uRough + (0.5 - hc) * 0.12, 0.3, 1.0);
   gl_FragColor = vec4(n.xy * 0.5 + 0.5, rough, ao);
 }`;

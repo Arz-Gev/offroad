@@ -676,6 +676,8 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
       rc = mix(rc, vec3(0.085, 0.098, 0.04), rMoss);
       rn = nG; rh = 0.5; rcav = 1.0; rrough = 0.85;
     }
+    float stain = smoothstep(6.0, 2.6, td + (nz0.r - 0.5) * 3.0 + (rh - 0.5) * 1.5) * (1.0 - rMoss);
+    rc = mix(rc, lum(rc) * vec3(1.12, 0.9, 0.64), stain * 0.7);
     float hR = rh + wRock * 1.3 + wob, hB = hgt + (1.0 - wRock) * 1.3, hm = max(hR, hB) - uEdge.x * 0.86;
     float bR = max(hR - hm, 0.0) * wRock, bB = max(hB - hm, 0.0) * (1.0 - wRock);
     kRock = bR / max(bR + bB, 1e-4);
@@ -754,7 +756,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v19' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-v20' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);

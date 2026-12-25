@@ -56,6 +56,7 @@ export default {
     url: 'models/btr80.glb',
     author: 'Goga.Danelia',
     credit: 'BTR 80 by Goga.Danelia, CC BY 4.0, https://sketchfab.com/3d-models/2980ab7cbc4d41b7893e3233e9dcc1ce',
+    gain: { 'BTR_80_Body_Green': [2.1, 2.25, 1.8], 'BTR_80_Body_Darck_Green': [2.1, 2.25, 1.8], 'BTR_80_Rims_Green_Rusty': [0.55, 0.52, 0.5] },
     wheel: { R: 0.5715, width: 0.40, rim: 0.24, hubSpins: true },
     suspension: { parts: 'wishbones', pivotLow: [0.600, -0.006], pivotUp: [0.600, 0.190] },
     turret: {

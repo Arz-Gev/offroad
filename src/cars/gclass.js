@@ -55,6 +55,8 @@ export default {
     author: 'ItsDiyor',
     credit: 'Mercedes-Benz G-Class 2021 by ItsDiyor, CC BY 4.0, https://sketchfab.com/3d-models/1768618c049b49fcb0d09a86d6f67c8d',
     wheel: { R: 0.4015, width: 0.285 },
+    cabin: [[-0.81, 0.81, 0.55, 1.2, -0.72, 2.02], [-0.73, 0.73, 1.15, 1.9, -0.6, 2.02]],
+    coat: { Paint_Color: { roughness: 0.42, metalness: 0.45 } },
     eye: [-0.40, 1.62, 0.10],
     hoodEye: [0, 1.68, -1.05],
     lamps: { head: [0, 0.95, -2.42], rear: [0, 0.80, 2.62],

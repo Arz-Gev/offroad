@@ -54,7 +54,7 @@ void tk_dirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
 const dirtBlock = (k, pos = 'vTkPos', nrm = 'vTkNrm') => `
 {
   vec3 tone;
-  tk_dirt(${pos}, normalize(${nrm} + vec3(0.0, 1e-5, 0.0)), clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.22, 1.0), ${k.toFixed(3)}, tone);
+  tk_dirt(${pos}, normalize(${nrm} + vec3(0.0, 1e-5, 0.0)), clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.22, 1.0), ${typeof k === 'string' ? k : k.toFixed(3)}, tone);
   float cover = max(tkFilm, tkMud * 0.97);
   diffuseColor.rgb = mix(diffuseColor.rgb, tone, cover);
   roughnessFactor = mix(roughnessFactor, mix(0.95, 0.9 - 0.5 * uMudWet, tkMud), cover);
@@ -68,6 +68,65 @@ export const shared = {
   uCabinAO: { value: 2.2 },
   uInside: { value: 0.0 },
 };
+
+export function dirtOnModel(sh, { flat = null, cabin = null }) {
+  sh.uniforms.uDirt = shared.uDirt;
+  sh.uniforms.uMudWet = shared.uMudWet;
+  if (flat) {
+    const [all, up] = flat;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTkUp;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+#ifdef USE_BATCHING
+vTkUp = normalize(mat3(batchingMatrix) * objectNormal).y;
+#else
+vTkUp = 0.0;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uDirt, uMudWet;\nvarying float vTkUp;\n${NOISE}`)
+      .replace('#include <normal_fragment_begin>', `{
+  float n = 0.5;
+  #ifdef USE_MAP
+  n = tk_noise(vec3(vMapUv * 34.0, 1.0)) * 0.6 + tk_noise(vec3(vMapUv * 150.0, 5.0)) * 0.4;
+  #endif
+  float film = (1.0 - exp(-uDirt * (${all.toFixed(3)} + ${up.toFixed(3)} * smoothstep(0.35, 0.95, vTkUp)) * (0.45 + 1.1 * n))) * (1.0 - 0.35 * uMudWet);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.29, 0.225, 0.155) * mix(1.0, 0.6, uMudWet), film);
+  roughnessFactor = mix(roughnessFactor, 0.94, film);
+  metalnessFactor *= 1.0 - film;
+}
+#include <normal_fragment_begin>`);
+    return;
+  }
+  const f3 = x => x.toFixed(3), inBox = ([x0, x1, y0, y1, z0, z1]) => `min(min(min(vTkPos.x - ${f3(x0)}, ${f3(x1)} - vTkPos.x), min(vTkPos.y - ${f3(y0)}, ${f3(y1)} - vTkPos.y)), min(vTkPos.z - ${f3(z0)}, ${f3(z1)} - vTkPos.z))`;
+  const keep = cabin ? `1.0 - smoothstep(0.0, 0.03, ${cabin.map(inBox).reduce((p, q) => `max(${p}, ${q})`)})` : '1.0';
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTkPos;\nvarying vec3 vTkNrm;\nvarying float vTkOn;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+#ifdef USE_BATCHING
+vTkPos = (batchingMatrix * vec4(transformed, 1.0)).xyz;
+vTkNrm = mat3(batchingMatrix) * objectNormal;
+vTkOn = 1.0;
+#else
+vTkPos = transformed; vTkNrm = objectNormal; vTkOn = 0.0;
+#endif`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uDirt, uMudWet;\nvarying vec3 vTkPos;\nvarying vec3 vTkNrm;\nvarying float vTkOn;\n${NOISE}${DIRT}`)
+    .replace('#include <normal_fragment_begin>', dirtBlock(`vTkOn * (${keep})`) + (cabin ? `
+float tkIn = vTkOn * (1.0 - (${keep})), tkGrain = 0.0;
+{
+  vec3 p = vTkPos;
+  float px = length(fwidth(p)), fine = 1.0 - smoothstep(0.0006, 0.002, px);
+  tkGrain = tk_noise(p * 430.0) * 0.6 + tk_noise(p * 980.0) * 0.4;
+  float wearK = smoothstep(0.5, 0.95, normalize(vTkNrm + vec3(0.0, 1e-5, 0.0)).y);
+  diffuseColor.rgb *= 1.0 + tkIn * (0.16 * (tk_noise(p * 5.0) - 0.5) + 0.06 * (tk_noise(p * 47.0) - 0.5) + 0.4 * fine * (tkGrain - 0.5));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.135), tkIn * min(uDirt, 1.0) * wearK * (0.04 + 0.1 * tk_noise(p * 11.0 + 3.0)));
+  roughnessFactor = mix(roughnessFactor, clamp(roughnessFactor + 0.25 * (tk_noise(p * 19.0) - 0.5), 0.5, 0.9), tkIn);
+  tkGrain *= fine * tkIn;
+}` : '') + '\n#include <normal_fragment_begin>')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+${cabin ? 'if (tkGrain > 0.0) normal = tk_bump(normal, tkGrain * 0.0011, faceDirection);' : ''}
+if (tkMud > 0.0) normal = tk_bump(normal, tkMud * (0.7 + 0.3 * tk_noise(vTkPos * 160.0)) * 0.0011 * (1.0 - smoothstep(0.002, 0.007, length(fwidth(vTkPos)))), faceDirection);`)
+    .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+  material.clearcoat *= (1.0 - tkFilm) * (1.0 - tkMud);
+#endif`);
+}
 
 const WIPERS = [[-0.56, 0.0], [0.02, 0.0]];
 

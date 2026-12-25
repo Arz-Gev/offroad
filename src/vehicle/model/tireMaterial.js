@@ -128,7 +128,7 @@ export function createTireMaterial(base) {
     uTireWet: TIRE_WET,
   };
   mat.userData.uniforms = uniforms;
-  const own = base?.isMaterial && base.userData.realBlack ? base.onBeforeCompile : null;
+  const own = base?.isMaterial && base.userData.realBlack || null;
   mat.onBeforeCompile = sh => { own?.(sh); patch(sh, uniforms); };
   mat.customProgramCacheKey = () => own ? 'tire-deform-v5-real-black' : 'tire-deform-v5';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });

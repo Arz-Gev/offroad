@@ -5,7 +5,7 @@ import { DUST, WATER, CLOD } from './particles.js';
 
 const MAX_ROUNDS = 400, MAX_TRACERS = 160, MAX_FX = 1600;
 const TRACER_BURN = 3.0;
-const SMOKE = [0.55, 0.55, 0.54], SPRAY = [0.74, 0.79, 0.81];
+const SMOKE = [0.55, 0.55, 0.54], SPRAY = [0.74, 0.79, 0.81], BLAST = [0.5, 0.42, 0.32];
 const FLASH_ROWS = 3, FLASH_FRONTS = 3;
 const FLASH_CD = 200, GLOW_CD = 3, FLASH_RANGE = 45, GLOW_RANGE = 3.5, FLASH_DAY = 0.12;
 const FLASH_ANGLE = 80 * Math.PI / 180;
@@ -232,9 +232,17 @@ export class Gunnery {
     const M = this.model.turret;
     this.flashes[e.weapon].fire(M[w.muzzle] || M.muzzle, w.flash);
     if (e.weapon === 0 || this.T.gun.count % 3 === 0) {
-      const s = 0.4 + Math.random() * 0.6;
-      this.dust.emit(DUST, p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s, dir.x * 5 + (Math.random() - 0.5), dir.y * 5 + 0.6 + Math.random() * 0.4, dir.z * 5 + (Math.random() - 0.5),
-        e.weapon === 0 ? 0.4 : 0.22, 0.9 + Math.random() * 0.8, SMOKE, e.weapon === 0 ? 0.3 : 0.2, e.weapon === 0 ? 1.1 : 0.7, 2.4, -0.03, -1e4);
+      const big = e.weapon === 0, rnd = Math.random;
+      for (let i = big ? 3 : 1; i > 0; i--) {
+        const s = 0.2 + rnd() * (big ? 1.4 : 0.6), k = 3 + rnd() * 6;
+        this.dust.emit(DUST, p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s, dir.x * k + (rnd() - 0.5) * 1.6, dir.y * k + 0.4 + rnd() * 0.6, dir.z * k + (rnd() - 0.5) * 1.6,
+          big ? 0.45 : 0.25, (big ? 1.3 : 0.8) + rnd() * 1.2, SMOKE, big ? 0.55 : 0.32, big ? 1.4 : 0.8, 2.4, -0.03, -1e4);
+      }
+      const gx = p.x + dir.x * 1.2, gz = p.z + dir.z * 1.2, gy = this.terrain.heightAt(gx, gz);
+      if (big && p.y - gy < 3.2 && !(this.terrain.waterLevelAt?.(gx, gz) > gy)) for (let i = 0; i < 2; i++) {
+        const a = rnd() * 6.283, sp = 1.5 + rnd() * 2.5;
+        this.dust.emit(DUST, gx + Math.cos(a) * 0.5, gy + 0.12, gz + Math.sin(a) * 0.5, Math.cos(a) * sp + dir.x * 2, 0.4 + rnd() * 0.5, Math.sin(a) * sp + dir.z * 2, 0.5, 1.6 + rnd() * 1.6, BLAST, 0.26, 1.2, 1.8, -0.004, gy);
+      }
     }
     this.audio?.gunshot?.(w.id);
   }

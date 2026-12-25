@@ -3,6 +3,9 @@ import { createTireMaterial, makeTireMesh } from './tireMaterial.js';
 import { makeRubberTexture, dirtyRubber } from './materials.js';
 import { mesh, mergeStatic, mergeGeometries } from './geom.js';
 import { cornerName } from '../suspension.js';
+import { flatDirt } from './shell.js';
+
+const RIM_DUST = [0.55, 0];
 
 let _tireGeo = null;
 export function tireGeometry(R = 0.42) {
@@ -114,7 +117,7 @@ export function modelWheels(shell, P, look) {
       const meshes = [];
       node.traverse(o => { if (o.isMesh) meshes.push(o); });
       for (const o of meshes) {
-        const m = new THREE.Mesh(o.geometry, o.material);
+        const m = new THREE.Mesh(o.geometry, deforms ? o.material : flatDirt(o.material, RIM_DUST));
         m.matrixAutoUpdate = false;
         m.matrix.multiplyMatrices(toHub, o.matrixWorld);
         m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.name = o.name;

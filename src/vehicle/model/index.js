@@ -35,7 +35,7 @@ export async function buildModel(car) {
     model.body = src.body;
     model.kits.push(...src.kits);
   } else {
-    shell = await loadShell(look.url);
+    shell = await loadShell(look);
     model.shell = shell;
   }
 
