@@ -711,10 +711,9 @@ async function main() {
       wake.update(dt, vehicle);
       if (dust.enabled) dust.spawnFromVehicle(vehicle, dt);
       airLight(rPos.x, rPos.z, 0, dustAmb);
-      const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, floor = 0.04 * env.darkness, sc = env.sun.color;
+      const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, sc = env.sun.color;
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
-      for (let i = 0; i < 3; i++) dustAmb[i] = Math.max(dustAmb[i], floor);
-      dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, floor, 1.3 * vehicle.R);
+      dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, 1.3 * vehicle.R, model.lights);
       wreck.update(dt);
       brush.update(dt);
       for (const e of trees.timber.events) if (e.type === 'thud') {

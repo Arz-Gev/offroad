@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NO_SHADOW_MAP } from './render/cascadeShadow.js';
+import { LAMP_AIR, LAMP_AIR_GLSL, setLampAir } from './render/lampAir.js';
 
 export const DUST = 0, WATER = 1, MUD = 2, CLOD = 3, MIST = 4;
 export const STRIDE = 22;
@@ -17,12 +18,13 @@ const VERT = `
 attribute vec4 iPos, iCol, iFx;
 varying vec2 vUv, vCell, vSunUv;
 varying vec4 vCol, vSh;
-varying vec3 vO;
+varying vec3 vO, vLamp;
 varying float vBox, vPuff, vPhase, vUp, vFree;
 uniform float uShadowOn;
 uniform vec3 uSunDir, uCarC, uCarBox;
 uniform mat4 uShadowMat[2], uCarInv;
 uniform vec4 uCascade[2];
+${LAMP_AIR_GLSL}
 void main() {
   vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
   float vz = -mv.z, c = cos(iFx.y), s = sin(iFx.y), pull = max(-iFx.z, 0.0);
@@ -30,7 +32,7 @@ void main() {
   vFree = iFx.z > 1.5 ? 1.0 : 0.0;
   vCol = iCol;
   vCol.a *= mix(smoothstep(0.35, 1.3, vz), smoothstep(0.7, 5.0, vz - 0.25 * iPos.w), vPuff);
-  vUv = vCell = vSunUv = vec2(0.0); vSh = vec4(0.0); vO = vec3(0.0); vBox = vPhase = vUp = 1.0;
+  vUv = vCell = vSunUv = vec2(0.0); vSh = vec4(0.0); vO = vLamp = vec3(0.0); vBox = vPhase = vUp = 1.0;
   if (vCol.a < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec2 r = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * iPos.w;
   if (pull > 0.0) { vec2 d = vec2(cos(iFx.w), sin(iFx.w)); float al = dot(r, d); r = (r - d * al) / sqrt(1.0 + 0.5 * pull) + d * al * (1.0 + pull); }
@@ -44,6 +46,7 @@ void main() {
   vSunUv = vec2(sv.x * c + sv.y * s, -sv.x * s + sv.y * c) * 0.05;
   vec3 look = normalize(iPos.xyz - cameraPosition);
   float to = max(dot(look, uSunDir), 0.0);
+  vLamp = lampAir(iPos.xyz, look);
   vPhase = mix(0.85 + 1.5 * to * to * to * to, 0.8 + 1.1 * to * to * to, vPuff);
   vUp = (W.y - iFx.w) / (0.3 * iPos.w + 0.05);
   if (uShadowOn > 0.5) for (int i = 1; i >= 0; i--) {
@@ -65,10 +68,10 @@ const FRAG = `
 precision highp sampler2DShadow;
 varying vec2 vUv, vCell, vSunUv;
 varying vec4 vCol, vSh;
-varying vec3 vO;
+varying vec3 vO, vLamp;
 varying float vBox, vPuff, vPhase, vUp, vFree;
 uniform vec3 uSun, uAmb, uCarBox;
-uniform float uAmbFloor;
+uniform float uHere;
 uniform sampler2D tFx, tHere;
 uniform sampler2DShadow tShadow;
 void main() {
@@ -79,8 +82,8 @@ void main() {
   float sun = vBox, lit = 1.0;
   if (vSh.w > 0.5 && vSh.x > 0.0 && vSh.x < 1.0 && vSh.y > 0.0 && vSh.y < 1.0 && vSh.z < 1.0) sun *= texture(tShadow, vSh.xyz);
   if (vPuff > 0.5) lit = 1.0 + 0.8 * (t.a - textureLod(tFx, clamp(vUv + vSunUv, vCell + 0.006, vCell + 0.244), 2.0).a);
-  vec3 amb = uAmbFloor >= 0.0 ? max(texelFetch(tHere, ivec2(0, 0), 0).rgb, vec3(uAmbFloor)) : uAmb;
-  gl_FragColor = vec4(vCol.rgb * (t.r * 2.0) * (uSun * (sun * lit * vPhase) + amb), a);
+  vec3 amb = uHere > 0.5 ? max(texelFetch(tHere, ivec2(0, 0), 0).rgb, 0.0) : uAmb;
+  gl_FragColor = vec4(vCol.rgb * (t.r * 2.0) * (uSun * (sun * lit * vPhase) + vLamp * lit + amb), a);
 }`;
 
 const _q = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
@@ -104,7 +107,7 @@ export class Particles {
     tex.anisotropy = 2;
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
-        tFx: { value: tex }, uSun: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, tHere: { value: null }, uAmbFloor: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        tFx: { value: tex }, uSun: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, tHere: { value: null }, uHere: { value: 0 }, ...LAMP_AIR, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
         tShadow: { value: NO_SHADOW_MAP }, uShadowOn: { value: 0 }, uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uCascade: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uCarInv: { value: new THREE.Matrix4() }, uCarC: { value: new THREE.Vector3() }, uCarBox: { value: new THREE.Vector3(1, 1, 2.3) },
       },
@@ -279,10 +282,11 @@ export class Particles {
     if (this.waterAt) { this.plunge(v); this.bow(v, dt); }
   }
 
-  setLight(sun, amb, sunDir, sunLight, car, carC, carHalf, here = null, floor = 0, sill = 0.55) {
+  setLight(sun, amb, sunDir, sunLight, car, carC, carHalf, here = null, sill = 0.55, lamps = null) {
     const u = this.mat.uniforms;
     u.uSun.value.fromArray(sun); u.uAmb.value.fromArray(amb); u.uSunDir.value.copy(sunDir);
-    u.tHere.value = here; u.uAmbFloor.value = here ? floor : -1;
+    u.tHere.value = here; u.uHere.value = here ? 1 : 0;
+    setLampAir(lamps);
     const sh = sunLight?.shadow, on = !!(sunLight?.castShadow && sh?.map && sh._cascadeData);
     u.uShadowOn.value = on ? 1 : 0;
     u.tShadow.value = on ? sh.map.depthTexture : NO_SHADOW_MAP;
