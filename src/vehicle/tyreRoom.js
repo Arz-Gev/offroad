@@ -90,7 +90,7 @@ class Room {
     this.L0 = steerRefLength(P);
     this.axles = P.axles.map((ap, ai) => {
       if (ap.type === 'independent') return null;
-      const corners = [-1, 1].map(s => ({ s, ...cornerShapes(P, ai, s), n: new Int8Array(PHI_N * ST_N).fill(-1), n2: new Int8Array(PHI_N * ST_N), lo: new Float32Array(PHI_N * ST_N), top: new Float32Array(PHI_N * ST_N), iv: new Float32Array(PHI_N * ST_N * MAXI * 2), iv2: new Float32Array(PHI_N * ST_N * MAXI * 2) }));
+      const corners = [-1, 1].map(s => ({ s, ...cornerShapes(P, ai, s), n: new Int8Array(PHI_N * ST_N).fill(-1), n2: new Int8Array(PHI_N * ST_N), lo: new Float32Array(PHI_N * ST_N), top: new Float32Array(PHI_N).fill(NaN), iv: new Float32Array(PHI_N * ST_N * MAXI * 2), iv2: new Float32Array(PHI_N * ST_N * MAXI * 2) }));
       return { ap, ai, droopY: ap.droopY, s2: ap.springTrack / 2, hubH: ride[ai].hubH, corners, steered: !!ap.steered && ap.kingpinX != null };
     });
     this.C = new Float64Array(3); this.A = new Float64Array(3); this.U = new Float64Array(3); this.F = new Float64Array(3);
@@ -197,7 +197,6 @@ class Room {
     const n = this.samples(), pts = this.pts, iv = this.iv, s = cn.s;
     const [fx0, fx1, fz0, fz1] = this.footprint();
     out.length = 0;
-    this.archTop = OPEN;
     for (const b of cn.boxes) {
       if (b.x1 < fx0 || b.x0 > fx1 || b.z1 < fz0 || b.z0 > fz1) continue;
       let top = -Infinity, bot = Infinity;
@@ -217,34 +216,49 @@ class Room {
       }
       if (top >= bot) out.push(b.y0 - top, b.y1 - bot);
     }
-    for (const A of cn.arches) {
-      const ax0 = s > 0 ? A.x0 : -A.x1, ax1 = s > 0 ? A.x1 : -A.x0;
-      if (ax1 < fx0 || ax0 > fx1) continue;
-      let t = Infinity;
-      for (let i = 0; i < n; i += 3) {
-        const x = pts[i];
-        if (x < ax0 || x > ax1) continue;
-        const d = archY(A, pts[i + 2]) - pts[i + 1];
-        if (d < t) t = d;
-      }
-      const xa = Math.max(ax0, fx0), xb = Math.min(ax1, fx1), nz = Math.max(1, Math.ceil((fz1 - fz0) / 0.01));
-      const top = x => (this.column(x, zc, iv) ? iv[1] : -Infinity);
-      let zc = 0;
-      for (let k = 0; k <= nz; k++) {
-        zc = fz0 + (fz1 - fz0) * k / nz;
-        let a = xa, b = xb, best = Math.max(top(a), top(b));
-        for (let it = 0; it < 12; it++) {
-          const m1 = a + (b - a) * 0.382, m2 = a + (b - a) * 0.618, t1 = top(m1), t2 = top(m2);
-          if (t1 > best) best = t1;
-          if (t2 > best) best = t2;
-          if (t1 < t2) a = m1; else b = m2;
-        }
-        if (best > -Infinity) { const d = archY(A, zc) - best; if (d < t) t = d; }
-      }
-      if (t < Infinity) { out.push(t, Infinity); if (t < this.archTop) this.archTop = t; }
-    }
+    for (const A of cn.arches) { const t = this.archGap(A, s, n); if (t < Infinity) out.push(t, Infinity); }
     return out;
   }
+
+  archGap(A, s, n) {
+    const pts = this.pts, iv = this.iv, [fx0, fx1, fz0, fz1] = this.footprint();
+    const ax0 = s > 0 ? A.x0 : -A.x1, ax1 = s > 0 ? A.x1 : -A.x0;
+    if (ax1 < fx0 || ax0 > fx1) return Infinity;
+    let t = Infinity;
+    for (let i = 0; i < n; i += 3) {
+      const x = pts[i];
+      if (x < ax0 || x > ax1) continue;
+      const d = archY(A, pts[i + 2]) - pts[i + 1];
+      if (d < t) t = d;
+    }
+    const xa = Math.max(ax0, fx0), xb = Math.min(ax1, fx1), nz = Math.max(1, Math.ceil((fz1 - fz0) / 0.01));
+    const top = x => (this.column(x, zc, iv) ? iv[1] : -Infinity);
+    let zc = 0;
+    for (let k = 0; k <= nz; k++) {
+      zc = fz0 + (fz1 - fz0) * k / nz;
+      let a = xa, b = xb, best = Math.max(top(a), top(b));
+      for (let it = 0; it < 12; it++) {
+        const m1 = a + (b - a) * 0.382, m2 = a + (b - a) * 0.618, t1 = top(m1), t2 = top(m2);
+        if (t1 > best) best = t1;
+        if (t2 > best) best = t2;
+        if (t1 < t2) a = m1; else b = m2;
+      }
+      if (best > -Infinity) { const d = archY(A, zc) - best; if (d < t) t = d; }
+    }
+    return t;
+  }
+
+  roof(ax, cn, i) {
+    if (!Number.isNaN(cn.top[i])) return cn.top[i];
+    this.pose(ax, cn.s, 0, (i - (PHI_N - 1) / 2) * PHI_STEP, 0);
+    const n = this.samples();
+    let top = OPEN;
+    for (const A of cn.arches) top = Math.min(top, this.archGap(A, cn.s, n));
+    cn.top[i] = top;
+    return cn.top[i];
+  }
+
+  fill() { for (const ax of this.axles) if (ax) for (const cn of ax.corners) if (cn.arches.length) for (let i = 0; i < PHI_N; i++) this.roof(ax, cn, i); }
 
   linkBlocks(ax, cn, phi, st, y0, out, outS) {
     this.pose(ax, cn.s, 0, phi, st);
@@ -290,7 +304,6 @@ class Room {
     const y0 = ax.droopY + ax.s2 * Math.abs(Math.sin(phi)), y1 = ax.droopY + Y_SPAN;
     const bl = this.blocks(ax, cn, phi, st, this.bl), sb = this.sb;
     sb.length = 0;
-    cn.top[k] = this.archTop;
     if (cn.links.length) this.linkBlocks(ax, cn, phi, st, y0, bl, sb);
     cn.n2[k] = this.merge(sb, y0, y1, cn.iv2, k * MAXI * 2);
     cn.n[k] = this.merge(bl, y0, y1, cn.iv, k * MAXI * 2);
@@ -333,8 +346,7 @@ class Room {
     const cn = ax.corners[s > 0 ? 1 : 0];
     if (!cn.arches.length) return 0;
     const fi = Math.max(0, Math.min(PHI_N - 1.000001, phi / PHI_STEP + (PHI_N - 1) / 2));
-    const i = Math.floor(fi), u = fi - i, j = (ST_N - 1) / 2;
-    const a = cn.top[this.node(ax, cn, i, j)], b = cn.top[this.node(ax, cn, i + 1, j)];
+    const i = Math.floor(fi), u = fi - i, a = this.roof(ax, cn, i), b = this.roof(ax, cn, i + 1);
     return a < OPEN && b < OPEN ? Math.max(0, Y - a * (1 - u) - b * u) : Math.max(0, Y - a) * (1 - u) + Math.max(0, Y - b) * u;
   }
 

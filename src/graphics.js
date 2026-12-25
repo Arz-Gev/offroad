@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { QUALITY, SHADOWS, CLOUDS, FOG, DOF, GI_LEVELS, CAR_REFLECT, screenDpr, densityOf, upscaleFactor, autoQuality, presetToGfx, gfxToQuality } from './render/quality.js';
 import { storage } from './settings.js';
 import { setSkylinePerPixel } from './render/skyline.js';
+import { swayLook } from './world/wind.js';
 
 export const GFX_KEYS = Object.keys(presetToGfx(QUALITY.high));
 
@@ -24,11 +25,23 @@ export function createGraphics(ctx) {
       const g = presetToGfx(q);
       for (const k of GFX_KEYS) settings.set(k, g[k], { silent: true, sync: true });
     }
+    const warm = game.warm, look = warm?.has.includes(true) && lookOf(q);
+    if (look) warm.change(look, () => commit(q));
+    else { if (warm?.job?.commit) warm.next(); commit(q); }
+  }
+
+  function lookOf(q) {
+    const cast = !!SHADOWS[q.shadows], sun = env.sun;
+    const parts = [
+      sun.castShadow !== cast && { enter() { sun.castShadow = cast; }, leave() { sun.castShadow = !cast; } },
+      swayLook(!!q.taa), pipeline.carEnv?.look(CAR_REFLECT[q.carReflect]), ...scenery.parts.map(p => p.look?.(q)),
+    ].filter(Boolean);
+    return parts.length ? { parts, passes: parts.flatMap(p => p.passes || []) } : null;
+  }
+
+  function commit(q) {
     if (q.res && q.dynamicDpr && !gfx.q?.dynamicDpr) gfx.dyn = densityOf(q);
     gfx.q = q;
-    const { label, res, dynamicDpr, lodScale, treeNear, grassCurve, bushes, bushHeight, bushDist, ...looks } = q, sig = JSON.stringify(looks);
-    gfx.rebuilt = gfx.rebuilt || sig !== gfx.sig;
-    gfx.sig = sig;
     pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: q.taa, ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
     pipeline.touch = q.contact;
     Object.assign(pipeline.params, { bloom: q.bloom, softGlow: q.glow, rays: q.rays });

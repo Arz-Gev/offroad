@@ -81,6 +81,7 @@ async function main() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -160,6 +161,7 @@ async function main() {
   const spawnY = terrain.heightAt(SPAWN.x, SPAWN.z) + 0.12 + rideRaise(P);
   const vehicle = new Vehicle(RAPIER, world, P, { position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw, surfaceAt, water: { level: (x, z) => terrain.waterLevelAt(x, z), flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } });
   vehicle.pressures = [tuning.setup.tyres.pressF, tuning.setup.tyres.pressR];
+  vehicle.stops.refresh()?.fill();
   world.step();
   scene.add(model.root);
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
@@ -717,16 +719,20 @@ async function main() {
   const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat], spares: () => carEnv.mirrors?.spares() ?? [], lamps: [model.lights.head, ...model.lights.aux, model.lights.rear] });
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
-    gfx.rebuilt = false;
     tick(1 / 60, false);
-    warm.begin();
-    await warm.settle((n, all) => setProgress(`Compiling shaders… ${n} of ${all}`, 0.74 + 0.25 * n / all));
+    const lamps = warm.lamps, lit = warm.lit;
+    await warm.load(pipeline.passes(), (n, all) => setProgress(`Compiling shaders… ${n} of ${all}`, 0.74 + 0.25 * n / all));
     for (const c of Object.values(model.lights.cookies)) renderer.initTexture(c);
     const culled = [];
     scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     const pp = pipeline.params, ae = pp.autoExposure, au = pp.auto;
     pp.autoExposure = true; pp.auto = 0.5;
-    pipeline.render(1 / 60);
+    for (const on of [!lit, lit]) {
+      if (!warm.has[+on]) continue;
+      for (const l of lamps) l.visible = on;
+      model.lights.head.shadow.needsUpdate = on;
+      pipeline.render(1 / 60);
+    }
     pp.autoExposure = ae; pp.auto = au;
     for (const o of culled) o.frustumCulled = true;
     pipeline.resetExposure = true;
@@ -743,22 +749,17 @@ async function main() {
 
   say('welcome', `${escapeHTML(carDef(car).label)} · ${d.gearboxSetting === 'auto' ? (vehicle.P.manualOnly ? 'auto-shift' : 'automatic') : 'manual'} · ${input.device === 'touch' ? 'Menu at the top left' : `${k('menu')} menu · ${k('controls')} controls`}`, '', 5);
 
-  warm.redo(!model.lights.head.visible);
-  let last = performance.now(), rebuild = null;
+  let last = performance.now(), told = 0;
   function loop(now) {
     requestAnimationFrame(loop);
     let dt = (now - last) / 1000;
     last = now;
     if (dt > 0.1) dt = 0.1;
-    if (dt <= 0 || game.holdLoop || rebuild) return;
-    if (gfx.rebuilt) {
-      gfx.rebuilt = false;
-      if (warm.begin() > 2) {
-        rebuild = warm.settle((n, all) => say('quality', `Preparing graphics… ${n} of ${all}`, '', 2)).finally(() => { rebuild = null; warm.redo(!model.lights.head.visible); });
-        return;
-      }
-    }
-    if (warm.job) warm.step(); else gfx.updateAutoQuality(dt);
+    if (dt <= 0 || game.holdLoop) return;
+    if (warm.job) {
+      warm.step(game.paused);
+      if (warm.part < 1 && now - warm.job.t0 > 400 && now - told > 250) { told = now; say('quality', `Preparing graphics… ${Math.round(warm.part * 100)}%`, '', 1.2); }
+    } else gfx.updateAutoQuality(dt);
     tick(dt);
   }
   requestAnimationFrame(loop);

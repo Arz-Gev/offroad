@@ -82,9 +82,9 @@ export const FOG = {
 export const GI_LEVELS = {
   off: null,
   ssao: null,
-  low: { height: 450, slices: 2, steps: 3, turns: [12, 24, 24] },
-  medium: { height: 540, slices: 2, steps: 4, turns: [8, 16, 16] },
-  high: { height: 720, slices: 2, steps: 5, turns: [6, 12, 12] },
+  low: { height: 450, steps: 3, turns: [12, 24, 24] },
+  medium: { height: 540, steps: 4, turns: [8, 16, 16] },
+  high: { height: 720, steps: 5, turns: [6, 12, 12] },
 };
 
 export const CAR_REFLECT = {

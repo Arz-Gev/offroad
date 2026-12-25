@@ -14,6 +14,7 @@ export class CarEnv {
     this.tick = 0;
     this.due = 0;
     this.cube = null; this.cam = null; this.pmrem = null; this.envRT = null;
+    this.spare = null;
     this.face = 0;
     this.fresh = 0;
     this.ready = false;
@@ -44,20 +45,42 @@ export class CarEnv {
 
   setMirrors(m) { this.mirrors = m; m.configure(this.mirrorPx || 0); }
 
+  look(level) {
+    const on = !!level;
+    if (on === this.enabled && (!on || level.size === this.size)) return null;
+    const kit = !on ? null : level.size === this.size ? this : this.makeKit(level.size), map = on ? kit.envRT.texture : null, P = kit?.pmrem;
+    const old = this.materials.map(m => [m.envMap, m.defines]), next = this.materials.map(m => {
+      const d = { ...m.defines };
+      if (on) d.ENV_LOCAL = ''; else delete d.ENV_LOCAL;
+      return [map, d];
+    });
+    const turn = list => this.materials.forEach((m, i) => { [m.envMap, m.defines] = list[i]; });
+    return { enter: () => turn(next), leave: () => turn(old), passes: P ? [P._cubemapMaterial, P._ggxMaterial, P._blurMaterial].filter(Boolean).map(m => [m, false]) : [] };
+  }
+
+  makeKit(size) {
+    if (this.spare?.size === size) return this.spare;
+    this.spare?.drop();
+    const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: true }), cam = new THREE.CubeCamera(0.3, 2500, cube), pmrem = new THREE.PMREMGenerator(this.renderer);
+    cam.coordinateSystem = this.renderer.coordinateSystem;
+    cam.updateCoordinateSystem();
+    this.renderer.initRenderTarget(cube);
+    pmrem.compileCubemapShader();
+    pmrem._setSize(size);
+    const envRT = pmrem._allocateTargets();
+    this.renderer.initRenderTarget(envRT);
+    return this.spare = { size, cube, cam, pmrem, envRT, drop() { cube.dispose(); envRT.dispose(); pmrem.dispose(); } };
+  }
+
   configure(level) {
     const on = !!level;
     this.mirrorPx = on ? level.mirrors || 0 : 0;
     this.mirrors?.configure(this.mirrorPx);
     if (on && level.size !== this.size) {
-      this.dispose();
-      this.size = level.size;
-      this.cube = new THREE.WebGLCubeRenderTarget(this.size, { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: true });
-      this.cam = new THREE.CubeCamera(0.3, 2500, this.cube);
-      this.cam.coordinateSystem = this.renderer.coordinateSystem;
-      this.cam.updateCoordinateSystem();
-      this.renderer.initRenderTarget(this.cube);
-      this.pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.envRT = this.pmrem.fromCubemap(this.cube.texture);
+      const kit = this.makeKit(level.size), { size, cube, cam, pmrem, envRT } = this;
+      this.spare = cube && { size, cube, cam, pmrem, envRT, drop() { cube.dispose(); envRT.dispose(); pmrem.dispose(); } };
+      LOCAL_ENV.tLocal.value = null; LOCAL_ENV.uLocal.value.w = 0;
+      Object.assign(this, { size: kit.size, cube: kit.cube, cam: kit.cam, pmrem: kit.pmrem, envRT: kit.envRT });
       this.ready = false;
       if (this.enabled) this.apply(true);
     }
@@ -147,8 +170,8 @@ export class CarEnv {
 
   dispose() {
     LOCAL_ENV.tLocal.value = null; LOCAL_ENV.uLocal.value.w = 0;
-    this.cube?.dispose(); this.envRT?.dispose(); this.pmrem?.dispose();
-    this.cube = this.cam = this.pmrem = this.envRT = null;
+    this.cube?.dispose(); this.envRT?.dispose(); this.pmrem?.dispose(); this.spare?.drop();
+    this.spare = this.cube = this.cam = this.pmrem = this.envRT = null;
   }
 }
 const _disc = new THREE.Vector3();

@@ -965,6 +965,15 @@ reflectedLight.indirectSpecular *= gAO;
       cast.x = NaN;
       for (const t of old) (t.userData.rt || t).dispose();
     },
+    look(q) {
+      const u = (q.terrainDetail ?? 2) >= 3, s = q.water, was = [ultra, ssr], old = [material.defines, materialLite.defines];
+      if (u === ultra && s === ssr) return null;
+      [ultra, ssr] = [u, s];
+      const next = [defines(false), defines(true)];
+      [ultra, ssr] = was;
+      const turn = (k, d) => { [ultra, ssr] = k; [material.defines, materialLite.defines] = d; };
+      return { enter: () => turn([u, s], next), leave: () => turn(was, old) };
+    },
     configure(q) {
       lodScale = q.lodScale || 1; farScale = Math.max(1, Math.min(2.6 / lodScale, 3 * lodScale)); setRanges();
       const S = SHADOWS[q.shadows]; cast.reach = S ? S.far + 40 : 0; cast.x = NaN; caster.visible = !!S;

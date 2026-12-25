@@ -693,6 +693,10 @@ vec3 nonPerturbedNormal = normal;`)
     get version() { return version; },
     prepareWindow: prepare, applyWindow: apply,
     get colliderCount() { let n = 0; for (const l of activeChunks.values()) n += l.length; return n; },
+    look(q) {
+      const on = q.msaa > 0, turn = v => { for (const n of near) n.crownMat.alphaToCoverage = v; };
+      return near[0] && near[0].crownMat.alphaToCoverage !== on ? { enter: () => turn(on), leave: () => turn(!on) } : null;
+    },
     configure(q) {
       const r = q.treeNear || 50;
       fade.value.set(r * FADE_FROM, r);

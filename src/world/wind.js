@@ -15,6 +15,10 @@ const swaying = new Set();
 let swayOn = false;
 const markSway = (m) => { if (swayOn) m.defines.SWAY = ''; else delete m.defines.SWAY; m.needsUpdate = true; };
 export function swayMaterial(m) { m.defines ??= {}; swaying.add(m); m.addEventListener('dispose', () => swaying.delete(m)); markSway(m); return m; }
+export function swayLook(on) {
+  const turn = v => { swayOn = v; for (const m of swaying) if (v) m.defines.SWAY = ''; else delete m.defines.SWAY; };
+  return on === swayOn ? null : { enter: () => turn(on), leave: () => turn(!on) };
+}
 export function setSwayOn(on) { if (on !== swayOn) { swayOn = on; swaying.forEach(markSway); } }
 
 export const WIND_FIELD_GLSL = `
