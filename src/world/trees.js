@@ -110,10 +110,16 @@ setSway(uSway.x > 0.0 ? blown - windBlow(position, aWind, uWind.w - uSway.x) : v
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) discard;${lift ? '\ngiLift = vTreeLift;' : ''}`);
     if (opts.lod) sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + GRAIN_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uCore;\n' + GRAIN_GLSL)
       .replace('#include <alphatest_fragment>', `{
   vec2 gr = leafGrain(vMapUv, vec2(textureSize(map, 0)));
-  if (diffuseColor.a < alphaTest + (gr.x + 0.1) * 1.35 * gr.y) discard;
+  float edge = alphaTest + (gr.x + 0.1) * 1.35 * gr.y, soft = 0.5 * fwidth(diffuseColor.a) + 1e-4;
+#ifdef ALPHA_TO_COVERAGE
+  diffuseColor.a = smoothstep(edge - soft, edge + soft, diffuseColor.a);
+  if (diffuseColor.a < 0.02) discard;
+#else
+  if (diffuseColor.a < edge + uCore * (1.3 * soft + 0.01)) discard;
+#endif
   diffuseColor.rgb *= 1.0 + gr.x * gr.y;
 }`);
     if (opts.translucent) {
@@ -327,10 +333,10 @@ export function makeTreeModels(renderer, leafPhoto, bark) {
 export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, win, { atlas, variants, imp, bark }) {
   const group = new THREE.Group(); group.name = 'trees';
 
-  const fade = { value: new THREE.Vector2(43, 50) };
+  const fade = { value: new THREE.Vector2(43, 50) }, core = { value: 0 };
   const viewPos = { value: new THREE.Vector3() };
   const leafLod = { value: new THREE.Vector4(18, 44, 1, 0.5) };
-  const uniformsT = { uLeafLod: leafLod, uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, ...windUniforms() };
+  const uniformsT = { uLeafLod: leafLod, uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, uCore: core, ...windUniforms() };
   const nearGroup = new THREE.Group();
   group.add(nearGroup);
   const near = variants.map((v, i) => {
@@ -719,6 +725,7 @@ vec3 nonPerturbedNormal = normal;`)
       if (cur.impMesh) cur.impMesh.castShadow = impShadow;
       lastX = 1e9; seen = -1;
       for (const n of near) n.crownMat.alphaToCoverage = q.msaa > 0;
+      core.value = q.msaa > 0 ? 1 : 0;
     },
     asPictures(on) {
       nearGroup.visible = !on; fade.value.set(on ? -1 : nearR * FADE_FROM, on ? 0 : nearR);
