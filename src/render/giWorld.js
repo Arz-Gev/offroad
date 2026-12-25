@@ -1,3 +1,4 @@
+import { slices, runAll } from '../world/slices.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MAP_SIZE, FAR_SIZE, FAR_CELL, FAR_N } from '../world/terrain.js';
@@ -7,7 +8,7 @@ import { SKYLINE, SKYLINE_GLSL, skylineUniforms } from './skyline.js';
 
 export const GIW = { N: 64, LEVELS: 3, SPACING: [2, 8, 32], LAYERS: 4, HEIGHTS: [0.3, 1.6, 5, 14], RAYS: 16, TURNS: [8, 16, 16] };
 const HN = 1024;
-const MODEL_ROWS = 96, MODEL_TREES = 2500, UPLOAD_ROWS = 128;
+const UPLOAD_ROWS = 128;
 const HALF = MAP_SIZE / 2, FN = FAR_N + 1, FAR_HALF = FAR_SIZE / 2;
 const TW = GIW.N * GIW.LAYERS, TH = GIW.N * GIW.LEVELS;
 const PW = (GIW.N + 2) * GIW.LAYERS, PH = (GIW.N + 2) * GIW.LEVELS;
@@ -356,10 +357,10 @@ export class WorldGI {
     steps.push(() => {
       next.base = new Float32Array(HN * HN * 4); next.canopy = new Float32Array(HN * HN * 4); mx = new Float32Array(HN * HN);
     });
-    for (let z0 = 0; z0 < HN; z0 += MODEL_ROWS) steps.push(() => {
+    steps.push(slices(function* () {
       const base = next.base;
       let top = next.top;
-      for (let kz = z0, z1 = Math.min(HN, z0 + MODEL_ROWS); kz < z1; kz++) for (let kx = 0; kx < HN; kx++) {
+      for (let kz = 0; kz < HN; kz++) { if (kz % 8 === 7) yield; for (let kx = 0; kx < HN; kx++) {
         const o = (2 * kx + 1) * NN + 2 * kz + 1, q = (kz * HN + kx) * 4, h = H[o], a = H[o - NN], b = H[o + NN], c = H[o - 1], d = H[o + 1];
         const nx = a - b, nz = c - d, il = 1 / Math.sqrt(nx * nx + 1 + nz * nz);
         base[q] = h; base[q + 1] = nx * il; base[q + 2] = nz * il;
@@ -371,9 +372,9 @@ export class WorldGI {
         if (H[o + NN + 1] > m) m = H[o + NN + 1];
         mx[kz * HN + kx] = m;
         if (m > top) top = m;
-      }
+      } }
       next.top = top;
-    });
+    }));
     let src, n = HN;
     const halve = () => {
       const m = n >> 1, dst = new Float32Array(m * m), d4 = new Float32Array(m * m * 4);
@@ -385,14 +386,18 @@ export class WorldGI {
       src = dst; n = m;
     };
     steps.push(() => { next.mips = [{ data: next.base, width: HN, height: HN }]; src = mx; halve(); });
-    steps.push(() => {
-      while (n > 1) halve();
-      for (let i = 0; i < terrain.far.heights.length; i += 7) next.top = Math.max(next.top, terrain.far.heights[i]);
-    });
+    steps.push(slices(function* () {
+      while (n > 1) { halve(); yield; }
+      const F = terrain.far.heights;
+      let top = next.top;
+      for (let i = 0; i < F.length; i += 7) if (F[i] > top) top = F[i];
+      next.top = top;
+    }));
 
     steps.push(() => { dens = new Float32Array(HN * HN); bot = new Float32Array(HN * HN).fill(1e9); tp = new Float32Array(HN * HN); });
-    for (let i0 = 0; i0 < trees.length; i0 += 7 * MODEL_TREES) steps.push(() => {
-      for (let i = i0, i1 = Math.min(trees.length, i0 + 7 * MODEL_TREES); i < i1; i += 7) {
+    steps.push(slices(function* () {
+      for (let i = 0; i < trees.length; i += 7) {
+        if (i % 896 === 889) yield;
         const x = trees[i] + HALF, z = trees[i + 2] + HALF, sc = trees[i + 3], kd = kinds[trees[i + 5]];
         if (!kd) continue;
         const Ht = kd.height * sc, cb = kd.crownBase * sc, R = Math.max(1.2, kd.crownR * sc), dn = CROWN[kd.kind] ?? 0.7, cone = kd.kind === 'spruce';
@@ -409,20 +414,21 @@ export class WorldGI {
           if (t > tp[o]) tp[o] = t;
         }
       }
-    });
-    for (let z0 = 0; z0 < HN; z0 += 2 * MODEL_ROWS) steps.push(() => {
+    }));
+    steps.push(slices(function* () {
       const cd = next.canopy;
-      for (let o = z0 * HN, o1 = Math.min(HN, z0 + 2 * MODEL_ROWS) * HN; o < o1; o++) {
+      for (let o = 0, end = HN * HN; o < end; o++) {
+        if ((o & 16383) === 16383) yield;
         const d = dens[o], q = o * 4;
         cd[q] = d; cd[q + 1] = d > 0 ? d * bot[o] : 0; cd[q + 2] = d * tp[o]; cd[q + 3] = 1;
       }
-    });
+    }));
     return { next, steps };
   }
 
   setWindow(terrain, trees, kinds) {
     const { next, steps } = this.modelSteps(terrain, trees, kinds);
-    for (const step of steps) step();
+    runAll(steps);
     this.heightTex.image = { data: next.base, width: HN, height: HN };
     this.heightTex.mipmaps = next.mips;
     this.heightTex.needsUpdate = true;

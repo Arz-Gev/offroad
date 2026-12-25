@@ -344,7 +344,8 @@ vSunPush = plPush;
     shift(dx, dz) {
       for (const K of kinds) {
         const i = Math.round(dx / K.spacing), j = Math.round(dz / K.spacing);
-        for (let o = 0; o < K.n * 5; o += 5) { K.plants[o] -= dx; K.plants[o + 2] -= dz; K.plants[o + 3] -= i; K.plants[o + 4] -= j; }
+        const P = K.plants;
+        for (let o = 0, end = K.n * 5; o < end; o += 5) { P[o] -= dx; P[o + 2] -= dz; P[o + 3] -= i; P[o + 4] -= j; }
         K.cx -= dx; K.cz -= dz; K.wx -= i; K.wz -= j;
         if (K.job) { const J = K.job; J.cx -= dx; J.cz -= dz; J.wx -= Math.round(dx / J.s); J.wz -= Math.round(dz / J.s); }
       }

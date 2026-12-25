@@ -316,9 +316,11 @@ if (cover > 0.012) {
     return { next, steps: [() => { next.meshes = build(t, [mod(w.ox, PAT_PERIOD), mod(w.oz, PAT_PERIOD)]); }] };
   };
   const applyWindow = (next) => {
-    for (const m of meshes) { group.remove(m); m.geometry.dispose(); }
+    const old = meshes;
+    for (const m of old) group.remove(m);
     meshes = next.meshes;
     for (const m of meshes) group.add(m);
+    return [() => { for (const m of old) m.geometry.dispose(); }];
   };
 
   let enabled = true;

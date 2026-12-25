@@ -1,3 +1,4 @@
+import { slices, runAll } from './slices.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MAP_SIZE } from './terrain.js';
@@ -532,9 +533,10 @@ vec3 nonPerturbedNormal = normal;`)
   let physChunk = -1, lastX = 1e9, lastZ = 1e9, nearR = 50, impShadow = true, version = 0, seen = -1, partFrom = [Infinity, 0, 0], twigsTo = 60;
 
   const EDGE = HALF + 140, CELL_NEAR = 32, CELL_FAR = 128;
-  const gather = (M, V, S, n) => {
+  const gather = function* (M, V, S, n) {
     const ids = new Map(), cells = [], of = new Uint32Array(n);
     for (let i = 0, o = 0; i < n; i++, o += 16) {
+      if ((i & 255) === 255) yield;
       const x = M[o + 12], y = M[o + 13], z = M[o + 14], H = heights[V[i]] * Math.sqrt(M[o] * M[o] + M[o + 2] * M[o + 2]) * 1.22, r = H * 0.4;
       const size = Math.max(Math.abs(x), Math.abs(z)) < HALF ? CELL_NEAR : CELL_FAR, k = (size === CELL_NEAR ? 0 : 1e8) + Math.floor(z / size + 2048) * 4096 + Math.floor(x / size + 2048);
       let c = ids.get(k);
@@ -546,18 +548,19 @@ vec3 nonPerturbedNormal = normal;`)
     let at = 0;
     for (const q of cells) { q.at = at; at += q.n; q.n = 0; q.x = (q.x0 + q.x1) / 2; q.z = (q.z0 + q.z1) / 2; q.r = Math.hypot(q.x1 - q.x0, q.z1 - q.z0) / 2; }
     const m = new Float32Array(n * 16), v = new Float32Array(n), s = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const q = cells[of[i]], k = q.at + q.n++; m.set(M.subarray(i * 16, i * 16 + 16), k * 16); v[k] = V[i]; s[k] = S[i]; }
+    for (let i = 0; i < n; i++) { if ((i & 255) === 255) yield; const q = cells[of[i]], k = q.at + q.n++; m.set(M.subarray(i * 16, i * 16 + 16), k * 16); v[k] = V[i]; s[k] = S[i]; }
     return { cells, m, v, s };
   };
 
   const prepare = (w) => {
     const next = {};
-    return { next, steps: [() => {
+    return { next, steps: [slices(function* () {
       const T = w.trees, n = T.length / 7, F = w.farTrees || new Float32Array(0), nf = F.length / 6, total = n + nf;
       const trees = new Array(n), matrices = new Float32Array(n * 16), aVar = new Float32Array(Math.max(1, total)), aSub = new Float32Array(Math.max(1, total));
       const geo = impGeo.clone();
       const impMesh = new THREE.InstancedMesh(geo, impMat, Math.max(1, total));
       for (let i = 0; i < n; i++) {
+        if ((i & 127) === 0) yield;
         const t = trees[i] = { x: T[i * 7], y: T[i * 7 + 1], z: T[i * 7 + 2], s: T[i * 7 + 3], yaw: T[i * 7 + 4], v: T[i * 7 + 5] };
         qq.setFromAxisAngle(up, t.yaw); sc.setScalar(t.s); ps.set(t.x, t.y - 0.15, t.z);
         mtx.compose(ps, qq, sc);
@@ -569,6 +572,7 @@ vec3 nonPerturbedNormal = normal;`)
       let nc = 0;
       for (let i = 0; i < nf; i++) if (close(i)) nc++;
       for (let i = 0, a = n, b = n + nc; i < nf; i++) {
+        if ((i & 127) === 0) yield;
         const k = close(i) ? a++ : b++;
         qq.setFromAxisAngle(up, F[i * 6 + 4]); sc.setScalar(F[i * 6 + 3]); ps.set(F[i * 6], F[i * 6 + 1] - 0.15, F[i * 6 + 2]);
         mtx.compose(ps, qq, sc);
@@ -587,16 +591,17 @@ vec3 nonPerturbedNormal = normal;`)
       impSeen.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       impSeen.frustumCulled = false; impSeen.castShadow = false; impSeen.receiveShadow = true;
       impSeen.renderOrder = 0.25; impSeen.count = 0;
+      yield;
       const chunks = Array.from({ length: CN * CN }, () => []);
       trees.forEach((t, i) => {
         const cx = Math.min(CN - 1, Math.max(0, Math.floor((t.x + HALF) / CHUNK))), cz = Math.min(CN - 1, Math.max(0, Math.floor((t.z + HALF) / CHUNK)));
         chunks[cz * CN + cx].push(i);
       });
       Object.assign(next, { trees, matrices, impMesh, impSeen, chunks, total });
-    }, () => {
+    }), slices(function* () {
       const g = next.impMesh.geometry.attributes;
-      next.far = gather(next.impMesh.instanceMatrix.array, g.aVar.array, g.aSub.array, next.total);
-    }, () => {
+      next.far = yield* gather(next.impMesh.instanceMatrix.array, g.aVar.array, g.aSub.array, next.total);
+    }), () => {
       const L7 = w.logs, nl = L7.length / 7, counts = [0, 0, 0];
       for (let i = 0; i < nl; i++) counts[L7[i * 7 + 6]]++;
       const logMeshes = logGeos.map((g, k) => {
@@ -619,8 +624,8 @@ vec3 nonPerturbedNormal = normal;`)
     }] };
   };
   const apply = (next) => {
-    for (const m of [cur.impMesh, cur.impSeen]) if (m) { group.remove(m); m.geometry.dispose(); m.dispose(); }
-    for (const m of cur.logMeshes) { group.remove(m); m.dispose(); }
+    const old = [cur.impMesh, cur.impSeen].filter(Boolean), logs = cur.logMeshes;
+    group.remove(...old, ...logs);
     Object.assign(cur, next);
     group.add(cur.impMesh, cur.impSeen);
     for (const m of cur.logMeshes) group.add(m);
@@ -629,6 +634,7 @@ vec3 nonPerturbedNormal = normal;`)
     for (const it of next.logItems) logStream.add(it.x, it.z, it.make, SURFACES.wood);
     physChunk = -1; lastX = 1e9; seen = -1;
     version++;
+    return [() => { for (const m of old) { m.geometry.dispose(); m.dispose(); } for (const m of logs) m.dispose(); }];
   };
 
   const addChunk = (ci) => {
@@ -646,7 +652,7 @@ vec3 nonPerturbedNormal = normal;`)
     for (const c of activeChunks.get(ci)) { colliderSurface.delete(c.handle); world.removeCollider(c, false); }
     activeChunks.delete(ci);
   }
-  { const first = prepare(win); for (const s of first.steps) s(); apply(first.next); }
+  { const first = prepare(win); runAll(first.steps); apply(first.next); }
 
   const updatePhysics = (x, z) => {
     logStream.update(x, z);

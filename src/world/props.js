@@ -6,6 +6,7 @@ import { makeBarkTexture } from './textures.js';
 import { plainWoodMaterial, endGrainMaterial, woodLength } from './bark.js';
 import { BARK } from './foliage.js';
 import { ColliderStream } from './colliderStream.js';
+import { runAll } from './slices.js';
 
 const strHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
@@ -44,16 +45,20 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
     }] };
   };
   const apply = (next) => {
-    for (const m of cur.meshes) { group.remove(m); m.geometry.dispose(); }
+    const old = cur.meshes;
+    for (const m of old) group.remove(m);
     cur = next;
     for (const m of cur.meshes) group.add(m);
     stream.clear();
     for (const it of next.items) stream.add(it.x, it.z, it.desc, it.surface);
     group.userData.rockCount = next.rockCount;
+    return [() => { for (const m of old) m.geometry.dispose(); }];
   };
-  { const first = prepare(terrain, win); for (const s of first.steps) s(); apply(first.next); }
+  { const first = prepare(terrain, win); runAll(first.steps); apply(first.next); }
   group.userData.stream = stream;
-  return { group, stream, update, prepareWindow: prepare, applyWindow: apply, get rockMeshes() { return cur.cells.map(c => c.near); } };
+  return { group, stream, update, prepareWindow: prepare, applyWindow: apply,
+    firstSeen: (next, x, z) => [...next.cells.map(c => c.far), ...next.cells.filter(({ c }) => Math.hypot(x - c.x, z - c.z) - c.r < 130).map(c => c.near)],
+    get rockMeshes() { return cur.cells.map(c => c.near); } };
 }
 
 function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {

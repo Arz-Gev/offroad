@@ -39,6 +39,7 @@ import { HUD, fmtPressure, escapeHTML } from './hud.js';
 import { loadLog, setLoading, setProgress, frame, hideLoading, showError } from './loading.js';
 import { createGraphics, GFX_KEYS } from './graphics.js';
 import { GI, airLight, giSticky } from './render/gi.js';
+import { Uploader } from './render/uploader.js';
 import { Warmup } from './render/warmup.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
@@ -237,12 +238,14 @@ async function main() {
   game.mp = mp;
 
   const _shiftM = new THREE.Matrix4();
+  const uploader = new Uploader(renderer);
+  if (streamer) for (const o of [trees.group.children.find(m => m.isInstancedMesh), props.rockMeshes[0]]) if (o) uploader.send(o);
   const dropJob = () => { if (hooks.job?.collider) world.removeCollider(hooks.job.collider, false); hooks.job = null; };
   hooks.prepare = (t, w) => {
     dropJob();
     const dx = w.ox - ORIGIN.x, dz = w.oz - ORIGIN.z;
     const job = hooks.job = { tv: terrainView.prepareWindow(t, w), tr: trees.prepareWindow(w), pr: props.prepareWindow(t, w), wa: water.prepareWindow(t, w), gr: grass.prepareWindow(w), gi: giWorld.prepareWindow(t, w.trees, trees.kinds), collider: null };
-    return [...job.tv.steps, ...job.tr.steps, ...job.pr.steps, ...job.wa.steps, ...job.gr.steps, ...job.gi.steps, () => { job.collider = t.createCollider(RAPIER, world, GROUP_GROUND, dx, dz); }];
+    return [...job.tv.steps, ...job.tr.steps, ...job.pr.steps, ...job.wa.steps, ...job.gr.steps, ...job.gi.steps, uploader.step(() => [job.tr.next.impMesh, job.tr.next.impSeen, ...props.firstSeen(job.pr.next, vehicle.pos.x - dx, vehicle.pos.z - dz), ...job.wa.next.meshes]), () => { job.collider = t.createCollider(RAPIER, world, GROUP_GROUND, dx, dz); }];
   };
   hooks.apply = (t, w, dx, dz) => {
     const job = hooks.job, T = [], t0 = performance.now(), lap = () => T.push(Math.round((performance.now() - t0) * 10) / 10);
@@ -264,7 +267,7 @@ async function main() {
     terrain.collider = job.collider;
     lap();
     env.soften(); env.dirty = true;
-    terrainView.applyWindow(job.tv.next); lap(); trees.applyWindow(job.tr.next); lap(); props.applyWindow(job.pr.next); lap(); water.applyWindow(job.wa.next);
+    const trash = terrainView.applyWindow(job.tv.next); lap(); trash.push(...trees.applyWindow(job.tr.next)); lap(); trash.push(...props.applyWindow(job.pr.next)); lap(); trash.push(...water.applyWindow(job.wa.next));
     grass.applyWindow(job.gr.next); lap();
     giWorld.applyWindow(job.gi.next); lap();
     trees.updatePhysics(vehicle.pos.x, vehicle.pos.z);
@@ -275,6 +278,7 @@ async function main() {
     lap();
     hooks.lastApply = T;
     game.redraw = 3;
+    return trash;
   };
 
   let started = false;

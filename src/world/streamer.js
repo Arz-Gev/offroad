@@ -1,5 +1,6 @@
 import { WINDOW_STEP, Terrain } from './terrain.js';
 import { ORIGIN } from './origin.js';
+import { runAll } from './slices.js';
 
 const TRIGGER = 150;
 
@@ -19,6 +20,7 @@ export class Streamer {
     this.spawn = this.call({ type: 'init', seed }, 'spawn').then(m => m.spawn);
     this.inFlight = null;
     this.job = null;
+    this.trash = [];
     this.gen = 0;
     this.windows = 0;
     this.lastTimes = null;
@@ -42,6 +44,7 @@ export class Streamer {
   }
 
   update(lx, lz) {
+    if (this.trash.length) { this.trash.pop()(); return; }
     if (this.job) { this.stepJob(); return; }
     if (this.inFlight) return;
     const tx = Math.abs(lx) > TRIGGER ? Streamer.snap(lx) : 0, tz = Math.abs(lz) > TRIGGER ? Streamer.snap(lz) : 0;
@@ -61,7 +64,7 @@ export class Streamer {
     if (j.gen !== this.gen) { this.job = null; return; }
     if (j.k < j.steps.length) {
       const t0 = performance.now();
-      j.steps[j.k++]();
+      if (j.steps[j.k]() !== false) j.k++;
       j.ms.push(Math.round((performance.now() - t0) * 10) / 10);
       return;
     }
@@ -74,7 +77,7 @@ export class Streamer {
 
   swap(terrain, win) {
     const dx = win.ox - ORIGIN.x, dz = win.oz - ORIGIN.z;
-    this.hooks.apply(terrain, win, dx, dz);
+    this.trash.push(...this.hooks.apply(terrain, win, dx, dz));
     this.lastTimes = win.times;
     this.windows++;
   }
@@ -85,7 +88,7 @@ export class Streamer {
     const win = await this.build(Streamer.snap(x), Streamer.snap(z));
     if (gen !== this.gen) return null;
     const terrain = Terrain.fromData(win);
-    for (const s of this.hooks.prepare(terrain, win)) s();
+    runAll(this.hooks.prepare(terrain, win));
     this.swap(terrain, win);
     return { x: x - ORIGIN.x, z: z - ORIGIN.z };
   }

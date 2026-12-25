@@ -8,8 +8,8 @@ const MIN_ELEV = 0.3;
 const STEP = 0.03, JUMP = 0.4;
 const RAD = Math.PI / 180;
 
-const data = new Float32Array(CELLS * 8);
-const H = new Float32Array(CELLS), S0 = new Float32Array(CELLS), S1 = new Float32Array(CELLS);
+let data = new Float32Array(CELLS * 8), H = new Float32Array(CELLS), spare = null;
+const S0 = new Float32Array(CELLS), S1 = new Float32Array(CELLS);
 const tex = new THREE.DataArrayTexture(data, FN, FN, 2);
 tex.format = THREE.RGBAFormat; tex.type = THREE.FloatType;
 tex.minFilter = tex.magFilter = THREE.NearestFilter;
@@ -40,15 +40,41 @@ export function setSkylinePerPixel(on) {
 export function skylineUniforms() { return { tSkyline: { value: tex }, uSkyline: { value: SKYLINE.on } }; }
 
 export function setSkylineLand(farLand) {
-  data.set(farLand.subarray(0, L1));
-  H.set(farLand.subarray(L1, L1 + CELLS));
-  for (let k = 0, o = L1 + 3, d = L1 + CELLS; k < CELLS; k++, o += 4) data[o] = farLand[d + k];
+  readLand(farLand, data, H);
   tex.addLayerUpdate(0);
   SKYLINE.solved = false; SKYLINE.land++;
   solve();
 }
 
-function sweep(S, dx, dz, tanE) {
+function readLand(farLand, data, H) {
+  data.set(farLand.subarray(0, L1));
+  H.set(farLand.subarray(L1, L1 + CELLS));
+  for (let k = 0, o = L1 + 3, d = L1 + CELLS; k < CELLS; k++, o += 4) data[o] = farLand[d + k];
+}
+
+export function* prepareSkylineLand(farLand, out) {
+  const B = spare || { data: new Float32Array(CELLS * 8), H: new Float32Array(CELLS), S0: new Float32Array(CELLS), S1: new Float32Array(CELLS) };
+  spare = null;
+  const dir = SKYLINE.dir.clone(), [dx, dz, elev] = bearing(dir);
+  readLand(farLand, B.data, B.H); yield;
+  sweep(B.S0, B.H, dx, dz, upper(elev)); yield;
+  sweep(B.S1, B.H, dx, dz, lower(elev)); yield;
+  pack(B.data, B.H, B.S0, B.S1);
+  out.sky = { ...B, dir };
+}
+
+export function applySkylineLand(sky) {
+  spare = { ...sky, data, H };
+  data = sky.data; H = sky.H;
+  tex.image.data = data;
+  tex.addLayerUpdate(0);
+  _last.copy(sky.dir);
+  part = -1;
+  SKYLINE.solved = true; SKYLINE.land++;
+  if (SKYLINE.on.x > 0) upload(); else stale = true;
+}
+
+function sweep(S, H, dx, dz, tanE) {
   const alongX = Math.abs(dx) >= Math.abs(dz);
   const a = alongX ? dx : dz, b = alongX ? dz : dx;
   const si = a > 0 ? 1 : -1, m = b / Math.abs(a), drop = FAR_CELL / Math.abs(a) * tanE;
@@ -69,19 +95,22 @@ function sweep(S, dx, dz, tanE) {
   }
 }
 
+const upper = elev => Math.tan(Math.max(elev + DISC, MIN_ELEV + 2 * DISC) * RAD), lower = elev => Math.tan(Math.max(elev - DISC, MIN_ELEV) * RAD);
+const pack = (data, H, S0, S1) => { for (let k = 0, o = L1; k < CELLS; k++, o += 4) { const h = H[k]; data[o] = h; data[o + 1] = S0[k] - h; data[o + 2] = S1[k] - h; } };
+const bearing = d => { const lh = Math.hypot(d.x, d.z) || 1e-6; return [d.x / lh, d.z / lh, Math.atan2(d.y, lh) / RAD]; };
+
 const PARTS = [
-  (dx, dz, elev) => sweep(S0, dx, dz, Math.tan(Math.max(elev + DISC, MIN_ELEV + 2 * DISC) * RAD)),
-  (dx, dz, elev) => sweep(S1, dx, dz, Math.tan(Math.max(elev - DISC, MIN_ELEV) * RAD)),
+  (dx, dz, elev) => sweep(S0, H, dx, dz, upper(elev)),
+  (dx, dz, elev) => sweep(S1, H, dx, dz, lower(elev)),
   () => {
-    for (let k = 0, o = L1; k < CELLS; k++, o += 4) { const h = H[k]; data[o] = h; data[o + 1] = S0[k] - h; data[o + 2] = S1[k] - h; }
+    pack(data, H, S0, S1);
     if (SKYLINE.on.x > 0) upload(); else stale = true;
     SKYLINE.solved = true;
   },
 ];
 let part = -1;
 function runPart(k) {
-  const d = SKYLINE.dir, lh = Math.hypot(d.x, d.z) || 1e-6;
-  PARTS[k](d.x / lh, d.z / lh, Math.atan2(d.y, lh) / RAD);
+  PARTS[k](...bearing(SKYLINE.dir));
 }
 function solve() {
   const t0 = performance.now();
