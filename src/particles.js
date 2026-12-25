@@ -4,6 +4,7 @@ import { NO_SHADOW_MAP } from './render/cascadeShadow.js';
 export const DUST = 0, WATER = 1, MUD = 2, CLOD = 3, MIST = 4;
 export const STRIDE = 22;
 const MAX = 1400, S = STRIDE, I = 12, PUFF_CAP = 420;
+const SHUTTER = 1 / 60;
 const ROW = [0, 1, 2, 3, 0], PUFF = [true, false, false, false, true];
 export const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], mud: [0.36, 0.28, 0.2] };
 export const EARTH = { dirt: [0.24, 0.175, 0.115], grass: [0.17, 0.15, 0.085], sand: [0.5, 0.42, 0.29], mud: [0.125, 0.088, 0.055] };
@@ -24,14 +25,15 @@ uniform mat4 uShadowMat[2], uCarInv;
 uniform vec4 uCascade[2];
 void main() {
   vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
-  float vz = -mv.z, c = cos(iFx.y), s = sin(iFx.y);
-  vPuff = min(iFx.z, 1.0);
+  float vz = -mv.z, c = cos(iFx.y), s = sin(iFx.y), pull = max(-iFx.z, 0.0);
+  vPuff = clamp(iFx.z, 0.0, 1.0);
   vFree = iFx.z > 1.5 ? 1.0 : 0.0;
   vCol = iCol;
   vCol.a *= mix(smoothstep(0.35, 1.3, vz), smoothstep(0.7, 5.0, vz - 0.25 * iPos.w), vPuff);
   vUv = vCell = vSunUv = vec2(0.0); vSh = vec4(0.0); vO = vec3(0.0); vBox = vPhase = vUp = 1.0;
   if (vCol.a < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec2 r = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * iPos.w;
+  if (pull > 0.0) { vec2 d = vec2(cos(iFx.w), sin(iFx.w)); float al = dot(r, d); r = (r - d * al) / sqrt(1.0 + 0.5 * pull) + d * al * (1.0 + pull); }
   mv.xy += r;
   gl_Position = projectionMatrix * mv;
   vec3 W = iPos.xyz + vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * r.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * r.y;
@@ -127,7 +129,7 @@ export class Particles {
     p[k + 6] = 0; p[k + 7] = life; p[k + 8] = size; p[k + 9] = spread; p[k + 10] = alpha;
     const lean = Math.atan2(-(vx * this.right.x + vz * this.right.z), Math.max(0.5, Math.abs(vy) + 0.5));
     p[k + 11] = puff ? rnd() * 6.283 : lean * 0.8 + between(-0.5, 0.5);
-    p[k + 12] = puff ? between(-0.25, 0.25) : between(-1.2, 1.2);
+    p[k + 12] = puff ? between(-0.25, 0.25) : kind === MUD ? between(-0.3, 0.3) : between(-1.2, 1.2);
     p[k + 13] = ROW[kind] * 4 + (rnd() * 4 | 0); p[k + 14] = kind; p[k + 15] = ground; p[k + 16] = drag; p[k + 17] = grav;
     p[k + 18] = col[0] * shade; p[k + 19] = col[1] * shade; p[k + 20] = col[2] * shade;
     if (puff) this.puffs++;
@@ -308,7 +310,7 @@ export class Particles {
     const g = this.mesh.geometry;
     g.instanceCount = n;
     if (!n) return;
-    const e = camera.matrixWorld.elements, keys = this.keys, out = this.buf.array;
+    const e = camera.matrixWorld.elements, keys = this.keys, out = this.buf.array, E = this.eye;
     this.right.set(e[0], e[1], e[2]);
     const cx = e[12], cy = e[13], cz = e[14], fx = e[8], fy = e[9], fz = e[10];
     for (let i = 0; i < n; i++) {
@@ -323,6 +325,16 @@ export class Particles {
       out[o + 4] = p[k + 18]; out[o + 5] = p[k + 19]; out[o + 6] = p[k + 20];
       out[o + 7] = p[k + 10] * (puff ? Math.min(1, age * 7) * Math.pow(1 - t, 1.3) * Math.min(1, 2 / (0.8 + size)) : 1 - t * t * t);
       out[o + 8] = p[k + 13]; out[o + 9] = p[k + 11]; out[o + 10] = puff ? (p[k + 15] < -9e3 ? 2 : 1) : 0; out[o + 11] = p[k + 15];
+      if (!puff) {
+        const rx = p[k + 3] - E.vx, ry = p[k + 4] - E.vy, rz = p[k + 5] - E.vz, sx = rx * e[0] + ry * e[1] + rz * e[2], sy = rx * e[4] + ry * e[5] + rz * e[6], sp = Math.hypot(sx, sy), way = Math.atan2(sy, sx);
+        out[o + 10] = -Math.min(1.8, sp * SHUTTER / size); out[o + 11] = way;
+        if (p[k + 14] === MUD) {
+          const to = way - Math.PI / 2 + p[k + 12], most = age <= dt * 1.5 ? 9 : 9 * dt;
+          let turn = to - p[k + 11]; turn -= Math.PI * 2 * Math.round(turn / (Math.PI * 2));
+          out[o + 9] = p[k + 11] += clamp(turn, -most, most);
+        }
+        out[o + 7] /= 1 - 0.35 * out[o + 10];
+      }
     }
     this.buf.clearUpdateRanges();
     this.buf.addUpdateRange(0, n * I);

@@ -43,7 +43,7 @@ import { Movers } from './world/movers.js';
 import { Brush } from './world/brush.js';
 import { Wipers } from './vehicle/wipers.js';
 import { Uploader } from './render/uploader.js';
-import { Warmup } from './render/warmup.js';
+import { Warmup, BLANK } from './render/warmup.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
@@ -89,6 +89,7 @@ async function main() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.debug.checkShaderErrors = import.meta.env.DEV;
+  renderer.capabilities.maxTextures = renderer.getContext().getParameter(renderer.getContext().MAX_COMBINED_TEXTURE_IMAGE_UNITS);
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -777,7 +778,10 @@ async function main() {
     const pp = pipeline.params, ae = pp.autoExposure, au = pp.auto, sm = renderer.shadowMap;
     pp.autoExposure = true; pp.auto = 0.5;
     sm.autoUpdate = sm.needsUpdate = false;
+    const bare = [env.sun, model.lights.head].filter(l => l.castShadow && !l.shadow.map);
+    for (const l of bare) l.shadow.map = BLANK;
     pipeline.render(1 / 60);
+    for (const l of bare) l.shadow.map = null;
     sm.autoUpdate = true;
     model.lights.head.shadow.needsUpdate = lit;
     pipeline.render(1 / 60);

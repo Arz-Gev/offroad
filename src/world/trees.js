@@ -136,8 +136,10 @@ setSway(uSway.x > 0.0 && aFlex.w > 0.5 ? blown - windBlow(position, aWind, uWind
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>' + SWAY_OUT)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) discard;${lift ? '\ngiLift = vTreeLift;' : ''}`);
+    const own = opts.lod && !opts.translucent ? 'varying vec3 vViewPosition;\n' : '';
+    if (own) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + own).replace('#include <project_vertex>', '#include <project_vertex>\nvViewPosition = -mvPosition.xyz;');
     if (opts.lod) sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 uSee;\n' + GRAIN_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform vec4 uSee;\n' + own + GRAIN_GLSL)
       .replace('#include <alphatest_fragment>', `if (uSee.w > 0.0) {
   float along = -dot(vViewPosition, uSee.xyz), off = length(vViewPosition + along * uSee.xyz) / (0.45 + 0.2 * along);
   if (along < uSee.w && ditherHash(gl_FragCoord.xy) > smoothstep(0.75, 1.15, off) + smoothstep(uSee.w - 1.0, uSee.w, along)) discard;
