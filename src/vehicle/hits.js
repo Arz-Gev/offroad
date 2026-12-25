@@ -9,7 +9,7 @@ export class Hits {
   constructor(v) {
     this.v = v;
     this.zones = new Map();
-    this.list = [];
+    this.list = []; this.news = [];
     this.rub = { hard: 0, wood: 0, soft: 0, speed: 0 };
     this.want = new THREE.Vector3();
     this.armed = false;
@@ -34,6 +34,7 @@ export class Hits {
     z.t = this.time;
     if (this.time < 0.4 || closing < Math.max(fresh ? FIRST[kind] : AGAIN[kind], z.ref * 1.15)) return;
     z.ref = closing;
+    if (closing > 1.4 && this.news.length < 8) this.news.push({ kind, s: closing, mat, x: P.x, y: P.y, z: P.z });
     const was = this.list.find(e => e.kind === kind);
     if (!was) this.list.push({ kind, s: closing, mat, x: P.x, y: P.y, z: P.z });
     else if (closing > was.s) { was.s = closing; was.mat = mat; was.x = P.x; was.y = P.y; was.z = P.z; }

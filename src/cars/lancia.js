@@ -1,9 +1,12 @@
 import shell from './shell/lancia.js';
+import { parts, panes } from './parts/lancia.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'lancia',
   shell,
+  parts,
+  panes,
   label: 'Lancia Delta',
   suspensionV: 3,
 
@@ -49,6 +52,8 @@ export default {
     chase: { dist: 5.6, target: 0.85 },
     eye: [-0.38, 1.10, 0.15],
     hoodEye: [0, 1.02, -1.05],
+    flake: [0.62, 0.6, 0.55],
+    bay: [-0.56, 0.56, 0.28, 0.715, -1.80, -0.97],
     lamps: { head: [0, 0.64, -2.08], aux: [0, 0.68, -2.09], rear: [0, 0.75, 2.0],
       lenses: { head: '^Light_Glass_Bump_LightBump_0$', aux: '^driving_lamps', tail: 'Bump001_LightBump_rear',
         brake: 'Bump001_LightBump_rear', amber: 'Bump002_LightBump_rear' } },

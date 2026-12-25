@@ -112,7 +112,7 @@ export class Crush {
   setBoxes(list, core) {
     const { RoundCuboid } = this.v.RAPIER, P = this.v.P, lo = new V3(Infinity, Infinity, Infinity), hi = new V3(-Infinity, -Infinity, -Infinity);
     const key = JSON.stringify(list.map(b => b.box));
-    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), core) : null; this.shown = -1; }
+    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), core) : null; }
     const S = P.shell, bins = list.map(() => []);
     if (S) for (let i = 0; i < S.length; i += 3) {
       const x = S[i] / 1000, y = S[i + 1] / 1000, z = S[i + 2] / 1000;
@@ -146,6 +146,7 @@ export class Crush {
     lo.min(_p.set(-wide, 0, P.axles[0].z - P.tire.radius)); hi.max(_p.set(wide, 0, P.axles.at(-1).z + P.tire.radius));
     this.mid.addVectors(lo, hi).multiplyScalar(0.5); this.half.subVectors(hi, lo).multiplyScalar(0.5);
     this.grips.clear();
+    this.shown = -1;
     this.follow();
   }
 

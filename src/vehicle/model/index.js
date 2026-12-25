@@ -15,6 +15,7 @@ import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
 import { Flex, tagShell } from './flex.js';
+import { bayFor } from './defender/bay.js';
 
 export async function buildCarModel(id) {
   return buildModel(carDef(id));
@@ -106,7 +107,13 @@ export async function buildModel(car) {
   root.traverse(o => { if (o.isMesh) o.frustumCulled = true; });
   if (!look.rigid) {
     const { parts = [], panes = [] } = car;
-    if (shell) tagShell(shell, root, parts, panes, new Set(Object.values(model.lenses).flat()));
+    if (shell) {
+      tagShell(shell, root, parts, panes, new Set(Object.values(model.lenses).flat()));
+      if (look.bay) {
+        const inv = shell.matrixWorld.clone().invert().multiply(root.matrixWorld);
+        for (const o of bayFor(mats, look.bay)) { inv.decompose(o.position, o.quaternion, o.scale); shell.add(o); }
+      }
+    }
     model.flex = new Flex(model, parts, panes);
     if (src) for (const [o, part] of src.riders) model.flex.ride(o, part);
     else if (model.cockpit) for (const k of ['steeringWheel', 'gearLever', 'transferLever']) if (model.cockpit[k]) model.flex.ride(model.cockpit[k].parent);

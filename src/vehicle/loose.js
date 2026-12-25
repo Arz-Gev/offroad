@@ -49,13 +49,13 @@ export class Loose {
 
   reset() {
     this.clear();
-    for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.bend = p.load = p.hung = p.age = 0; p.known = false; p.M.identity(); }
+    for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.bend = p.load = p.hung = p.age = 0; p.known = p.hidden = false; p.with = p.squash = undefined; p.col = null; p.M.identity(); }
     for (const g of this.panes) { g.level = 0; g.hit.copy(g.at); }
     this.shock = 0; this.busy = false; this.wild = 0;
     this.stamp++;
   }
 
-  say(type, p, at, power = 1) { if (this.events.length < 24) this.events.push({ type, name: p?.d.name || '', kg: p?.d.kg || 0, x: at.x, y: at.y, z: at.z, power }); }
+  say(type, p, at, power = 1, name = '') { if (this.events.length < 24) this.events.push({ type, name: p?.d.name || name, kg: p?.d.kg || 0, x: at.x, y: at.y, z: at.z, power }); }
   take() { const e = this.events; this.events = []; return e; }
 
   world(p, out) { return out.applyQuaternion(this.v.quat).add(this.v.pos); }
@@ -214,11 +214,11 @@ export class Loose {
     for (const g of this.panes) {
       if (g.level >= 2) continue;
       const q = g.d.at, on = g.on >= 0 ? this.parts[g.on] : null, s = L.strain(q[0], q[1], q[2]) + (on && !on.d.of ? 0.25 * L.strain(...on.d.mounts[0]) : 0);
-      if (g.d.lamp) { if (s > 0.14) { g.level = 2; this.say('lamp', null, this.world(null, _b.copy(g.at))); this.stamp++; } continue; }
+      if (g.d.lamp) { if (s > 0.14) { g.level = 2; this.say('lamp', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; } continue; }
       if (g.d.layered) {
         const want = s > 0.06 ? Math.min(1, 0.25 + s * 1.6) : 0;
-        if (want > g.level + 0.02) { if (g.level < 0.01) this.say('crack', null, this.world(null, _b.copy(g.at))); g.level = want; this.stamp++; }
-      } else if (s > 0.16) { g.level = 2; this.say('glass', null, this.world(null, _b.copy(g.at)), 1); this.stamp++; }
+        if (want > g.level + 0.02) { if (g.level < 0.01) this.say('crack', null, this.world(null, _b.copy(g.at)), 1, g.d.name); g.level = want; this.stamp++; }
+      } else if (s > 0.16) { g.level = 2; this.say('glass', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; }
     }
   }
 
@@ -227,7 +227,7 @@ export class Loose {
     if (!g || g.level >= level) return;
     if (g.level < 0.01) g.hit.copy(at);
     g.level = g.d.layered ? Math.min(1, level) : 2;
-    this.say(g.d.layered ? 'crack' : 'glass', null, this.world(null, _b.copy(g.at)), 1);
+    this.say(g.d.layered ? 'crack' : 'glass', null, this.world(null, _b.copy(g.at)), 1, name);
     this.stamp++;
   }
 
@@ -292,6 +292,12 @@ export class Loose {
       }
     }
     for (const g of this.panes) uPane[g.i + 1].set(g.hit.x, g.hit.y, g.hit.z, g.level);
+  }
+
+  lampsLeft(re) {
+    let n = 0, on = 0;
+    for (const g of this.panes) if (g.d.lamp && re.test(g.d.name)) { n++; if (!(g.level > 0.5 || g.on >= 0 && this.parts[g.on].state === GONE)) on++; }
+    return n ? on / n : 1;
   }
 
   lampDead(name) { const g = this.panes.find(x => x.d.name === name); return !!g && (g.level > 0.5 || g.on >= 0 && this.parts[g.on].state === GONE); }

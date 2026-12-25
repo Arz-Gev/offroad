@@ -1,9 +1,12 @@
 import shell from './shell/gclass.js';
+import { parts, panes } from './parts/gclass.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'gclass',
   shell,
+  parts,
+  panes,
   label: 'G-Class',
   suspensionV: 3,
 
@@ -61,6 +64,8 @@ export default {
     coat: { Paint_Color: { roughness: 0.42, metalness: 0.45 } },
     eye: [-0.40, 1.62, 0.10],
     hoodEye: [0, 1.68, -1.05],
+    flake: [0.12, 0.12, 0.12],
+    bay: [-0.63, 0.63, 0.50, 1.055, -2.0, -0.92],
     lamps: { head: [0, 0.95, -2.42], rear: [0, 0.80, 2.62],
       lenses: { head: '^lens_head', tail: '^lens_tail', brake: '^lens_tail' } },
     cockpit: { steeringWheel: 'steering_wheel' },

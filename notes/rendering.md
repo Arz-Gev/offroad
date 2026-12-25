@@ -51,6 +51,7 @@ Files: `world/` (terrain, terrainView, textures, `relief.js` steps in the bedroc
 - **Work that can wait is cut by time, not by count**: `slices` (`world/slices.js`) turns a generator into a step that runs a few ms a frame. Window preparation, planting (`work` in `undergrowth.js`) and stones use it; what a swap throws away is freed over the frames after it.
 - The terrain shader is one compiled program for many paths, register- and branch-sensitive: the rock structures are baked because computed in the shader they cost 2–4 ms, and patches with no rock in reach draw with a `NO_ROCK` build because the rock code, even unused, slowed every terrain pixel by ~40 %.
 - **Car batches** (`vehicle/model/batched.js`) are kept for ANGLE on D3D11 (Windows), where a draw costs more.
+- **The bent body** (`vehicle/model/flex.js`): every vertex reads the lattice from one small 3D texture, by its place in the undamaged truck; `aPart` = part + 32 × pane. Long triangles are cut to 8.5 cm first or a dent has no corners to move. A `Vector4` starts with w = 1, which is a cracked pane: set it to 0.
 
 ## The look (the player's brief)
 

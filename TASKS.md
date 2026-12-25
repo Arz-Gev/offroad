@@ -21,8 +21,8 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 ## Known gaps (not asked for)
 
 - Tuning: only the Defender has a tyre stop at the arches (`room`); tyre width doesn't change grip. Cargo and roof gear show on the Defender only, and friends' trucks show none (the masses aren't sent).
-- BTR-80: no 30 mm BTR-82A turret, no damage model; the muzzle flash light casts no shadows.
-- Multiplayer: friends' trucks have no engine sound and no headlight beams; friends on some mobile or work networks can't connect (needs a relay).
+- BTR-80: no 30 mm BTR-82A turret, no dents; the muzzle flash light casts no shadows.
+- Multiplayer: friends' trucks show no damage, have no engine sound and no headlight beams; friends on some mobile or work networks can't connect (needs a relay).
 - Driving: the rock garden can wedge the chassis on boulders; with the steering assist on Light or Off and no stability control, corner rollovers at 60–70 km/h are plausible (threshold ≈ 0.7 g vs dirt μ 0.72) and a left-right on the keys spins the truck. Stability control has no key (every letter is taken). The chase camera does not turn round when backing up. No gamepad rumble.
 - Lighting: the traced light's probes see the land, the tree crowns and the sky only, so rocks, props, the hut, the truck and the lamps' bounce light and shade only while in view; beyond 1 km the light is the open sky's. Low and Mobile use the estimate.
 - Reflections, the Defender's mirrors aside, show only what was on screen last frame (else the sky probe); with the headlamps on, puddles show only the probe; the truck's cube has no grass, plants or other trucks.

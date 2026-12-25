@@ -1,15 +1,31 @@
 import * as THREE from 'three';
 import { D } from './dims.js';
-import { mesh, rbox, span, bar, pipe, extrudeFront, latheX, punch } from '../geom.js';
+import { mesh, rbox, span, bar, pipe, extrudeFront, latheX, punch, mergeStatic } from '../geom.js';
 import { bolts } from './details.js';
 
 export const HATCH = { x0: -0.612, x1: 0.612, z0: D.FRONT + 0.05, z1: D.SCREEN - 0.075 };
 
+const ROOM = [HATCH.x0, HATCH.x1, 0.80, 1.372, HATCH.z0, HATCH.z1];
+
 export function buildBay(mats, body, block) {
   punch(block, HATCH, 1.36);
+  fillBay(mats, body);
+}
+
+export function bayFor(mats, [x0, x1, y0, y1, z0, z1]) {
+  const g = new THREE.Group(), R = ROOM;
+  fillBay({ ...mats, paint: mats.blackMetal }, g);
+  g.scale.set((x1 - x0) / (R[1] - R[0]), (y1 - y0) / (R[3] - R[2]), (z1 - z0) / (R[5] - R[4]));
+  g.position.set((x0 + x1) / 2, y0 - R[2] * g.scale.y, z0 - R[4] * g.scale.z);
+  const out = new THREE.Group();
+  out.add(g);
+  mergeStatic(out);
+  return out.children.filter(o => o.isMesh);
+}
+
+function fillBay(mats, body) {
   const add = o => { o.castShadow = false; body.add(o); return o; };
   const { x1: X, z0, z1 } = HATCH, sides = [-1, 1], Y1 = 1.372;
-  const flat = (o, x, y, z, rx = 0, rz = 0) => { o.position.set(x, y, z); o.rotation.set(rx, 0, rz); return add(o); };
   const disc = (r, h, mat, x, y, z, seg = 28) => add(mesh(new THREE.CylinderGeometry(r, r, h, seg).rotateX(Math.PI / 2), mat, x, y, z));
 
   for (const s of sides) {

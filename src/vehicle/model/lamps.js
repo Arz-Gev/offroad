@@ -34,10 +34,10 @@ const PAIR_GLSL = `#ifndef TK_THIN
 \t\t\tvec3 tkO = ( viewMatrix * vec4( tkS.xyz, 1.0 ) ).xyz - spotLight.position;
 \t\t\tif ( tkS.w > 0.5 && dot( tkO, tkO ) < 2.5e-4 ) {
 \t\t\t\tIncidentLight tkL = directLight;
-\t\t\t\ttkL.color *= 0.5;
+\t\t\t\ttkL.color *= 0.5 * tkLampPair[ 3 * tkJ + 1 ].w;
 \t\t\t\ttkL.direction = normalize( ( viewMatrix * vec4( tkLampPair[ 3 * tkJ + 1 ].xyz, 1.0 ) ).xyz - geometryPosition );
 \t\t\t\tRE_Direct( tkL, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
-\t\t\t\tdirectLight.color *= 0.5;
+\t\t\t\tdirectLight.color *= 0.5 * tkLampPair[ 3 * tkJ + 2 ].w;
 \t\t\t\tdirectLight.direction = normalize( ( viewMatrix * vec4( tkLampPair[ 3 * tkJ + 2 ].xyz, 1.0 ) ).xyz - geometryPosition );
 \t\t\t}
 \t\t}
@@ -85,6 +85,7 @@ export function writeLampPairs(rig, root) {
     pairData[12 * j + 3] = 1;
     _w.copy(p.l).applyMatrix4(root.matrixWorld).toArray(pairData, 12 * j + 4);
     _w.copy(p.r).applyMatrix4(root.matrixWorld).toArray(pairData, 12 * j + 8);
+    pairData[12 * j + 7] = p.wl ?? 1; pairData[12 * j + 11] = p.wr ?? 1;
   });
 }
 

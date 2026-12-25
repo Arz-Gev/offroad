@@ -192,7 +192,7 @@ gl_FragColor = vec4( totalDiffuse * tkVeil`);
 }
 
 const _b = new THREE.Box3(), _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _v = new THREE.Vector3();
-const holds = (box, b) => b.min.x >= box[0] && b.max.x <= box[1] && b.min.y >= box[2] && b.max.y <= box[3] && b.min.z >= box[4] && b.max.z <= box[5];
+const holds = (box, b) => b.max.x - b.min.x >= (box[6] || 0) && b.min.x >= box[0] && b.max.x <= box[1] && b.min.y >= box[2] && b.max.y <= box[3] && b.min.z >= box[4] && b.max.z <= box[5];
 const tagOf = (parts, panes, b, m, lens) => {
   const pane = panes.findIndex(p => (p.lamp ? lens : m.transparent) && p.in.some(q => holds(q, b))) + 1;
   let part = parts.findIndex(p => p.in.some(q => holds(q, b))) + 1;
@@ -322,8 +322,8 @@ export class Flex {
     const blank = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
     blank.format = THREE.RGBAFormat; blank.type = THREE.HalfFloatType; blank.needsUpdate = true;
     this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) },
-      uPart: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4()) }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4()) } };
-    this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4()) } };
+      uPart: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4()) }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
+    this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.lattice = null; this.shown = -1; this.stamp = 0; this.held = -1;
     this.depth = depthOf(this.u);
     this.depth.userData.twin = depthOf(this.u);

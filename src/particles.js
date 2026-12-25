@@ -4,8 +4,8 @@ import { NO_SHADOW_MAP } from './render/cascadeShadow.js';
 export const DUST = 0, WATER = 1, MUD = 2, CLOD = 3, MIST = 4;
 const MAX = 1400, S = 22, I = 12, PUFF_CAP = 420;
 const ROW = [0, 1, 2, 3, 0], PUFF = [true, false, false, false, true];
-const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], mud: [0.36, 0.28, 0.2] };
-const EARTH = { dirt: [0.24, 0.175, 0.115], grass: [0.17, 0.15, 0.085], sand: [0.5, 0.42, 0.29], mud: [0.125, 0.088, 0.055] };
+export const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], mud: [0.36, 0.28, 0.2] };
+export const EARTH = { dirt: [0.24, 0.175, 0.115], grass: [0.17, 0.15, 0.085], sand: [0.5, 0.42, 0.29], mud: [0.125, 0.088, 0.055] };
 const CLEAR = [0.74, 0.79, 0.81], MURKY = [0.42, 0.35, 0.26], VAPOUR = [0.62, 0.65, 0.66];
 const rnd = Math.random, times = x => Math.floor(x) + (rnd() < x % 1 ? 1 : 0), between = (a, b) => a + (b - a) * rnd();
 

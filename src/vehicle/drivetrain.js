@@ -66,7 +66,7 @@ export class Drivetrain {
     this.inv = new Float64Array(this.nB);
     this.w[0] = P.engine.idleRpm / RPM;
     this.running = true;
-    this.stalled = false;
+    this.stalled = false; this.crashed = false; this.cough = 0;
     this.starterTime = 0;
     this.crankTime = 0;
     this.startGrace = 0;
@@ -281,7 +281,12 @@ export class Drivetrain {
       }
       if (this.running && rpm > 600 && this.fire > 0.95) { this.starterTime = 0; this.cranking = false; }
       if (this.starterTime <= 0 && !this.running) { this.cranking = false; this.say('Engine did not start: select N/P or press the clutch'); }
-    } else this.cranking = false;
+    } else {
+      this.cranking = false;
+      if (this.crashed && this.running) this.crashed = false;
+      if (this.cough > 0) this.cough -= h;
+      else if (this.crashed && !this.drowned && ctl.throttle > 0.3) { this.crashed = false; this.startEngine(); }
+    }
     this.fire = this.running ? Math.min(1, this.fire + h / (E.fireRamp ?? 0.2)) : 0;
     this.sinceCatch += h;
     this.startGrace = Math.max(0, this.startGrace - h);
