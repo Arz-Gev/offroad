@@ -124,7 +124,10 @@ function ridgedR(noise, x, y, oct) {
   return s / norm;
 }
 export function lakeShape(h, e, l) {
-  if (e < 1) return Math.min(h, l.level + 0.25 - 0.6 * smoothstep(1.0, 0.85, e) - 1.6 * smoothstep(0.8, 0.25, e));
+  if (e < 1) {
+    const top = l.level + 0.25 - 0.6 * smoothstep(1.0, 0.85, e) - 1.6 * smoothstep(0.8, 0.25, e);
+    return Math.min(top, Math.max(h, top - Math.max(0, (1 - e) * Math.min(l.rx, l.rz) - 1.5) * 0.3));
+  }
   const lo = l.level + 0.25 + (e - 1) * 2.5, hi = l.level + 0.25 + (e - 1) * 16;
   const c = Math.max(lo, Math.min(hi, h));
   return e < 1.35 ? c : lerp(h, c, smoothstep(2.4, 1.35, e));
