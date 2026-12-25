@@ -180,8 +180,6 @@ export function buildInterior(mats, body) {
     add(span(s * 0.065 - 0.05, s * 0.065 + 0.05, 1.15, 1.215, -0.425, -0.416, mats.seal));
     for (let k = 0; k < 4; k++) add(span(s * 0.065 - 0.047, s * 0.065 + 0.047, 1.157 + k * 0.016, 1.161 + k * 0.016, -0.418, -0.412, mats.dash));
   }
-  add(span(-0.09, 0.09, 1.06, 1.11, -0.425, -0.415, mats.seal));
-  add(span(-0.085, 0.085, 1.075, 1.095, -0.416, -0.413, mats.cabinMetal));
   const gaugeMat = new THREE.MeshStandardMaterial({ map: printTexture(), roughness: 0.62, metalness: 0, emissive: 0xfff4e6, emissiveIntensity: 0 });
   gaugeMat.emissiveMap = gaugeMat.map;
   const quiet = o => { o.castShadow = false; return add(o); };
@@ -246,7 +244,7 @@ export function buildInterior(mats, body) {
     return g;
   };
   const plateShape = rrShape(-0.187, -0.068, 0.187, 0.075, 0.02);
-  const dials = [['speed', -0.064, 0.0, 0.0555, 512, 512, 494], ['rpm', 0.064, 0.0, 0.0555, 1536, 512, 494], ['fuel', -0.1525, 0.016, 0.0245, 256, 1280, 238], ['temp', 0.1525, 0.016, 0.0245, 768, 1280, 238]];
+  const dials = [['speed', -0.064, 0.0, 0.0555, 512, 512, 494], ['rpm', 0.064, 0.0, 0.0555, 1536, 512, 494], ['fuel', -0.155, 0.016, 0.0215, 256, 1280, 238], ['temp', 0.155, 0.016, 0.0215, 768, 1280, 238]];
   for (const [k, x, y, r, cx, cy, pr] of dials) {
     const g = instrument(r, cx, cy, pr);
     g.position.set(x, y, 0);
@@ -268,14 +266,14 @@ export function buildInterior(mats, body) {
     const face = add(extrudeShape(plateShape, 0.006, mats.bezel, 'xy', 0.0008, 20), pod);
     face.position.z = 0.0068;
   }
-  const warnMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.4, emissive: 0xffffff, emissiveMap: gaugeMat.map, emissiveIntensity: 0 });
+  const warnMat = new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.4, emissive: 0xffffff, emissiveMap: gaugeMat.map, emissiveIntensity: 0 });
   for (let k = 0; k < 4; k++) {
-    const w = label(warnMat, 0.0098, 0.0098, 1088 + k * 128, 1600, 58, 58);
+    const w = printed(new THREE.CircleGeometry(0.0052, 24), warnMat, 1088 + k * 128, 1600, 62);
     w.position.set([-0.0055, 0.0055, -0.0055, 0.0055][k], [-0.0455, -0.0455, 0.0525, 0.0525][k], 0.0106);
     pod.add(w);
   }
   const tiltPod = new THREE.Group(), tilts = {};
-  tiltPod.position.set(0.006, 1.288, -0.436);
+  tiltPod.position.set(0.012, 1.342, -0.419);
   tiltPod.rotation.set(-0.3, -0.34, 0, 'YXZ');
   body.add(tiltPod);
   {
@@ -286,7 +284,7 @@ export function buildInterior(mats, body) {
       const g = instrument(0.0295, cx, 1280, 236), hole = new THREE.Path();
       g.position.set(x, 0, 0);
       tiltPod.add(g);
-      hole.absarc(x, 0, 0.0295 + 0.0066, 0, TAU, true);
+      hole.absarc(x, 0, 0.034, 0, TAU, true);
       shell.holes.push(hole);
       const pivot = new THREE.Group();
       pivot.userData.keep = true;
@@ -336,12 +334,17 @@ export function buildInterior(mats, body) {
     for (const a of [Math.PI, 0, -Math.PI / 2]) {
       const holes = [[0.082, 0.0092], [0.108, 0.0082], [0.132, 0.0072]].map(([r, q]) => { const h = new THREE.Path(); h.absarc(r, 0, q, 0, TAU, true); return h; });
       const sp = extrudeFront(pts, 0.0042, mats.bezel, 0.001, holes, 14);
-      reshape(sp, v => { v.z -= 0.036 * (1 - THREE.MathUtils.smoothstep(v.x, 0.05, 0.168)); });
-      sp.rotation.z = a;
-      swRot.add(sp);
+      const lean = new THREE.Group(), turn = new THREE.Group();
+      sp.position.x = -0.182;
+      lean.position.x = 0.182;
+      lean.rotation.y = -0.215;
+      turn.rotation.z = a;
+      lean.add(sp);
+      turn.add(lean);
+      swRot.add(turn);
     }
     const on = o => { swRot.add(o); return o; };
-    on(facing(latheX([[0.058, -0.075], [0.056, -0.045], [0.0515, -0.034], [0.0505, -0.026], [0.0488, -0.0235], [0.0445, -0.023]], 48, mats.bezel), 0, 0, 0));
+    on(facing(latheX([[0.036, -0.09], [0.0385, -0.088], [0.0395, -0.06], [0.0425, -0.046], [0.0485, -0.036], [0.0502, -0.029], [0.0488, -0.0238], [0.0445, -0.023]], 48, mats.dash), 0, 0, 0));
     on(facing(latheX([[0.0448, -0.027], [0.0448, -0.0215], [0.0436, -0.0202], [0.0424, -0.021]], 48, mats.cabinMetal), 0, 0, 0));
     on(facing(latheX([[0.0425, -0.026], [0.0422, -0.0165], [0.039, -0.0128], [0.032, -0.0108], [0.0235, -0.0102], [0.0225, -0.0112], [0.0002, -0.0112]], 48, mats.dashSoft), 0, 0, 0));
     const badge = on(printed(new THREE.CircleGeometry(0.0205, 40), gaugeMat, 1664, 1920, 118));
@@ -353,8 +356,8 @@ export function buildInterior(mats, body) {
   {
     const axis = new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt));
     const hub = new THREE.Vector3(DX, 1.36, -0.36);
-    const a = hub.clone().addScaledVector(axis, -0.07), b = hub.clone().addScaledVector(axis, -0.3);
-    add(bar(a.toArray(), b.toArray(), 0.05, mats.dash, 14, 0.042));
+    const a = hub.clone().addScaledVector(axis, -0.092), b = hub.clone().addScaledVector(axis, -0.3);
+    add(bar(b.toArray(), a.toArray(), 0.046, mats.dashSoft, 36, 0.042));
     for (const s of sides) {
       const p = hub.clone().addScaledVector(axis, -0.1).add(new THREE.Vector3(s * 0.035, 0.0, 0)), q = hub.clone().addScaledVector(axis, -0.115).add(new THREE.Vector3(s * 0.125, 0.018, 0)), e = q.clone().add(new THREE.Vector3(s * 0.042, 0.006, 0.004));
       add(bar(p.toArray(), q.toArray(), 0.0048, mats.bezel, 12, 0.0058));
@@ -363,15 +366,15 @@ export function buildInterior(mats, body) {
     }
   }
 
-  add(span(-0.16, 0.16, FLOOR, 0.99, -0.68, 0.14, mats.carpet, 0.05));
+  add(span(-0.16, 0.16, FLOOR, 0.993, -0.68, 0.14, mats.carpet, 0.05));
   const gearLever = new THREE.Group();
   gearLever.position.set(-0.08, 0.99, -0.2);
   body.add(gearLever);
   const lathe = (pts, mat, seg = 28) => mesh(new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), seg), mat);
   const gaiter = (R, h) => {
     const pts = [[R * 1.25, 0], [R * 1.22, 0.006]];
-    for (let k = 0; k <= 5; k++) { const f = k / 5, r = R * (1.05 - 0.72 * f); pts.push([r, 0.008 + h * f], [r * 0.84, 0.008 + h * (f + 0.09)]); }
-    return pts;
+    for (let k = 0; k <= 5; k++) { const f = k / 5, r = R * 1.05 + (0.0155 - R * 1.05) * f; pts.push([r, 0.008 + h * f], [Math.max(r * 0.82, 0.0105), 0.008 + h * (f + 0.1)]); }
+    return [...pts, [0.0085, 0.008 + h * 1.1]];
   };
   gearLever.add(mesh(new THREE.CylinderGeometry(0.0072, 0.0095, 0.3, 14).translate(0, 0.15, 0), mats.cabinMetal));
   gearLever.add(lathe([[0.0095, 0.268], [0.0125, 0.27], [0.0155, 0.279], [0.0225, 0.292], [0.0262, 0.308], [0.0255, 0.322], [0.0215, 0.332], [0.0165, 0.3355], [0.0002, 0.336]], mats.bezel));
@@ -383,7 +386,7 @@ export function buildInterior(mats, body) {
   transferLever.position.set(0.04, 0.99, -0.1);
   body.add(transferLever);
   transferLever.add(mesh(new THREE.CylinderGeometry(0.0062, 0.0082, 0.22, 14).translate(0, 0.11, 0), mats.cabinMetal));
-  transferLever.add(lathe([[0.008, 0.19], [0.0105, 0.192], [0.0125, 0.2], [0.0185, 0.211], [0.0215, 0.224], [0.0205, 0.236], [0.0165, 0.2445], [0.0125, 0.247], [0.0002, 0.2472]], mats.caliper));
+  transferLever.add(lathe([[0.008, 0.19], [0.0105, 0.192], [0.0125, 0.2], [0.0185, 0.211], [0.0215, 0.224], [0.0205, 0.236], [0.0165, 0.2445], [0.0125, 0.247], [0.0002, 0.2472]], mats.cabinPaint));
   const top2 = printed(new THREE.CircleGeometry(0.0118, 28), gaugeMat, 1408, 1920, 112);
   top2.rotation.x = -Math.PI / 2; top2.position.y = 0.2476;
   transferLever.add(top2);

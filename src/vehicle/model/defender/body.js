@@ -219,7 +219,7 @@ export function buildExterior(mats, body) {
         f.position.set(s > 0 ? 0.162 : -0.174, 0.79, FZ - 0.105);
         const h = add(latheX([[0.0005, 0], [0.064, 0], [0.071, 0.006], [0.073, 0.02], [0.073, 0.075], [0.071, 0.085], [0.0005, 0.085]], 32, mats.blackMetal));
         h.position.set(s > 0 ? 0.174 : -0.259, 0.79, FZ - 0.105);
-        for (let k = 0; k < 3; k++) add(span(s * 0.19, s * 0.245, 0.858 - k * 0.018, 0.862 - k * 0.018, FZ - 0.18, FZ - 0.03, mats.seal));
+        for (let k = 0; k < 5; k++) { const x = s * (0.187 + k * 0.0125), q = add(latheX([[0.071, -0.0022], [0.0765, -0.0018], [0.0772, 0], [0.0765, 0.0018], [0.071, 0.0022]], 32, mats.blackMetal)); q.position.set(x, 0.79, FZ - 0.105); }
       }
       for (const y of [0.7345, 0.7695]) {
         const r = add(latheX([[0.004, -0.088], [0.012, -0.088], [0.0145, -0.085], [0.0145, 0.085], [0.012, 0.088], [0.004, 0.088]], 18, mats.zinc));
@@ -232,15 +232,16 @@ export function buildExterior(mats, body) {
       for (const y of [0.7115, 0.7925]) add(rbox(0.262, 0.007, 0.042, 0.003, mats.zinc, 0, y, BZ - 0.02));
       add(rbox(0.262, 0.088, 0.006, 0.003, mats.seal, 0, 0.752, BZ - 0.002));
       bolts(add, mats.zinc, [[-0.12, 0.7965, BZ - 0.02], [0.12, 0.7965, BZ - 0.02]], [0, 1, 0], 0.006);
-      add(pipe([[0.03, 0.752, BZ - 0.012], [0.03, 0.752, BZ - 0.044], [0.032, 0.738, BZ - 0.052], [0.033, 0.712, BZ - 0.05]], 0.0042, mats.tool, 0.012, 8));
-      const eye = add(mesh(new THREE.TorusGeometry(0.0095, 0.0036, 8, 18), mats.reflector, 0.033, 0.7065, BZ - 0.049));
+      const HZ = BZ - 0.0525;
+      add(pipe([[0.033, 0.752, BZ - 0.012], [0.033, 0.7535, HZ + 0.006]], 0.0042, mats.tool, 0.012, 8));
+      const eye = add(mesh(new THREE.TorusGeometry(0.0095, 0.0036, 8, 18), mats.reflector, 0.033, 0.7475, HZ));
       eye.rotation.y = 0.5;
-      add(pipe([[0.033, 0.698, BZ - 0.049], [0.034, 0.683, BZ - 0.049], [0.0525, 0.672, BZ - 0.049], [0.047, 0.648, BZ - 0.048], [0.026, 0.643, BZ - 0.047], [0.0135, 0.659, BZ - 0.047], [0.0175, 0.674, BZ - 0.047]], 0.0058, mats.reflector, 0.014, 8));
+      add(pipe([[0.033, 0.739, HZ], [0.034, 0.724, HZ], [0.0525, 0.713, HZ], [0.047, 0.695, HZ + 0.001], [0.026, 0.69, HZ + 0.002], [0.0135, 0.702, HZ + 0.002], [0.0175, 0.714, HZ + 0.002]], 0.0058, mats.reflector, 0.012, 8));
     }
     const AZ = BZ + 0.055;
     add(pipe([[-0.44, BT - 0.01, AZ], [-0.44, 1.015, AZ + 0.025], [0.44, 1.015, AZ + 0.025], [0.44, BT - 0.01, AZ]], 0.03, mats.blackMetal, 0.08, 12));
     for (const s of sides) {
-      add(pipe([[s * 0.855, BT - 0.012, AZ + 0.045], [s * 0.70, 0.905, AZ + 0.032], [s * 0.452, 0.99, AZ + 0.024]], 0.024, mats.blackMetal, 0.08, 14));
+      add(pipe([[s * 0.855, BT - 0.012, AZ + 0.045], [s * 0.70, 0.888, AZ + 0.032], [s * 0.44, 0.94, AZ + 0.015]], 0.024, mats.blackMetal, 0.08, 14));
       for (const [x, z, r] of [[0.44, AZ, 0.045], [0.85, AZ + 0.045, 0.038]]) {
         const f = add(mesh(new THREE.CylinderGeometry(r, r, 0.008, 22), mats.blackMetal, s * x, BT + 0.002, z));
         f.castShadow = false;
