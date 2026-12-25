@@ -6,15 +6,17 @@ const TURN = 5, SPIN = [4 / TURN, 3 / TURN];
 export const TRI_GLSL = `
 const vec2 SPIN = vec2(${SPIN.map(v => v.toFixed(9)).join(', ')});
 vec2 gSA, gSB;
-vec3 triW(vec3 n, float side, float k) {
-  vec4 c = vec4(n.x, n.z, dot(n.xz, SPIN), n.z * SPIN.x - n.x * SPIN.y), a = abs(c), s = step(0.0, c) * 2.0 - 1.0;
+float triTurned(float t) { return floor(t * ${(PAT_PERIOD / TURN).toFixed(6)} + 0.5) * ${(TURN / PAT_PERIOD).toFixed(9)}; }
+vec3 triBroad(vec3 n, vec2 q, float side, float k) {
+  vec4 c = vec4(q, dot(q, SPIN), q.y * SPIN.x - q.x * SPIN.y), a = abs(c), s = step(0.0, c) * 2.0 - 1.0;
   gSA = a.x > a.y ? vec2(s.x, 0.0) : vec2(0.0, s.y);
   gSB = a.z > a.w ? SPIN * s.z : vec2(-SPIN.y, SPIN.x) * s.w;
-  float flat2 = length(n.xz), f = smoothstep(-0.09, 0.09, (max(a.z, a.w) - max(a.x, a.y)) / max(flat2, 1e-4));
-  float h = pow(flat2 * side, k), y = pow(abs(n.y), k);
+  float f = smoothstep(-0.09, 0.09, (max(a.z, a.w) - max(a.x, a.y)) / max(length(q), 1e-4));
+  float h = pow(length(n.xz) * side, k), y = pow(abs(n.y), k);
   h /= h + y;
   return vec3(h * (1.0 - f), 1.0 - h, h * f);
 }
+vec3 triW(vec3 n, float side, float k) { return triBroad(n, n.xz, side, k); }
 void triSide(float l, float t, vec3 p, vec3 n0, vec2 o, float w, float nk, inout vec4 alb, inout vec4 mat, inout vec3 acc, inout float ws) {
   vec2 s = vec2(-o.y, o.x), uv = vec2(dot(p.xz, s), p.y) * t, dx = vec2(dot(gDpx.xz, s), gDpx.y) * t, dy = vec2(dot(gDpy.xz, s), gDpy.y) * t;
   vec4 a = textureGrad(tAlb, vec3(uv, l), dx, dy), m = textureGrad(tLNrm, vec3(uv, l), dx, dy);
@@ -31,7 +33,7 @@ void triAt(float l, float t, vec3 p, vec3 n0, vec3 w, float nk, out vec4 alb, ou
     vec2 tn = (m.xy * 2.0 - 1.0) * nk; tn.x *= sg;
     acc += vec3(tn.x + n0.x, sqrt(max(1.0 - dot(tn, tn), 0.0)) * n0.y, tn.y + n0.z) * w.y; alb += a * w.y; mat += m * w.y; ws += w.y;
   }
-  if (w.z > 0.03) triSide(l, floor(t * ${(PAT_PERIOD / TURN).toFixed(6)} + 0.5) * ${(TURN / PAT_PERIOD).toFixed(9)}, p, n0, gSB, w.z, nk, alb, mat, acc, ws);
+  if (w.z > 0.03) triSide(l, triTurned(t), p, n0, gSB, w.z, nk, alb, mat, acc, ws);
   alb /= ws; mat /= ws; nW = normalize(acc);
 }
 `;

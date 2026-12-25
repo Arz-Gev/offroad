@@ -354,14 +354,64 @@ vec3 rockTone(float k, float t) { vec4 w = kindW(k); return mix(ROCK_D * w, ROCK
 const mat4 BEDS = mat4(2.2, 0.55, 0.45, 2.60560, 4.5, 0.25, 0.25, 3.48299, 0.9, 0.9, 0.75, 1.79649, 0.55, 0.5, 0.35, 0.90062);
 vec4 bedOf(float k) { return BEDS * kindW(k); }
 #ifndef NO_ROCK
-void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float sY, float sF,
+#define ROCK_DEEP 0.36
+#define ROCK_RISE 0.24
+float gRockSh = 1.0, gRockAO = 1.0, gRockSteep = 0.0; vec3 gRockN;
+float rockHole(vec2 a, vec2 b, vec2 lod) {
+  return 0.86 * smoothstep(0.62, 0.14, textureLod(tAlb, vec3(a, ${LAYER.cliff}.0), lod.x).a) + 0.14 * smoothstep(0.6, 0.2, textureLod(tAlb, vec3(b, ${LAYER.rock}.0), lod.y).a);
+}
+float rockDeep(vec3 p, vec3 o, vec3 w, vec2 lod) {
+  float tc = uTile[${LAYER.cliff}], tr = uTile[${LAYER.rock}], d = 0.0, ws = 0.0;
+  if (w.x > 0.06) { vec2 s = vec2(-gSA.y, gSA.x); d += w.x * rockHole(vec2(dot(p.xz + o.xz, s), p.y + o.y) * tc, vec2(dot(p.xz, s), p.y) * tr, lod); ws += w.x; }
+  if (w.y > 0.06) { d += w.y * rockHole((p.xz + o.xz) * tc, p.xz * tr, lod); ws += w.y; }
+  if (w.z > 0.06) { vec2 s = vec2(-gSB.y, gSB.x); d += w.z * rockHole(vec2(dot(p.xz + o.xz, s), p.y + o.y) * triTurned(tc), vec2(dot(p.xz, s), p.y) * triTurned(tr), lod); ws += w.z; }
+  return d / ws;
+}
+vec3 rockRelief(vec3 p, vec3 o, vec3 w, vec3 n0, vec3 V, vec3 L, float k) {
+  float px = sqrt(length(gDpx) * length(gDpy)) * float(textureSize(tAlb, 0).x), nv = -dot(V, n0), deep = ROCK_DEEP * k;
+  vec2 lod = max(log2(px * vec2(uTile[${LAYER.cliff}], uTile[${LAYER.rock}])) + 0.7, vec2(2.7, 2.4));
+  vec3 whole = V * (deep / max(nv, 0.24)), top = p - whole * ROCK_RISE;
+  float st = 1.0 / mix(16.0, 9.0, smoothstep(0.25, 0.7, nv)), lo = 0.0, gLo = rockDeep(top, o, w, lod), hi = 1.0, gHi = -1e-3;
+  for (int i = 1; i <= 16; i++) {
+    float d = min(float(i) * st, 1.0), g = rockDeep(top + whole * d, o, w, lod) - d;
+    if (g <= 0.0 || d >= 1.0) { hi = d; gHi = min(g, -1e-4); break; }
+    lo = d; gLo = g;
+  }
+  for (int i = 0; i < 3; i++) {
+    float d = mix(lo, hi, gLo / (gLo - gHi)), g = rockDeep(top + whole * d, o, w, lod) - d;
+    if (g > 0.0) { lo = d; gLo = g; gHi *= 0.5; } else { hi = d; gHi = min(g, -1e-4); gLo *= 0.5; }
+  }
+  float hit = mix(lo, hi, gLo / (gLo - gHi)), ln = dot(L, n0);
+  vec3 q = top + whole * hit;
+  gRockAO = 1.0 - 0.5 * k * smoothstep(0.25, 0.85, hit);
+  vec3 t1 = normalize(cross(n0, vec3(0.31, 0.2, 0.93))), t2 = cross(n0, t1);
+  vec2 g = (vec2(rockDeep(q + t1 * 0.035, o, w, lod), rockDeep(q + t2 * 0.035, o, w, lod)) - hit) * deep / 0.035;
+  gRockSteep = smoothstep(0.55, 1.3, length(g));
+  gRockN = normalize(n0 + t1 * g.x + t2 * g.y);
+  float vn = min(dot(V, gRockN), -0.15);
+  gDpx -= V * (dot(gDpx, gRockN) / vn); gDpy -= V * (dot(gDpy, gRockN) / vn);
+  if (ln > 0.05) {
+    vec3 up = L * (deep / max(ln, 0.2));
+    float sh = 0.0;
+    for (int i = 1; i <= 5; i++) { float f = float(i) / 5.0 * hit; sh = max(sh, (hit - f - rockDeep(q + up * f, o, w, lod)) * 6.0); }
+    gRockSh = 1.0 - clamp(sh, 0.0, 1.0) * 0.85 * k;
+  }
+  return q;
+}
+void rockAt(vec3 p, vec3 n0, vec2 broad, vec3 V, vec3 L, float relief, float dist, float nk, float kind, float lush, float sY, float sF,
             out vec3 col, out vec3 nW, out float h, out float cav, out float rough, out float moss) {
-  vec3 w = triW(n0, 1.35, 8.0);
+  vec3 w = triBroad(n0, broad + n0.xz * 0.2, 1.35, 8.0);
   vec4 blot = textureGrad(tNoise, (p.xz + p.y * 0.7) / ${ppf(19)}, gDx / ${ppf(19)}, gDy / ${ppf(19)});
   vec4 lh = textureGrad(tNoise, p.xz / ${ppf(2.3)} + p.y * 0.31, gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)});
   float steep = smoothstep(0.92, 0.6, n0.y), t = uTile[${LAYER.cliff}];
-  float gk = gVar * 5.0, gi = floor(gk), gb = smoothstep(0.35, 0.65, fract(gk));
+  float gk = texture2D(tNoise, p.xz / ${ppf(79)} + 0.17).a * 4.0, gi = floor(gk), gb = smoothstep(0.4, 0.6, fract(gk));
   if (dist > 140.0) gb = step(0.5, gb);
+  gRockN = n0;
+  vec3 dpx = gDpx, dpy = gDpy;
+  if (relief > 0.01) p = rockRelief(p, sin(vec3(3.0, 5.0, 7.0) * (gi + step(0.5, gb))) * 9.0, w, n0, V, L, relief);
+  vec3 ddx = gDpx, ddy = gDpy;
+  gDpx *= 1.0 + 5.0 * gRockSteep; gDpy *= 1.0 + 5.0 * gRockSteep;
+  float wide = mix(0.3, 1.0, smoothstep(12.0, 45.0, dist));
   vec4 ma = vec4(0.0), mm = vec4(0.0); vec3 cN = n0;
   if (gb < 0.999) triAt(${LAYER.cliff}.0, t, p + sin(vec3(3.0, 5.0, 7.0) * gi) * 9.0, n0, w, nk, ma, mm, cN);
   if (gb > 0.001) {
@@ -375,9 +425,9 @@ void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float
   }
   vec4 ga, gm; vec3 gN;
   triAt(${LAYER.crag}.0, uTile[${LAYER.crag}] * 4.0, p, n0, w, 0.9, ga, gm, gN);
-  nW = normalize(cN + (gN - n0) * 0.9); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7);
-  vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0);
-  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.62, 0.9, smoothstep(40.0, 180.0, dist))));
+  nW = normalize(cN + (gN - n0) * 0.9 * wide); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7 * wide);
+  vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * mix(vec3(1.0), clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0), wide);
+  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.8, 0.9, smoothstep(40.0, 180.0, dist))));
   vec4 bed = bedOf(kind);
   float face = smoothstep(mix(0.45, 0.95, uRockLines.z), mix(0.2, 0.6, uRockLines.z), n0.y) * smoothstep(0.0, 0.3, uRockLines.z) * (1.0 - smoothstep(0.3, 0.7, sF));
   float bi = floor(sY), bf = fract(sY), hb = hash11(bi), hN = hash11(bi + 1.0);
@@ -396,12 +446,14 @@ void rockAt(vec3 p, vec3 n0, float dist, float nk, float kind, float lush, float
   float det = uDetail > 0.5 ? 1.0 - smoothstep(20.0, 55.0, dist) : 0.0;
   if (det > 0.0) {
     vec4 da, dm; vec3 dn;
-    triAt(${LAYER.rock}.0, uTile[${LAYER.rock}], p, nW, w, nk, da, dm, dn);
+    gDpx = ddx; gDpy = ddy;
+    triAt(${LAYER.rock}.0, uTile[${LAYER.rock}], p, nW, relief > 0.01 ? triW(gRockN, 1.0, 8.0) : w, nk, da, dm, dn);
     vec3 dp = da.rgb / uAvg[${LAYER.rock}];
     col *= mix(vec3(1.0), clamp(mix(vec3(lum(dp)), dp, 0.6), 0.35, 1.9), det * 0.8);
-    nW = normalize(mix(nW, dn, det * 0.7));
+    nW = normalize(mix(nW, dn, det * 0.7) + (gRockN - n0) * 0.5 * relief);
     h = mix(h, h * 0.6 + da.a * 0.4, det); cav = mix(cav, cav * dm.a, det);
   }
+  gDpx = dpx; gDpy = dpy;
   float lich = smoothstep(0.5, 0.66, lh.r * 0.5 + lh.a * 0.4 + h * 0.12) * (kind < 0.333 ? mix(0.3, 0.45, kind * 3.0) : mix(0.45, 0.1, clamp((kind - 0.333) * 3.0, 0.0, 1.0)));
   vec3 lc = mix(vec3(0.36, 0.37, 0.32), vec3(0.27, 0.28, 0.17), smoothstep(0.45, 0.6, lh.g));
   lc = mix(lc, vec3(0.36, 0.2, 0.07), smoothstep(0.64, 0.72, lh.b) * 0.6 * step(0.2, kind));
@@ -688,7 +740,14 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   if (wRock > 0.01 && farK < 1.0) {
     vec3 rc, rn; float rh, rcav, rrough;
     #ifndef NO_ROCK
-    if (dist < 600.0) rockAt(p, nG, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
+    if (dist < 600.0) {
+      vec3 sunL = vec3(0.0);
+      #if NUM_SUN_LIGHTS > 0
+      sunL = (vec4(sunLights[0].direction, 0.0) * viewMatrix).xyz;
+      #endif
+      float deepK = uDetail > 1.5 ? (1.0 - smoothstep(12.0, 19.0, dist)) * smoothstep(0.3, 0.8, wRock) : 0.0;
+      rockAt(p, nG, inMap ? textureLod(tNrm, uvN, 3.0).rg * 2.0 - 1.0 : nG.xz, (pL - cameraPosition) / max(dist, 1e-3), sunL, deepK, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
+    }
     else
     #endif
     {
@@ -705,6 +764,9 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     float bR = max(hR - hm, 0.0) * wRock, bB = max(hB - hm, 0.0) * (1.0 - wRock);
     kRock = bR / max(bR + bB, 1e-4);
     c = mix(c, rc, kRock); nW = normalize(mix(nW, rn, kRock));
+    #ifndef NO_ROCK
+    gPomSh = mix(gPomSh, gRockSh, kRock); gPomAO = mix(gPomAO, gRockAO, kRock);
+    #endif
     nn = mix(nn, vec4(0.5, 0.5, rrough, rcav), kRock); hgt = mix(hgt, rh, kRock);
   }
   c *= 0.9 + 0.2 * mac2;
@@ -780,7 +842,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v31' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-v35' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);
