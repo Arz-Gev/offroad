@@ -564,6 +564,19 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.compMat.uniforms.uRes.value.set(outW, outH);
   }
 
+  passes() {
+    const { gi, clouds, fog, reflect, taa, motionBlur } = this, giOn = !!gi?.enabled, cloudsOn = !!clouds?.enabled, taaOn = taa.enabled, fxaa = this.fxaa && !taaOn;
+    const all = o => Object.values(o).filter(v => v?.isShaderMaterial);
+    const off = new Set([this.compMat, this.fxaaMat, this.copyMat]);
+    if (!this.ssao || giOn) { off.add(this.aoMat); off.add(this.aoBlurMat); }
+    if (!this.dofTaps) { off.add(this.dofPreMat); off.add(this.dofGatherMat); }
+    if (!cloudsOn) off.add(this.cloudCompMat);
+    const out = [fxaa ? this.fxaaMat : this.compMat, ...all(this).filter(m => !off.has(m))];
+    if (fxaa) out.push(this.compMat);
+    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [motionBlur.enabled, motionBlur]]) if (on) out.push(...all(o));
+    return out;
+  }
+
   pass(material, target) {
     this.quad.material = material;
     this.renderer.setRenderTarget(target);

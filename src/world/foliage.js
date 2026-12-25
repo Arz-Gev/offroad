@@ -193,6 +193,25 @@ export function tube(points, radii, sides, tile, windAt, { shape = null, look = 
   g.setAttribute('aWind', new THREE.BufferAttribute(wind, 1));
   g.setAttribute('aBark', new THREE.BufferAttribute(bark, 3));
   g.setIndex(idx);
+  g.userData.tube = { rings: n, sides, r: radii[0] };
+  return g;
+}
+
+const TWIG = 0.045;
+export function mergeWood(parts) {
+  const g = mergeGeometries(parts), shadow = [], thick = [], twigs = [];
+  let base = 0;
+  for (const p of parts) {
+    const { rings, sides, r } = p.userData.tube, ring = sides + 1, k = sides >= 12 ? 2 : 1, own = p.index.array, to = r > TWIG ? thick : twigs;
+    for (let i = 0; i < own.length; i++) to.push(own[i] + base);
+    if (r > TWIG) for (let i = 0; i < rings - 1; i++) for (let s = 0; s < sides; s += k) {
+      const a = base + i * ring + s, b = a + ring;
+      shadow.push(a, a + k, b, a + k, b + k, b);
+    }
+    base += p.attributes.position.count;
+  }
+  g.setIndex(thick.concat(twigs));
+  g.userData = { shadow, thick: thick.length };
   return g;
 }
 

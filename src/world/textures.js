@@ -149,12 +149,15 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const ALBEDO_FRAG = `
 ${NOISE_GLSL}
 ${STRUCT_GLSL}
-uniform int uLayer;
+uniform int uLayer, uRise;
 varying vec2 vUv;
 vec3 srgb(vec3 c) { return pow(c, vec3(2.2)); }
 void main() {
   vec2 uv = vUv;
   vec3 col; float h;
+#ifdef STRUCT_ONLY
+  vec3 d; h = uLayer == 6 ? blocksAt(uv, d) : slabsAt(uv, d); col = d;
+#else
   if (uLayer == 0) {
     float m = pfbm(uv, 4.0, 4), m2 = pfbm(uv + 0.31, 12.0, 3);
     float b1 = blades(uv, 48.0, 1.0), b2 = blades(uv, 64.0, 5.0), b3 = blades(uv, 90.0, 9.0);
@@ -225,23 +228,21 @@ void main() {
     col = mix(col, srgb(vec3(0.33, 0.45, 0.15)), moss * 0.75);
     h = 0.3 + 0.2 * m + 0.25 * max(n1, n2) + 0.4 * tw + 0.15 * moss;
   }
-  gl_FragColor = vec4(col, clamp(h, 0.0, 1.0));
+#endif
+  gl_FragColor = uRise == 1 ? vec4(h) : vec4(col, clamp(h, 0.0, 1.0));
 }`;
 
 const NORMAL_FRAG = `
 precision highp sampler2DArray;
-${NOISE_GLSL}
-${STRUCT_GLSL}
 uniform sampler2DArray tSrc;
+uniform highp sampler2D tRise;
 uniform int uLayer, uSlice;
 uniform float uStrength, uRough, uWetRough;
 uniform vec2 uTexel;
 varying vec2 vUv;
 float H(vec2 o) {
-  vec3 d;
-  if (uLayer == 6) return blocksAt(fract(vUv + o * uTexel), d);
-  if (uLayer == 7) return slabsAt(fract(vUv + o * uTexel), d);
-  return texture(tSrc, vec3(fract(vUv + o * uTexel), float(uSlice))).a;
+  vec2 u = fract(vUv + o * uTexel);
+  return uLayer == 6 || uLayer == 7 ? texture(tRise, u).r : texture(tSrc, vec3(u, float(uSlice))).a;
 }
 void main() {
   float hl = H(vec2(-1, 0)), hr = H(vec2(1, 0)), hd = H(vec2(0, -1)), hu = H(vec2(0, 1));
@@ -319,10 +320,11 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
     t.minFilter = THREE.LinearMipmapLinearFilter;
   }
   albedo.texture.colorSpace = THREE.SRGBColorSpace;
-  const aMat = new THREE.ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: ALBEDO_FRAG, uniforms: { uLayer: { value: 0 } }, depthTest: false, depthWrite: false });
+  const aMat = new THREE.ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: ALBEDO_FRAG, defines: photos ? { STRUCT_ONLY: 1 } : {}, uniforms: { uLayer: { value: 0 }, uRise: { value: 0 } }, depthTest: false, depthWrite: false });
+  const rise = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, format: THREE.RedFormat, type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const nMat = new THREE.ShaderMaterial({
     vertexShader: BAKE_VERT, fragmentShader: NORMAL_FRAG, depthTest: false, depthWrite: false,
-    uniforms: { tSrc: { value: albedo.texture }, uLayer: { value: 0 }, uSlice: { value: 0 }, uStrength: { value: 3 }, uRough: { value: 0.9 }, uWetRough: { value: 0.25 }, uTexel: { value: new THREE.Vector2(1 / size, 1 / size) } },
+    uniforms: { tSrc: { value: albedo.texture }, tRise: { value: rise.texture }, uLayer: { value: 0 }, uSlice: { value: 0 }, uStrength: { value: 3 }, uRough: { value: 0.9 }, uWetRough: { value: 0.25 }, uTexel: { value: new THREE.Vector2(1 / size, 1 / size) } },
   });
   const paMat = new THREE.ShaderMaterial({
     vertexShader: BAKE_VERT, fragmentShader: PHOTO_ALBEDO_FRAG, depthTest: false, depthWrite: false,
@@ -358,7 +360,10 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
     } else {
       aMat.uniforms.uLayer.value = RECIPE[l];
       quad.material = aMat;
+      aMat.uniforms.uRise.value = 0;
       renderer.setRenderTarget(albedo, l); quad.render(renderer);
+      aMat.uniforms.uRise.value = 1;
+      renderer.setRenderTarget(rise); quad.render(renderer);
       nMat.uniforms.uLayer.value = RECIPE[l];
       nMat.uniforms.uSlice.value = l;
       nMat.uniforms.uStrength.value = STRENGTH[RECIPE[l]] * size / 512;
@@ -378,7 +383,7 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
   const px = new Uint8Array(16 * 4);
   renderer.readRenderTargetPixels(avgRT, 0, 0, 16, 1, px);
   const avg = Array.from({ length: LAYER_COUNT }, (_, l) => new THREE.Vector3(...[0, 1, 2].map(k => (px[l * 4 + k] / 255) ** 2)));
-  avgRT.dispose(); avgMat.dispose();
+  avgRT.dispose(); avgMat.dispose(); rise.dispose();
   renderer.setRenderTarget(prev);
   aMat.dispose(); nMat.dispose(); paMat.dispose(); pnMat.dispose(); quad.dispose();
   for (const t of tex) t.dispose();

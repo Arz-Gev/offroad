@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 
 const NOISE = `
-float tk_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float tk_noise(vec3 x) {
-  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(tk_hash(i), tk_hash(i + vec3(1,0,0)), f.x), mix(tk_hash(i + vec3(0,1,0)), tk_hash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(tk_hash(i + vec3(0,0,1)), tk_hash(i + vec3(1,0,1)), f.x), mix(tk_hash(i + vec3(0,1,1)), tk_hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  vec3 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
+  vec3 a = fract(i * 0.3183099 + 0.1) * 17.0, b = fract((i + 1.0) * 0.3183099 + 0.1) * 17.0;
+  vec4 u = vec4(a.x, b.x, a.x, b.x), v = vec4(a.y, a.y, b.y, b.y), p = u * v, s = u + v;
+  vec4 h = mix(fract(p * a.z * (s + a.z)), fract(p * b.z * (s + b.z)), f.z);
+  vec2 q = mix(h.xy, h.zw, f.y);
+  return mix(q.x, q.y, f.x);
 }
 float tk_spots(vec2 p, float size, float amount) {
   vec2 q = p / size, c = floor(q), f = q - c;
@@ -54,7 +56,7 @@ void tk_dirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
 const dirtBlock = (k, pos = 'vTkPos', nrm = 'vTkNrm') => `
 {
   vec3 tone;
-  tk_dirt(${pos}, normalize(${nrm} + vec3(0.0, 1e-5, 0.0)), clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.22, 1.0), ${typeof k === 'string' ? k : k.toFixed(3)}, tone);
+  tk_dirt(${pos}, normalize(${nrm} + vec3(0.0, 1e-5, 0.0)), clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.22, 1.0), ${k}, tone);
   float cover = max(tkFilm, tkMud * 0.97);
   diffuseColor.rgb = mix(diffuseColor.rgb, tone, cover);
   roughnessFactor = mix(roughnessFactor, mix(0.95, 0.9 - 0.5 * uMudWet, tkMud), cover);
@@ -132,7 +134,9 @@ const WIPERS = [[-0.56, 0.0], [0.02, 0.0]];
 
 function patch(mat, opts) {
   const { dirt = 0, env = 0, ao = false, glass = false, grain = 0, tread = 0, panel = 0, wear = 0, weave = 0 } = opts;
-  const key = `tk2-${dirt}-${env}-${ao}-${glass}-${grain}-${tread}-${panel}-${wear}-${weave}`;
+  const has = { dirt: dirt > 0, env: env > 0 || dirt > 0, ao: !!ao, glass, grain: grain > 0 || (!!ao && wear > 0), tread: tread > 0, panel: panel > 0, wear: wear > 0 || (!!ao && grain > 0), weave: weave > 0 };
+  const key = 'tk3-' + Object.keys(has).filter(k => has[k]).join('-');
+  const own = { uTkA: { value: new THREE.Vector4(dirt, env, +ao, grain) }, uTkB: { value: new THREE.Vector4(tread, panel, wear, weave) } };
   mat.customProgramCacheKey = () => key;
   mat.userData.cabin = !!ao;
   mat.onBeforeCompile = (sh) => {
@@ -141,7 +145,8 @@ function patch(mat, opts) {
     sh.uniforms.uMudWet = shared.uMudWet;
     sh.uniforms.uCabinAO = shared.uCabinAO;
     sh.uniforms.uInside = shared.uInside;
-    const needPos = dirt > 0 || grain > 0 || tread > 0 || panel > 0 || wear > 0 || weave > 0 || glass;
+    Object.assign(sh.uniforms, own);
+    const needPos = has.dirt || has.grain || has.tread || has.panel || has.wear || has.weave || glass;
     if (needPos) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTkPos;\nvarying vec3 vTkNrm;')
@@ -153,11 +158,12 @@ uniform float uDirt;
 uniform float uMudWet;
 uniform float uCabinAO;
 uniform float uInside;
+uniform vec4 uTkA, uTkB;
 ${needPos ? 'varying vec3 vTkPos;\nvarying vec3 vTkNrm;' : ''}
-${panel > 0 ? 'uniform mat3 normalMatrix;' : ''}
-${NOISE}${dirt > 0 ? DIRT : ''}`);
-    if (dirt > 0) {
-      frag = frag.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + dirtBlock(dirt));
+${has.panel ? 'uniform mat3 normalMatrix;' : ''}
+${NOISE}${has.dirt ? DIRT : ''}`);
+    if (has.dirt) {
+      frag = frag.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + dirtBlock('uTkA.x'));
       frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (tkMud > 0.0) normal = tk_bump(normal, tkMud * (0.7 + 0.3 * tk_noise(vTkPos * 160.0)) * 0.0011 * (1.0 - smoothstep(0.002, 0.007, length(fwidth(vTkPos)))), faceDirection);`);
       frag = frag.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -165,26 +171,26 @@ if (tkMud > 0.0) normal = tk_bump(normal, tkMud * (0.7 + 0.3 * tk_noise(vTkPos *
   material.clearcoat *= (1.0 - tkFilm) * (1.0 - tkMud);
 #endif`);
     }
-    if (wear > 0) {
+    if (has.wear) {
       frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 {
   vec3 p = vTkPos;
   float a = tk_noise(p * 6.0 + 2.0), b = tk_noise(p * 31.0), up = smoothstep(0.5, 0.95, vTkNrm.y);
-  diffuseColor.rgb *= 1.0 + ${wear.toFixed(3)} * ((a - 0.5) * 0.5 + (b - 0.5) * 0.35);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.25, 0.19), ${wear.toFixed(3)} * up * (0.05 + 0.1 * a * b));
-  roughnessFactor = clamp(roughnessFactor + ${wear.toFixed(3)} * ((a - 0.5) * 0.22 + (b - 0.5) * 0.1), 0.05, 1.0);
+  diffuseColor.rgb *= 1.0 + uTkB.z * ((a - 0.5) * 0.5 + (b - 0.5) * 0.35);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.25, 0.19), uTkB.z * up * (0.05 + 0.1 * a * b));
+  roughnessFactor = clamp(roughnessFactor + uTkB.z * ((a - 0.5) * 0.22 + (b - 0.5) * 0.1), 0.05, 1.0);
 }`);
     }
-    if (panel > 0) {
+    if (has.panel) {
       frag = frag.replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
 {
   vec3 p = vTkPos;
   float s1 = sin(dot(p, vec3(5.1, 11.3, 7.7)) + 2.0 * sin(p.z * 2.9 + p.x * 4.1));
   float s2 = sin(dot(p, vec3(9.7, -6.1, 12.9)) + 1.7 * sin(p.y * 5.3 + 1.0));
   float s3 = sin(dot(p, vec3(-7.3, 15.1, 4.3)) + 1.3 * sin(p.z * 4.7));
-  vec3 w = vec3(s1 * 0.6 + s3 * 0.4, s2 * 0.6 + s1 * 0.4, s3 * 0.5 + s2 * 0.5) * ${(panel * 0.006).toFixed(5)};
+  vec3 w = vec3(s1 * 0.6 + s3 * 0.4, s2 * 0.6 + s1 * 0.4, s3 * 0.5 + s2 * 0.5) * 0.006 * uTkB.y;
   float peel = 1.0 - smoothstep(0.0012, 0.003, length(fwidth(p)));
-  if (peel > 0.0) w += (vec3(tk_noise(p * 170.0), tk_noise(p * 170.0 + 31.0), tk_noise(p * 170.0 + 67.0)) - 0.5) * ${(panel * 0.011).toFixed(5)} * peel;
+  if (peel > 0.0) w += (vec3(tk_noise(p * 170.0), tk_noise(p * 170.0 + 31.0), tk_noise(p * 170.0 + 67.0)) - 0.5) * 0.011 * uTkB.y * peel;
   w = normalMatrix * w;
   #ifdef USE_CLEARCOAT
     clearcoatNormal = normalize(clearcoatNormal + w);
@@ -192,26 +198,26 @@ if (tkMud > 0.0) normal = tk_bump(normal, tkMud * (0.7 + 0.3 * tk_noise(vTkPos *
   normal = normalize(normal + w * 0.5);
 }`);
     }
-    if (weave > 0) {
+    if (has.weave) {
       frag = frag.replace('#include <map_fragment>', `#include <map_fragment>
 float tkWeave = 0.0;
 {
   vec3 an = abs(vTkNrm);
-  vec2 q = (an.y > 0.6 ? vTkPos.xz : an.x > 0.6 ? vTkPos.zy : vTkPos.xy) * ${(Math.PI * 2 / (weave * 0.001)).toFixed(1)};
+  vec2 q = (an.y > 0.6 ? vTkPos.xz : an.x > 0.6 ? vTkPos.zy : vTkPos.xy) * (6283.1853 / uTkB.w);
   tkWeave = sin(q.x) * sin(q.y) * (1.0 - smoothstep(0.9, 2.4, length(fwidth(q))));
   diffuseColor.rgb *= 1.0 + 0.2 * tkWeave + 0.22 * (tk_noise(vTkPos * 7.0) - 0.5) + 0.1 * (tk_noise(vTkPos * 41.0) - 0.5);
 }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-if (tkWeave != 0.0) normal = tk_bump(normal, tkWeave * ${(weave * 0.00009).toFixed(6)}, faceDirection);`);
+if (tkWeave != 0.0) normal = tk_bump(normal, tkWeave * 0.00009 * uTkB.w, faceDirection);`);
     }
-    if (grain > 0) {
+    if (has.grain) {
       frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   vec3 gp = vTkPos * 420.0;
-  float amp = ${(grain * 0.002).toFixed(5)} * (1.0 - smoothstep(0.15, 0.5, length(fwidth(gp))));
+  float amp = 0.002 * uTkA.w * (1.0 - smoothstep(0.15, 0.5, length(fwidth(gp))));
   if (amp > 0.0) normal = tk_bump(normal, (tk_noise(gp) * 0.6 + tk_noise(gp * 2.3) * 0.4) * amp, faceDirection);
 }`);
     }
-    if (tread > 0) {
+    if (has.tread) {
       frag = frag.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   vec2 q = vTkPos.xz * ${(1 / 0.026).toFixed(3)};
@@ -219,19 +225,20 @@ if (tkWeave != 0.0) normal = tk_bump(normal, tkWeave * ${(weave * 0.00009).toFix
   float fl = mod(cq.x + cq.y, 2.0) < 1.0 ? 1.0 : -1.0;
   vec2 rq = vec2(f.x + fl * f.y, f.y - fl * f.x) * 0.70710678;
   float h = 1.0 - smoothstep(0.13, 0.2, length(vec2(rq.x * 0.5, rq.y * 2.1)));
-  float amp = ${(tread * 0.0011).toFixed(5)} * (1.0 - smoothstep(0.22, 0.55, length(fwidth(q))));
+  float amp = 0.0011 * uTkB.x * (1.0 - smoothstep(0.22, 0.55, length(fwidth(q))));
   if (amp > 0.0) normal = tk_bump(normal, h * amp, faceDirection);
 }`);
     }
     let post = '';
-    if (env) post += `#ifndef ENV_LOCAL
-radiance *= uEnvSpec * ${(+env).toFixed(3)};
+    if (has.env) post += `#ifndef ENV_LOCAL
+float tkEnv = uTkA.y > 0.0 ? uEnvSpec * uTkA.y : 1.0;
+radiance *= tkEnv;
 #ifdef USE_CLEARCOAT
-  clearcoatRadiance *= uEnvSpec * ${(+env).toFixed(3)};
+  clearcoatRadiance *= tkEnv;
 #endif
 #endif
 `;
-    if (ao) post += `irradiance *= uCabinAO * ${(+ao).toFixed(3)}; iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7) * (uCabinAO * ${(+ao).toFixed(3)}); radiance *= uCabinAO * ${(+ao).toFixed(3)};\n`;
+    if (ao) post += `irradiance *= uCabinAO * uTkA.z; iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7) * (uCabinAO * uTkA.z); radiance *= uCabinAO * uTkA.z;\n`;
     if (post) frag = frag.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${post}`);
     if (ao) frag = '#define GI_CABIN\n' + frag.replace('#include <lights_fragment_begin>', '#ifdef GI_PARS\ngiCabin = 1.0;\n#endif\n#include <lights_fragment_begin>');
     if (glass) {

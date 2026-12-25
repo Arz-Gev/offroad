@@ -1,15 +1,27 @@
 import { ClassicTerrain, SPAWN, LANES, HILL, POI } from './terrain.js';
-import { bakeClassic } from './bake.js';
+import { bakeSoil, bakeStone, joinLand } from './bake.js';
 import { buildProvingGround } from './provingGround.js';
 import { TREE_DIMS } from '../../treeKinds.js';
 import { loadVista } from './vista.js';
 
+const SEED = 7;
+const inWorker = (part, vista) => new Promise((resolve, reject) => {
+  const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  w.onmessage = ({ data }) => { w.terminate(); if (data.error) reject(new Error(data.error)); else resolve(data.land); };
+  w.onerror = e => { w.terminate(); reject(e); };
+  vista.then(v => w.postMessage({ part, vista: v, seed: SEED }));
+});
+
 export const classic = {
   id: 'classic',
   async open({ base }) {
-    const terrain = new ClassicTerrain(7, await loadVista(base));
-    const win = bakeClassic(terrain, TREE_DIMS);
-    return { terrain, win, spawn: { ...SPAWN }, streamer: null, snow: 640, edge: 0, fallY: -60 };
+    const vista = loadVista(base);
+    const win = await Promise.all([inWorker('soil', vista), inWorker('stone', vista)]).then(([a, b]) => joinLand(a, b), async e => {
+      console.warn('no land worker', e);
+      const terrain = new ClassicTerrain(SEED, await vista);
+      return joinLand(bakeSoil(terrain, TREE_DIMS), bakeStone(terrain));
+    });
+    return { terrain: ClassicTerrain.fromData(win), win, spawn: { ...SPAWN }, streamer: null, snow: 640, edge: 0, fallY: -60 };
   },
   extras: ({ RAPIER, world, terrain, colliderSurface, bark }) => buildProvingGround(RAPIER, world, terrain, colliderSurface, bark),
   places: (terrain, trailSpot) => [

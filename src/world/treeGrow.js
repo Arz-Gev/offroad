@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
-import { CELLS, BARK, cellUV, tube, trunkTube, mossAt, soilAt, smooth } from './foliage.js';
+import { CELLS, BARK, cellUV, tube, trunkTube, mergeWood, mossAt, soilAt, smooth } from './foliage.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const TAU = Math.PI * 2, GOLD = 2.399963, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), mix = (a, b, t) => a + (b - a) * t;
@@ -224,7 +223,7 @@ export function buildSpruce(seed, H = 17, { slim = 0.175, low = 0.1, gap = 0.2 }
   for (let k = 0; k < 3; k++) C.add(CELLS.spruce, 0.4, 0.85, tipP, V3(R(-0.05, 0.05), 1, R(-0.05, 0.05)), hang(k * 1.05, 0), { bend: 0, twist: 0, tint: [1.1, 1.1, 0.95] });
   C.shadeAll({ cell: 0.6, k: 0.16, floor: 0.4 });
   const crown = C.geometry((x, y, z, N) => { const r = Math.hypot(x, z); return N.set(x, 0.35 * r + 0.12, z).normalize(); }, 0.4);
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.05, trunkR: rr[0] * 1.25, crownBase: y0 };
+  return { trunk: mergeWood([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.05, trunkR: rr[0] * 1.25, crownBase: y0 };
 }
 
 export function buildPine(seed, H = 19, { from = 0.52, spread = 1 } = {}) {
@@ -285,7 +284,7 @@ export function buildPine(seed, H = 19, { from = 0.52, spread = 1 } = {}) {
   C.shadeAll({ cell: 0.6, k: 0.2, floor: 0.42 });
   const cy = (y0 + H) / 2;
   const crown = C.geometry((x, y, z, N) => N.set(x, (y - cy) * 0.55 + 0.9, z).normalize(), 0.4);
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.15, trunkR: rr[0], crownBase: y0 - 0.4 };
+  return { trunk: mergeWood([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.15, trunkR: rr[0], crownBase: y0 - 0.4 };
 }
 
 export function buildBirch(seed, H = 13) {
@@ -338,7 +337,7 @@ export function buildBirch(seed, H = 13) {
   C.shadeAll({ cell: 0.65, k: 0.14, floor: 0.5 });
   const cy = H * 0.58;
   const crown = C.geometry((x, y, z, N) => N.set(x, (y - cy) * 0.35 + 0.7, z).normalize(), 0.42);
-  return { trunk: mergeGeometries([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.25, trunkR: 0.16, crownBase: y0 };
+  return { trunk: mergeWood([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.25, trunkR: 0.16, crownBase: y0 };
 }
 
 function buildCrownTree(seed, H, o) {
@@ -387,7 +386,7 @@ function buildCrownTree(seed, H, o) {
   }
   C.shadeAll({ cell: o.leaf * 0.8, k: o.dark, floor: 0.34 });
   const crown = C.geometry((x, y, z, N) => N.set((x - C0.x) / o.rx, (y - cy) / ry * 0.9 + 0.25, (z - C0.z) / o.rx).normalize(), 0.42);
-  return { trunk: mergeGeometries([trunk, ...wood]), crown, height: H, crownR: o.rx, trunkR: o.r, crownBase: Math.max(fork * 0.85, cy - rd) };
+  return { trunk: mergeWood([trunk, ...wood]), crown, height: H, crownR: o.rx, trunkR: o.r, crownBase: Math.max(fork * 0.85, cy - rd) };
 }
 
 export const buildApple = (seed, H = 8, crab = false) => buildCrownTree(seed, H, {
@@ -424,5 +423,5 @@ export function buildDead(seed, H = 11) {
     if (L > 1.1) C.add(CELLS.twigs, L * 0.6, L * 0.7, P[2], P[4].clone().sub(P[2]), V3(R(-0.4, 0.4), 1, R(-0.4, 0.4)), { bend: 0.1, shade: 0.9 });
   }
   const crown = C.geometry((x, y, z, N) => N.set(x, 0.6, z).normalize(), 0.5);
-  return { trunk: mergeGeometries(parts), crown, height: H, crownR: 2.2, trunkR: rr[0], crownBase: H * 0.3 };
+  return { trunk: mergeWood(parts), crown, height: H, crownR: 2.2, trunkR: rr[0], crownBase: H * 0.3 };
 }

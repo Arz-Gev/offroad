@@ -26,6 +26,9 @@ export function createGraphics(ctx) {
     }
     if (q.res && q.dynamicDpr && !gfx.q?.dynamicDpr) gfx.dyn = densityOf(q);
     gfx.q = q;
+    const { label, res, dynamicDpr, lodScale, treeNear, grassCurve, bushes, bushHeight, bushDist, ...looks } = q, sig = JSON.stringify(looks);
+    gfx.rebuilt = gfx.rebuilt || sig !== gfx.sig;
+    gfx.sig = sig;
     pipeline.configure({ msaa: q.msaa, fxaa: q.fxaa, taa: q.taa, ssao: q.gi === 'ssao', dofTaps: DOF[q.dof] ?? 0 });
     pipeline.touch = q.contact;
     Object.assign(pipeline.params, { bloom: q.bloom, softGlow: q.glow, rays: q.rays });

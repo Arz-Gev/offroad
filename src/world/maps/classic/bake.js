@@ -1,9 +1,8 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, fbm, smoothstep } from '../../noise.js';
 import { MAP_SIZE, N, SURF } from '../../terrain.js';
-import { rocksByCell, soilFeet, makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData, makeFarLand, placeVistaTrees } from '../../windowBake.js';
+import { rockBall, rocksByCell, soilFeet, makeSplat, makeGroundData, bakeLand, forestFloor, logRest, makePyramid, grassPyramid, windowData, makeFarLand, placeVistaTrees } from '../../windowBake.js';
 import { PAD, SPAWN, POI, HILL, STREAM, LANES } from './terrain.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
@@ -146,9 +145,7 @@ function placeRocks(terrain) {
   const geos = [], hulls = [];
   const dry = (x, z) => terrain.waterLevelAt(x, z) < -1e8;
   const addRock = (x, z, r, flat = 0.75, sink = 0.3) => {
-    let g = new THREE.IcosahedronGeometry(1, r > 0.9 ? 3 : 2);
-    g.deleteAttribute('normal'); g.deleteAttribute('uv');
-    g = mergeVertices(g);
+    const g = rockBall(r);
     const pos = g.attributes.position;
     const seed = rnd() * 100;
     const sx = r * (0.8 + rnd() * 0.5), sy = r * flat * (0.75 + rnd() * 0.4), sz = r * (0.8 + rnd() * 0.5);
@@ -242,7 +239,7 @@ function placeRocks(terrain) {
   return { rocks: { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) }, hutSeed: rnd2.a };
 }
 
-export function bakeClassic(terrain, dims) {
+export function bakeSoil(terrain, dims) {
   const splat = makeSplat(terrain);
   const hgt = new Float32Array(DN * DN);
   for (let x = 0; x < DN; x++) for (let z = 0; z < DN; z++) hgt[z * DN + x] = terrain.heights[Math.min(N, x * 2) * NN + Math.min(N, z * 2)];
@@ -252,16 +249,23 @@ export function bakeClassic(terrain, dims) {
   const landData = bakeLand(terrain, hgt, wet, { dry: [30, 90], slate: false, regions: ROCK_REGIONS });
   const { list, trees, logs } = placeTrees(terrain, dims);
   forestFloor(list, dims, groundData, landData);
+  return windowData(terrain, { splat, groundData, landData, groundN: DN, trees, logs, grassDens: grassPyramid(groundData) });
+}
+
+export function bakeStone(terrain) {
   const { rocks, hutSeed } = placeRocks(terrain);
-  terrain.sites.find(s => s.type === 'hut').seed = hutSeed;
   const wood = makeSimplex2D(5), zone = makeSimplex2D(1301), stone = makeSimplex2D(1303);
   const farLand = makeFarLand(terrain, {
     dry: [300, 700], green: 0.06,
     dens: (x, z, h) => fbm(wood, x * 0.0065, z * 0.0065, 4) * 1.5 + 0.72 + 0.55 * fbm(zone, x * 0.0011, z * 0.0011, 2) - smoothstep(330, 470, h + 60 * zone(x * 0.004 + 7, z * 0.004)) * 2.2,
     kindAt: (x, z) => smoothstep(-0.1, 0.25, fbm(stone, x * 0.0007, z * 0.0007, 2)) / 3,
   });
-  return windowData(terrain, {
-    splat, groundData, landData, groundN: DN, trees, farTrees: placeVistaTrees(terrain, farLand), farLand, logs, rocks,
-    pyramid: makePyramid(terrain), grassDens: grassPyramid(groundData),
-  });
+  return { rocks, hutSeed, farLand, farTrees: placeVistaTrees(terrain, farLand), pyramid: makePyramid(terrain) };
 }
+
+export function joinLand(soil, { hutSeed, ...stone }) {
+  soil.sites.find(s => s.type === 'hut').seed = hutSeed;
+  return { ...soil, ...stone };
+}
+
+export const bakeClassic = (terrain, dims) => joinLand(bakeSoil(terrain, dims), bakeStone(terrain));

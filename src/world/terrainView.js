@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MAP_SIZE, CELL, N, FAR_SIZE, FAR_CELL } from './terrain.js';
-import { bakeGroundLayers, LAYER, LAYER_COUNT, LAYER_TILE } from './textures.js';
+import { LAYER, LAYER_COUNT, LAYER_TILE } from './textures.js';
 import { PAT, PAT_PERIOD, ppf, pp, ORIGIN } from './origin.js';
 import { makeSimplex2D, fbm } from './noise.js';
 import { cloudDFGTexture, CLOUD_DFG_GLSL, lightsFragmentBeginDFG } from './clouds.js';
@@ -104,7 +104,7 @@ function windowTextureSteps(renderer, terrain, win, floatLinear, next) {
 }
 
 export function buildTerrainView(terrain, renderer, win, opts = {}) {
-  const layers = bakeGroundLayers(renderer, opts.layerSize || 1024, opts.anisotropy || 8, opts.photos);
+  const layers = opts.layers;
   const floatLinear = !!renderer.extensions.has('OES_texture_float_linear');
   const tex = {};
   for (const step of windowTextureSteps(renderer, terrain, win, floatLinear, tex)) step();
@@ -838,7 +838,7 @@ reflectedLight.indirectSpecular *= gAO;
       for (const t of old) (t.userData.rt || t).dispose();
     },
     configure(q) {
-      lodScale = q.lodScale || 1; farScale = Math.max(1, 2.6 / lodScale); setRanges();
+      lodScale = q.lodScale || 1; farScale = Math.max(1, Math.min(2.6 / lodScale, 3 * lodScale)); setRanges();
       uniforms.uDetail.value = q.terrainDetail ?? 2;
       const u = (q.terrainDetail ?? 2) >= 3, s = q.water;
       if (u !== ultra || s !== ssr) {
