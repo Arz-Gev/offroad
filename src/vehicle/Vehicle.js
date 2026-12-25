@@ -244,7 +244,7 @@ export class Vehicle {
       const a = STEER_ASSIST[this.steerAssist];
       if (a) lim = Math.min(1, (Math.atan(this.steerL * a.k * this.gripG * G / Math.max(v * v, 1e-3)) + a.c * this.gripSlip) / maxA);
     }
-    const target = raw.steer * maxA * lim;
+    const target = Math.max(this.stops.lo, Math.min(this.stops.hi, raw.steer * maxA * lim));
     this.steerLimited = !raw.analogSteer && lim < 0.995 && Math.abs(raw.steer) > lim + 0.02 ? 0.25 : Math.max(0, this.steerLimited - h);
     const rate = this.P.steer.rate ?? 1.35 * 17 / this.P.steer.ratio;
     this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
@@ -526,7 +526,7 @@ export class Vehicle {
       ax.rollRateBody = this.angVel.dot(this.back);
       ax.accS[0] = ax.accS[1] = 0; ax.accD[0] = ax.accD[1] = 0; ax.accArb = 0;
     }
-    this.stops.steer();
+    this.stops.refresh();
     this.updateGeometry();
 
     const R0 = this.R;

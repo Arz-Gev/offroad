@@ -90,7 +90,7 @@ class Room {
     this.L0 = steerRefLength(P);
     this.axles = P.axles.map((ap, ai) => {
       if (ap.type === 'independent') return null;
-      const corners = [-1, 1].map(s => ({ s, ...cornerShapes(P, ai, s), n: new Int8Array(PHI_N * ST_N).fill(-1), n2: new Int8Array(PHI_N * ST_N), lo: new Float32Array(PHI_N * ST_N), iv: new Float32Array(PHI_N * ST_N * MAXI * 2), iv2: new Float32Array(PHI_N * ST_N * MAXI * 2) }));
+      const corners = [-1, 1].map(s => ({ s, ...cornerShapes(P, ai, s), n: new Int8Array(PHI_N * ST_N).fill(-1), n2: new Int8Array(PHI_N * ST_N), lo: new Float32Array(PHI_N * ST_N), top: new Float32Array(PHI_N * ST_N), iv: new Float32Array(PHI_N * ST_N * MAXI * 2), iv2: new Float32Array(PHI_N * ST_N * MAXI * 2) }));
       return { ap, ai, droopY: ap.droopY, s2: ap.springTrack / 2, hubH: ride[ai].hubH, corners, steered: !!ap.steered && ap.kingpinX != null };
     });
     this.C = new Float64Array(3); this.A = new Float64Array(3); this.U = new Float64Array(3); this.F = new Float64Array(3);
@@ -197,6 +197,7 @@ class Room {
     const n = this.samples(), pts = this.pts, iv = this.iv, s = cn.s;
     const [fx0, fx1, fz0, fz1] = this.footprint();
     out.length = 0;
+    this.archTop = OPEN;
     for (const b of cn.boxes) {
       if (b.x1 < fx0 || b.x0 > fx1 || b.z1 < fz0 || b.z0 > fz1) continue;
       let top = -Infinity, bot = Infinity;
@@ -240,7 +241,7 @@ class Room {
         }
         if (best > -Infinity) { const d = archY(A, zc) - best; if (d < t) t = d; }
       }
-      if (t < Infinity) out.push(t, Infinity);
+      if (t < Infinity) { out.push(t, Infinity); if (t < this.archTop) this.archTop = t; }
     }
     return out;
   }
@@ -289,6 +290,7 @@ class Room {
     const y0 = ax.droopY + ax.s2 * Math.abs(Math.sin(phi)), y1 = ax.droopY + Y_SPAN;
     const bl = this.blocks(ax, cn, phi, st, this.bl), sb = this.sb;
     sb.length = 0;
+    cn.top[k] = this.archTop;
     if (cn.links.length) this.linkBlocks(ax, cn, phi, st, y0, bl, sb);
     cn.n2[k] = this.merge(sb, y0, y1, cn.iv2, k * MAXI * 2);
     cn.n[k] = this.merge(bl, y0, y1, cn.iv, k * MAXI * 2);
@@ -325,17 +327,15 @@ class Room {
     return Math.max(this.nodePen(cn, k, Y), ivDepth(cn.iv2, o, cn.n2[k], Y));
   }
 
-  pen(ai, s, Y, phi, st) {
+  pen(ai, s, Y, phi) {
     const ax = this.axles[ai];
     if (!ax) return 0;
     const cn = ax.corners[s > 0 ? 1 : 0];
-    if (!cn.any) return 0;
-    let fi = phi / PHI_STEP + (PHI_N - 1) / 2, fj = st / ST_STEP + (ST_N - 1) / 2;
-    fi = Math.max(0, Math.min(PHI_N - 1.000001, fi)); fj = Math.max(0, Math.min(ST_N - 1.000001, fj));
-    const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
-    const a = this.nodePen(cn, this.node(ax, cn, i, j), Y), b = this.nodePen(cn, this.node(ax, cn, i + 1, j), Y);
-    const c = this.nodePen(cn, this.node(ax, cn, i, j + 1), Y), d = this.nodePen(cn, this.node(ax, cn, i + 1, j + 1), Y);
-    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+    if (!cn.arches.length) return 0;
+    const fi = Math.max(0, Math.min(PHI_N - 1.000001, phi / PHI_STEP + (PHI_N - 1) / 2));
+    const i = Math.floor(fi), u = fi - i, j = (ST_N - 1) / 2;
+    const a = cn.top[this.node(ax, cn, i, j)], b = cn.top[this.node(ax, cn, i + 1, j)];
+    return a < OPEN && b < OPEN ? Math.max(0, Y - a * (1 - u) - b * u) : Math.max(0, Y - a) * (1 - u) + Math.max(0, Y - b) * u;
   }
 
   depth(ai, s, Y, phi, st, body = false) {
@@ -410,40 +410,33 @@ export class TyreStops {
     this.rub = new Float64Array(v.nW);
     this.lim = { lo: -Infinity, hi: Infinity };
     this.lo = -Infinity; this.hi = Infinity;
-    this.limited = 0;
     this.f = { x: 0, y: 0, z: 0 };
   }
 
   refresh() {
     const P = this.v.P;
-    if (!P.room?.length) return (this.room = null);
-    const a = P.axles, sig = this.sig || (this.sig = new Float64Array(5 + a.length));
+    if (!P.room?.length) { this.lo = -Infinity; this.hi = Infinity; return (this.room = null); }
+    const a = P.axles, vals = [P.tire.radius, P.tire.width, P.track, P.bodyMass, P.com[2], P.tire.pressure, P.steer.maxAngle];
+    for (let i = 0; i < a.length; i++) vals.push(a[i].droopY, a[i].k, a[i].preload, a[i].travel);
+    const sig = this.sig || (this.sig = new Float64Array(vals.length));
     let same = this.room !== null;
-    const vals = [P.tire.radius, P.tire.width, P.track, P.bodyMass, P.tire.pressure];
-    for (let i = 0; i < a.length; i++) vals.push(a[i].droopY);
     for (let i = 0; i < vals.length; i++) if (sig[i] !== vals[i]) { same = false; sig[i] = vals[i]; }
-    if (!same) this.room = tyreRoom(P);
+    if (!same) { this.room = tyreRoom(P); this.lockStops(P); }
     return this.room;
   }
 
-  reset() { this.acc.fill(0); this.fn.fill(0); this.rub.fill(0); this.limited = 0; this.lo = -Infinity; this.hi = Infinity; }
-
-  steer() {
-    const v = this.v, room = this.refresh();
-    this.limited = 0; this.lo = -Infinity; this.hi = Infinity;
-    if (!room) return;
-    const d = v.steerAngle + v.steerComp;
+  lockStops(P) {
+    const ride = staticRide(P);
     let lo = -Infinity, hi = Infinity;
-    for (const ax of v.axles) {
-      if (ax.ind || !ax.p.steered) continue;
-      room.rack(ax.i, ax.droopY + ax.c, ax.phi, Math.abs(d), this.lim);
+    P.axles.forEach((ap, i) => {
+      if (ap.type === 'independent' || !ap.steered) return;
+      this.room.rack(i, ap.droopY + ride[i].c, 0, P.steer.maxAngle, this.lim);
       lo = Math.max(lo, this.lim.lo); hi = Math.min(hi, this.lim.hi);
-    }
-    if (lo > hi) lo = hi = (lo + hi) / 2;
+    });
     this.lo = lo; this.hi = hi;
-    if (d > hi) { v.steerAngle = hi - v.steerComp; this.limited = 1; }
-    else if (d < lo) { v.steerAngle = lo - v.steerComp; this.limited = -1; }
   }
+
+  reset() { this.acc.fill(0); this.fn.fill(0); this.rub.fill(0); }
 
   forces() {
     const room = this.room;
@@ -454,7 +447,7 @@ export class TyreStops {
       const Y = ax.droopY + ax.c, arm = t2 * Math.cos(ax.phi);
       for (let k = 0; k < 2; k++) {
         const w = v.wheels[ax.i * 2 + k], s = w.side;
-        const d = room.pen(ax.i, s, Y, ax.phi, w.steer) - DEAD;
+        const d = room.pen(ax.i, s, Y, ax.phi) - DEAD;
         if (d <= 0) continue;
         const rate = ax.vz - ax.vMountU + s * arm * (ax.Om - ax.rollRateBody);
         const fn = Math.min(STOP.max, Math.max(0, d * (STOP.k + STOP.k2 * d) + STOP.c * rate * Math.min(1, d / 0.002)));
