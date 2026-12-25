@@ -332,7 +332,7 @@ export class Vehicle {
         if (target > hi) { target = hi; working = working || Math.abs(u) > 0.9; } else if (target < lo) { target = lo; working = working || Math.abs(u) > 0.9; }
       }
     }
-    target = Math.max(-maxA, Math.min(maxA, target));
+    target = Math.max(-maxA, this.stops.lo, Math.min(maxA, this.stops.hi, target));
     this.steerLimited = working ? 0.25 : Math.max(0, this.steerLimited - h);
     const rate = P.steer.rate ?? 1.35 * 17 / P.steer.ratio;
     this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
@@ -646,7 +646,7 @@ export class Vehicle {
       ax.rollRateBody = this.angVel.dot(this.back);
       ax.accS[0] = ax.accS[1] = 0; ax.accD[0] = ax.accD[1] = 0; ax.accArb = 0;
     }
-    this.stops.steer();
+    this.stops.refresh();
     this.updateGeometry();
 
     const R0 = this.R;

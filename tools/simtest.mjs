@@ -688,17 +688,42 @@ if (want('tyres') && !TUNED) {
     const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.1, z: 0 } });
     v.drivetrain.range = 'low';
     loop(v, world, 1, raw());
-    let st = 0, body = 0;
+    let st = 0, held = 9;
     loop(v, world, 10, (t, veh) => raw({ steer: 1, throttle: veh.speed < 1.5 ? 0.5 : 0 }), (t, veh) => {
-      const a = veh.axles[0];
-      for (const w of veh.wheels.slice(0, 2)) {
-        st = Math.max(st, Math.abs(w.steer));
-        body = Math.max(body, room.depth(0, w.side, a.droopY + a.c, a.phi, w.steer, true));
-      }
+      for (const w of veh.wheels.slice(0, 2)) st = Math.max(st, Math.abs(w.steer));
+      if (t > 2) held = Math.min(held, veh.steerAngle);
     });
-    console.log(`  info  tyre-limited lock at ride ${(lim.hi * DG).toFixed(1)} deg (set 48), widest wheel ${(st * DG).toFixed(1)} deg, deepest overlap ${(body * 1000).toFixed(1)} mm`);
+    console.log(`  info  tyre-limited lock at ride ${(lim.hi * DG).toFixed(1)} deg (set 48), widest wheel ${(st * DG).toFixed(1)} deg`);
     check('tyres: 48 deg lock cut where big tyres touch', lim.hi * DG, 5, 30, { unit: ' deg' });
-    check('tyres: deepest tyre overlap at full lock', body * 1000, 0, 5, { unit: ' mm' });
+    check('tyres: lock held at the stop', (lim.hi - held) * DG, -0.01, 0.01, { unit: ' deg' });
+  }
+
+  for (const [label, o] of [['stock', {}], ['35x12.5', { size: 35, width: 12.5 }]]) for (const side of [1, -1]) {
+    console.log(`--- tyres: ${label}, full lock ${side > 0 ? 'right' : 'left'} over bumps at 25 km/h`);
+    const P = setup(o), size = 200, n = 400, N = n + 1, heights = new Float32Array(N * N);
+    for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
+      const x = c * size / n, z = r * size / n;
+      heights[c * N + r] = 0.06 * (Math.sin(x * 1.1 + 1) * Math.cos(z * 0.9) + 0.6 * Math.sin(x * 2.3 + z * 1.7 + 2) + 0.35 * Math.sin(z * 3.9 - x * 3.1));
+    }
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    world.timestep = H;
+    world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, heights, { x: size, y: 1, z: size }).setFriction(0.8));
+    world.step();
+    const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.5, z: 0 } });
+    v.steerAssist = 'off';
+    let prev = 0, kick = 0, low = 9, hits = 0, on = false;
+    loop(v, world, 11, (t, veh) => raw({ steer: t > 3 ? side : 0, throttle: veh.speed < 25 / 3.6 ? 0.5 : 0 }), (t, veh) => {
+      const a = veh.steerAngle * side;
+      if (t > 4) { kick = Math.max(kick, prev - a); low = Math.min(low, a); }
+      const touch = veh.stops.fn[0] + veh.stops.fn[1] > 0;
+      if (t > 4 && touch && !on) hits++;
+      on = touch;
+      prev = a;
+    });
+    check(`tyres (${label}): steering kicked back in one step`, kick * DG, 0, 0.35, { unit: ' deg' });
+    check(`tyres (${label}): lowest steering angle`, low * DG, 24, 36, { unit: ' deg' });
+    check(`tyres (${label}): tyre hits on the arch`, hits, 0, 3);
+    world.free();
   }
   useCar('defender');
 }
