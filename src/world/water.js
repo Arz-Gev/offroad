@@ -4,6 +4,7 @@ import { NOISE_GLSL } from './textures.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, mod } from './origin.js';
 import { MAP_SIZE, streamSpeed } from './terrain.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
+import { WAKE, WAKE_GLSL } from './wake.js';
 
 const HALF = MAP_SIZE / 2;
 
@@ -47,6 +48,7 @@ varying vec3 vWPos;
 const WATER_FRAG_PARS = `
 #define SSR_STEPS 26
 ${SSR_GLSL}
+${WAKE_GLSL}
 uniform sampler2D tRipple;
 uniform highp sampler2D tHeight;
 uniform vec4 uMap;
@@ -56,7 +58,7 @@ ${PAT_GLSL}varying vec4 vEdge;
 varying vec3 vFlow;
 varying vec2 vDir;
 varying vec3 vWPos;
-float wDepth, wFoam;
+float wDepth, wFoam, wWhite;
 vec2 rainRings(vec2 xz) {
   vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -106,7 +108,7 @@ export function buildWater(terrain, terrainView, renderer) {
       uPat: PAT,
       uAbsorb: { value: opts.absorb }, uRipple: { value: opts.ripple }, uFoam: { value: opts.foam }, uShore: { value: opts.shore ?? 0.7 }, uStream: { value: kind === 'stream' ? 1 : 0 }, uScatter: { value: new THREE.Color(...opts.scatter) },
       uGlitter: { value: opts.glitter ?? 1 }, uUnder: under,
-      ...REFLECT,
+      ...REFLECT, ...WAKE,
     };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
@@ -134,13 +136,23 @@ roughnessFactor = sqrt(roughnessFactor * roughnessFactor + 0.05 * uRipple * uRip
 vec2 across = vec2(vDir.y, -vDir.x);
 vec2 slW = across * sl.x + vDir * sl.y;
 if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat) * 0.35 * uRain * (1.0 - smoothstep(25.0, 70.0, dist));
+vec3 wk = wakeAt(vWPos.xz);
+slW += wk.xy;
 vec3 nW = normalize(vec3(-slW.x, 1.0, -slW.y));
 vec3 normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 vec3 nonPerturbedNormal = normal;
 float foamN = r1.b * 0.6 + r2.b * 0.4;
 float r3Foam = texture2D(tRipple, vec2(fp.x * 0.5, fp.y - uTime * spd * 0.3) / 31.0).b;
 wFoam = uFoam * (smoothstep(0.1, 0.0, wDepth) * uShore + smoothstep(0.3, 0.05, wDepth) * smoothstep(0.9, 1.9, spd) * 0.8 * smoothstep(0.4, 0.7, r3Foam));
-wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));`)
+wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));
+wWhite = 0.0;
+if (wk.z > 0.01) {
+  vec2 lq = fp + vec2(0.0, -uTime * spd) + slW * 0.12;
+  float lace = texture2D(tLace, lq / 1.7).r * 0.65 + texture2D(tLace, lq.yx / 0.74 + 0.3).r * 0.45;
+  float cover = min(wk.z * 1.25, 1.0);
+  wWhite = smoothstep(1.02 - cover, 1.35 - cover * 0.95, lace) * smoothstep(0.0, 0.25, cover) * 0.9;
+  wFoam = max(wFoam, wWhite);
+}`)
         .replace('#include <opaque_fragment>', `
 {
   float d = max(wDepth, 0.0);
@@ -191,7 +203,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v6';
+    m.customProgramCacheKey = () => 'water-v7';
     m.userData.uniforms = uniforms;
     return m;
   };

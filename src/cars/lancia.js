@@ -19,7 +19,7 @@ export default {
       { type: 'independent', linkage: 'strut', rcHeight: 0.16, camberGain: -0.4, mass: 82, diff: 'lsd', diffLock: 0.4,
         k: 22000, bump: 2200, rebound: 2700, arb: 2000, travel: 0.22 },
     ],
-    tire: { size: 23.5, widthIn: 9.5, rimRadius: 0.203, inertia: 1.0, pressure: 22, grip: 1.12 },
+    tire: { print: 'gravel', size: 23.5, widthIn: 9.5, rimRadius: 0.203, inertia: 1.0, pressure: 22, grip: 1.12 },
     steer: { maxAngle: 0.56, ratio: 12, kingpinTrack: 1.27 },
     brakes: { front: 2000, rear: 1000, handbrake: 1600 },
     auto: { ratios: [3.50, 2.20, 1.52, 1.13, 0.93, 0.78], reverse: 3.5, stallK: 165 },

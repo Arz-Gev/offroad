@@ -30,7 +30,7 @@ export default {
           ['Rear prop', { link: [[0, 0, -0.22], [0.06, 0.48, 0.3]], r: 0.03 }],
         ] },
     ],
-    tire: { size: 31.5, widthIn: 11, rimRadius: 0.254, inertia: 3.0, pressure: 20 },
+    tire: { print: 'road', size: 31.5, widthIn: 11, rimRadius: 0.254, inertia: 3.0, pressure: 20 },
     steer: { maxAngle: 0.58, ratio: 15.5, kingpinTrack: 1.45 },
     brakes: { front: 3600, rear: 1800, handbrake: 3400 },
     auto: { ratios: [4.70, 2.85, 1.88, 1.36, 1.00, 0.73], reverse: 4.0 },

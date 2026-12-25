@@ -52,6 +52,8 @@ import { Settings } from './settings.js';
 import { GameAudio } from './audio/audio.js';
 import { Tracks } from './effects.js';
 import { Particles } from './particles.js';
+import { Prints } from './prints.js';
+import { Wake } from './world/wake.js';
 import { Multiplayer, roomFromURL, mapFromURL } from './multiplayer.js';
 import './ui.css';
 
@@ -189,6 +191,9 @@ async function main() {
   const camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const tracks = new Tracks(terrainView.material);
+  const prints = new Prints(scene, terrain, dust.mat.uniforms, { style: vehicle.P.tire.print, width: vehicle.P.tire.width, wheels: vehicle.wheels.length });
+  carEnv.hide.push(prints.mesh);
+  const wake = new Wake(renderer, import.meta.env.BASE_URL);
 
 
   const prevPos = new THREE.Vector3().copy(vehicle.pos), curPos = new THREE.Vector3().copy(vehicle.pos);
@@ -236,7 +241,7 @@ async function main() {
     lap();
     vehicle.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
-    rig.shift(dx, dz); dust.shift(dx, dz); tracks.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
+    rig.shift(dx, dz); dust.shift(dx, dz); tracks.shift(dx, dz); prints.shift(dx, dz); wake.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
@@ -614,6 +619,7 @@ async function main() {
         trees.updatePhysics(t.x, t.z);
         props.stream.update(t.x, t.z);
         tracks.stamp(vehicle, H);
+        prints.step(vehicle);
         acc -= H;
         steps++;
       }
@@ -653,19 +659,22 @@ async function main() {
     mark('view');
     vehicle.wet = weather.wet;
     if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
-    if (!paused && dust.enabled) {
-      dust.spawnFromVehicle(vehicle, dt);
+    if (!paused) {
+      prints.wet = weather.wet;
+      prints.step(vehicle, true);
+      wake.update(dt, vehicle);
+      if (dust.enabled) dust.spawnFromVehicle(vehicle, dt);
       airLight(rPos.x, rPos.z, 0, dustAmb);
       const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, floor = 0.04 * env.darkness, sc = env.sun.color;
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
       for (let i = 0; i < 3; i++) dustAmb[i] = Math.max(dustAmb[i], floor);
       dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, floor, 1.3 * vehicle.R);
-      dust.update(dt, camera);
+      if (dust.enabled) dust.update(dt, camera);
     }
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
-    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', rain: weather.rain, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', rain: weather.rain, wet: weather.wet, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,

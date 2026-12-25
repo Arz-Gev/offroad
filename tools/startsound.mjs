@@ -5,21 +5,23 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { makeCarParams } from '../src/vehicle/carParams.js';
 import { SURFACES } from '../src/vehicle/tire.js';
+import { soundSpec } from '../src/audio/engineSpecs.js';
 
 const SR = 48000, H = 1 / 240;
-const out = process.argv[2] || 'start.wav', secs = +(process.argv[3] || 6);
+const out = process.argv[2] || 'start.wav', secs = +(process.argv[3] || 6), car = process.argv[4] || 'defender';
+const P = makeCarParams(car);
 let Proc = null;
 globalThis.sampleRate = SR;
 globalThis.AudioWorkletProcessor = class {};
 globalThis.registerProcessor = (_, cls) => { Proc = cls; };
 await import(pathToFileURL(path.resolve('src/audio/engine-worklet.js')).href);
-const p = new Proc();
+const p = new Proc({ processorOptions: { spec: soundSpec(P.engine.preset) } });
 
 await RAPIER.init();
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H;
 world.createCollider(RAPIER.ColliderDesc.heightfield(20, 20, new Float32Array(21 * 21), { x: 200, y: 1, z: 200 }));
 world.step();
-const v = new Vehicle(RAPIER, world, makeCarParams('defender'), { position: { x: 0, y: 0.12, z: 0 }, surfaceAt: () => SURFACES.dirt });
+const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.12, z: 0 }, surfaceAt: () => SURFACES.dirt });
 const d = v.drivetrain, raw = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0 };
 d.setSelector('P');
 for (let i = 0; i < 240; i++) { v.step(H, raw); world.step(); }
@@ -45,9 +47,9 @@ for (let i = 0; i < N; i += 128) {
   prm.rpm[0] += (tgt.rpm - prm.rpm[0]) * k;
   prm.load[0] += (tgt.load - prm.load[0]) * (1 - Math.exp(-(128 / SR) / 0.03));
   prm.throttle[0] += (tgt.throttle - prm.throttle[0]) * (1 - Math.exp(-(128 / SR) / 0.03));
-  const ch = new Float32Array(Math.min(128, N - i));
-  p.process([], [[ch]], prm);
-  buf.set(ch, i);
+  const ch = [0, 1, 2, 3].map(() => new Float32Array(Math.min(128, N - i)));
+  p.process([], [ch], prm);
+  for (let j = 0; j < ch[0].length; j++) buf[i + j] = ch[0][j] + ch[1][j] * 0.5 + ch[2][j] * 0.12 + ch[3][j];
 }
 const data = Buffer.alloc(44 + N * 2);
 data.write('RIFF', 0); data.writeUInt32LE(36 + N * 2, 4); data.write('WAVE', 8);
