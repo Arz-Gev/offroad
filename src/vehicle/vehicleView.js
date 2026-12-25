@@ -37,6 +37,7 @@ export class VehicleView {
     }
     for (const k of m.kits) k.update(this, v, dt);
     m.root.updateMatrixWorld(true);
+    m.cabin.place(m.root);
 
     for (let i = 0; i < m.wheels.length; i++) {
       const w = v.wheels[i], mw = m.wheels[i];

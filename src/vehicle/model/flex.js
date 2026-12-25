@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 export const MAX_PARTS = 24, MAX_PANES = 28;
-const STRIDE = 32, EDGE = 0.085;
+export const STRIDE = 32;
+const EDGE = 0.085;
 const half = THREE.DataUtils.toHalfFloat;
 
 const FOLD = `

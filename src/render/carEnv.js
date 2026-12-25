@@ -38,7 +38,7 @@ export class CarEnv {
     this.center.copy(center);
     const mats = new Set();
     root.traverse(o => {
-      for (const m of [].concat(o.material || [])) if (m && m.isMeshStandardMaterial && !m.userData.cabin) mats.add(m);
+      for (const m of [].concat(o.material || [])) if (m && m.isMeshStandardMaterial) mats.add(m);
     });
     this.materials = [...mats];
     if (this.enabled) this.apply(true);

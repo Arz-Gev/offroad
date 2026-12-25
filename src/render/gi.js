@@ -83,7 +83,9 @@ uniform sampler2D giMap;
 float giCloud = 1.0;
 float giLift = 0.0;
 float giOpen = 1.0;
-float giCabin = 0.0;
+#define CAB_GAIN 3.0
+#define CAB_BOUNCE 0.55
+#define CAB_FLOOR 0.075
 #ifdef GI_LOCAL
 vec4 giLocal = vec4( 0.13, 0.13, 0.07, 1.0 );
 #endif
@@ -91,7 +93,14 @@ vec4 giLocal = vec4( 0.13, 0.13, 0.07, 1.0 );
 
 const GI_DIFFUSE = `
 			#if defined( STANDARD ) && ! defined( GI_OFF )
+			#ifdef GI_CABIN
+			cabStart( cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );
+			#endif
 			if ( giAtlas.x > 0.5 ) {
+				vec3 giE = vec3( 0.0 );
+				#ifdef GI_CABIN
+				if ( cabK < 0.999 ) {
+				#endif
 				vec3 giP = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
 				#ifdef GI_STICKY
 				vec3 giPp = ( giCarMove * vec4( giP, 1.0 ) ).xyz;
@@ -133,18 +142,28 @@ const GI_DIFFUSE = `
 				#ifdef GI_LEAF
 				giNw = giNw * 0.35 + vec3( 0.0, 0.55, 0.0 );
 				#endif
-				vec3 giE = PI * max( giA.rgb + 0.6666667 * ( giY.rgb * giNw.y + giA.rgb * ( dot( giX.xy, giNw.xz ) / max( dot( giA.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ) ), 0.1 * giA.rgb );
+				giE = PI * max( giA.rgb + 0.6666667 * ( giY.rgb * giNw.y + giA.rgb * ( dot( giX.xy, giNw.xz ) / max( dot( giA.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ) ), 0.1 * giA.rgb );
 				giOpen = min( giY.a * 2.2, 1.0 );
 				#ifdef GI_CABIN
-				float giCab = giCabin * mix( 0.4, 1.0, uInside );
-				vec3 giCarA = texelFetch( tGI, ivec2( 3 * int( giRes.x ), 0 ), 0 ).rgb, giCarY = texelFetch( tGI, ivec2( 3 * int( giRes.x ) + 1, 0 ), 0 ).rgb;
-				giE = mix( giE, PI * max( giCarA + 0.4 * giCarY, 0.1 * giCarA ), giCab );
-				giOpen = mix( giOpen, 1.0, giCab );
+				}
+				if ( cabK > 0.0 ) {
+					int giAt = 3 * int( giRes.x );
+					vec3 giCA = texelFetch( tGI, ivec2( giAt, 0 ), 0 ).rgb, giCY = texelFetch( tGI, ivec2( giAt + 1, 0 ), 0 ).rgb;
+					vec2 giCX = texelFetch( tGI, ivec2( giAt + 2, 0 ), 0 ).xy;
+					float giAll; vec4 giW = cabOpen( giAll );
+					giW *= CAB_GAIN;
+					vec3 giIn = max( giCA * giW.w + giCY * giW.y + giCA * ( dot( giCX, giW.xz ) / max( dot( giCA, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ), 0.1 * giCA * giW.w );
+					giIn += giCA * ( CAB_BOUNCE * giAll + CAB_FLOOR );
+					cabGlow = giCA * ( 0.06 * giAll + 0.008 );
+					giE = mix( giE, PI * giIn, cabK );
+					giOpen = mix( giOpen, 1.0, cabK );
+				}
 				#endif
 				iblIrradiance += giE;
 			} else {
 				#ifdef GI_CABIN
-				vec3 giNv = normalize( geometryNormal + ( viewMatrix * vec4( 0.0, 1.3 * giCabin, 0.0, 0.0 ) ).xyz );
+				float giAll = 0.0; vec4 giW = cabK > 0.0 ? cabOpen( giAll ) : vec4( 0.0 );
+				vec3 giNv = cabK > 0.5 ? normalize( ( viewMatrix * vec4( giW.xyz + vec3( 0.0, 1e-4, 0.0 ), 0.0 ) ).xyz ) : geometryNormal;
 				#else
 				vec3 giNv = geometryNormal;
 				#endif
@@ -165,7 +184,12 @@ const GI_DIFFUSE = `
 				vec3 giSkyE = max( giProbe - giGround.rgb * ( giSun.rgb * giSun.w + giSky.rgb ) * giDn, vec3( 0.0 ) );
 				float giLit = giCloud * giShade;
 				vec3 giE = ( giSun.rgb + giSide.rgb * ( 1.0 - dot( giN.xz, giDir.xz ) ) ) * ( giLit * ( 1.0 - 0.85 * giCover ) ) + giSky.rgb * giM.a;
-				iblIrradiance += giSkyE * giM.a + giM.rgb * giE * ( giDn * giLeaf.w ) + giLeaf.rgb * giSun.rgb * ( giLit * giCover * ( 1.0 - 0.5 * giDn ) );
+				vec3 giSum = giSkyE * giM.a + giM.rgb * giE * ( giDn * giLeaf.w ) + giLeaf.rgb * giSun.rgb * ( giLit * giCover * ( 1.0 - 0.5 * giDn ) );
+				#ifdef GI_CABIN
+				cabGlow = giSum * ( ( 0.06 * giAll + 0.008 ) * 0.3183 );
+				giSum *= mix( 1.0, giW.w * CAB_GAIN + CAB_BOUNCE * giAll + CAB_FLOOR, cabK );
+				#endif
+				iblIrradiance += giSum;
 			}
 			#else
 			iblIrradiance += getIBLIrradiance( geometryNormal );
@@ -186,6 +210,16 @@ export function installGI() {
     .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += iblRadiance * giOpen;\n\t#endif')
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
       '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
+  C.lights_fragment_maps += `
+#if defined( GI_CABIN ) && defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+if ( cabK > 0.0 ) {
+	radiance = cabSee( radiance, normalize( mix( reflect( - geometryViewDir, geometryNormal ), geometryNormal, pow4( material.roughness ) ) ), material.roughness );
+	#ifdef USE_CLEARCOAT
+	clearcoatRadiance = cabSee( clearcoatRadiance, reflect( - geometryViewDir, geometryClearcoatNormal ), material.clearcoatRoughness );
+	#endif
+}
+#endif
+`;
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
   C.opaque_fragment += '\n#ifdef GI_PARS\nif ( giAtlas.x > 1.5 ) gl_FragColor.rgb *= min( 1.0, 4.0 / max( max( gl_FragColor.r, gl_FragColor.g ), max( gl_FragColor.b, 1e-4 ) ) );\n#endif\n#if defined( GI_STICKY ) && defined( OPAQUE )\ngl_FragColor.a = - 1.0;\n#endif\n';
   C.common += '\nuniform float giLod;\n';

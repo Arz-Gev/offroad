@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { deinterleaveGeometry } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { shared, dirtOnModel } from './materials.js';
+import { dirtOnModel } from './materials.js';
+import { CABIN_PARS } from './cabin.js';
 
 const _m = new THREE.Matrix4();
 
-export async function loadShell({ url, cabin = null, gain = null, coat = null }) {
+export async function loadShell({ url, cabin = null, gain = null, coat = null }, room) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(import.meta.env.BASE_URL + url);
   const shell = gltf.scene;
@@ -24,7 +25,7 @@ export async function loadShell({ url, cabin = null, gain = null, coat = null })
     else if (!m.userData.realBlack) {
       const mat = coat?.[m.name] ? coated(m, coat[m.name]) : m;
       if (gain?.[m.name]) mat.color.multiply(new THREE.Color(...gain[m.name]));
-      realBlack(mat, cabin);
+      realBlack(mat, cabin, room);
       done.set(m, mat);
       o.material = mat;
     }
@@ -41,15 +42,6 @@ const REAL_BLACK = `#include <metalnessmap_fragment>
   metalnessFactor *= smoothstep(0.08, 0.25, lum);
   diffuseColor.rgb = sqrt(diffuseColor.rgb * diffuseColor.rgb + ${(BLACK * BLACK).toFixed(6)});
 }`;
-const CABIN_BEGIN = `#ifdef GI_PARS
-giCabin = uInside * (1.0 - smoothstep(0.9, 1.5, length(vViewPosition)));
-#endif
-#include <lights_fragment_begin>`;
-const CABIN_MAPS = `#include <lights_fragment_maps>
-#ifdef GI_PARS
-iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7 * giCabin) * (1.0 + 2.2 * giCabin);
-radiance *= 1.0 + 0.6 * giCabin;
-#endif`;
 function coated(m, props) {
   const c = new THREE.MeshPhysicalMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(c, m);
@@ -58,17 +50,15 @@ function coated(m, props) {
   c.setValues({ clearcoat: 1, clearcoatRoughness: 0.04, ...props });
   return c;
 }
-function realBlack(m, cabin) {
+function realBlack(m, cabin, room) {
   if (!m.isMeshStandardMaterial) return;
   if (m.aoMap) m.aoMapIntensity = BAKED_AO;
   const plain = sh => {
-    sh.uniforms.uInside = shared.uInside;
-    sh.fragmentShader = '#define GI_CABIN\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uInside;')
-      .replace('#include <metalnessmap_fragment>', REAL_BLACK)
-      .replace('#include <lights_fragment_begin>', CABIN_BEGIN).replace('#include <lights_fragment_maps>', CABIN_MAPS);
+    Object.assign(sh.uniforms, room.uniforms);
+    sh.fragmentShader = '#define GI_CABIN\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CABIN_PARS).replace('#include <metalnessmap_fragment>', REAL_BLACK);
   };
   m.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { cabin }); };
-  m.customProgramCacheKey = () => 'real-black-v6' + (cabin || '');
+  m.customProgramCacheKey = () => 'real-black-v7' + (cabin || '');
   m.userData.realBlack = plain;
   m.userData.bodyDirt = true;
 }
@@ -81,7 +71,7 @@ export function flatDirt(m, flat) {
   if (!flats.has(key)) {
     const c = m.clone();
     c.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { flat }); };
-    c.customProgramCacheKey = () => 'real-black-flat-v1' + flat;
+    c.customProgramCacheKey = () => 'real-black-flat-v2' + flat;
     c.userData = { bodyDirt: true };
     flats.set(key, c);
   }

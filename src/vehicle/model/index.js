@@ -3,6 +3,7 @@ import { carDef } from '../../cars/index.js';
 import { paramsFromDef } from '../carParams.js';
 import { staticRide } from '../tuning.js';
 import { createMaterials } from './materials.js';
+import { Cabin } from './cabin.js';
 import { loadSurfaces } from './surface.js';
 import { buildLightRig, lampPairs, modelLenses } from './lamps.js';
 import { loadShell, placeShell, take } from './shell.js';
@@ -27,10 +28,10 @@ export async function buildModel(car) {
   const ride = staticRide(P);
   const nA = P.axles.length;
   await loadSurfaces(import.meta.env.BASE_URL);
-  const mats = createMaterials();
+  const cabin = new Cabin(car), mats = createMaterials(cabin);
   const root = new THREE.Group();
   root.name = 'vehicle';
-  const model = { id: car.id, root, wheels: [], kits: [], mats };
+  const model = { id: car.id, root, wheels: [], kits: [], mats, cabin };
 
   let shell = null, hubY = 0, src = null;
   if (look.body === 'defender') {
@@ -39,7 +40,7 @@ export async function buildModel(car) {
     model.body = src.body;
     model.kits.push(...src.kits);
   } else {
-    shell = await loadShell(look);
+    shell = await loadShell(look, cabin);
     model.shell = shell;
   }
 
@@ -121,6 +122,7 @@ export async function buildModel(car) {
     else if (model.cockpit) for (const k of ['steeringWheel', 'gearLever', 'transferLever']) if (model.cockpit[k]) model.flex.ride(model.cockpit[k].parent);
     model.flex.dress(new Map(Object.entries(mats).map(([k, m]) => [m, k])));
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
+    cabin.build(root, model.driverEye);
   }
   return model;
 }

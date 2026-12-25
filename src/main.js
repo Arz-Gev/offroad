@@ -727,6 +727,7 @@ async function main() {
       wipers.update(dt, weather.rain, d.running);
       const seat = rig.mode === 'cockpit', shield = seat && model.screen && !(vehicle.loose.panes.find(g => g.d.name === 'Windscreen')?.level > 0.95) ? model.screen : null;
       pipeline.lens.behind(shield, model.root);
+      pipeline.seated = seat;
       for (let i = 1; i < dust.plunges.length; i += 2) wipers.splash(0.4 + dust.plunges[i]);
       if (pipeline.lens.wet) wipers.splash(pipeline.lens.wet);
       pipeline.lens.update(dt, { camera, vehicle, wipers, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
