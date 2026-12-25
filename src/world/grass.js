@@ -99,12 +99,14 @@ float bladeLean(vec2 q, float h, float t) {
   float gust = windGust(q, t);
   return gust * 0.62 - 0.1 + sin(t * (1.6 + h) + q.x * 0.35 + q.y * 0.2) * 0.12 * (0.5 + 0.6 * gust);
 }
-void gShape(float sd, float tb, vec3 base, vec3 side, vec2 bend, float ht, float wd, float leaf, vec3 col, vec3 head,
+void gShape(float sd, float tq, vec3 base, vec3 side, vec2 bend, float ht, float wd, float leaf, vec3 col, vec3 head,
             out vec3 p, out vec3 n, out vec3 c, out float ao) {
-  p = base + side * sd * wd * 0.5 * mix(1.0 - tb * 0.85, 1.0 + tb * 0.2, leaf)
+  bool sprig = head.r >= 0.0;
+  float tb = sprig ? 1.0 - tq : tq;
+  p = base + side * sd * wd * 0.5 * (sprig ? tb : mix(1.0 - tb * 0.85, 1.0 + tb * 0.2, leaf))
     + vec3(bend.x, 0.0, bend.y) * ht * tb * tb * 0.7 + vec3(0.0, ht * tb * (1.0 - 0.25 * min(dot(bend, bend), 1.0)), 0.0);
   n = normalize(vec3(bend.x, 0.0, bend.y) * 0.3 + side * 0.12 * sd + vec3(0.0, 1.0, 0.0));
-  c = head.r >= 0.0 && tb > 0.75 ? head : mix(col * 0.72, col * (1.08 + 0.2 * tb), tb);
+  c = sprig ? head : mix(col * 0.72, col * (1.08 + 0.2 * tb), tb);
   ao = mix(0.6, 1.0, tb);
 }
 `;
@@ -194,8 +196,9 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     else if (hC.x < (lav + pop) * 0.4) { flower = 1.0; fieldHead = vec3(0.55, 0.07, 0.035); }
   }
   float hD = cv.y, wD = cv.z;
-  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.75) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.8 : 1.0);
-  float wd = wD * (0.7 + 0.6 * hC.y) * fade;
+  if (gPart > 0) flower = 0.0;
+  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.75) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.9 : 1.0);
+  float wd = (flower > 0.5 ? max(wD, 0.13) : wD) * (0.7 + 0.6 * hC.y) * fade;
   float ang = hA.x * 6.2831853;
   vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1), out2 = vec2(0.0);
   if (gPart > 0) {
@@ -205,7 +208,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     ht *= mix(1.0, 0.5 + 0.4 * hS.y, split);
   }
   vec2 rootOff = out2 * wd * 0.3;
-  wd *= gPart == 0 ? mix(1.0, 0.44, split) : 0.38 * split;
+  wd *= gPart == 0 ? (flower > 0.5 ? 1.0 : mix(1.0, 0.44, split)) : 0.38 * split;
   vec2 facing = vec2(cos(ang), sin(ang));
   vec2 bend = (hC - 0.5) * 0.7 + (nz.rb - 0.5) * 0.7 + out2 * 0.5;
   float lean = bladeLean(bq, hA.y, uWind.w);
@@ -226,7 +229,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
 #endif
   vec3 side = vec3(-facing.y, 0.0, facing.x);
   vGSide = mat3(viewMatrix) * side;
-  vGS = vec2(floor(hS.x * 1023.0), flower > 0.5 ? 1.0 : clamp(wd / max(distance(vec3(bxz.x, gy, bxz.y), cameraPosition) * uPix, 1e-4) / 2.1 + hS.y - 0.5, 1.0, 5.0));
+  vGS = vec2(floor(hS.x * 1023.0), flower > 0.5 ? 0.0 : clamp(wd / max(distance(vec3(bxz.x, gy, bxz.y), cameraPosition) * uPix, 1e-4) / 2.1 + hS.y - 0.5, 1.0, 5.0));
   vec3 lush = vec3(0.092, 0.132, 0.046), dry = vec3(0.245, 0.215, 0.115), deep = vec3(0.05, 0.088, 0.036);
   vec3 col = mix(lush, deep, clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
   col = mix(col, dry, clamp(smoothstep(0.55, 0.85, nz.b) * 0.35 + smoothstep(0.5, 0.12, lsh) * 0.75, 0.0, 1.0) + hB.x * 0.12);
@@ -235,18 +238,18 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   vec3 head = flower < 0.5 ? vec3(-1.0) : fc < 0.5 ? vec3(0.7, 0.7, 0.62) : fc < 0.78 ? vec3(0.66, 0.48, 0.06) : fc < 0.9 ? vec3(0.3, 0.2, 0.4)
     : vec3(0.55, 0.34, 0.4);
   if (fieldHead.r >= 0.0) head = fieldHead;
-  if (gPart > 0) head = vec3(-1.0);
   vec3 colN = hS.x > 0.9 ? mix(dry, vec3(0.33, 0.28, 0.17), 0.5) : col * (0.82 + 0.36 * hS.x);
   col = mix(col, colN, split);
+  bool sprig = head.r >= 0.0;
   float segs = dCam < ${CLOSE.toFixed(1)} ? (gPart == 0 ? ${SEGS[0][0].toFixed(1)} : ${SEGS[0][1].toFixed(1)}) : dCam < ${NEAR.toFixed(1)} ? (gPart == 0 ? ${SEGS[1][0].toFixed(1)} : ${SEGS[1][1].toFixed(1)}) : 1.0;
   float tf = aBlade.y * segs, j = min(floor(tf), segs - 1.0), f = tf - j;
   vec3 base = vec3(bxz.x + rootOff.x, gy - 0.02, bxz.y + rootOff.y);
   gShape(aBlade.x, j / segs, base, side, bend, ht, wd, split, col, head, gPos, objectNormal, vGCol, vGK.x);
-  vGK.zw = vec2(aBlade.x, split);
+  vGK.zw = vec2(aBlade.x * (sprig ? 1.0 - j / segs : 1.0), split);
   if (f > 0.0) {
     vec3 p1, n1, c1; float a1;
     gShape(j + 1.0 < segs ? aBlade.x : 0.0, (j + 1.0) / segs, base, side, bend, ht, wd, split, col, head, p1, n1, c1, a1);
-    vGK.z = mix(aBlade.x, j + 1.0 < segs ? aBlade.x : 0.0, f);
+    vGK.z = mix(vGK.z, j + 1.0 < segs ? aBlade.x * (sprig ? 1.0 - (j + 1.0) / segs : 1.0) : 0.0, f);
     gPos = mix(gPos, p1, f); objectNormal = mix(objectNormal, n1, f); vGCol = mix(vGCol, c1, f); vGK.x = mix(vGK.x, a1, f);
   }
   vec3 face = vec3(facing.x, 0.0, facing.y);
@@ -260,7 +263,19 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 float gT = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0), gN = vGS.y, gFw = fwidth(vGK.z), gX = 2.0, gW = 1.0;
 vec4 gH = vec4(0.5);
-{
+bool gSprig = gN < 0.5, gHead = false;
+if (gSprig) {
+  vec4 h = fract(sin(vec4(floor(vGS.x + 0.5)) * vec4(0.1271, 0.3117, 0.0747, 0.2693) + 1.7) * 43758.5453);
+  float tw = fwidth(gT) / max(gFw, 1e-5);
+  for (int j = 0; j < 3; j++) {
+    vec2 c = j == 0 ? vec2(0.36 * (h.x - 0.5), 0.8 + 0.12 * h.y) : j == 1 ? vec2(-0.5 + 0.3 * h.z, 0.58 + 0.28 * h.w) : vec2(0.5 - 0.3 * h.y, 0.5 + 0.36 * h.x);
+    float r = max((0.2 + 0.1 * fract(h.z * 7.0 + float(j) * 0.37)) * 0.75, 0.62 * gFw);
+    vec2 d = (vec2(vGK.z, gT) - c) / vec2(r, r * tw * 0.72);
+    if (dot(d, d) < 1.0) { gHead = true; gX = d.x; gH = vec4(fract(h.w * 5.0 + float(j) * 0.41)); gH.x = d.y; }
+    else if (!gHead && gT < c.y && abs(vGK.z - c.x * pow(gT / c.y, 1.4)) < max(0.035, 0.42 * gFw)) gX = 0.0;
+  }
+  if (gX > 1.5) discard;
+} else {
   float seed = floor(vGS.x + 0.5), k1 = clamp(gN - 1.0, 0.0, 1.0), w0 = 0.85 / (1.0 + 1.4 * (gN - 1.0)), t0 = gT;
   for (int j = 0; j < 5; j++) {
     float a = clamp(gN - float(j), 0.0, 1.0);
@@ -278,12 +293,13 @@ vec4 gH = vec4(0.5);
 }`)
       .replace('#include <normal_fragment_begin>', `
 float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
-float gPx = 2.0 * gW / max(gFw, 1e-5), gNear = smoothstep(2.5, 7.0, gPx) * min(gN - 1.0, 1.0);
+float gPx = 2.0 * gW / max(gFw, 1e-5), gNear = gSprig ? 0.0 : smoothstep(2.5, 7.0, gPx) * min(gN - 1.0, 1.0);
 vec3 normal = normalize(normalize(vNormal) + normalize(vGSide) * (sign(gX) * smoothstep(0.04, 0.3, abs(gX)) * 0.5 * gNear));
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
 diffuseColor.rgb = vGCol;
-{
+if (gSprig) diffuseColor.rgb = gHead ? vGCol * (0.78 + 0.3 * gH.y + 0.16 * gH.x) : vec3(0.088, 0.115, 0.043);
+else {
   float k = min(gN - 1.0, 1.0), px = 2.0 * gW / max(gFw, 1e-5), near = smoothstep(4.0, 14.0, px);
   vec3 straw = vec3(0.29, 0.245, 0.14), tint = mix(vec3(0.86, 1.0, 0.8), vec3(1.16, 1.02, 0.95), gH.w);
   vec3 c = diffuseColor.rgb * mix(vec3(1.0), tint * (0.74 + 0.5 * gH.z), k);
@@ -319,7 +335,7 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif
 #include <opaque_fragment>` + SWAY_OUT);
   };
-  mat.customProgramCacheKey = () => 'grass-v17';
+  mat.customProgramCacheKey = () => 'grass-v18';
 
   const lists = geos.map((base, l) => {
     const cap = [16384, 16384, 32768][l], g = new THREE.InstancedBufferGeometry(), data = new Float32Array(cap * 4);
