@@ -444,7 +444,9 @@ export function buildExterior(mats, body) {
 
   {
     const t = Math.atan2(D.RAKE, EAVE - WAIST);
-    for (const x0 of [-0.56, 0.02]) wiper(add, mats, new THREE.Vector3(x0, WAIST + 0.048, SCREEN - 0.030 + 0.048 * Math.tan(t)), t);
+    const at = [-0.56, 0.02], y = WAIST + 0.048, c = Math.cos(t), s = Math.sin(t), top = Math.hypot(D.RAKE, EAVE - WAIST) - 0.066, on = u => [WAIST + u * c + 0.012 * s, SCREEN + u * s - 0.012 * c];
+    out.wipers = at.map(x0 => wiper(add, mats, new THREE.Vector3(x0, y, SCREEN - 0.030 + 0.048 * Math.tan(t)), t));
+    out.screen = { lo: on(0.045), hi: on(top), half: WG - 0.072, pivots: at.map(x => [x, y]), r: [0.053, 0.485] };
     wiper(add, mats, new THREE.Vector3(REAR_WIPER.x, REAR_WIPER.y, REAR + 0.003), 0, { turn: -0.2, size: REAR_WIPER.size, rear: true });
   }
 

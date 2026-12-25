@@ -41,6 +41,7 @@ import { createGraphics, GFX_KEYS } from './graphics.js';
 import { GI, airLight, giSticky } from './render/gi.js';
 import { Movers } from './world/movers.js';
 import { Brush } from './world/brush.js';
+import { Wipers } from './vehicle/wipers.js';
 import { Uploader } from './render/uploader.js';
 import { Warmup } from './render/warmup.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
@@ -211,6 +212,7 @@ async function main() {
   Object.assign(trees.timber, { soil, bits, dust, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
   vehicle.crush.onStill = (c, fx, fy, fz, P) => movers.strike(c.handle, fx, fy, fz, P) || trees.timber.strike(c, fx, fy, fz, P);
+  const wipers = new Wipers(model);
   const brush = new Brush({ vehicle, undergrowth, trees, bits, heightAt: (x, z) => terrain.surfaceHeight(x, z) });
   const wreck = new Wreck({ vehicle, dust, bits, paint: carDef(car).look.flake || model.mats.paint.color.toArray(), say: (key, html, kind) => say(key, html, kind) });
   carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh, bits.mesh, bits.sparks];
@@ -239,7 +241,7 @@ async function main() {
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', 'Recovered', 'good'); };
 
-  const game = { brush, movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { wipers, brush, movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -714,7 +716,12 @@ async function main() {
       if (brush.bump) rig.trauma = Math.min(1, rig.trauma + 0.06 * brush.bump * Math.min(1, Math.abs(vehicle.speed) / 10));
       if (dust.enabled) dust.update(dt, camera);
       bits.update(dt);
-      pipeline.lens.update(dt, { camera, vehicle, dust, bits, outside: rig.mode !== 'cockpit' && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
+      wipers.update(dt, weather.rain, d.running);
+      const seat = rig.mode === 'cockpit', shield = seat && model.screen && !(vehicle.loose.panes.find(g => g.d.name === 'Windscreen')?.level > 0.95) ? model.screen : null;
+      pipeline.lens.behind(shield, model.root);
+      for (let i = 1; i < dust.plunges.length; i += 2) wipers.splash(0.4 + dust.plunges[i]);
+      if (pipeline.lens.wet) wipers.splash(pipeline.lens.wet);
+      pipeline.lens.update(dt, { camera, vehicle, wipers, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
       if (pipeline.lens.hit) rig.trauma = Math.min(1, rig.trauma + 0.2 + 0.45 * pipeline.lens.hit);
       for (const s of [trees.timber, movers, brush]) s.events.length = 0;
     }

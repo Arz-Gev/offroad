@@ -20,7 +20,8 @@ export function defenderBody(mats, { parts = [], panes = [] } = {}) {
 
   const L = mats, lenses = { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens, L.driveLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],
     reverse: [L.reverse], amber: [L.amber], beacon: [L.beacon] };
-  const dynamic = new Set([...cab.dynamic, spare.steer]);
+  for (const w of ext.wipers) { mergeStatic(w.arm); mergeStatic(w.g, o => o === w.arm); }
+  const dynamic = new Set([...cab.dynamic, spare.steer, ...ext.wipers.map(w => w.g)]);
   for (const o of dynamic) o.userData.rigid = true;
   ext.rack.userData.part = 'Rack';
   tagMeshes(body, parts, panes, new Set(Object.values(lenses).flat()));
@@ -34,10 +35,11 @@ export function defenderBody(mats, { parts = [], panes = [] } = {}) {
     lamps: ext.anchors,
     eye: cab.driverEye,
     mirrors: [cab.mirror, ...ext.mirrors],
+    wipers: ext.wipers.map(w => w.arm), screen: ext.screen,
     cockpit: { steeringWheel: cab.steeringWheel, gearLever: cab.gearLever, transferLever: cab.transferLever, needles: cab.needles, tilt: cab.tilt,
       gaugeMat: cab.gaugeMat, needleMat: cab.needleMat, warnMat: cab.warnMat },
     lenses,
-    riders: [...cab.dynamic.map(o => [o]), [spare.steer, 'Tailgate'], [cab.mirror], [ext.mirrors[0], 'Mirror L'], [ext.mirrors[1], 'Mirror R']],
+    riders: [...cab.dynamic.map(o => [o]), ...ext.wipers.map(w => [w.g]), [spare.steer, 'Tailgate'], [cab.mirror], [ext.mirrors[0], 'Mirror L'], [ext.mirrors[1], 'Mirror R']],
     axle: defenderAxle,
     kits: [{
       update(view, v) {

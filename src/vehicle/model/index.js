@@ -104,6 +104,8 @@ export async function buildModel(car) {
   if (cockpit) model.cockpit = cockpitKit(cockpit);
 
   model.mirrors = src?.mirrors || [];
+  model.wipers = src?.wipers || [];
+  model.screen = src?.screen || look.screen || null;
   root.traverse(o => { if (o.isMesh) o.frustumCulled = true; });
   if (!look.rigid) {
     const { parts = [], panes = [] } = car;

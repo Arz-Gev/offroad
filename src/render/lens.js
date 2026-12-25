@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { WATER, MUD, CLOD, MIST, EARTH, STRIDE as PS } from '../particles.js';
 import { STONE, LEAF, STRIDE as BS } from '../bits.js';
+import { SWEEP } from '../vehicle/wipers.js';
 
-const MAX = 340, S = 16, DROP = 0, SPLAT = 1, SPECK = 2, CRACK = 3, STUCK = 4, SHEET = 9, NEAR = 0.45, REACH = 1.3;
+const MAX = 380, S = 16, DROP = 0, SPLAT = 1, SPECK = 2, CRACK = 3, STUCK = 4, SHEET = 9, NEAR = 0.45, REACH = 1.3, UNIT = 0.6;
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd(), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const jitter = s => { const v = Math.sin(s * 127.1) * 43758.5453; return v - Math.floor(v); };
 
@@ -11,15 +12,17 @@ attribute vec4 iA, iB, iC;
 varying vec2 vP;
 varying vec4 vA, vB, vC;
 uniform float uAspect;
+uniform vec2 uHalf;
+uniform mat4 uGlass;
 void main() {
   vA = iA; vB = iB; vC = iC;
-  if (iB.x > 8.5) { vP = position.xy * vec2(uAspect * 0.5, 0.5); gl_Position = vec4(position.xy, 0.0, 1.0); return; }
+  if (iB.x > 8.5) { vP = position.xy * uHalf; gl_Position = uGlass * vec4(vP, 0.0, 1.0); return; }
   float tail = iB.z - 1.0;
   vP = position.xy * 1.35;
   if (vP.y > 0.0) vP.y *= 1.0 + 2.0 * tail;
   float c = cos(iB.w), s = sin(iB.w);
   vec2 q = iA.xy + vec2(vP.x * c - vP.y * s, vP.x * s + vP.y * c) * iA.z;
-  gl_Position = vec4(q.x / (uAspect * 0.5), q.y * 2.0, 0.0, 1.0);
+  gl_Position = uGlass * vec4(q, 0.0, 1.0);
 }`;
 
 const FRAG = `
@@ -27,8 +30,22 @@ layout(location = 1) out highp vec4 gMud;
 varying vec2 vP;
 varying vec4 vA, vB, vC;
 uniform vec3 uSun, uAmb, uSunView;
-uniform vec4 uSheet;
-uniform float uAspect, uPx, uSeed;
+uniform vec4 uSheet, uWipe, uArc, uPivot;
+uniform float uAspect, uPx, uSeed, uFill;
+uniform sampler2D tDepth;
+uniform vec3 uMask;
+float unwiped(vec2 p) {
+  float t = 1e3;
+  if (uArc.y > 0.0) for (int i = 0; i < 2; i++) {
+    vec2 d = p - (i == 0 ? uPivot.xy : uPivot.zw);
+    float r = length(d), s = (atan(d.y, d.x) - uArc.z) / (uArc.w - uArc.z);
+    if (r < uArc.x || r > uArc.y || s < 0.0 || s > 1.0) continue;
+    s = acos(1.0 - 2.0 * s) / 3.14159265;
+    float u = uWipe.x;
+    t = min(t, uWipe.y > 0.0 ? (u > s ? u - s : u + s) * uWipe.z + (u > s ? 0.0 : uWipe.w) : (s > u ? s - u : 2.0 - s - u) * uWipe.z);
+  }
+  return t;
+}
 float h1(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
 vec2 h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
 float vn(vec2 p) {
@@ -50,6 +67,7 @@ void bead(vec2 q, float r, float k, float ang, inout vec4 bend, inout vec3 light
   light += uSun * (glint(turn(q, ang)) * a * 0.9 * smoothstep(1.5 * uPx, 5.0 * uPx, r));
 }
 void main() {
+  if (uMask.z > 0.5 && texture2D(tDepth, gl_FragCoord.xy * uMask.xy).r < gl_FragCoord.z) discard;
   vec4 bend = vec4(0.0), mud = vec4(0.0);
   vec2 p = vP;
   float kind = vB.x, k = vB.y, seed = vA.w, r = vA.z;
@@ -95,17 +113,26 @@ void main() {
     mud = vec4(c * a, a);
   } else {
     vec3 light = vec3(0.0);
-    if (uSheet.w > 0.0) for (int L = 0; L < 2; L++) {
-      float cell = L == 0 ? 0.058 : 0.027;
+    float dry = uMask.z > 0.5 ? unwiped(p) : 1e3, many = uSheet.w * max(step(900.0, dry), smoothstep(0.0, uFill, dry));
+    if (uMask.z > 0.5 && dry < 0.4 && uSheet.w > 0.05) {
+      vec2 d0 = p - uPivot.xy, d1 = p - uPivot.zw;
+      float r0 = length(d0), rr = r0 < uArc.y && atan(d0.y, d0.x) > uArc.z ? r0 : length(d1), a = (1.0 - smoothstep(0.0, 0.4, dry)) * uSheet.w * (0.35 + 0.65 * smoothstep(0.35, 0.75, vn(vec2(rr * 70.0, 3.0 + floor(uSheet.z)))));
+      bend = vec4(0.012 * (vn(vec2(rr * 46.0, 1.0)) - 0.5), 0.02 * (vn(vec2(rr * 31.0, 9.0)) - 0.5), 0.05, 1.0) * a * 0.75;
+      bend.a = a * 0.75;
+    }
+    if (many > 0.0) for (int L = 0; L < 3; L++) {
+      if (L == 2 && uMask.z < 0.5) break;
+      float cell = L == 0 ? 0.058 : L == 1 ? 0.027 : 0.015;
+      if (uMask.z > 0.5) cell *= 0.78;
       vec2 g = p / cell + float(L) * 19.0 + uSeed * 7.0, i = floor(g), h = h2(i + uSeed);
-      float on = h1(i * 1.7 + 5.0 + uSeed), R = (0.09 + 0.27 * h.x * h.y) * smoothstep(0.0, 0.12, uSheet.w - on);
+      float on = h1(i * 1.7 + 5.0 + uSeed), R = (uMask.z > 0.5 ? 0.15 + 0.27 * h.x * h.y : 0.09 + 0.27 * h.x * h.y) * smoothstep(0.0, 0.12, many - on);
       vec2 q = (fract(g) - 0.36 - 0.28 * h) / max(R, 0.02);
       q.x *= 1.0 + 0.35 * (h1(i + 3.0) - 0.5); q += 0.16 * sin(q.yx * 2.3 + h * 6.0);
       if (R > 0.02) bead(q, R * cell, 0.95, 0.0, bend, light);
     }
     if (uSheet.x > 0.0) {
       float t = uSheet.z, fall = 0.4 * (vn(vec2(p.x * 9.0, 3.0 + t * 0.4)) - 0.5) + 0.16 * (vn(vec2(p.x * 31.0, 7.0)) - 0.5);
-      float m = smoothstep(-0.1, 0.12, uSheet.y - p.y + fall) * uSheet.x;
+      float m = smoothstep(-0.1, 0.12, uSheet.y - p.y + fall) * uSheet.x * smoothstep(0.0, 0.3, dry);
       if (m > 0.0) {
         vec2 e = vec2(0.035, 0.0);
         vec2 s = vec2(p.x * 5.5, p.y * 2.0 + t * 2.6), s2 = vec2(p.x * 15.0 + 4.0, p.y * 4.6 + t * 4.4);
@@ -120,6 +147,10 @@ void main() {
     mud = vec4(light, 0.0);
   }
   if (bend.a + mud.a + mud.r + mud.g < 0.002) discard;
+  if (uMask.z > 0.5) {
+    vec2 at = gl_FragCoord.xy * uMask.xy;
+    if (texture2D(tDepth, at + bend.xy * 1.15).r < gl_FragCoord.z) { bend.x = -bend.x; if (texture2D(tDepth, at + bend.xy * 1.15).r < gl_FragCoord.z) bend.xy *= 0.1; }
+  }
   gl_FragColor = bend;
   gMud = mud;
 }`;
@@ -154,6 +185,7 @@ export class Lens {
     this.renderer = renderer;
     this.p = new Float32Array(MAX * S); this.n = 0;
     this.amount = 1; this.aspect = 1; this.wind = 0; this.sheet = 0; this.line = 0; this.mist = 0; this.time = 0; this.wasUnder = 0;
+    this.glass = null; this.pending = []; this.fill = 1e3; this.wet = 0;
     this.water = this.dirt = 1; this.stoneT = this.chipT = 0; this.area = 0;
     this.events = [];
     this.at = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.fresh = true;
@@ -170,7 +202,9 @@ export class Lens {
     this.dropMat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { uAspect: { value: 1 }, uPx: { value: 1 / 500 }, uSun: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uSunView: { value: new THREE.Vector3() }, uSheet: { value: new THREE.Vector4() }, uSeed: { value: 0 } },
+      uniforms: { uAspect: { value: 1 }, uPx: { value: 1 / 500 }, uSun: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uSunView: { value: new THREE.Vector3() }, uSheet: { value: new THREE.Vector4() }, uSeed: { value: 0 },
+        uHalf: { value: new THREE.Vector2(0.5, 0.5) }, uGlass: { value: new THREE.Matrix4() }, uMask: { value: new THREE.Vector3() }, tDepth: { value: null }, uFill: { value: 3 },
+        uWipe: { value: new THREE.Vector4(0, 1, 1, 1e3) }, uArc: { value: new THREE.Vector4() }, uPivot: { value: new THREE.Vector4() } },
     });
     this.smallMat = new THREE.ShaderMaterial({
       vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SMALL_FRAG,
@@ -185,16 +219,37 @@ export class Lens {
   get active() { return this.amount > 0 && (this.n > 0 || this.sheet > 0.004 || this.mist > 0.004); }
 
   setSize(w, h) {
-    const k = Math.min(1, 560 / h);
     this.w = w; this.h = h; this.aspect = w / h;
-    this.rt.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
     this.small.setSize(Math.max(1, w >> 2), Math.max(1, h >> 2));
-    this.dropMat.uniforms.uAspect.value = this.aspect; this.dropMat.uniforms.uPx.value = 1 / this.rt.height;
+    this.fit();
+  }
+
+  fit() {
+    const { w, h, glass: G, aspect } = this, k = Math.min(1, (G ? 860 : 560) / h), U = this.dropMat.uniforms;
+    this.rt.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+    U.uAspect.value = aspect; U.uPx.value = 1 / this.rt.height;
+    this.hw = G ? G.hw : aspect / 2; this.hh = G ? G.hh : 0.5;
+    U.uHalf.value.set(this.hw, this.hh);
+    U.uMask.value.set(1 / this.rt.width, 1 / this.rt.height, G ? 1 : 0);
+    if (G) { U.uArc.value.fromArray(G.arc); U.uPivot.value.fromArray(G.pivots); }
+    else U.uGlass.value.makeScale(1 / this.hw, 1 / this.hh, 1);
+  }
+
+  behind(screen, root) {
+    if ((this.glass?.screen || null) === screen) return;
+    this.glass = null;
+    if (screen) {
+      const [y0, z0] = screen.lo, [y1, z1] = screen.hi, L = Math.hypot(y1 - y0, z1 - z0), c = (y1 - y0) / L, s = (z1 - z0) / L, ym = (y0 + y1) / 2, piv = screen.pivots || [];
+      const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(UNIT, 0, 0), new THREE.Vector3(0, c * UNIT, s * UNIT), new THREE.Vector3(0, -s * UNIT, c * UNIT)).setPosition(0, ym, (z0 + z1) / 2);
+      const P = piv.map(([x, y]) => [x / UNIT, (y - ym) / c / UNIT]);
+      this.glass = { screen, root, M, hw: screen.half / UNIT, hh: L / 2 / UNIT, P, pivots: P.length ? [...P[0], ...P[1]] : [0, 0, 0, 0], arc: P.length ? [screen.r[0] / UNIT, screen.r[1] / UNIT, SWEEP[0] - 0.02, SWEEP[1] + 0.03] : [0, -1, 0, 1], inv: new THREE.Matrix4() };
+    }
+    this.clear(); this.fit();
   }
 
   setAmount(a) { this.amount = a; if (!a) this.clear(); }
 
-  clear() { this.n = 0; this.sheet = this.mist = 0; this.fresh = true; this.stoneT = 0; }
+  clear() { this.n = 0; this.sheet = this.mist = 0; this.fresh = true; this.stoneT = 0; this.pending.length = 0; }
 
   shift(dx, dz) { this.at.x -= dx; this.at.z -= dz; }
 
@@ -268,6 +323,63 @@ export class Lens {
     this.mist = Math.min(0.7, this.mist + sum * 0.16 * this.amount * dt);
   }
 
+  onGlass(v, dust, rain, dt) {
+    const G = this.glass, f = dust.p, V = v.vel, speed = Math.abs(v.speed), { hw, hh } = this;
+    G.inv.multiplyMatrices(G.root.matrixWorld, G.M).invert();
+    const e = G.inv.elements, cx = v.pos.x, cz = v.pos.z;
+    for (let i = 0; i < dust.n; i++) {
+      const k = i * PS, kind = f[k + 14];
+      if (kind === MIST || kind === 0) continue;
+      const x = f[k], y = f[k + 1], z = f[k + 2];
+      if ((x - cx) ** 2 + (z - cz) ** 2 > 12) continue;
+      const d = e[2] * x + e[6] * y + e[10] * z + e[14], a = f[k + 3] - V.x, b = f[k + 4] - V.y, c = f[k + 5] - V.z, was = d - (e[2] * a + e[6] * b + e[10] * c) * dt;
+      if (!(d >= 0 && was < 0)) continue;
+      const gx = e[0] * x + e[4] * y + e[8] * z + e[12], gy = e[1] * x + e[5] * y + e[9] * z + e[13];
+      if (Math.abs(gx) > hw * 1.08 || Math.abs(gy) > hh * 1.3) continue;
+      const size = f[k + 8] + f[k + 9] * f[k + 6];
+      f[k + 6] = f[k + 7];
+      if (kind === WATER) { this.drops(gx, clamp(gy, -hh, hh), 0.008 + size * between(0.008, 0.024)); this.wet = 1; if (rnd() < 0.18) this.soak(0.3 * this.amount); }
+      else if (rnd() < 0.7 * this.amount) { this.splat(gx, clamp(gy, -hh, hh), 0.012 + size * 0.05, [f[k + 18], f[k + 19], f[k + 20]]); this.wet = Math.max(this.wet, 0.6); }
+    }
+    for (let i = 0; i < dust.plunges.length; i += 2) if (v.wheels[dust.plunges[i]].axle.front) this.pending.push({ t: between(0.1, 0.3), k: dust.plunges[i + 1] });
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const p = this.pending[i];
+      if ((p.t -= dt) > 0) continue;
+      this.pending.splice(i, 1);
+      if (p.k < 0.12) continue;
+      this.soak((0.35 + 0.65 * p.k) * this.amount); this.wet = 1; this.mist = Math.max(this.mist, 0.5 * p.k * this.amount);
+      for (let j = 0; j < 26 * p.k * this.amount; j++) this.put(DROP, between(-1, 1) * hw, between(-0.8, 1) * hh, between(0.004, 0.018), between(4, 12));
+    }
+    for (const w of v.wheels) {
+      if (!w.axle.front || !w.contact || speed < 6) continue;
+      const dirty = w.surf.mud ? 1 : (v.wet || 0) * w.surf.soft * 0.4, n = dirty * Math.min(1, (speed - 6) / 12) * 1.5 * this.amount * dt;
+      if (rnd() < n) { this.splat(between(-1, 1) * hw, between(-1, 0.9) * hh, 0.008 + 0.028 * rnd() * rnd(), EARTH[w.surf.name.toLowerCase()] || EARTH.mud); this.wet = Math.max(this.wet, 0.45); }
+    }
+    if (rain > 0.02) {
+      for (let m = rain * this.amount * (34 + 4 * speed) * dt; m > 0; m--) if (rnd() < m) this.put(DROP, between(-1, 1) * hw, between(-1, 1) * hh, between(0.005, 0.0125) * (rnd() < 0.16 ? 1.5 : 1), between(3, 10));
+      this.mist += ((G.P.length ? 0.85 : 0.4) * this.amount * Math.min(1, rain * 1.4) - this.mist) * (1 - Math.exp(-dt * 0.4));
+    }
+    this.fill = 1.6 / Math.max(rain, 1e-4);
+  }
+
+  wipe(W) {
+    const G = this.glass, p = this.p, U = this.dropMat.uniforms;
+    U.uWipe.value.set(W.t, W.dir, W.half, W.waited);
+    if (!G.P.length || W.angle === W.from) return;
+    const a0 = Math.min(W.angle, W.from) - 0.035, a1 = Math.max(W.angle, W.from) + 0.035, [r0, r1] = G.arc;
+    for (let i = 0; i < this.n;) {
+      const k = i * S;
+      let hit = false;
+      if (p[k + 5] !== CRACK) for (const q of G.P) {
+        const x = p[k] - q[0], y = p[k + 1] - q[1], r = Math.hypot(x, y);
+        if (r > r1 + p[k + 2] * 0.3 || r < r0) continue;
+        const a = Math.atan2(y, x);
+        if (a > a0 && a < a1) { hit = true; break; }
+      }
+      if (hit && (p[k + 5] === DROP || (p[k + 9] -= 0.6) < 0.1)) this.drop(i); else i++;
+    }
+  }
+
   catch(dust, bits, dt) {
     const { at, vel, aspect } = this, hh = REACH * this.tan, half = aspect / 2 + 0.04;
     const f = dust.p, near = (px, py, pz, vx, vy, vz, wide) => {
@@ -308,7 +420,7 @@ export class Lens {
     }
   }
 
-  update(dt, { camera, vehicle, dust, bits, outside, under, rain, sun, amb, sunDir }) {
+  update(dt, { camera, vehicle, wipers, dust, bits, outside, under, rain, sun, amb, sunDir }) {
     if (!(dt > 0)) return;
     const e = camera.matrixWorld.elements, U = this.dropMat.uniforms;
     _r.set(e[0], e[1], e[2]); _u.set(e[4], e[5], e[6]); _f.set(-e[8], -e[9], -e[10]);
@@ -324,8 +436,11 @@ export class Lens {
     this.water = Math.min(8, this.water + 34 * this.amount * dt); this.dirt = Math.min(5, this.dirt + 11 * this.amount * dt); this.stoneT -= dt; this.chipT -= dt;
     const E = dust.eye;
     E.x = _v.x; E.y = _v.y; E.z = _v.z; E.vx = this.vel.x; E.vy = this.vel.y; E.vz = this.vel.z;
+    this.wet = 0;
+    if (this.glass) this.wind = Math.max(0, vehicle.speed);
     if (this.stoneT <= 0 && !E.ready) { E.ready = outside && this.wind < 60; this.stoneT = 2.5; }
     if (outside && under <= 0) { this.catch(dust, bits, dt); if (dust.enabled) this.spray(vehicle, dt); }
+    if (this.glass && under <= 0) this.onGlass(vehicle, dust, rain, dt);
     if (this.wasUnder > 0.5 && under < 0.5 && outside) {
       this.soak(1);
       for (let i = 0; i < 46 * this.amount; i++) this.put(DROP, between(-0.5, 0.5) * this.aspect, between(-0.45, 0.5), between(0.004, 0.028) * between(0.5, 1), between(4, 14));
@@ -342,9 +457,11 @@ export class Lens {
       this.mist = Math.max(this.mist, Math.min(0.22, this.mist + rain * dt * 0.05) * this.amount);
     }
     this.move(dt, rain);
-    if (this.mist > 0.004) this.mist -= dt * (0.012 + 0.03 * this.mist + 0.002 * this.wind) * (rain > 0.02 && outside ? 0.3 : 1);
+    if (this.glass) this.wipe(wipers);
+    U.uFill.value = this.fill;
+    if (this.mist > 0.0005) this.mist -= dt * (0.012 + 0.03 * this.mist + 0.002 * this.wind) * (rain > 0.02 && (outside || this.glass) ? 0.3 : 1);
     else if (this.mist !== 0) { this.mist = 0; U.uSeed.value = Math.floor(rnd() * 90); }
-    if (this.sheet > 0) { this.line -= dt * (0.55 + 0.03 * this.wind); this.sheet -= dt * (this.line < -0.4 ? 3 : 0.22); if (this.sheet < 0.005) this.sheet = 0; }
+    if (this.sheet > 0) { this.line -= dt * (this.glass ? 0.8 : 0.55 + 0.03 * this.wind); this.sheet -= dt * (this.line < -0.4 ? 3 : 0.22); if (this.sheet < 0.005) this.sheet = 0; }
     U.uSheet.value.set(this.sheet, this.line, this.time, this.mist);
     U.uSun.value.fromArray(sun); U.uAmb.value.fromArray(amb);
     U.uSunView.value.set(sunDir.dot(_r), sunDir.dot(_u), -sunDir.dot(_f));
@@ -353,14 +470,14 @@ export class Lens {
   drop(i) { const p = this.p; if (--this.n !== i) p.copyWithin(i * S, this.n * S, this.n * S + S); }
 
   move(dt, rain) {
-    const p = this.p, air = Math.min(2.6, (this.wind / 22) ** 2 * 1.4), half = this.aspect / 2;
+    const p = this.p, G = this.glass, air = Math.min(2.6, (this.wind / 22) ** 2 * 1.4), half = this.hw, tall = this.hh + (G ? 0.02 : 0.12), rise = (this.wind / 17) ** 2;
     let area = 0;
     for (let i = 0; i < this.n;) {
       const k = i * S, kind = p[k + 5], age = p[k + 7] += dt;
       if (age > p[k + 8] || p[k + 9] <= 0.01) { this.drop(i); continue; }
       const x = p[k], y = p[k + 1], r = p[k + 2], far = Math.hypot(x, y) + 1e-3;
       if (kind === DROP) {
-        const push = air * (0.35 + 1.3 * far) * (0.5 + r / 0.03), fx = x / far * push, fy = y / far * push - r / 0.017, f = Math.hypot(fx, fy);
+        const push = air * (0.35 + 1.3 * far) * (0.5 + r / 0.03), lift = rise * (0.35 + r / 0.012), fx = G ? x * 0.45 * lift : x / far * push, fy = G ? 0.85 * lift - r / 0.0095 : y / far * push - r / 0.017, f = Math.hypot(fx, fy);
         const hold = 0.7 + 0.75 * jitter(p[k + 6] + Math.floor(y * 11) * 0.37 + Math.floor(x * 7) * 0.11);
         const go = f > hold ? Math.min(1.9, (f - hold) * 0.55 + 0.03) / f : 0, e = 1 - Math.exp(-dt * (go ? 7 : 16));
         p[k + 3] += (fx * go - p[k + 3]) * e; p[k + 4] += (fy * go - p[k + 4]) * e;
@@ -397,13 +514,15 @@ export class Lens {
         if (kind === STUCK) p[k + 15] += dt * 1.2 * (p[k + 6] - 0.5);
         if (kind === SPLAT) area += r * r * 2.2 / this.aspect;
       }
-      if (Math.abs(p[k]) > half + 0.12 || p[k + 1] < -0.62 || p[k + 1] > 0.62) { this.drop(i); continue; }
+      if (Math.abs(p[k]) > half + (G ? 0.02 : 0.12) || Math.abs(p[k + 1]) > tall) { this.drop(i); continue; }
       i++;
     }
     this.area = area;
   }
 
-  render() {
+  render(camera, depth) {
+    const G = this.glass, U = this.dropMat.uniforms;
+    if (G) { U.uGlass.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(G.root.matrixWorld).multiply(G.M); U.tDepth.value = depth; }
     const r = this.renderer, p = this.p, o = this.buf.array, full = this.sheet > 0.004 || this.mist > 0.004;
     let m = 0;
     if (full) { o.fill(0, 0, 12); o[4] = SHEET; o[5] = 1; m = 1; }

@@ -169,6 +169,8 @@ function weave(sh, u, kind) {
   if (kind === 'sheet') {
     at('#include <common>', '#include <common>\n' + FRAG);
     at('#include <normal_fragment_begin>', SCUFF + '\n#include <normal_fragment_begin>');
+    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!(dot(normal, normal) > 0.25 && dot(normal, normal) < 4.0)) normal = nonPerturbedNormal;');
+    at('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = min(max(gl_FragColor.rgb, 0.0), 900.0);');
     at('#include <lights_physical_fragment>', DENT + `\n#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat *= 1.0 - fxBare;
@@ -343,7 +345,7 @@ export class Flex {
     const weaveIn = (m, u, kind) => {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx2-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx3-${kind}`;
       return m;
     };
     for (const o of flexible) {

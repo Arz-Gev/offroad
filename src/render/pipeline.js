@@ -792,7 +792,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     if (lensOn) {
       lens.smallMat.uniforms.tSrc.value = scene; lens.smallMat.uniforms.uTexel.value.set(1 / this.width, 1 / this.height);
       this.pass(lens.smallMat, lens.small);
-      lens.render();
+      lens.render(this.camera, this.hdr.depthTexture);
     }
 
     cu.tExposure.value = exposureTex;
