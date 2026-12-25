@@ -724,25 +724,25 @@ async function main() {
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
     tick(1 / 60, false);
-    const lamps = warm.lamps, lit = warm.lit;
+    const lit = warm.lit;
     await warm.load(pipeline.passes(), (n, all) => setProgress(`Compiling shaders… ${n} of ${all}`, 0.74 + 0.25 * n / all));
     for (const c of Object.values(model.lights.cookies)) renderer.initTexture(c);
     const culled = [];
     scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
-    const pp = pipeline.params, ae = pp.autoExposure, au = pp.auto;
+    const pp = pipeline.params, ae = pp.autoExposure, au = pp.auto, sm = renderer.shadowMap;
     pp.autoExposure = true; pp.auto = 0.5;
-    for (const on of [!lit, lit]) {
-      if (!warm.has[+on]) continue;
-      for (const l of lamps) l.visible = on;
-      model.lights.head.shadow.needsUpdate = on;
-      pipeline.render(1 / 60);
-    }
+    sm.autoUpdate = sm.needsUpdate = false;
+    pipeline.render(1 / 60);
+    sm.autoUpdate = true;
+    model.lights.head.shadow.needsUpdate = lit;
+    pipeline.render(1 / 60);
     pp.autoExposure = ae; pp.auto = au;
     for (const o of culled) o.frustumCulled = true;
     pipeline.resetExposure = true;
     view.lampGate = want => warm.lampGate(!!want);
   } catch (e) { console.warn('shader warm-up', e); }
   tick(1 / 60);
+  await warm.other(4000);
 
   setLoading('Ready', 1); await frame();
   hideLoading();

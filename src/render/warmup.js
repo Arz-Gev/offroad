@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const FLIP = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
 const one = o => ({ traverse: f => f(o), traverseVisible() {} });
-const NONE = { parts: [], passes: [] }, GRACE = 8000;
+const NONE = { parts: [], passes: [] };
 
 export class Warmup {
   constructor({ renderer, scene, camera, pipeline, lamps, extra = [], spares = () => [] }) {
@@ -73,12 +73,11 @@ export class Warmup {
   plan(lamps, look = NONE, commit = null) {
     const J = { lamps, look, commit, todo: [], prime: [], fresh: this.job?.fresh || [], known: new Set(this.renderer.info.programs), all: 0, t0: performance.now(), hurry: false };
     this.within(J, () => {
-      const bare = this.stage(false), full = this.stage(true), objects = this.objects();
-      J.full = full;
+      const bare = this.stage(false), full = this.stage(true), objects = this.objects(), casters = this.casters();
       for (const [mat, last] of look.passes) J.todo.push(() => this.pass(mat, last));
       for (const o of objects) J.todo.push(() => this.build(() => o, full));
-      for (const c of this.casters()) J.todo.push(() => this.build(c, bare));
-      J.prime = objects;
+      for (const c of casters) J.todo.push(() => this.build(c, bare));
+      J.prime = [...objects.map(o => () => this.draw(o, full)), ...casters.map(c => () => this.draw(c(), bare))];
     });
     J.all = J.todo.length;
     J.todo.reverse(); J.prime.reverse();
@@ -122,27 +121,30 @@ export class Warmup {
     }
   }
 
+  submit(lamps, passes) {
+    const J = this.plan(lamps, { parts: [], passes }), r = this.renderer;
+    this.within(J, () => { while (J.todo.length) J.todo.pop()(); });
+    J.fresh = r.info.programs.filter(p => !J.known.has(p));
+    J.known = new Set(r.info.programs);
+    return J;
+  }
+
   async load({ now, later }, step) {
-    const r = this.renderer, lit = this.lit, jobs = [];
-    for (const [lamps, passes] of [[lit, now], [!lit, []]]) {
-      const J = this.plan(lamps, { parts: [], passes });
-      this.within(J, () => { while (J.todo.length) J.todo.pop()(); });
-      J.fresh = r.info.programs.filter(p => !J.known.has(p));
-      J.known = new Set(r.info.programs);
-      jobs.push(J);
-    }
-    const [A, B] = jobs, left = J => J.fresh.filter(p => !p.isReady()).length, all = A.fresh.length + B.fresh.length, t0 = performance.now();
-    let t1 = 0;
-    for (;;) {
-      const a = left(A), b = left(B), t = performance.now();
-      step?.(all - a - b, all);
-      if (!a && !t1) t1 = t;
-      if (!a && (!b || t - t1 > GRACE) || t - t0 > 90000) break;
+    const J = this.submit(this.lit, now), all = J.fresh.length, t0 = performance.now();
+    for (let left = all; left && performance.now() - t0 < 90000;) {
       await wait(30);
+      left = J.fresh.filter(p => !p.isReady()).length;
+      step?.(all - left, all);
     }
-    this.has[+lit] = true;
+    this.has[+this.lit] = true;
     this.later = later;
-    if (left(B)) this.job = B; else { this.has[+!lit] = true; this.next(); }
+  }
+
+  async other(ms) {
+    const t0 = performance.now();
+    this.job = this.submit(!this.lit, []);
+    this.job.hurry = true;
+    while (this.job && performance.now() - t0 < ms) { this.step(true); await wait(4); }
   }
 
   lampGate(want) {
@@ -187,7 +189,7 @@ export class Warmup {
     }
     for (let i = J.fresh.length - 1; i >= 0 && inTime(); i--) if (J.fresh[i].isReady()) { const [p] = J.fresh.splice(i, 1); p.getUniforms(); p.getAttributes(); }
     if (J.todo.length || J.fresh.length) return;
-    if (J.prime.length) { this.within(J, () => { do this.draw(J.prime.pop(), J.full); while (J.prime.length && inTime()); }); return; }
+    if (J.prime.length) { this.within(J, () => { do J.prime.pop()(); while (J.prime.length && inTime()); }); return; }
     this.finish(J);
   }
 }
