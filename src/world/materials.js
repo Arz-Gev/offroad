@@ -51,6 +51,41 @@ vec3 gDpx, gDpy, rN; float rAO, rMoss, rRough;
 float rLum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 ${TRI_GLSL}`;
 
+export function makeEarthMaterial(layers, wet, layer = LAYER.soil) {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { tAlb: { value: layers.albedo }, tLNrm: { value: layers.normal }, uWet: wet, uAvgE: { value: layers.avg[layer] } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOP, vON;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vOP = position; vON = normal;
+#ifdef USE_INSTANCING
+vOP *= length(instanceMatrix[0].xyz); vOP.xz += instanceMatrix[1].xz * 3.0;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+precision highp sampler2DArray;
+uniform sampler2DArray tAlb, tLNrm; uniform float uWet; uniform vec3 uAvgE;
+varying vec3 vOP, vON;
+float eRough, eAO; vec2 eN;`)
+      .replace('#include <map_fragment>', `{
+  vec3 q = vOP / 1.1, w = pow(abs(normalize(vON)), vec3(4.0)); w /= w.x + w.y + w.z;
+  vec4 a = texture(tAlb, vec3(q.zy, ${layer}.0)) * w.x + texture(tAlb, vec3(q.xz, ${layer}.0)) * w.y + texture(tAlb, vec3(q.xy, ${layer}.0)) * w.z;
+  vec4 m = texture(tLNrm, vec3(q.zy, ${layer}.0)) * w.x + texture(tLNrm, vec3(q.xz, ${layer}.0)) * w.y + texture(tLNrm, vec3(q.xy, ${layer}.0)) * w.z;
+  diffuseColor.rgb *= clamp(a.rgb / uAvgE, 0.15, 2.2) * (1.0 - 0.45 * uWet);
+  eN = m.xy * 2.0 - 1.0; eAO = m.a; eRough = mix(0.95, m.b, 0.4) - 0.4 * uWet;
+}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = eRough;')
+      .replace('#include <normal_fragment_maps>', `{
+  vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), t = normalize(dx - normal * dot(normal, dx)), b = cross(normal, t);
+  normal = normalize(normal + (t * eN.x + b * eN.y) * 1.3);
+}`)
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= eAO; reflectedLight.indirectSpecular *= eAO;');
+  };
+  mat.customProgramCacheKey = () => 'earth-' + layer;
+  return mat;
+}
+
 const BIG = pp(5.2), FINE = LAYER_TILE[LAYER.rock];
 export function makeRockMaterial(layers, { noise, wet }) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true });

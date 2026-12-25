@@ -141,5 +141,5 @@ export function bakeRocks(terrain, list, kindAt, lushAt) {
     const tone = rockTone(kindAt(k.x, k.z), 0.22 + rnd() * 0.5), gain = 0.9 + rnd() * 0.22, warm = (rnd() - 0.5) * 0.08;
     return { k, g, y: foot - low - k.sink * k.size[1], side, top: top + 0.5, tone: tone.map((t, q) => t * gain * (1 + warm * (1 - q))), lush: lushAt(k.x, k.z), key: Math.floor(k.x / ROCK_CELL) * 1000 + Math.floor(k.z / ROCK_CELL) };
   }).sort((a, b) => a.key - b.key);
-  return { near: pack(terrain, made, 'near'), far: pack(terrain, made, 'far'), hulls: made.map(({ k, g, y, side }) => ({ x: k.x, y, z: k.z, r: side, pts: g.pts })) };
+  return { near: pack(terrain, made, 'near'), far: pack(terrain, made, 'far'), hulls: made.map(({ k, g, y, side }) => ({ x: k.x, y, z: k.z, r: side, pts: g.pts, id: k.id, size: k.r, sink: k.sink, half: k.size, near: g.near.pos.length / 3, far: g.far.pos.length / 3 })) };
 }

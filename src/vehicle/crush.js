@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Lattice } from './lattice.js';
+import { Reach } from './reach.js';
 
 const V3 = THREE.Vector3;
 const STEP = 0.17, NEAR = 0.15, SQUEEZE = 0.022, BACK = 0.15;
@@ -184,7 +185,7 @@ export class Crush {
     this.n++;
     h.box = box; h.x = x; h.P.copy(P); h.n.copy(n); h.other = null;
     const surf = this.v.surfaceAt(col, P);
-    h.mu = (surf?.steel ?? MU) + (surf?.soft ? DIG * Math.min(1, surf.soft) : 0);
+    h.c = col; h.mu = (surf?.steel ?? MU) + (surf?.soft ? DIG * Math.min(1, surf.soft) : 0);
     h.mat = this.v.hits.material(col, surf);
     const b = col.parent();
     if (b) h.other = b;
@@ -317,15 +318,23 @@ export class Crush {
     const share = 1 / Math.sqrt(this.n), iMin = Math.min(I[0], I[1], I[2]), inv = _q.copy(v.quat).invert();
     const all = this.rims ? this.zoned ||= [...this.boxes, ...this.rims] : this.boxes;
     for (const b of all) { b.sum = 0; b.deep = 0; b.touch = 0; }
-    const loose = v.loose, defs = loose.parts, sum = this.sum.fill(0);
+    const loose = v.loose, defs = loose.parts, sum = this.sum.fill(0), far = this.far ||= new Reach();
+    far.clear();
+    for (let i = 0; i < this.n; i++) { const b = this.hits[i].other; this.hits[i].free = b && b.isDynamic() ? b.handle : -1; }
     for (let i = 0; i < this.n; i++) {
       const c = this.hits[i], n = c.n, B = c.box;
       v.pointVel(c.P, _v);
       const b = c.other;
+      let imO = 0;
       if (b) {
         const lv = b.linvel(), av = b.angvel(), wc = b.worldCom(), x = c.P.x - wc.x, y = c.P.y - wc.y, z = c.P.z - wc.z;
         _v.x -= lv.x + av.y * z - av.z * y; _v.y -= lv.y + av.z * x - av.x * z; _v.z -= lv.z + av.x * y - av.y * x;
+        if (c.free >= 0) {
+          if (far.of(b).n === 0) for (let j = i; j < this.n; j++) if (this.hits[j].free === c.free) far.n++;
+          imO = far.along(x, y, z, n) * far.n;
+        }
       }
+      c.imO = imO;
       const vn = _v.dot(n), dep = c.k >= 0 ? B.depth[c.k] : 0, room = B.zone.room, give = (c.k >= 0 ? B.give[c.k] : B.zone.wheel ? B.zone.yield : B.zone.yield * 2.5) * (1 + Math.min(HARDEN[0], 2.2 * (dep / room) ** 2));
       _r.subVectors(c.P, v.com);
       _t.crossVectors(_r, n).applyQuaternion(inv);
@@ -333,7 +342,7 @@ export class Crush {
       const C = (vn < 0 ? C_IN : C_OUT) * m * share, k = give / SQUEEZE;
       const back = 1 - (1 - BACK) * Math.max(0, Math.min(1, vn * 6));
       c.fe = k * c.x; c.stiff = k; c.lim = give * (vn < 0 ? 1 + Math.min(0.5, -vn * 0.05) : 1);
-      c.fn = Math.max(0, Math.min(c.lim, (c.fe * back - C * vn) / (1 + C * h * im * this.n)));
+      c.fn = Math.max(0, Math.min(c.lim, imO > 0 ? (c.fe * back - (C + k * h) * vn) / (1 + C * h * im * this.n + (C + k * h) * h * imO) : (c.fe * back - C * vn) / (1 + C * h * im * this.n)));
       c.vn = -vn; c.vx = _v.x; c.vy = _v.y; c.vz = _v.z;
       B.sum += c.fn; B.touch++;
       if (dep > B.deep) B.deep = dep;
@@ -349,7 +358,7 @@ export class Crush {
       let ux = u[o] + vx * h, uy = u[o + 1] + vy * h, uz = u[o + 2] + vz * h;
       const un = ux * n.x + uy * n.y + uz * n.z;
       ux -= n.x * un; uy -= n.y * un; uz -= n.z * un;
-      const lim = c.mu * fn, kt = KT * m * share, ct = CT * m * share / (1 + CT * m * share * h * (1 / m + _r.lengthSq() / iMin) * this.n);
+      const lim = c.mu * fn, kt = KT * m * share / (1 + KT * m * share * h * h * c.imO), ct = CT * m * share / (1 + CT * m * share * h * ((1 / m + _r.lengthSq() / iMin) * this.n + c.imO));
       const l = Math.hypot(ux, uy, uz) * kt;
       if (l > lim) { const s = lim / l; ux *= s; uy *= s; uz *= s; }
       u[o] = ux; u[o + 1] = uy; u[o + 2] = uz;
@@ -370,6 +379,7 @@ export class Crush {
       F.add(_f);
       T.add(_t.crossVectors(_r, _f));
       this.load += fn;
+      if (!b) this.onStill?.(c.c, -_f.x, -_f.y, -_f.z, c.P);
       if (b && b.isDynamic()) b.applyImpulseAtPoint({ x: -_f.x * h, y: -_f.y * h, z: -_f.z * h }, c.P, true);
     }
     v.body.addForce(F, true);

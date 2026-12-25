@@ -225,6 +225,22 @@ export class Soil {
     if (i0 < d[0]) d[0] = i0; if (j0 < d[1]) d[1] = j0; if (i1 > d[2]) d[2] = i1; if (j1 > d[3]) d[3] = j1;
   }
 
+  pit(x, z, r, deep, turn = 230) {
+    const wx = x + this.ox, wz = z + this.oz, R = r * 1.45, step = BOX - 2, i0 = Math.floor((wx - R) * CPM), j0 = Math.floor((wz - R) * CPM), i1 = Math.ceil((wx + R) * CPM), j1 = Math.ceil((wz + R) * CPM);
+    for (let a = i0; a <= i1; a += step) for (let b = j0; b <= j1; b += step) {
+      const ni = Math.min(step, i1 - a + 1), nj = Math.min(step, j1 - b + 1), { B, W, K } = this;
+      this.load(a, b, ni, nj);
+      for (let i = 0; i < ni; i++) for (let j = 0; j < nj; j++) {
+        const gi = a + i, gj = b + j, d = Math.hypot(gi * CELL - wx, gj * CELL - wz) / r, l = lumps[(gi & NOISE - 1) * NOISE + (gj & NOISE - 1)], e = d + (l - 0.5) * 0.35, c = i * nj + j;
+        if (e > 1.4) continue;
+        const bowl = e < 1 ? -deep * (1 - e * e) * (0.75 + 0.5 * l) : 0, rim = Math.max(0, 1 - Math.abs(e - 1.08) / 0.32) * deep * 0.3 * (0.4 + 1.2 * l);
+        B[c] += bowl + rim; W[c] = Math.max(W[c], turn * Math.min(1, (1.4 - e) * 4)); K[c] = 4;
+      }
+      this.store(a, b, ni, nj);
+      this.touch(16 + (this.spare = ((this.spare ?? -1) + 1) % 24), a, b, a + ni - 1, b + nj - 1);
+    }
+  }
+
   press(p) {
     const { id, x, y, z, hx, hy, hz, gx, gz, fw, sa, half, s0, s1, map, mapN, mapS, ring, NS, rows, press, soil: g, slip, slide, roll, style, pitch, h } = p;
     const ax = fw.x + gx * fw.y, az = fw.z + gz * fw.y, bx = sa.x + gx * sa.y, bz = sa.z + gz * sa.y, det = ax * bz - az * bx;

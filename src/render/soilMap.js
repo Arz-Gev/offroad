@@ -27,7 +27,7 @@ vec4 soilShape(vec2 xz, vec2 pat) {
 export class SoilMap {
   constructor(renderer, soil) {
     this.renderer = renderer; this.soil = soil;
-    this.target = new THREE.WebGLArrayRenderTarget(N, N, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+    this.target = new THREE.WebGLArrayRenderTarget(N, N, 5, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
     this.target.texture.colorSpace = THREE.NoColorSpace;
     renderer.initRenderTarget(this.target);
     SOIL.tSoil.value = this.target.texture;
@@ -134,6 +134,16 @@ export class SoilMap {
       else if (was !== NONE) for (const layer of k === 0 ? [0, 1] : [k + 1]) this.send(layer, (a & B - 1) * B, (b & B - 1) * B, B, B, this.zero);
     }
     at.v = version();
+  }
+
+  sway(blocks) {
+    if (!blocks.length) return;
+    const { buf } = this;
+    this.begin();
+    for (const { i, j, a } of blocks) {
+      for (let p = 0, s = 0; p < B; p++) for (let q = 0; q < B; q++, s += 5) { const o = (q * B + p) * 4; buf[o] = a[s]; buf[o + 1] = a[s + 1]; buf[o + 2] = a[s + 4]; buf[o + 3] = 0; }
+      this.send(4, (i & B - 1) * B, (j & B - 1) * B, B, B, buf);
+    }
   }
 
   has(k, a, b) { return this.have[k][(a & B - 1) * B + (b & B - 1)] === this.soil.key(a, b); }

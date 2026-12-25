@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
-export const GLASS = 0, SHARD = 1, FLAKE = 2, CHIP = 3, SPLINTER = 4;
-const MAX = 1000, S = 20, SPARKS = 260, Q = 10;
-const SHAPE = [[1, 0.8, 1], [1, 0.1, 0.7], [1, 0.05, 0.8], [1, 0.7, 0.8], [0.16, 0.11, 1]];
-const GLOSS = [0.12, 0.45, 0.35, 0.9, 0.85], BOUNCE = [0.32, 0.22, 0.1, 0.35, 0.18], DRAG = [0.12, 0.5, 2.2, 0.05, 0.3];
+export const GLASS = 0, SHARD = 1, FLAKE = 2, CHIP = 3, SPLINTER = 4, LEAF = 5, TWIG = 6;
+const MAX = 1500, S = 20, SPARKS = 260, Q = 10;
+const SHAPE = [[1, 0.8, 1], [1, 0.1, 0.7], [1, 0.05, 0.8], [1, 0.7, 0.8], [0.16, 0.11, 1], [1, 0.04, 0.66], [0.12, 0.08, 1]];
+const GLOSS = [0.12, 0.45, 0.35, 0.9, 0.85, 0.7, 0.9], BOUNCE = [0.32, 0.22, 0.1, 0.35, 0.18, 0, 0.05], DRAG = [0.12, 0.5, 2.2, 0.05, 0.3, 6.2, 2.6];
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
@@ -22,6 +22,7 @@ export class Bits {
   constructor(scene, { heightAt, waterAt = null }) {
     this.heightAt = heightAt; this.waterAt = waterAt;
     this.enabled = true;
+    this.wind = { x: 0, y: 0, z: 0 };
     this.p = new Float32Array(MAX * S); this.n = 0; this.live = 0;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
     mat.onBeforeCompile = sh => {
@@ -73,7 +74,7 @@ void main() {
     const i = this.n < MAX ? this.n++ : (rnd() * MAX) | 0, k = i * S, p = this.p, sh = SHAPE[kind], a = between(0.7, 1.3), b = between(0.7, 1.3);
     p[k] = x; p[k + 1] = y; p[k + 2] = z; p[k + 3] = vx; p[k + 4] = vy; p[k + 5] = vz;
     p[k + 6] = rnd() * 6.28; p[k + 7] = rnd() * 6.28; p[k + 8] = rnd() * 6.28;
-    const w = kind === FLAKE ? 14 : 22;
+    const w = kind >= LEAF ? 7 : kind === FLAKE ? 14 : 22;
     p[k + 9] = between(-w, w); p[k + 10] = between(-w, w); p[k + 11] = between(-w, w);
     p[k + 12] = size * sh[0] * a; p[k + 13] = size * sh[1]; p[k + 14] = size * sh[2] * b; p[k + 15] = kind; p[k + 16] = life * between(0.7, 1.2); p[k + 17] = 0; p[k + 18] = 1;
     const shade = between(0.75, 1.15), c = this.mesh.instanceColor.array;
@@ -101,6 +102,7 @@ void main() {
       if (!p[k + 17]) {
         const d = Math.exp(-DRAG[kind] * dt);
         p[k + 3] *= d; p[k + 4] = p[k + 4] * d - 9.81 * dt; p[k + 5] *= d;
+        if (kind >= LEAF) { const f = (kind === LEAF ? 11 : 3) * dt, w = this.wind, g = DRAG[kind] * dt * w.z; p[k + 3] += Math.sin(p[k + 6] * 1.3) * f + w.x * g; p[k + 5] += Math.cos(p[k + 8] * 1.1) * f + w.y * g; }
         p[k] += p[k + 3] * dt; p[k + 1] += p[k + 4] * dt; p[k + 2] += p[k + 5] * dt;
         p[k + 6] += p[k + 9] * dt; p[k + 7] += p[k + 10] * dt; p[k + 8] += p[k + 11] * dt;
         const ground = this.heightAt(p[k], p[k + 2]) + p[k + 13] * 0.5, wl = this.waterAt ? this.waterAt(p[k], p[k + 2]) : -1e9;

@@ -652,6 +652,12 @@ export class Vehicle {
       w.accF.multiplyScalar(inv);
       w.FnAvg *= inv;
       b.addForceAtPoint(w.accF, w.axle.ind ? w.P : w.hub, true);
+      if (w.FnAvg > 0 && w.collider) {
+        const on = w.collider.parent();
+        _v.copy(w.n).multiplyScalar(-w.FnAvg).addScaledVector(w.fc, -w.Fx).addScaledVector(w.sc, -w.Fy);
+        if (!on) this.crush.onStill?.(w.collider, _v.x, _v.y, _v.z, w.P);
+        else if (on.isDynamic()) on.applyImpulseAtPoint(_v.multiplyScalar(h), w.P, true);
+      }
     }
     for (const ax of this.axles) {
       const p = ax.p;

@@ -7,14 +7,16 @@ import { plainWoodMaterial, endGrainMaterial, woodLength } from './bark.js';
 import { BARK } from './foliage.js';
 import { ColliderStream } from './colliderStream.js';
 import { runAll } from './slices.js';
+import { HEAVIEST, vertexParts } from './movers.js';
 
 const strHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
-export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial, win, bark = null) {
+export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial, win, bark = null, movers = null) {
   const group = new THREE.Group();
   const rockMat = rockMaterial || new THREE.MeshStandardMaterial({ color: 0xa8a49c, roughness: 0.88, vertexColors: true });
   const beamMat = bark ? [plainWoodMaterial('beam', bark), endGrainMaterial(), endGrainMaterial()] : new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.95, map: makeBarkTexture() });
   const stream = new ColliderStream(RAPIER, world, colliderSurface);
+  stream.movers = movers;
   let cur = { meshes: [], cells: [] };
   const update = (dt, cam) => {
     const p = cam.position;
@@ -40,7 +42,15 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
         return rocks;
       };
       R.near.cells.forEach((c, k) => { next.cells.push({ c, near: stones(R.near, c), far: stones(R.far, R.far.cells[k]) }); });
-      for (const h of R.hulls) next.items.push({ x: h.x, z: h.z, desc: () => { const d = RAPIER.ColliderDesc.convexHull(h.pts); return d && d.setTranslation(h.x, h.y, h.z).setFriction(0.9); }, surface: SURFACES.rock });
+      let ci = 0, vn = 0, vf = 0;
+      for (const h of R.hulls) {
+        while (vn >= R.near.cells[ci].v + R.near.cells[ci].nv) ci++;
+        const { near, far } = next.cells[ci], m = 2600 * 5.3 * h.half[0] * h.half[1] * h.half[2], shape = () => RAPIER.ColliderDesc.convexHull(h.pts);
+        const mover = movers && m < HEAVIEST ? movers.make({ movers, key: h.id ?? `r${Math.round((h.x + (w.ox || 0)) * 8)}_${Math.round((h.z + (w.oz || 0)) * 8)}`, kind: 'rock', shape, x: h.x, y: h.y, z: h.z, m, rho: 2600, mu: 0.9, size: h.size, grip: 64000 * h.sink * h.size * h.size,
+          write: vertexParts([{ geo: near.geometry, at: vn - R.near.cells[ci].v, n: h.near }, { geo: far.geometry, at: vf - R.far.cells[ci].v, n: h.far }], h.x, h.y, h.z) }) : null;
+        next.items.push({ x: h.x, z: h.z, desc: () => { const d = shape(); return d && d.setTranslation(h.x, h.y, h.z).setFriction(0.9); }, surface: SURFACES.rock, mover });
+        vn += h.near; vf += h.far;
+      }
       for (const s of t.sites) if (s.type === 'hut') buildHut(next, RAPIER, t, s, rockMat, beamMat, mulberry32(s.seed ?? strHash(s.id)));
     }] };
   };
@@ -50,7 +60,7 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
     cur = next;
     for (const m of cur.meshes) group.add(m);
     stream.clear();
-    for (const it of next.items) stream.add(it.x, it.z, it.desc, it.surface);
+    for (const it of next.items) { if (it.mover) movers.restore(it.mover); stream.add(it.mover ? it.mover.x : it.x, it.mover ? it.mover.z : it.z, it.desc, it.surface, it.mover); }
     group.userData.rockCount = next.rockCount;
     return [() => { for (const m of old) m.geometry.dispose(); }];
   };

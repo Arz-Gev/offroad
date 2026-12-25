@@ -5,6 +5,7 @@ import { PAT, PAT_GLSL, PAT_PERIOD, ppf } from './origin.js';
 import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 import { LEAF_PARS, leafLightsBegin } from './leafLight.js';
 import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
+import { BEND, BEND_GLSL } from './bend.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1;
 const CLOSE = 14, NEAR = 30;
@@ -77,8 +78,7 @@ uniform vec2 uRad;
 uniform vec4 uCurve[65];
 uniform vec4 uWind;
 ${WIND_FIELD_GLSL}
-uniform vec4 uPush[5];
-${SOIL_GLSL}uniform vec4 uCloudSun;
+${SOIL_GLSL}${BEND_GLSL}uniform vec4 uCloudSun;
 uniform vec3 uCellPat;
 ${PAT_GLSL}attribute vec4 aBlade;
 attribute vec4 aTile;
@@ -114,10 +114,9 @@ void gShape(float sd, float tq, vec3 base, vec3 side, vec2 bend, float ht, float
 export function buildGrass(terrainView, cull) {
   const U = terrainView.uniforms;
   const shared = {
-    tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, ...SOIL, uDew: U.uDew,
+    tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, ...SOIL, ...BEND, uDew: U.uDew,
     uMap: U.uMap,
     uWind: { value: new THREE.Vector4(0.8, 0.6, 1, 0) }, ...windUniforms(),
-    uPush: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
     uPat: PAT,
   };
   const group = new THREE.Group();
@@ -214,15 +213,10 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   vec2 bend = (hC - 0.5) * 0.7 + (nz.rb - 0.5) * 0.7 + out2 * 0.5;
   float lean = bladeLean(bq, hA.y, uWind.w);
   bend += uWind.xy * uWind.z * lean * (1.0 - 0.7 * track) + normalize(hS - 0.5 + 1e-3) * track * 1.1;
-  float squash = 1.0;
-  for (int i = 0; i < 5; i++) {
-    vec2 dv = bxz - uPush[i].xz;
-    float pd = length(dv);
-    float f = (1.0 - smoothstep(uPush[i].w * 0.4, uPush[i].w, pd)) * step(abs(gy - uPush[i].y), 1.5);
-    bend += dv / max(pd, 1e-3) * f * 1.4;
-    squash *= 1.0 - f * 0.6;
-  }
-  ht *= squash;
+  vec2 pushed = bendShake(bendAt(bxz, uPat), uWind.w, hA.y);
+  float pl = length(pushed);
+  bend = bend * max(0.0, 1.0 - 0.7 * pl) + pushed * 1.1;
+  ht *= 1.0 - 0.62 * smoothstep(0.5, 1.35, pl);
   float bl = length(bend);
   if (bl > 1.4) bend *= 1.4 / bl;
 #ifdef SWAY
@@ -336,7 +330,7 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif
 #include <opaque_fragment>` + SWAY_OUT);
   };
-  mat.customProgramCacheKey = () => 'grass-v18';
+  mat.customProgramCacheKey = () => 'grass-bend';
 
   const lists = geos.map((base, l) => {
     const cap = [16384, 16384, 32768][l], g = new THREE.InstancedBufferGeometry(), data = new Float32Array(cap * 4);
@@ -496,10 +490,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
         sent += L.n * UNIT * BATCH;
       }
       api.sent = sent;
-    },
-    setPushers(list) {
-      const P = shared.uPush.value;
-      for (let i = 0; i < 5; i++) { const p = list[i]; if (p) P[i].set(p.x, p.y, p.z, p.r); else P[i].set(0, -1e5, 0, 0); }
     },
   };
   return api;

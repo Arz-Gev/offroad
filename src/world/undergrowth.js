@@ -6,6 +6,8 @@ import { PAT, PAT_GLSL, PAT_PERIOD, mod, pp } from './origin.js';
 import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 import { NEAR_SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin } from './leafLight.js';
+import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
+import { BEND, BEND_GLSL } from './bend.js';
 
 const HALF = MAP_SIZE / 2;
 
@@ -22,6 +24,7 @@ uniform highp sampler2D tHeight;
 uniform vec4 uMap;
 uniform float uSpacing;
 uniform vec4 uShape;
+uniform float uLeafTall;
 uniform vec3 uCellPat;
 ${PAT_GLSL}
 vec2 uHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
@@ -38,6 +41,7 @@ uniform vec2 uViewXZ;
 ${WIND_FIELD_GLSL}
 attribute float aWind;
 attribute vec2 aCell;
+${SOIL_GLSL}${BEND_GLSL}
 vec3 plantBlow(vec3 lp, vec2 pq, vec3 k, float t) {
   float gust = windGust(pq, t), sway = sin(t * k.x + k.y);
   lp.xz += uWind.xy * uWind.z * aWind * aWind * k.z * (0.13 * gust + 0.06 * sway * (0.5 + 0.6 * gust));
@@ -108,7 +112,17 @@ if (shrink > 0.0) {
 #ifdef SWAY
   if (uSway.x > 0.0) plDrift = lp - plantBlow(still, pq, vec3(1.7 + hA.y, pxz.x * 0.3 + pxz.y * 0.2, sc), uWind.w - uSway.x);
 #endif
-  float gy = uGround(pxz);
+  vec4 so = soilShape(pxz, uPat);
+  float gy = uGround(pxz) + so.r, press = smoothstep(0.08, 0.34, so.a), torn = smoothstep(0.5, 0.78, so.a);
+  vec2 pushed = bendShake(bendAt(pxz + lp.xz * 0.7, uPat), uWind.w, hA.y);
+  float th = hB.y * 40.0;
+  pushed += vec2(cos(th), sin(th)) * press * 1.2;
+  float pl = length(pushed);
+  if (pl > 0.004) {
+    float la = min(pl, 1.42);
+    lp = vec3(lp.xz * (1.0 - 0.25 * press) + pushed / pl * (max(lp.y, 0.0) * sin(la)), lp.y > 0.0 ? lp.y * (0.06 + 0.94 * cos(la)) : lp.y).xzy;
+  }
+  lp *= 1.0 - (sc * uLeafTall > 0.9 ? 0.45 : 0.85) * torn;
   uPos = vec3(pxz.x, gy - 0.03, pxz.y) + lp;
 }`;
 
@@ -144,10 +158,11 @@ export function buildUndergrowth(terrain, terrainView, cull, atlas, windUniform)
       uSpacing: { value: spacing },
       uCellPat: { value: new THREE.Vector3(0, 0, 1) }, uPat: PAT,
       uRad: { value: new THREE.Vector4(radius * 0.7, radius, 0, 0) },
-      uShape: { value: new THREE.Vector4(...shape) },
+      uShape: { value: new THREE.Vector4(...shape) }, uLeafTall: { value: 1 }, ...SOIL, ...BEND,
     };
     geoBase.computeBoundingBox();
     const bb = geoBase.boundingBox, pl = PLANT_LIGHT[name];
+    uniforms.uLeafTall.value = bb.max.y;
     const rx = 0.9 * Math.max(-bb.min.x, bb.max.x, -bb.min.z, bb.max.z), ry = 0.5 * (bb.max.y - bb.min.y);
     const lit = {
       uLeafC: { value: new THREE.Vector4(bb.min.y + ry, rx, ry, pl.sigma) },
@@ -177,7 +192,7 @@ vSunPush = plPush;
         .replace('#include <lights_fragment_begin>', 'leafSelf = vPlant.x; leafThrough = uLeafK.y;\n' + leafLightsBegin())
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= max(vPlant.y, 0.0); reflectedLight.indirectSpecular *= 0.3 * max(vPlant.y, 0.0);');
     };
-    mat.customProgramCacheKey = () => 'undergrowth-v11';
+    mat.customProgramCacheKey = () => 'undergrowth-bend';
     let depth = null;
     if (opts.casts) {
       depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: 0.42, side: THREE.DoubleSide });
@@ -189,7 +204,7 @@ vSunPush = plPush;
           .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
           .replace('#include <worldpos_vertex>', '');
       };
-      depth.customProgramCacheKey = () => 'undergrowth-depth-v2';
+      depth.customProgramCacheKey = () => 'undergrowth-depth-bend';
     }
     const meshes = [false, ...(depth ? [true] : [])].map((caster) => {
       const g = new THREE.InstancedBufferGeometry(), m = new THREE.Mesh(g, mat);
