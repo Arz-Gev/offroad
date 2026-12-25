@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { D } from './dims.js';
+import { REAR_WIPER } from '../materials.js';
 import {
   mesh, rbox, span, bar, pipe, extrudeProfile, extrudeFront, extrudePlan, extrudeShape,
   plate, frame, mirrorGlass, rrPath, polyShape, polyPath, warpGroup, tumblehome, grid, latheX, crown, reshape,
@@ -440,6 +441,7 @@ export function buildExterior(mats, body) {
   {
     const t = Math.atan2(D.RAKE, EAVE - WAIST);
     for (const x0 of [-0.56, 0.02]) wiper(add, mats, new THREE.Vector3(x0, WAIST + 0.048, SCREEN - 0.030 + 0.048 * Math.tan(t)), t);
+    wiper(add, mats, new THREE.Vector3(REAR_WIPER.x, REAR_WIPER.y, REAR + 0.003), 0, { turn: -0.2, size: REAR_WIPER.size, rear: true });
   }
 
   out.mirrors = [];

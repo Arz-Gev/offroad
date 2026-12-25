@@ -123,6 +123,7 @@ vec4 tkG = tkTap(0.0, 19.0);
 }
 
 const WIPERS = [[-0.56, 0.0], [0.02, 0.0]];
+export const REAR_WIPER = { x: 0, y: 1.906, r0: 0.05, r1: 0.392, size: 0.81 };
 
 function patch(mat, opts) {
   const { dirt = 0, env = 0, ao = 0, glass = false, tex = null, amp = 0.4, tone = 0.2, rough = 0.2, panel = 0, wear = 0, chip = 0, uv = false } = opts;
@@ -231,14 +232,18 @@ float tkVeil;
   vec3 p = vTkPos;
   float lvl = min(uDirt, 1.0), nv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.3, 1.0), back = smoothstep(2.1, 2.3, p.z);
   vec4 wide = tkTap(8.0, 0.43), near = tkTap(8.0, 1.6), sp = tkTap(9.0, 1.9);
-  float big = wide.g, dust = lvl * (0.03 + 0.1 * big * big + 0.3 * back * (0.4 + 0.6 * big)) * (0.35 + 1.1 * near.r + 0.35 * near.b);
-  dust += lvl * 0.3 * smoothstep(1.56, 1.44, p.y) * (0.3 * near.g + 0.9 * near.r);
+  float big = wide.g, dust = lvl * (0.03 + 0.1 * big * big + 0.4 * back * (0.5 + 0.5 * big)) * (0.3 + 0.6 * near.g + 0.55 * near.a + 0.3 * near.r);
+  dust += lvl * 0.3 * smoothstep(1.56, 1.44, p.y) * (0.45 * near.g + 0.5 * near.r);
   dust = max(dust, 0.4 * smoothstep(0.0, 0.05, lvl * (0.16 + 0.24 * back) - sp.a));
   if (p.z < 0.0 && abs(tkN.x) < 0.5) {
     float swept = 0.0, v = (p.y - 1.425) * 1.047;
     ${WIPERS.map(([x, y]) => `{ vec2 d = vec2(p.x - ${x.toFixed(3)}, v - ${y.toFixed(3)}); float r = length(d), a = atan(d.y, d.x);
       swept = max(swept, smoothstep(0.485, 0.473, r) * smoothstep(0.07, 0.09, r) * smoothstep(-0.02, 0.05, a) * smoothstep(2.12, 2.06, a)); }`).join('\n    ')}
     dust *= 1.0 - 0.9 * swept;
+  } else if (back > 0.5 && abs(tkN.x) < 0.5) {
+    vec2 d = p.xy - vec2(${REAR_WIPER.x.toFixed(3)}, ${REAR_WIPER.y.toFixed(3)});
+    float r = length(d), a = atan(-d.y, d.x), edge = 0.004 * (near.g - 0.5);
+    dust *= 1.0 - 0.86 * smoothstep(${REAR_WIPER.r1.toFixed(3)}, ${(REAR_WIPER.r1 - 0.008).toFixed(3)}, r + edge) * smoothstep(${REAR_WIPER.r0.toFixed(3)}, ${(REAR_WIPER.r0 + 0.012).toFixed(3)}, r) * smoothstep(0.2, 0.24, a) * smoothstep(2.96, 2.9, a);
   }
   tkVeil = clamp((1.0 - exp(-dust / nv)) * (1.0 - 0.6 * uMudWet) * mix(1.0, 0.55, uInside), 0.0, 0.9);
   diffuseColor.rgb = vec3(0.33, 0.27, 0.2);

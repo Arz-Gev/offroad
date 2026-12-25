@@ -59,12 +59,13 @@ export function doorHandle(add, mats, s, W, y, z) {
   add(span(s * (W + 0.0183), s * (W + 0.0189), y - 0.0055, y + 0.0055, z + 0.0625, z + 0.0645, mats.seal)).castShadow = false;
 }
 
-export function wiper(add, mats, at, tilt) {
+export function wiper(add, mats, at, tilt, { turn = 0.055, size = 1, rear = false } = {}) {
   const g = new THREE.Group();
   g.position.copy(at);
-  g.rotation.x = tilt;
+  g.rotation.set(tilt, rear ? Math.PI : 0, 0);
+  g.scale.setScalar(size);
   add(g);
-  const M = mats.black, put = o => { g.add(o); return o; }, turn = 0.055;
+  const M = mats.black, put = o => { g.add(o); return o; };
   put(mesh(new THREE.CylinderGeometry(0.0125, 0.0145, 0.02, 18).rotateX(Math.PI / 2), M, 0, 0, 0.004));
   put(mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.01, 6).rotateX(Math.PI / 2), mats.zinc, 0, 0, -0.01));
   const a = new THREE.Group();
