@@ -4,7 +4,8 @@ import { paramsFromDef } from '../carParams.js';
 import { staticRide } from '../tuning.js';
 import { createMaterials } from './materials.js';
 import { Cabin } from './cabin.js';
-import { loadSurfaces } from './surface.js';
+import { loadSurfaces, loadTyre } from './surface.js';
+import { TyreSkin } from './tyreMaterial.js';
 import { buildLightRig, lampPairs, modelLenses } from './lamps.js';
 import { loadShell, placeShell, take } from './shell.js';
 import { steelWheel, modelWheels } from './wheels.js';
@@ -27,15 +28,16 @@ export async function buildModel(car, soft = true) {
   const P = paramsFromDef(car);
   const ride = staticRide(P);
   const nA = P.axles.length;
-  await loadSurfaces(import.meta.env.BASE_URL);
+  const base = import.meta.env.BASE_URL, skin = new TyreSkin(nA * 2);
+  await Promise.all([loadSurfaces(base), loadTyre(base, look.wheel?.tyre || 'mud')]);
   const cabin = new Cabin(car), mats = createMaterials(cabin);
   const root = new THREE.Group();
   root.name = 'vehicle';
-  const model = { id: car.id, root, wheels: [], kits: [], mats, cabin };
+  const model = { id: car.id, root, wheels: [], kits: [], mats, cabin, skin };
 
   let shell = null, hubY = 0, src = null;
   if (look.body === 'defender') {
-    src = defenderBody(mats, car);
+    src = defenderBody(mats, car, skin);
     root.add(src.body);
     model.body = src.body;
     model.kits.push(...src.kits);
@@ -44,7 +46,7 @@ export async function buildModel(car, soft = true) {
     model.shell = shell;
   }
 
-  const wheels = shell ? modelWheels(shell, P, look) : P.axles.flatMap((a, ai) => [-1, 1].map(s => ({ ...steelWheel(mats, s), axle: ai })));
+  const wheels = shell ? modelWheels(shell, P, look, skin) : P.axles.flatMap((a, ai) => [-1, 1].map((s, k) => ({ ...steelWheel(mats, s, skin, ai * 2 + k), axle: ai })));
   model.wheels = wheels;
   if (shell) {
     hubY = placeShell(shell, P, ride, P.raise || 0);

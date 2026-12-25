@@ -14,6 +14,7 @@ import { slices } from './slices.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import { SHADOWS } from '../render/quality.js';
 import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
+import { WHEEL_SHADE, WHEEL_SHADE_GLSL } from '../render/wheelShade.js';
 import { SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
@@ -205,7 +206,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     uMorph: { value: morph }, uCamXZ: { value: new THREE.Vector2() },
     uMap: { value: new THREE.Vector4(HALF, CELL, NN, MAP_SIZE) }, uFar: { value: new THREE.Vector4(FAR_HALF, FAR_CELL, FN, 0) },
     uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
-    uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
+    uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, ...WHEEL_SHADE, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
     uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
     uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
@@ -255,7 +256,7 @@ uniform vec4 uStoneK;
 varying vec3 vWPos;
 varying vec3 vFarN;
 varying vec3 vFarLand;
-${SOIL_GLSL}${SOIL_FRAG_PARS}
+${SOIL_GLSL}${SOIL_FRAG_PARS}${WHEEL_SHADE_GLSL}
 float gRough; float gAO; float gCav; vec3 gN; float gWet; float gPud = 0.0; float gPomSh = 1.0; float gPomAO = 1.0;
 #if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
 #define SSR_STEPS 20
@@ -826,7 +827,7 @@ ${SOIL_WATER}  c *= 1.0 - 0.3 * pud;
   gPud = pud;
   gRough = mix(gRough, 0.03, pud);
   gCav = mix(nn.a, 1.0, pud);
-  gAO = mix(1.0, gCav, 0.8) * mix(gPomAO, 1.0, pud) * (giAtlas.x > 0.5 ? mix(1.0, vis, 0.15 + 0.6 * kRock) : mix(1.0, vis * vis, 0.85));
+  gAO = mix(1.0, gCav, 0.8) * mix(gPomAO, 1.0, pud) * (giAtlas.x > 0.5 ? mix(1.0, vis, 0.15 + 0.6 * kRock) : mix(1.0, vis * vis, 0.85)) * wheelShade(pL);
   gN = normalize(mix(nW, nBase, pud * 0.9));
   diffuseColor.rgb *= c;
   giLocal = vec4(mix(giGround.rgb, diffuseColor.rgb, 0.5), gd.r);
@@ -870,7 +871,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-ruts' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-ruts2' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);

@@ -7,13 +7,13 @@ import { buildInterior } from './interior.js';
 import { defenderAxle } from './axles.js';
 import { buildLoad } from './load.js';
 
-export function defenderBody(mats, { parts = [], panes = [] } = {}) {
+export function defenderBody(mats, { parts = [], panes = [] }, skin) {
   const body = new THREE.Group();
   const ext = buildExterior(mats, body);
   const cab = buildInterior(mats, body);
   const load = buildLoad(mats, body);
 
-  const spare = steelWheel(mats, 1, false);
+  const spare = steelWheel(mats, 1, skin, skin.count);
   spare.steer.position.set(0, 1.17, 2.33 + 0.245);
   spare.steer.rotation.y = -Math.PI / 2;
   body.add(spare.steer);
@@ -26,7 +26,7 @@ export function defenderBody(mats, { parts = [], panes = [] } = {}) {
   ext.rack.userData.part = 'Rack';
   tagMeshes(body, parts, panes, new Set(Object.values(lenses).flat()));
   mergeStatic(body, o => dynamic.has(o) || o.userData.keep);
-  mergeStatic(spare.steer);
+  mergeStatic(spare.steer, o => o.userData.keep);
   for (const o of [cab.steeringWheel, cab.gearLever, cab.transferLever, cab.tilt.pitch, cab.tilt.roll]) mergeStatic(o);
 
   return {

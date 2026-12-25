@@ -59,6 +59,7 @@ import { GameAudio } from './audio/audio.js';
 import { Soil } from './world/soil.js';
 import { Particles, TINT } from './particles.js';
 import { SoilMap } from './render/soilMap.js';
+import { setWheelShade } from './render/wheelShade.js';
 import { Bend } from './world/bend.js';
 import { Wake } from './world/wake.js';
 import { Bits } from './bits.js';
@@ -687,6 +688,7 @@ async function main() {
       rPos.lerpVectors(prevPos, curPos, alpha);
       rQ.slerpQuaternions(prevQ, curQ, alpha);
       view.update(rPos, rQ, paused ? 0 : dt, { night: env.night, darkness: env.darkness, shadows: true, inside: rig.mode === 'cockpit', alpha });
+      setWheelShade(model, vehicle);
       colliderView.update();
       rig.update(dt, input, rPos, rQ, vehicle, model);
       camera.updateMatrixWorld();

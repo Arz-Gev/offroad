@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { shared } from './model/materials.js';
-import { setTireContact } from './model/tireMaterial.js';
+import { tireRadialStiffness } from './tire.js';
 import { writeLampPairs } from './model/lamps.js';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -41,8 +41,10 @@ export class VehicleView {
 
     for (let i = 0; i < m.wheels.length; i++) {
       const w = v.wheels[i], mw = m.wheels[i];
-      for (const mat of mw.tireMats) setTireContact(mat, w, v.R, mw.nativeR / v.R, w.spin);
+      m.skin.bend(i, mw.tyre.material, w, v.R, mw.nativeR / v.R, w.spin, dt, tireRadialStiffness(v.psiOf ? v.psiOf(w) : P.tire.pressure, P.tire.kScale));
+      if (v.coat) m.skin.coat(i, v.coat);
     }
+    m.skin.flush();
 
     if (m.cockpit) m.cockpit.update(this, v, dt);
     this.updateLights(dt, env, quat);

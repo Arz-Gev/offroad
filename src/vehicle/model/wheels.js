@@ -1,62 +1,10 @@
 import * as THREE from 'three';
-import { createTireMaterial, makeTireMesh } from './tireMaterial.js';
+import { tyreMesh } from './tyreMaterial.js';
 import { mesh, grid, latheX, mergeStatic, mergeGeometries, weighNormals } from './geom.js';
 import { cornerName } from '../suspension.js';
 import { flatDirt } from './shell.js';
 
 const RIM_DUST = [0.55, 0];
-
-const PITCH = 22;
-const BLOCKS = [
-  [-0.0225, 0.5, [[-0.034, -0.022], [0.012, -0.030], [0.033, -0.012], [0.030, 0.014], [0.004, 0.029], [-0.032, 0.021]]],
-  [0.0225, 0.0, [[0.034, 0.022], [-0.012, 0.030], [-0.033, 0.012], [-0.030, -0.014], [-0.004, -0.029], [0.032, -0.021]]],
-  [-0.0905, 0.0, [[-0.043, -0.034], [0.020, -0.040], [0.036, -0.018], [0.026, 0.004], [0.037, 0.026], [0.022, 0.040], [-0.043, 0.036]]],
-  [0.0905, 0.5, [[0.043, 0.034], [-0.020, 0.040], [-0.036, 0.018], [-0.026, -0.004], [-0.037, -0.026], [-0.022, -0.040], [0.043, -0.036]]],
-];
-const BITERS = [[0.0, [[0.338, -0.024], [0.352, -0.031], [0.401, -0.033], [0.401, 0.035], [0.352, 0.027], [0.338, 0.014]], 0.0055], [0.5, [[0.352, -0.012], [0.392, -0.019], [0.392, 0.019], [0.352, 0.010]], 0.0035]];
-const WALL = [[0.205, 0.112], [0.213, 0.119], [0.225, 0.1245], [0.24, 0.1255], [0.262, 0.1295], [0.29, 0.133], [0.318, 0.1345], [0.345, 0.134], [0.364, 0.1315], [0.378, 0.128], [0.387, 0.1225], [0.392, 0.116], [0.396, 0.106], [0.398, 0.095], [0.399, 0.05]];
-const wallX = r => { for (let i = 1; i < WALL.length; i++) if (r <= WALL[i][0]) { const [a, x] = WALL[i - 1], [b, y] = WALL[i]; return x + (y - x) * (r - a) / (b - a); } return 0.1; };
-
-function lump(poly, inset, place) {
-  const n = poly.length, cx = poly.reduce((s, p) => s + p[0], 0) / n, cy = poly.reduce((s, p) => s + p[1], 0) / n;
-  const grow = d => poly.map(([x, y]) => { const l = Math.hypot(x - cx, y - cy), k = (l + d) / l; return [cx + (x - cx) * k, cy + (y - cy) * k]; });
-  const rings = [grow(0.0025).map(p => place(p, 0)), poly.map(p => place(p, 1)), grow(-inset).map(p => place(p, 2))], c = place([cx, cy], 2), out = [];
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    for (let k = 0; k < 2; k++) out.push(rings[k][i], rings[k][j], rings[k + 1][j], rings[k][i], rings[k + 1][j], rings[k + 1][i]);
-    out.push(rings[2][i], rings[2][j], c);
-  }
-  return out;
-}
-
-let _tireGeo = null;
-export function tireGeometry(R = 0.42) {
-  if (_tireGeo) return _tireGeo;
-  const pts = [...WALL.map(([r, x]) => [r, -x]), [0.399, 0], ...WALL.slice().reverse()];
-  const carcass = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 80);
-  carcass.rotateZ(-Math.PI / 2);
-  const step = Math.PI * 2 / PITCH, tris = [];
-  const put = (list, out) => {
-    const [a, b, c] = list.slice(12, 15), flip = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a)).dot(out) < 0;
-    for (let i = 0; i < list.length; i += 3) tris.push(list[i], list[i + (flip ? 2 : 1)], list[i + (flip ? 1 : 2)]);
-  };
-  const at = (x, r, th) => new THREE.Vector3(x, r * Math.cos(th), r * Math.sin(th));
-  for (let k = 0; k < PITCH; k++) {
-    for (const [ax, off, poly] of BLOCKS) {
-      const mid = (k + off) * step, crown = x => 0.009 * THREE.MathUtils.smoothstep(Math.abs(x), 0.08, 0.137);
-      put(lump(poly, 0.0035, ([p, q], ring) => { const x = ax + p; return at(x, ring === 0 ? Math.min(0.391, 0.394 - crown(x)) : R - crown(x) - (ring === 1 ? 0.003 : 0), mid + q / R); }), at(0, 1, mid));
-    }
-    for (const s of [-1, 1]) for (const [off, poly, high] of BITERS) {
-      const mid = (k + off + (s > 0 ? 0.5 : 0)) * step;
-      put(lump(poly, 0.0025, ([r, q], ring) => at(s * (wallX(r) + (ring === 0 ? -0.002 : ring === 1 ? high - 0.0015 : high)), r, mid + q / R)), new THREE.Vector3(s, 0, 0));
-    }
-  }
-  const lugs = new THREE.BufferGeometry().setFromPoints(tris), shell = carcass.toNonIndexed();
-  shell.deleteAttribute('uv');
-  _tireGeo = mergeGeometries([shell, weighNormals(lugs)]);
-  _tireGeo.computeBoundingSphere();
-  return _tireGeo;
-}
 
 const _barrelMats = new WeakMap();
 function barrelMat(m) {
@@ -106,24 +54,19 @@ function rimGroup(mats) {
   return g;
 }
 
-export function steelWheel(mats, side, deformable = true) {
-  const steer = new THREE.Group();
-  const spin = new THREE.Group();
+export function steelWheel(mats, side, skin, index) {
+  const steer = new THREE.Group(), spin = new THREE.Group();
   steer.add(spin);
-  const tireMat = createTireMaterial();
-  const tire = mesh(tireGeometry(), tireMat);
-  makeTireMesh(tire, tireMat, { R: 0.42, rim: 0.205, width: 0.27 });
-  spin.add(tire);
-  const rim = rimGroup(mats);
+  const tyre = tyreMesh('mud', skin, index), rim = rimGroup(mats);
+  spin.add(tyre);
   mergeStatic(rim);
   if (side < 0) rim.rotation.y = Math.PI;
   spin.add(rim);
-  return { steer, spin, tire, tireMat, tireMats: deformable ? [tireMat] : [], rim, side, nativeR: 0.42, nativeW: 0.27 };
+  return { steer, spin, tyre, side, nativeR: 0.42, nativeW: 0.27 };
 }
 
-export function modelWheels(shell, P, look) {
+export function modelWheels(shell, P, look, skin) {
   const W = look.wheel, nA = P.axles.length, out = [];
-  const rim = W.rim ?? P.tire.rimRadius;
   shell.updateMatrixWorld(true);
   for (let a = 0; a < nA; a++) for (const side of [-1, 1]) {
     const k = cornerName(a, side, nA);
@@ -132,29 +75,23 @@ export function modelWheels(shell, P, look) {
     const holder = ['tire_', 'wheel_'].map(n => shell.getObjectByName(n + k)).find(n => n && n.position.lengthSq() > 0);
     const hub = holder ? holder.getWorldPosition(new THREE.Vector3()) : shell.localToWorld(new THREE.Vector3(side * P.track / 2, 0, P.axles[a].z));
     const toHub = new THREE.Matrix4().makeTranslation(-hub.x, -hub.y, -hub.z);
-    const tireMats = [], hasTire = !!shell.getObjectByName('tire_' + k);
     for (const prefix of ['tire_', 'wheel_', 'hub_']) {
       const node = shell.getObjectByName(prefix + k);
       if (!node) continue;
-      const parent = prefix === 'hub_' && !W.hubSpins ? steer : spin;
-      const deforms = prefix === 'tire_' || (prefix === 'wheel_' && !hasTire);
-      const meshes = [];
-      node.traverse(o => { if (o.isMesh) meshes.push(o); });
+      const parent = prefix === 'hub_' && !W.hubSpins ? steer : spin, meshes = [];
+      node.traverse(o => { if (o.isMesh && prefix !== 'tire_' && o.material.name !== W.rubber) meshes.push(o); });
       for (const o of meshes) {
-        const m = new THREE.Mesh(o.geometry, deforms ? o.material : flatDirt(o.material, RIM_DUST));
+        const m = new THREE.Mesh(o.geometry, flatDirt(o.material, RIM_DUST));
         m.matrixAutoUpdate = false;
         m.matrix.multiplyMatrices(toHub, o.matrixWorld);
         m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.name = o.name;
-        if (deforms) {
-          const mat = createTireMaterial(o.material);
-          makeTireMesh(m, mat, { toWheel: m.matrix, R: W.R, rim, width: W.width });
-          tireMats.push(mat);
-        }
         parent.add(m);
       }
       node.removeFromParent();
     }
-    out.push({ steer, spin, tireMats, side, axle: a, nativeR: W.R, nativeW: W.width });
+    const tyre = tyreMesh(W.tyre, skin, out.length);
+    spin.add(tyre);
+    out.push({ steer, spin, tyre, side, axle: a, nativeR: W.R, nativeW: W.width });
   }
   return out;
 }

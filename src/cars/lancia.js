@@ -48,7 +48,7 @@ export default {
     sheet: ['Paint'],
     author: 'TARANTULA',
     credit: 'Lancia Delta HF Integrale Evo 2 by TARANTULA, CC BY 4.0, https://sketchfab.com/3d-models/85614131e0dc4613a948472aaa935fc7',
-    wheel: { R: 0.2965, width: 0.241 },
+    wheel: { R: 0.2965, width: 0.241, tyre: 'gravel', rubber: 'Tire' },
     cabin: [[-0.73, 0.73, 0.2, 0.97, -0.8, 1.45], [-0.62, 0.62, 0.9, 1.28, -0.5, 1.25]],
     chase: { dist: 5.6, target: 0.85 },
     eye: [-0.38, 1.10, 0.15],

@@ -24,7 +24,7 @@ float lugs(int style, vec2 m, float s) {
     float x = m.x / w * 1.5, row = floor(x + 0.5);
     return lugBar(vec2((x - row) * w / 1.5, lugRep(m.y + row * 0.019 + (x - row) * 0.012, 0.056)), vec2(w * 0.27, 0.019), s);
   }
-  return lugBar(vec2(a - w * 0.56, lugRep(m.y + a * 0.95 + side * 0.08, 0.16)), vec2(w * 0.46, 0.03), s);
+  return lugBar(vec2(a - w * 0.56, lugRep(m.y - a * 0.95 + side * 0.08, 0.16)), vec2(w * 0.46, 0.03), s);
 }
 vec3 treadAt(vec2 xz, float px, out float seen) {
   vec2 g = xz * 32.0, ci = floor(g + 0.5), dl = (g - ci) / 32.0;

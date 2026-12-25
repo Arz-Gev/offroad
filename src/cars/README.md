@@ -70,7 +70,7 @@ What the model is made of (`src/vehicle/model/index.js`; every part is chosen by
 |---|---|
 | `body` | `'defender'`: the procedural Defender (`model/defender/`); else `url`: a GLB prepared by `tools/prepcar.mjs` (`public/models/`), with `author` and `credit` (menu credits, CC BY) |
 | `cabin`, `coat`, `gain` | for a GLB: `cabin`, boxes `[x0, x1, y0, y1, z0, z1]` round the inside (no dirt there); `coat`, `{ material: { roughness, ... } }` that gets a clearcoat; `gain`, `{ material: [r, g, b] }` to correct a colour |
-| `wheel` | the model's own wheels: `{ R, width }` (its tyre, measured by prepcar), `rim` (radius that stays round, default the physics rim), `hubSpins` (hub_<k> is on the rim and spins, not a caliper). A body without wheels gets our steel wheels |
+| `wheel` | the model's own rims: `{ R, width }` (tyre size, measured by prepcar), `tyre` (our tread kind: `'mud'`, `'road'`, `'gravel'`, `'chevron'`; its `bead` in `model/treadData.js` must meet the rim), `rubber` (name of the model's tyre material inside `wheel_<k>`, dropped), `hubSpins` (hub_<k> is on the rim and spins, not a caliper). A body without wheels gets our steel wheels |
 | `suspension` | the model's own double wishbones: `{ parts: 'wishbones', pivotLow, pivotUp }` (prepcar `parts` per corner, inner pivots in the hub frame). Independent corners without parts are drawn by us (`model/independent.js`, by `linkage`); beam axles are always ours (`model/beamAxle.js`) |
 | `eye`, `hoodEye`, `chase` | cameras: driver's eye, hood camera, `{ dist, target }` of the chase camera |
 | `screen` | the windscreen as a flat plane for rain and mud in the cockpit view: `{ lo: [y, z], hi: [y, z], half }`, lower and upper edge and half the width between the pillars; without it the cockpit camera counts as outside |
@@ -81,6 +81,7 @@ What the model is made of (`src/vehicle/model/index.js`; every part is chosen by
 | `turret` | a turret of the model's nodes (`model/turretRig.js`): `yaw`, `pitch`, `recoil`, `ring`, `trunnion`, `muzzles`, `sight` (hub frame) |
 | `bay` | optional, a downloaded body: box `[x0, x1, y0, y1, z0, z1]` under the bonnet that gets our engine bay |
 | `flake` | optional: colour of the metal under scraped paint |
+| `sheet` | material names of the painted sheet metal: these are cut into fine triangles and crumple (`model/skin.js`); a bonnet part in `parts` with `fold: <z>` buckles upwards along that line |
 | `runningGear` | options of the beam axle kit: `transferCase` (where the prop shafts start) |
 
 No `lamps.aux`, `lightBar` or `searchlights` = no extra lamps: the J key and menu switch hide.
