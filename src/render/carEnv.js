@@ -24,6 +24,7 @@ export class CarEnv {
     this.onFace = null;
     this.onDone = null;
     this.sunDisc = null;
+    this.deep = null;
     this.materials = [];
     this.lastPos = new THREE.Vector3(1e9, 0, 0);
     this.lightKey = '';
@@ -152,6 +153,7 @@ export class CarEnv {
     for (const o of this.hide) o.visible = false;
     const disc = this.sunDisc && _disc.copy(this.sunDisc.value);
     if (disc) this.sunDisc.value.set(0, 0, 0);
+    if (this.deep) this.deep.value = 1;
     r.autoClear = true; sm.autoUpdate = false; sm.needsUpdate = false;
     GI_TRACED.giAtlas.value.x = giX > 0.5 ? 2 : 0; REFLECT.reflInfo.value.x = 0;
     const near = LOCAL_ENV.uLocal.value.w;
@@ -160,6 +162,7 @@ export class CarEnv {
       after?.();
       for (let i = 0; i < this.hide.length; i++) this.hide[i].visible = shown[i];
       if (disc) this.sunDisc.value.copy(disc);
+      if (this.deep) this.deep.value = 0;
       this.onDone?.();
       GI_TRACED.giAtlas.value.x = giX; REFLECT.reflInfo.value.x = reflX;
       LOCAL_ENV.tLocal.value = this.cube.texture; LOCAL_ENV.uLocal.value.w = near;

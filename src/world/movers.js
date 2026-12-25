@@ -115,6 +115,11 @@ export function vertexParts(parts, x, y, z) {
       if (k && !all) return;
       const P = L.geo.attributes.position, N = L.geo.attributes.normal, a = L.at, n = L.n;
       if (!L.p0) {
+        if (!L.geo.attributes.aRest) {
+          const c = P.count, R = new Float32Array(c * 4), M = N.array.slice();
+          for (let i = 0; i < c; i++) { R[i * 4] = P.array[i * 3]; R[i * 4 + 1] = P.array[i * 3 + 1]; R[i * 4 + 2] = P.array[i * 3 + 2]; }
+          L.geo.setAttribute('aRest', new THREE.BufferAttribute(R, 4)); L.geo.setAttribute('aRestN', new THREE.BufferAttribute(M, 4, true));
+        }
         L.p0 = P.array.slice(a * 3, (a + n) * 3); L.n0 = N.array.slice(a * 4, (a + n) * 4);
         for (let i = 0; i < n * 3; i += 3) { L.p0[i] -= x; L.p0[i + 1] -= y; L.p0[i + 2] -= z; }
         L.geo.boundingSphere.radius += 6;

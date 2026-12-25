@@ -187,7 +187,7 @@ export function installGI() {
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
       '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
-  C.opaque_fragment += '\n#if defined( GI_STICKY ) && defined( OPAQUE )\ngl_FragColor.a = - 1.0;\n#endif\n';
+  C.opaque_fragment += '\n#ifdef GI_PARS\nif ( giAtlas.x > 1.5 ) gl_FragColor.rgb *= min( 1.0, 4.0 / max( max( gl_FragColor.r, gl_FragColor.g ), max( gl_FragColor.b, 1e-4 ) ) );\n#endif\n#if defined( GI_STICKY ) && defined( OPAQUE )\ngl_FragColor.a = - 1.0;\n#endif\n';
   C.common += '\nuniform float giLod;\n';
   C.map_fragment = C.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, giLod )');
   C.normal_fragment_maps = C.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv, giLod )');

@@ -1040,7 +1040,7 @@ reflectedLight.indirectSpecular *= gAO;
       camera.updateMatrixWorld();
       projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projView);
-      camX = camera.position.x; camZ = camera.position.z;
+      camX = camera.matrixWorld.elements[12]; camZ = camera.matrixWorld.elements[14];
       uniforms.uCamXZ.value.set(camX, camZ);
       const prev = lists.map(L => L.count);
       for (const L of lists) L.count = 0;
