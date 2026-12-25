@@ -458,7 +458,7 @@ function placeFarTrees(terrain) {
 
 export function makeFarLand(terrain, { dens = forestDens, dry = [60, 160], green = 0, kindAt = null } = {}) {
   const f = terrain.far, n = f.n, H = f.heights, ox = terrain.ox, oz = terrain.oz, half = f.size / 2;
-  const out = new Float32Array(n * n * 4);
+  const L = n * n * 4, out = new Float32Array(n * n * 6), land = out.subarray(L, L + n * n), inner = MAP_SIZE / 2 - 1;
   const at = (i, j) => H[Math.max(0, Math.min(n - 1, i)) * n + Math.max(0, Math.min(n - 1, j))];
   const blur = (r) => {
     const b = new Float32Array(n * n);
@@ -483,7 +483,12 @@ export function makeFarLand(terrain, { dens = forestDens, dry = [60, 160], green
     const lush = 0.58 + green + 0.3 * hollow - 0.2 * sunny + 0.45 * Math.max(0, wet) - 0.2 * sst(0.35, 0.9, slope) - 0.2 * sst(dry[0], dry[1], h) + 0.22 * nz;
     const canopy = cover(dens(X, Z, h), slope);
     out[o * 4] = h; out[o * 4 + 1] = Math.max(0, Math.min(1, lush)); out[o * 4 + 2] = Math.min(1, canopy); out[o * 4 + 3] = kindAt ? kindAt(X, Z) : rockKind(X, Z, 0, 0, []);
+    const x = i * f.cell - half, z = j * f.cell - half;
+    land[o] = Math.abs(x) <= inner && Math.abs(z) <= inner ? terrain.heightAt(x, z) : out[o * 4];
   }
+  const lo = (v, r) => Math.max(0, v - r), hi = (v, r) => Math.min(n - 1, v + r);
+  const dip = (i, j, o, r) => (land[lo(i, r) * n + j] + land[hi(i, r) * n + j] + land[i * n + lo(j, r)] + land[i * n + hi(j, r)]) / 4 - land[o];
+  for (let i = 0, o = 0; i < n; i++) for (let j = 0; j < n; j++, o++) out[L + n * n + o] = Math.min(1, Math.max(0, 0.5 + dip(i, j, o, 2) * 0.018 + dip(i, j, o, 6) * 0.0065));
   return out;
 }
 

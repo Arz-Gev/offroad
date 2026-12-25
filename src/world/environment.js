@@ -9,7 +9,7 @@ import { VolumetricFog } from '../render/volumetricFog.js';
 import { SKYLINE, updateSkyline, tickSkyline, skylineAt, skylineArea, skylineRound } from '../render/skyline.js';
 import { GI } from '../render/gi.js';
 
-export const QUICK_HOURS = { day: 13, dusk: 19.5, night: 23 };
+export const QUICK_HOURS = { day: 13, dusk: 19, night: 23 };
 export const QUICK_ORDER = ['day', 'dusk', 'night'];
 const ANIM_TIME = 2.5;
 const FLOW_STEP = 0.004;

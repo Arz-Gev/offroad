@@ -145,7 +145,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
   const tex = {};
   for (const step of windowTextureSteps(renderer, terrain, win, floatLinear, tex)) step();
   setLightMap(renderer, win.light);
-  setSkylineLand(terrain, win.farLand);
+  setSkylineLand(win.farLand);
   const DN = win.groundN;
 
   const V = P + 1;
@@ -866,7 +866,7 @@ reflectedLight.indirectSpecular *= gAO;
       uniforms.tGround.value = view.groundTex = next.groundTex;
       view.groundData = next.win.groundData; view.landData = next.win.landData;
       setLightMap(renderer, next.win.light);
-      setSkylineLand(terrain, next.win.farLand);
+      setSkylineLand(next.win.farLand);
       mins = next.win.pyramid.mins; maxs = next.win.pyramid.maxs; rocks = next.win.pyramid.rocks;
       uniforms.uDipOff.value = ORIGIN.x * 0.035 - ORIGIN.z * 0.02;
       for (const L of lists) L.sent.fill(NaN);

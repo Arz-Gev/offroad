@@ -573,7 +573,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     if (!cloudsOn) off.add(this.cloudCompMat);
     const out = [fxaa ? this.fxaaMat : this.compMat, ...all(this).filter(m => !off.has(m))];
     if (fxaa) out.push(this.compMat);
-    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [motionBlur.enabled, motionBlur]]) if (on) out.push(...all(o));
+    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur]]) if (on) out.push(...all(o));
     return out;
   }
 

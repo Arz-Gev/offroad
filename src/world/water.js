@@ -212,21 +212,25 @@ if (wk.z > 0.01) {
   const streamMat = makeMaterial('stream', { absorb: 2.0, ripple: 0.8, foam: 1.0, shore: 0.12, scatter: [0.05, 0.12, 0.11] });
   const mudMat = makeMaterial('mud', { absorb: 9.0, ripple: 0.25, foam: 0.0, scatter: [0.16, 0.11, 0.065], rough: 0.12, glitter: 0.3 });
 
+  const geoFrom = (pos, flow, dir, idx, edge) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
+    g.setAttribute('aDir', new THREE.Float32BufferAttribute(dir, 2));
+    const n = pos.length / 3, e = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) e.set(edge, i * 4);
+    g.setAttribute('aEdge', new THREE.Float32BufferAttribute(e, 4));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    return g;
+  };
+  const spare = new THREE.Mesh(geoFrom([0, 0, 0, 0, 0, 1, 1, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 1], [0, 1, 2], [0, 0, 0, 0]), lakeMat);
+  spare.receiveShadow = true; spare.visible = false;
+  group.add(spare);
+
   const build = (terrain, pat) => {
     const meshes = [];
-    const geoFrom = (pos, flow, dir, idx, edge) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-      g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
-      g.setAttribute('aDir', new THREE.Float32BufferAttribute(dir, 2));
-      const n = pos.length / 3, e = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) e.set(edge, i * 4);
-      g.setAttribute('aEdge', new THREE.Float32BufferAttribute(e, 4));
-      g.setIndex(idx);
-      g.computeBoundingSphere();
-      return g;
-    };
     const disc = (cx, cz, rx, rz, y, rings, segs, edge) => {
       const px = pat[0], pz = pat[1];
       const pos = [cx, y, cz], flow = [cz + pz, cx + px, 0], dir = [0, 1], idx = [];
