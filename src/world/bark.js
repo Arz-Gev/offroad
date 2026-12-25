@@ -161,16 +161,19 @@ export function woodLength(g, tile, up, moss = 1, soil = 1) {
 
 export const BARK_BAKE_VERT = `
 attribute vec3 aBark;
-varying vec2 vUv; varying vec3 vN; varying vec3 vBark;
+uniform vec3 uCrown;
+varying vec2 vUv; varying vec3 vN; varying vec3 vBark; varying vec3 vIn;
 void main() {
-  vUv = uv; vN = normal; vBark = aBark;
+  vUv = uv; vN = normal; vBark = aBark; vIn = (position - vec3(0.0, uCrown.x, 0.0)) / uCrown.yzy;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 export const BARK_BAKE_FRAG = `
 uniform sampler2D tMap; uniform float uMode; uniform vec3 uTint;
-varying vec2 vUv; varying vec3 vN; varying vec3 vBark;
+varying vec2 vUv; varying vec3 vN; varying vec3 vBark; varying vec3 vIn;
 ${BARK_GLSL}
 void main() {
-  vec3 n = normalize(vN);
-  gl_FragColor = uMode < 0.5 ? vec4(barkAlbedo(tMap, vUv, vBark) * uTint, 1.0) : vec4(n * 0.5 + 0.5, 1.0);
+  vec3 n = normalize(vN), c = barkAlbedo(tMap, vUv, vBark) * uTint;
+  float in01 = 1.0 - smoothstep(0.6, 1.05, length(vIn));
+  c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.4 * in01) * (1.0 - 0.68 * in01);
+  gl_FragColor = uMode < 0.5 ? vec4(c, 1.0) : vec4(n * 0.5 + 0.5, 1.0);
 }`;

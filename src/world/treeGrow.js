@@ -238,17 +238,18 @@ export function buildPine(seed, H = 19, { from = 0.52, spread = 1 } = {}) {
   const y0 = H * from, y1 = H - 0.5, maxR = Math.min(3.9, H * 0.2) * spread, C = new Cards(rnd, H, maxR), sticks = [];
   const look = { look: () => [1, 0, 0] };
   const stick = (P, r0, r1, sides) => sticks.push(tube(P, P.map((_, i) => mix(r0, r1, i / (P.length - 1))), sides, BARK.pine, (t, p) => C.wind(p.x, p.y, p.z), look));
-  const pad = (P, size, u) => {
-    const mid = P[P.length - 1].clone().add(V3(0, -size * 0.35, 0));
-    const n = Math.round(8 + size * 6);
-    for (let k = 0; k < n; k++) {
-      const f = Math.pow((k + 0.5) / n, 0.7), i = f * (P.length - 1), j = Math.min(P.length - 2, Math.floor(i));
-      const b = P[j].clone().lerp(P[j + 1], i - j), a = k * GOLD + R(-0.5, 0.5), out = R(0.1, 1) * size * 0.45;
-      b.add(V3(Math.cos(a) * out, R(-0.06, 0.16) * size, Math.sin(a) * out));
-      const along = P[P.length - 1].clone().sub(P[0]).normalize();
-      const d = V3(Math.cos(a) * 0.75, R(0.25, 1.05), Math.sin(a) * 0.75).addScaledVector(along, 0.55 * f);
-      const s = R(0.5, 0.76);
-      C.add(CELLS.pine, s, s, b, d, V3(R(-1, 1), R(0.1, 1), R(-1, 1)), { bend: 0.06, clump: mid, shade: mix(0.8, 1, f), tint: [mix(0.96, 1.08, rnd()), 1, mix(0.9, 1.05, rnd())] });
+  const pad = (P, size) => {
+    const end = P[P.length - 1], mid = end.clone().add(V3(0, -size * 0.35, 0)), along = end.clone().sub(P[0]).normalize();
+    const shoots = Math.round(3 + size * 2.2);
+    for (let q = 0; q < shoots; q++) {
+      const f = Math.pow((q + 0.5) / shoots, 0.6), i = f * (P.length - 1), j = Math.min(P.length - 2, Math.floor(i)), a = q * GOLD + R(-0.5, 0.5);
+      const from = P[j].clone().lerp(P[j + 1], i - j), d = V3(Math.cos(a), R(0.12, 0.62), Math.sin(a)).addScaledVector(along, 0.7 * f).normalize(), l = size * R(0.42, 0.72);
+      for (let c = 0; c < 3; c++) {
+        const s = R(0.46, 0.7) * (c ? 1 : 0.9), at = from.clone().addScaledVector(d, l * c * 0.5);
+        at.y += R(-0.04, 0.05) - 0.12 * l * c * c * 0.25;
+        const turn = d.clone().add(V3(R(-0.55, 0.55), R(0, 0.75), R(-0.55, 0.55)));
+        C.add(CELLS.pine, s, s, at, turn, V3(R(-1, 1), R(0.1, 1), R(-1, 1)), { bend: 0.06, clump: mid, shade: mix(0.74, 1, c / 2), tint: [mix(0.96, 1.08, rnd()), 1, mix(0.9, 1.05, rnd())] });
+      }
     }
   };
   const n = Math.round(15 + (H - y0) * 0.55);
@@ -266,17 +267,17 @@ export function buildPine(seed, H = 19, { from = 0.52, spread = 1 } = {}) {
     }
     const r0 = 0.018 + L * 0.017;
     stick(P, r0, 0.012, 5);
-    pad(P.slice(-3), R(0.95, 1.35) * mix(0.75, 1, L / maxR), 1);
+    pad(P.slice(-3), R(0.95, 1.35) * mix(0.75, 1, L / maxR));
     const subs = L > 2.4 ? 4 : L > 1.6 ? 3 : 2;
     for (let q = 0; q < subs; q++) {
       const i = mix(1.2, segs - 0.6, (q + R(0.1, 0.9)) / subs), j = Math.min(segs - 1, Math.floor(i)), b = P[j].clone().lerp(P[j + 1], i - j);
       const sa = h + (q % 2 ? 1 : -1) * R(0.6, 1.25), sl = (L * (1 - i / segs) * 0.6 + 0.45) * R(0.8, 1.2), se = R(0.05, 0.6);
       const m = b.clone().add(V3(Math.cos(sa), se * 0.5, Math.sin(sa)).multiplyScalar(sl * 0.55)), f = b.clone().add(V3(Math.cos(sa + R(-0.3, 0.3)), se, Math.sin(sa + R(-0.3, 0.3))).multiplyScalar(sl));
       stick([b, m, f], r0 * 0.5, 0.01, 3);
-      pad([b.clone().lerp(m, 0.7), m, f], R(0.75, 1.15), 0.7);
+      pad([b.clone().lerp(m, 0.7), m, f], R(0.75, 1.15));
     }
   }
-  pad([axis(H - 1.7), axis(H - 0.9), axis(H - 0.25)], 1.25, 1);
+  pad([axis(H - 1.7), axis(H - 1.1), axis(H - 0.6)], 1.25);
   for (let y = H * 0.18; y < y0; y += R(0.35, 1.3)) {
     const b = R(0, TAU), l = R(0.25, 1.5) * mix(0.5, 1, y / y0), o = axis(y);
     stick([o, o.clone().add(hang(b, R(-0.15, 0.2)).multiplyScalar(l * 0.55)), o.clone().add(hang(b + R(-0.35, 0.35), R(-0.35, 0.15)).multiplyScalar(l))], R(0.012, 0.028), 0.006, 3);
@@ -304,7 +305,7 @@ export function buildBirch(seed, H = 13) {
     for (let k = 0; k < m; k++) {
       d.y -= 0.55; d.normalize();
       const s = R(0.62, 0.86);
-      for (let c = 0; c < 2; c++) C.add(CELLS.birch, s * 0.92, s, q, d.clone().add(V3(R(-0.35, 0.35), R(-0.2, 0.2), R(-0.35, 0.35))), hang(R(0, TAU), R(-0.1, 0.5)), { bend: 0.05, twist: 0.14, shade, tint: [mix(0.94, 1.12, rnd()), 1, mix(0.86, 1.02, rnd())] });
+      for (let c = 0; c < 2; c++) C.add(CELLS.birch, s * 0.92, s, q, d.clone().add(V3(R(-0.35, 0.35), R(-0.2, 0.2), R(-0.35, 0.35))), hang(R(0, TAU), R(-0.1, 0.5)), { bend: 0.05, twist: 0.14, shade, tint: [mix(0.72, 0.88, rnd()), 0.88, mix(0.88, 1.06, rnd())] });
       q = q.clone().addScaledVector(d, s * 0.68);
     }
   };
@@ -330,10 +331,10 @@ export function buildBirch(seed, H = 13) {
       const sa = h + (q % 2 ? 1 : -1) * R(0.5, 1.3), sl = (L * (1 - i / segs) * 0.55 + 0.35) * R(0.8, 1.25), sd = V3(Math.cos(sa), R(0, 0.5), Math.sin(sa)), f = b.clone().addScaledVector(sd, sl);
       if (sl > 0.5) stick([b, f], r0 * 0.42, 0.005, 3, 0.7);
       curtain(f, sd.setY(0).normalize(), R(0.55, 1.25), mix(0.82, 1, i / segs));
-      C.add(CELLS.birch, 0.72, 0.78, b, V3(Math.cos(sa), R(0.1, 0.9), Math.sin(sa)), hang(R(0, TAU), 0.6), { bend: 0.12, twist: 0.14, shade: 0.86 });
+      C.add(CELLS.birch, 0.72, 0.78, b, V3(Math.cos(sa), R(0.1, 0.9), Math.sin(sa)), hang(R(0, TAU), 0.6), { bend: 0.12, twist: 0.14, shade: 0.86, tint: [0.78, 0.88, 0.96] });
     }
   }
-  for (let k = 0; k < 5; k++) C.add(CELLS.birch, 0.6, 0.8, axis(H - 0.75), V3(R(-0.5, 0.5), 1, R(-0.5, 0.5)), hang(k * 1.3, 0.2), { bend: 0.05, tint: [1.1, 1.06, 0.92] });
+  for (let k = 0; k < 5; k++) C.add(CELLS.birch, 0.6, 0.8, axis(H - 0.75), V3(R(-0.5, 0.5), 1, R(-0.5, 0.5)), hang(k * 1.3, 0.2), { bend: 0.05, tint: [0.88, 0.94, 0.94] });
   C.shadeAll({ cell: 0.65, k: 0.14, floor: 0.5 });
   const cy = H * 0.58;
   const crown = C.geometry((x, y, z, N) => N.set(x, (y - cy) * 0.35 + 0.7, z).normalize(), 0.42);

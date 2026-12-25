@@ -19,7 +19,7 @@ const VIEWS = 8, CELL_W = 256, CELL_H = 512;
 const CHUNK = 32, CN = MAP_SIZE / CHUNK;
 
 const LEAF_LOD = { off: [6, 26, 0.32, 0.17], low: [6, 26, 0.36, 0.19], medium: [9, 32, 0.62, 0.32], high: [12, 36, 0.95, 0.42], ultra: [20, 48, 1, 0.55] };
-const CROWN_PARTS = 3;
+const CROWN_PARTS = 3, FADE_FROM = 0.92;
 const TWIGS = { off: 12, low: 14, medium: 22, high: 32, ultra: 60 };
 const TREE_LEAN = 0.6;
 const WIND_GLSL = `
@@ -51,7 +51,7 @@ const FADE_GLSL = `
 uniform vec2 uFade;
 uniform vec3 uViewPos;
 varying float vTreeDist;
-float ditherHash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float ditherHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 `;
 
 const WIDE_GLSL = `
@@ -69,8 +69,9 @@ vec3 cardLod(float dist) {
   return aCard.xyz * (clamp((keep * 1.09 - aCard.w) * 12.0, 0.0, 1.0) / sqrt(keep) - 1.0);
 }`;
 
+const HASH_GLSL = 'float leafHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }';
 const GRAIN_GLSL = `
-float leafHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+${HASH_GLSL}
 vec2 leafGrain(vec2 uv, vec2 size) {
   vec2 q = uv * size, dx = dFdx(q), dy = dFdy(q);
   float l = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0), l0 = floor(l);
@@ -190,9 +191,13 @@ void main() {
 const BAKE_FRAG = `
 uniform sampler2D tMap; uniform float uMode, uAlphaTest; uniform vec3 uTint;
 varying vec2 vUv; varying vec3 vN; varying vec3 vCol;
+${HASH_GLSL}
 void main() {
   vec4 c = texture2D(tMap, vUv);
-  if (c.a < uAlphaTest) discard;
+  vec2 q = vUv * vec2(textureSize(tMap, 0));
+  float gr = mix(leafHash(floor(q / 18.0)), leafHash(floor(q / 41.0) + 71.0), 0.5) - 0.5;
+  if (c.a < uAlphaTest + (gr + 0.1) * 1.8) discard;
+  c.rgb *= 1.0 + 1.1 * gr;
   vec3 n = normalize(vN);
   gl_FragColor = uMode < 0.5 ? vec4(c.rgb * uTint * vCol, 1.0) : vec4(n * 0.5 + 0.5, 1.0);
 }`;
@@ -202,9 +207,15 @@ const SHRINK_FRAG = `
 uniform sampler2D tSrc; uniform float uMode; uniform vec2 uAt;
 void main() {
   ivec2 b = ivec2(gl_FragCoord.xy - uAt) * ${SS};
-  vec4 s = vec4(0.0);
-  for (int y = 0; y < ${SS}; y++) for (int x = 0; x < ${SS}; x++) { vec4 q = texelFetch(tSrc, b + ivec2(x, y), 0); s += vec4(q.rgb, 1.0) * q.a; }
-  vec3 c = s.rgb / max(s.a, 1e-3);
+  vec4 s = vec4(0.0), one = vec4(0.0);
+  for (int y = 0; y < ${SS}; y++) for (int x = 0; x < ${SS}; x++) {
+    ivec2 at = b + ivec2(x, y);
+    vec4 q = texelFetch(tSrc, at, 0);
+    s += vec4(q.rgb, 1.0) * q.a;
+    float h = q.a * (0.01 + fract(sin(dot(vec2(at), vec2(12.9898, 78.233))) * 43758.5453));
+    if (h > one.a) one = vec4(q.rgb, h);
+  }
+  vec3 c = mix(s.rgb / max(s.a, 1e-3), one.rgb, 0.6);
   if (uMode > 0.5) c = normalize(c * 2.0 - 1.0 + vec3(0.0, 1e-4, 0.0)) * 0.5 + 0.5;
   gl_FragColor = s.a > 0.0 ? vec4(c, s.a / ${(SS * SS).toFixed(1)}) : vec4(0.0);
 }`;
@@ -235,11 +246,18 @@ function padEdges(renderer, rt) {
   mat.dispose(); quad.dispose(); tmp.dispose();
 }
 
+function crownTop(v) {
+  const p = v.geo.crown.getAttribute('position');
+  let y = v.geo.height;
+  for (let i = 0; i < p.count; i++) y = Math.max(y, p.getY(i));
+  return y * 1.02;
+}
+
 function impostorWidth(v) {
   const p = v.geo.crown.getAttribute('position');
   let r = 0;
   for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));
-  return Math.max(0.5, (2 * r * 1.04) / (v.geo.height * 1.04));
+  return Math.max(0.5, (2 * r * 1.04) / v.top);
 }
 
 function bakeImpostors(renderer, variants) {
@@ -264,14 +282,14 @@ function bakeImpostors(renderer, variants) {
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     for (let r = 0; r < rows; r++) {
-      const v = variants[r];
+      const v = variants[r], shell = crownOf(v.kind, v.geo);
       const mats = [
-        new THREE.ShaderMaterial({ vertexShader: BARK_BAKE_VERT, fragmentShader: BARK_BAKE_FRAG, side: THREE.DoubleSide, defines: { ...v.wood.defines }, uniforms: { ...v.wood.uniforms, tMap: { value: v.wood.map }, uMode: { value: mode }, uTint: { value: v.wood.tint } } }),
+        new THREE.ShaderMaterial({ vertexShader: BARK_BAKE_VERT, fragmentShader: BARK_BAKE_FRAG, side: THREE.DoubleSide, defines: { ...v.wood.defines }, uniforms: { ...v.wood.uniforms, tMap: { value: v.wood.map }, uMode: { value: mode }, uCrown: { value: new THREE.Vector3(shell.cy, shell.rx, shell.ry) }, uTint: { value: v.wood.tint } } }),
         new THREE.ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, side: THREE.DoubleSide, uniforms: { tMap: { value: v.atlas }, uMode: { value: mode }, uAlphaTest: { value: 0.45 }, uTint: { value: new THREE.Color(1, 1, 1) } }, vertexColors: !!v.geo.crown.attributes.color }),
       ];
       const t = new THREE.Mesh(v.geo.trunk, mats[0]), c = new THREE.Mesh(v.geo.crown, mats[1]);
       scene.add(t, c);
-      const H = v.geo.height * 1.04, hw = H * v.impW / 2;
+      const H = v.top, hw = H * v.impW / 2;
       cam.left = -hw; cam.right = hw; cam.top = H; cam.bottom = 0; cam.updateProjectionMatrix();
       for (let k = 0; k < VIEWS; k++) {
         const a = k / VIEWS * Math.PI * 2;
@@ -301,7 +319,7 @@ function bakeImpostors(renderer, variants) {
 export function makeTreeModels(renderer, leafPhoto, bark) {
   const atlas = makeFoliageAtlas(leafPhoto);
   const variants = TREE_KINDS.map(k => ({ kind: k.kind, geo: k.build(), wood: woodOf(k.kind, bark) }));
-  for (const v of variants) { v.atlas = atlas; v.impW = impostorWidth(v); }
+  for (const v of variants) { v.atlas = atlas; v.top = crownTop(v); v.impW = impostorWidth(v); }
   return { atlas, variants, bark, imp: bakeImpostors(renderer, variants) };
 }
 
@@ -353,7 +371,7 @@ export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, wi
   const impGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   const impMat = new THREE.MeshStandardMaterial({ map: imp.albedo, alphaTest: 0.45, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   impMat.defines = { TK_THIN: '', GI_LEAF: '', SUN_PUSH: '' };
-  const heights = variants.map(v => v.geo.height * 1.04), widths = variants.map(v => v.impW);
+  const heights = variants.map(v => v.top), widths = variants.map(v => v.impW);
   const softs = variants.map(v => v.kind === 'apple' || v.kind === 'oak' ? 0.6 : 0);
   const WOOD_SUN = { spruce: 0.25, pine: 0.9, birch: 0.75, dead: 1, apple: 0.55, oak: 0.45 };
   const woodSun = variants.map(v => WOOD_SUN[v.kind] ?? 1);
@@ -469,7 +487,7 @@ varying vec3 vImpPos;
 varying vec4 vImpCrown;
 varying vec3 vTint;
 ${depth ? '' : LEAF_PARS + LEAF_PATH_GLSL + GRAIN_GLSL}
-float ditherHash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`)
+float ditherHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) >= min(smoothstep(uFade.x, uFade.y, vTreeDist), vSubKeep)) discard;`);
       if (!depth) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{
@@ -677,7 +695,7 @@ vec3 nonPerturbedNormal = normal;`)
     get colliderCount() { let n = 0; for (const l of activeChunks.values()) n += l.length; return n; },
     configure(q) {
       const r = q.treeNear || 50;
-      fade.value.set(r * 0.86, r);
+      fade.value.set(r * FADE_FROM, r);
       leafLod.value.set(...(LEAF_LOD[q.veg] || LEAF_LOD.high));
       const { x: a, y: b, z: most, w: least } = leafLod.value, steps = [b, a + (b - a) * 0.68, a + (b - a) * 0.36];
       const share = d => { const t = Math.min(1, Math.max(0, (d - a) / (b - a))); return most + (least - most) * t * t * (3 - 2 * t); };
@@ -693,7 +711,7 @@ vec3 nonPerturbedNormal = normal;`)
       for (const n of near) n.crownMat.alphaToCoverage = q.msaa > 0;
     },
     asPictures(on) {
-      nearGroup.visible = !on; fade.value.set(on ? -1 : nearR * 0.86, on ? 0 : nearR);
+      nearGroup.visible = !on; fade.value.set(on ? -1 : nearR * FADE_FROM, on ? 0 : nearR);
       cur.impMesh.layers.set(on ? 0 : SHADOW_LAYER); cur.impSeen.visible = !on;
     },
     update(dt, camera) {

@@ -43,7 +43,7 @@ float leafPath( vec3 p, vec3 Ld, vec3 c, vec3 r ) {
 `;
 
 const DENSITY = { spruce: 0.22, pine: 0.16, birch: 0.15, apple: 0.24, oak: 0.22, dead: 0.04 };
-const THROUGH = { spruce: 0.4, pine: 0.4, birch: 1, apple: 0.9, oak: 0.9, dead: 0 };
+const THROUGH = { spruce: 0.4, pine: 0.4, birch: 0.8, apple: 0.9, oak: 0.9, dead: 0 };
 export function crownOf(kind, g) {
   const base = g.crownBase ?? g.height * 0.3, top = g.height;
   return { cy: (base + top) / 2, rx: Math.max(0.8, g.crownR), ry: Math.max(0.8, (top - base) / 2 * 1.05), sigma: DENSITY[kind] ?? 0.2, through: THROUGH[kind] ?? 0.8 };
