@@ -529,7 +529,7 @@ export class TuningPanel {
       const st = fit.steer;
       if (st) {
         const lock = st.ride < st.set - DEG ? `<span class="warn">${deg(st.ride)} of ${deg(st.set)}</span>` : deg(st.set);
-        const bump = `${deg(st.bump)} at bump`;
+        const bump = `rubs at ${deg(st.bump)} on bumps`;
         rows.push(['Steering room', `${lock} · ${sf?.steer && st.bump < sf.steer.bump - 2 * DEG ? `<span class="warn">${bump}</span>` : bump}`]);
       }
       return rows;
