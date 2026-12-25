@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Drivetrain } from './drivetrain.js';
-import { SURFACES, tireCoefs, tireForces, tireRelax, tireRadialDamping } from './tire.js';
+import { HARD, SURFACES, tireCoefs, tireForces, tireRelax, tireRadialDamping } from './tire.js';
 import { Contact, NR, NS } from './contact.js';
 import { Soil } from '../world/soil.js';
 import { axleShares, steerRefLength, ackermann, cornerKin, wholeMass } from './suspension.js';
@@ -99,7 +99,7 @@ export class Vehicle {
         latOff: 0, surf: SURFACES.dirt, fc: new V3(), sc: new V3(), vcx: 0, vcy: 0, vHubPerp: new V3(),
         ux: 0, uy: 0, Fx: 0, Fy: 0, Fn: 0, Re: P.tire.radius, slipNorm: 0, slipSteady: 0,
         co: {}, accF: new V3(), FnAvg: 0, slipVel: 0, collider: null,
-        ring: new Float32Array(NR * NS).fill(-0.06), roll: 0, slipX: 0, calm: 0,
+        ring: new Float32Array(NR * NS).fill(-0.06), roll: 0, slipX: 0, calm: 0, loose: 0,
         F0: 0, kEff: 0, pen0: 0, muRatio: 1, crrRatio: 1, ct: 0,
         sink: 0, ground: false,
         c: ax.c, vz: 0, vMountU: 0, accS: 0, accD: 0, Qc: 0, camber: 0, out: 0, tank: 0, flat: 0, toe: 0, bend: 0, strike: 0,
@@ -305,6 +305,7 @@ export class Vehicle {
     c.brake = brake;
     c.clutch = raw.clutch;
     c.handbrake = this.handbrakeLogic(raw, h);
+    dt.burn = c.throttle > 0.55 && (c.brake > 0.55 || (this.hbMode === 'toggle' ? c.handbrake : raw.handbrake) > 0.5) && dt.running && !dt.cranking && Math.abs(this.speed) < (dt.burn ? 7 : 2.5);
     this.senseMotion(h);
     this.applySteer(raw, h);
     c.steer = this.steerAngle;
@@ -642,8 +643,8 @@ export class Vehicle {
     this.hydro?.step(h);
 
     const S = this.substeps, hs = h / S, rimMax = this.rimMax;
-    const hbT = c.handbrake * P.brakes.handbrake;
-    const holdT = c.handbrake > 0.5 ? P.brakes.handbrakeHold * Math.max(0, Math.min(1, 2 - Math.abs(this.speed))) : 0;
+    const burn = dt.burn, hbT = burn ? 0 : c.handbrake * P.brakes.handbrake;
+    const holdT = c.handbrake > 0.5 && !burn ? P.brakes.handbrakeHold * Math.max(0, Math.min(1, 2 - Math.abs(this.speed))) : 0;
     const nW = this.nW, wetK = 1 - 0.35 * (this.hydro?.wetBrakes || 0);
     for (let i = 0; i < nW; i++) {
       const w = this.wheels[i];
@@ -653,13 +654,13 @@ export class Vehicle {
       if (this.abs && c.brake > 0.05 && vx > 1.8 && w.Fn > 0 && slip < -0.16) { f = Math.max(0.05, f - 9 * h); this.absActive = 0.15; }
       else f = Math.min(1, f + 3.5 * h);
       this.absFactor[i] = f;
-      this.brakeT[i] = c.brake * f * wetK * (w.axle.front ? P.brakes.front : P.brakes.rear);
+      this.brakeT[i] = burn ? (dt.isDriven(i >> 1) ? 0 : P.brakes.front) : c.brake * f * wetK * (w.axle.front ? P.brakes.front : P.brakes.rear);
     }
     this.absActive = Math.max(0, this.absActive - h);
     for (let i = 0; i < nW; i++) {
       const w = this.wheels[i];
       let T = this.tcT[i];
-      if (this.tc && c.throttle > 0.05 && dt.running) {
+      if (this.tc && !burn && c.throttle > 0.05 && dt.running) {
         const surfV = dt.w[2 + i] * w.Re;
         const ref = w.contact && w.Fn > 0 ? w.vcx : this.speed;
         const excess = Math.sign(surfV) === Math.sign(ref) || Math.abs(ref) < 0.05 ? Math.abs(surfV) - Math.abs(ref) : Math.abs(surfV) + Math.abs(ref);
@@ -790,7 +791,23 @@ export class Vehicle {
     this.steerCompliance(h);
     this.hits.end(h);
     this.loose.step(h);
+    this.soil.wet = this.wet;
+    if (this.stepNo % 4 === 0 && (this.crush.n || this.gear.n)) this.plough(4 * h);
+    this.soil.step(h);
     if (this.mech && this.loose.shock > 42 && this.crush.lattice?.bent && dt.running && nW < 5) { dt.stopEngine(); dt.stalled = dt.crashed = true; dt.cough = 1.4; this.loose.say('stall', null, this.pos); }
+  }
+
+  plough(t) {
+    const dig = (P, fn, vx, vy, vz, into, r) => {
+      const s = Math.hypot(vx, vz);
+      if (fn < 400 || s < 0.25 && into < 0.6) return;
+      const g = this.surfaceAt(null, P)?.soil;
+      if (!g || g.id === HARD) return;
+      const wet = this.wet, at = p => p[0] + (p[1] - p[0]) * wet, sink = at(g.z0) * Math.pow(fn / (3.14 * r * r * 57e3), 1 / at(g.n));
+      this.soil.scrape(P, vx, vy, vz, t, r, Math.min(0.14, 0.004 + sink * (1 + Math.min(1.5, s * 0.6)) + 0.012 * Math.min(4, into)), g.id);
+    };
+    for (let i = 0; i < this.crush.n; i++) { const c = this.crush.hits[i]; if (c.mat === 'soft' && !c.other && !c.box.zone.wheel) dig(c.P, c.fn, c.vx, c.vy, c.vz, c.vn, 0.1); }
+    this.gear.touches((P, c) => { if (c.mat === 'soft' && !c.other) dig(P, c.fn, c.vB.x, c.vB.y, c.vB.z, 0, Math.max(0.06, c.part.r)); });
   }
 
   steerCompliance(h) {

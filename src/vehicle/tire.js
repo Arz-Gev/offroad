@@ -4,18 +4,24 @@ export const SURFACES = {
   rock:     { name: 'Rock',     mu: 0.98, steel: 0.45, crr: 0.013, kPeak: 0.11, aPeak: 0.13, C: 1.55, soft: 0.0, dust: 0.15, color: [0.5, 0.5, 0.5] },
   mud:      { name: 'Mud',      mu: 0.42, steel: 0.30, crr: 0.045, kPeak: 0.30, aPeak: 0.22, C: 1.05, soft: 1.0, dust: 0.0, mud: 1, color: [0.25, 0.18, 0.11] },
   sand:     { name: 'Sand',     mu: 0.62, steel: 0.50, crr: 0.032, kPeak: 0.24, aPeak: 0.20, C: 1.15, soft: 1.0, dust: 1.2, color: [0.75, 0.66, 0.48] },
+  gravel:   { name: 'Gravel',   mu: 0.62, steel: 0.45, crr: 0.030, kPeak: 0.22, aPeak: 0.19, C: 1.18, soft: 0.6, dust: 0.7, color: [0.47, 0.45, 0.42] },
   wood:     { name: 'Wood',     mu: 0.68, steel: 0.40, crr: 0.012, kPeak: 0.10, aPeak: 0.13, C: 1.50, soft: 0.0, dust: 0.0, color: [0.4, 0.3, 0.2] },
   concrete: { name: 'Concrete', mu: 0.98, steel: 0.50, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.60, soft: 0.0, dust: 0.2, color: [0.6, 0.6, 0.58] },
 };
 for (const s of Object.values(SURFACES)) s.B = Math.tan(Math.PI / (2 * s.C));
 
-const WET = { dirt: 0.76, grass: 0.72, rock: 0.8, mud: 0.95, sand: 1.04, wood: 0.6, concrete: 0.82 };
+const WET = { dirt: 0.76, grass: 0.72, rock: 0.8, mud: 0.95, sand: 1.04, gravel: 0.96, wood: 0.6, concrete: 0.82 };
 const SOIL = {
-  dirt: { z0: [0.002, 0.014], n: [1.4, 1], deep: [0.05, 0.12], dig: [0.002, 0.007], berm: [0.3, 0.45], hold: [0.9, 0.8], ease: [0.5, 0.4], print: [0.85, 1] },
-  grass: { z0: [0.002, 0.018], n: [1.3, 0.9], deep: [0.06, 0.14], dig: [0.003, 0.01], berm: [0.25, 0.4], hold: [1.1, 0.9], ease: [0.4, 0.3], print: [0.4, 0.5] },
-  mud: { z0: [0.05, 0.068], n: [0.7, 0.55], deep: [0.24, 0.3], dig: [0.02, 0.026], berm: [0.55, 0.5], hold: [0.95, 0.55], ease: [0.2, 0.25], print: [1, 1] },
-  sand: { z0: [0.036, 0.018], n: [0.9, 1], deep: [0.26, 0.16], dig: [0.018, 0.01], berm: [0.5, 0.4], hold: [0.6, 0.95], ease: [0.5, 0.4], print: [0.9, 0.9] },
+  dirt: { z0: [0.002, 0.014], n: [1.4, 1], deep: [0.21, 0.26], cut: [0.0038, 0.0075], sod: [1, 1], top: [0.006, 0.004], berm: [0.3, 0.45], ease: [0.5, 0.4], print: [0.85, 1], firm: [1.6, 1.3], loose: [0.72, 0.85], ooze: [0, 0.0004], slick: 0.2 },
+  grass: { z0: [0.002, 0.018], n: [1.3, 0.9], deep: [0.2, 0.26], cut: [0.0055, 0.01], sod: [0.3, 0.45], top: [0, 0], berm: [0.25, 0.4], ease: [0.4, 0.3], print: [0.4, 0.5], firm: [2.2, 1.6], loose: [0.9, 0.95], ooze: [0, 0.0004], slick: 0.12 },
+  mud: { z0: [0.05, 0.068], n: [0.7, 0.55], deep: [0.27, 0.33], cut: [0.012, 0.016], sod: [1, 1], top: [0.01, 0.014], berm: [0.55, 0.5], ease: [0.2, 0.25], print: [1, 1], firm: [1.1, 0.6], loose: [0.65, 0.4], ooze: [0.0006, 0.003], slick: 0, mud: 1 },
+  sand: { z0: [0.036, 0.018], n: [0.9, 1], deep: [0.3, 0.27], cut: [0.022, 0.014], sod: [1, 1], top: [0.014, 0.004], berm: [0.5, 0.4], ease: [0.5, 0.4], print: [0.9, 0.9], firm: [0.66, 1.3], loose: [0.6, 0.8], ooze: [0, 0], slick: 0, grain: 1 },
+  gravel: { z0: [0.007, 0.008], n: [1.1, 1.1], deep: [0.27, 0.27], cut: [0.016, 0.016], sod: [1, 1], top: [0.03, 0.03], berm: [0.5, 0.5], ease: [0.5, 0.5], print: [0.22, 0.25], firm: [0.85, 0.9], loose: [0.72, 0.76], ooze: [0, 0], slick: 0, grain: 1 },
+  hard: { z0: [0, 0], firm: [99, 99], loose: [0.7, 0.8], ooze: [0, 0], slick: 0 },
 };
+export const SOIL_LIST = Object.values(SOIL);
+SOIL_LIST.forEach((s, i) => { s.id = i; });
+export const HARD = SOIL.hard.id;
 for (const k of Object.keys(SURFACES)) { SURFACES[k].wet = WET[k]; SURFACES[k].soil = SOIL[k] || null; }
 
 const FN_REF = 5200;

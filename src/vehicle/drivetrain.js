@@ -35,6 +35,7 @@ export function driveLayout(P) {
     layout, axles,
     rwd: layout === 'parttime' ? rear : layout === 'awd' ? (D.rwd ?? [n - 1]) : [],
     handbrake: D.handbrake ?? [n - 1],
+    spins: axles.some(a => a.driven && a.group === 1) ? 1 : 0,
     split: D.centreSplit ?? 0.5,
     centre: groups.size < 2 ? 'none' : layout === 'parttime' ? 'locked' : (D.centre || 'open'),
     viscous: D.viscous ?? 0,
@@ -61,6 +62,7 @@ export class Drivetrain {
     this.nB = 2 + this.nW;
     this.locks = new Array(this.nA).fill(false);
     this.rwd = this.layout.layout === 'parttime';
+    this.burn = false;
 
     this.w = new Float64Array(this.nB);
     this.inv = new Float64Array(this.nB);
@@ -114,7 +116,7 @@ export class Drivetrain {
   set frontLock(v) { this.locks[0] = v; }
   get rearLock() { return this.locks[this.nA - 1]; }
   set rearLock(v) { this.locks[this.nA - 1] = v; }
-  isDriven(a) { const L = this.layout; return L.axles[a].driven && (!this.rwd || L.rwd.includes(a)); }
+  isDriven(a) { const L = this.layout; return L.axles[a].driven && (!this.rwd || L.rwd.includes(a)) && (!this.burn || L.axles[a].group === L.spins); }
   get canLock() { return this.layout.lockers && this.layout.axles.some(a => a.driven && a.diff !== 'lsd'); }
   get canLockCentre() { return this.layout.centre === 'open'; }
   get centreLocked() { return this.centerLock || (this.layout.centre === 'locked' && !this.rwd); }
@@ -502,9 +504,10 @@ export class Drivetrain {
     for (let a = 0; a < nA; a++) {
       const r = R.lock[a], ax = L.axles[a];
       const lsd = ax.diff === 'lsd' && this.isDriven(a);
-      if (!this.locks[a] && !lsd) { r.lambda = 0; continue; }
+      const burn = this.burn && this.isDriven(a);
+      if (!this.locks[a] && !lsd && !burn) { r.lambda = 0; continue; }
       r.clear(); r.j[2 + 2 * a] = 1; r.j[3 + 2 * a] = -1;
-      A.push(r.bound(this.locks[a] ? Infinity : (ax.lock * Math.abs(this.axleDrive[a]) + 15) * h));
+      A.push(r.bound(this.locks[a] ? Infinity : (Math.max(ax.lock, burn ? 0.6 : 0) * Math.abs(this.axleDrive[a]) + (burn ? 200 : 15)) * h));
     }
     const hbA = L.handbrake, hbMulti = hbA.length > 1;
     if (hbMulti) {

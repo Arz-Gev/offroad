@@ -3,9 +3,9 @@ import { pp } from './origin.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { mulberry32 } from './noise.js';
 
-export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9, canopy: 10, scree: 11, alpine: 12, crag: 13 };
-export const LAYER_COUNT = 14;
-export const LAYER_TILE = [2.2, 2.6, 2.3, 2.2, 2.4, 2.4, 1.8, 1, 12, 11, 128, 128, 128, 256].map(pp);
+export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9, canopy: 10, scree: 11, alpine: 12, crag: 13, clods: 14 };
+export const LAYER_COUNT = 15;
+export const LAYER_TILE = [2.2, 2.6, 2.3, 2.2, 2.4, 2.4, 1.8, 1, 12, 11, 128, 128, 128, 256, 0.85].map(pp);
 const PHOTO = {
   0: { name: 'grass', rough: 0.92, nrm: 1.1, gain: 1.0, sat: 1.0, tint: [0.13, 0.2, 0.05], recolor: 0.85 },
   1: { name: 'dirt', rough: 0.86, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.262, 0.209, 0.152], recolor: 0.8 },
@@ -19,8 +19,9 @@ const PHOTO = {
   11: { name: 'scree', rough: 0.93, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.6 },
   12: { name: 'alpine', rough: 0.94, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.2 },
   13: { name: 'crag', rough: 0.9, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.4 },
+  14: { name: 'clods', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.6 },
 };
-const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2, 5, 4, 0, 2];
+const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2, 5, 4, 0, 2, 1];
 
 export function loadGroundPhotos(base) {
   const get = async (f) => {

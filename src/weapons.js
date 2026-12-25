@@ -283,6 +283,7 @@ export class Gunnery {
       const cosI = -(b.v.x * n.x + b.v.y * n.y + b.v.z * n.z) / speed;
       const hard = surf === SURFACES.rock || surf === SURFACES.concrete;
       this.impact(p, n, surf, b.w, speed, hard && cosI < 0.2);
+      if (surf.soil && !rb?.isDynamic()) { const big = b.w.calibre > 10 ? 1 : 0.42; this.v.soil.blast(p, n, 0.17 * big, (surf.mud ? 0.1 : 0.07) * big, 9 * big + 1, surf.soil.id); }
       if (hard && cosI < 0.2 && b.bounces < 2 && Math.random() < 0.7) {
         const vn = b.v.x * n.x + b.v.y * n.y + b.v.z * n.z;
         b.v.x -= 2 * vn * n.x; b.v.y -= 2 * vn * n.y; b.v.z -= 2 * vn * n.z;

@@ -3,7 +3,7 @@ export const COAT = 8;
 
 const TINT = {
   Dirt: [0.255, 0.19, 0.128], Grass: [0.185, 0.15, 0.09], Mud: [0.165, 0.12, 0.08], Sand: [0.42, 0.335, 0.23],
-  Rock: [0.29, 0.272, 0.245], Wood: [0.2, 0.15, 0.1], Concrete: [0.33, 0.32, 0.3],
+  Gravel: [0.3, 0.27, 0.228], Rock: [0.29, 0.272, 0.245], Wood: [0.2, 0.15, 0.1], Concrete: [0.33, 0.32, 0.3],
 };
 const HALF = 0.36, TURN = Math.PI * 2, KEEP = 0.1;
 const grow = (a, b, k) => a + (b - a) * (1 - Math.exp(-k));

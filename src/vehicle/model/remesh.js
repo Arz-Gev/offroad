@@ -75,11 +75,12 @@ export function remesh({ attrs, sizes, at, index, limit }) {
 
   const room = () => { V = gv.fit((nV + 2) * 3); tv = gt.fit((nT + 2) * 3); tw = gw.fit((nT + 2) * 3); A = ga.fit((nW + 2) * W); lim = gl.fit(nT + 2); twin = gn.fit((nT + 2) * 3); };
   const len2 = c => { const a = tv[c] * 3, b = tv[nx(c)] * 3; return (V[a] - V[b]) ** 2 + (V[a + 1] - V[b + 1]) ** 2 + (V[a + 2] - V[b + 2]) ** 2; };
-  const dirs = names.filter(k => k === 'normal' || k === 'tangent').map(k => off[k]), flat = names.filter(k => k === 'aPart').map(k => off[k]);
+  const dirs = names.filter(k => k === 'normal' || k === 'tangent').map(k => off[k]), hands = names.filter(k => k === 'tangent').map(k => off[k] + 3), flat = names.filter(k => k === 'aPart').map(k => off[k]);
   const lerp = (p, q) => {
     const w = nW++, o = w * W, a = p * W, b = q * W;
     for (let k = 0; k < W; k++) A[o + k] = (A[a + k] + A[b + k]) / 2;
-    for (const d of dirs) { const l = Math.hypot(A[o + d], A[o + d + 1], A[o + d + 2]) || 1; A[o + d] /= l; A[o + d + 1] /= l; A[o + d + 2] /= l; }
+    for (const d of dirs) { const l = Math.hypot(A[o + d], A[o + d + 1], A[o + d + 2]); for (let k = d; k < d + 3; k++) A[o + k] = l > 1e-3 ? A[o + k] / l : A[a + k]; }
+    for (const d of hands) A[o + d] = A[a + d];
     for (const d of flat) A[o + d] = A[a + d];
     return w;
   };

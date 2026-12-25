@@ -134,7 +134,7 @@ dPosL *= 1.0 + 0.13 * sin(position.x * 2.3 + dq) * cos(position.z * 1.9 + dq2) +
 dPosL.xz += vec2(sin(dq * 3.0), cos(dq2 * 2.0)) * 0.22 * position.y;` : ''}
 vec4 so = soilShape(aA.xz, uPat);
 vec3 transformed = aA.xyz + dT * (dPosL.x * dS.x) + dUp * (dPosL.y * dS.y - (aC.w + 0.5 * so.a) * aB.y) + dB * (dPosL.z * dS.z);
-transformed.y += so.r;
+transformed.y += min(so.r, 0.0) + 0.3 * max(so.r, 0.0);
 vDAt = aA.xyz + dT * (dPosL.x * aB.x) + dUp * ((dPosL.y - aC.w) * aB.y) + dB * (dPosL.z * aB.z) + vec3(uPat.x, 0.0, uPat.y);
 vDCol = dUnpack(aB.w);
 vDK = vec2(position.y - aC.w, ${kind === 'flat' || kind === 'stick' ? '0.8' : 'mix(0.3, 0.7, smoothstep(-0.3, 0.6, position.y))'});`);

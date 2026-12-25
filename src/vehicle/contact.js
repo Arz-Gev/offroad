@@ -1,5 +1,6 @@
-import { SURFACES, TIRE_BELT, tireRadialStiffness } from './tire.js';
+import { SURFACES, HARD, TIRE_BELT, tireRadialStiffness } from './tire.js';
 import { PRINTS } from '../world/soil.js';
+import { STATIONS, COAT } from './coat.js';
 
 export const ROWS = [-0.45, -0.225, 0, 0.225, 0.45];
 export const NR = ROWS.length, NS = 72;
@@ -8,6 +9,7 @@ const SHARE = [0.1625, 0.225, 0.225, 0.225, 0.1625];
 const NF = 13, SUB = NS / (NF - 1), NP = 29, BINS = 96;
 const UPRIGHT = 0.3;
 const MARGIN = 0.06, NOT_GROUND = (0xffff << 16) | 0xfffe;
+const BLEND = ['z0', 'n', 'deep', 'cut', 'sod', 'top', 'berm', 'ease', 'print'];
 
 const SIN = new Float64Array(NS), COS = new Float64Array(NS), FAN = [], FS = [], FC = [];
 for (let j = 0; j < NS; j++) { SIN[j] = Math.sin(FAN0 + (j + 0.5) * DTH); COS[j] = Math.cos(FAN0 + (j + 0.5) * DTH); }
@@ -31,7 +33,7 @@ export class Contact {
     this.gx = 0; this.gz = 0;
     this.land = null; this.rocks = false; this.dLo = NS; this.dHi = -1;
     this.g = { surf: SURFACES.dirt, mu: 0, crr: 0, soft: null };
-    this.soilMix = { z0: 0, n: 1, deep: 0.1, dig: 0, berm: 0, hold: 1, ease: 0.5, print: 0 };
+    this.soilMix = { z0: 0, n: 1, deep: 0.1, cut: 0, sod: 1, top: 0, berm: 0, ease: 0.5, print: 0, hard: false, id: 0 };
     this.list = [null, null, null, null]; this.share = [0, 0, 0, 0];
     this.look = c => {
       if (c.parent() === this.v.body || c.isSensor()) return true;
@@ -202,6 +204,7 @@ export class Contact {
     g.mu = g.crr = 0;
     for (let i = 0; i < n; i++) { g.mu += list[i].mu * share[i]; g.crr += list[i].crr * share[i]; if (share[i] > share[best]) best = i; }
     g.surf = list[best]; g.n = n;
+    if (w.loose > 0.006 && g.surf.soil) g.mu *= 1 - g.surf.soil.slick * Math.min(1, (w.loose - 0.006) * 40);
   }
 
   stone(w, i) {
@@ -290,27 +293,34 @@ export class Contact {
 
   blend() {
     const m = this.soilMix, { list, share } = this, wet = this.v.wet;
-    let sum = 0;
-    m.z0 = m.n = m.deep = m.dig = m.berm = m.hold = m.ease = m.print = 0;
+    let sum = 0, most = 0;
+    for (const q of BLEND) m[q] = 0;
+    m.hard = false; m.id = HARD;
     for (let i = 0; i < this.g.n; i++) {
       const s = list[i].soil, k = share[i];
       if (!s) continue;
-      const at = p => p[0] + (p[1] - p[0]) * wet;
       sum += k;
-      m.z0 += k * at(s.z0); m.n += k * at(s.n); m.deep += k * at(s.deep); m.dig += k * at(s.dig); m.berm += k * at(s.berm); m.hold += k * at(s.hold); m.ease += k * at(s.ease); m.print += k * at(s.print);
+      if (k > most) { most = k; m.id = s.id; }
+      for (const q of BLEND) m[q] += k * (s[q][0] + (s[q][1] - s[q][0]) * wet);
     }
-    if (sum <= 0) return null;
-    for (const q of ['n', 'deep', 'berm', 'hold', 'ease']) m[q] /= sum;
+    if (sum <= 0.02) { m.hard = true; return m; }
+    m.n /= sum; m.deep /= sum; m.berm /= sum; m.ease /= sum; m.sod /= sum;
     return m;
   }
 
+  smear(w) {
+    const v = this.v, c = v.coat;
+    if (c) { const k = Math.floor((w.spin / (2 * Math.PI) + 0.5) * STATIONS) % STATIONS, mud = c.a[(w.i * STATIONS + (k < 0 ? k + STATIONS : k)) * COAT]; if (mud > 0.16) return Math.min(1, mud); }
+    return w.slipVel > 1.5 && v.wet < 0.4 ? -Math.min(1, (w.slipVel - 1) / 6) : 0;
+  }
+
   sink(w, press) {
-    const v = this.v, m = this.blend();
-    if (!m || m.z0 < 5e-4) { w.sink = 0; return; }
-    const { T, C, bins, land } = this;
-    if (!land || land.rot) return;
+    const v = this.v, m = this.blend(), film = m.hard ? this.smear(w) : 0;
+    if (m.hard ? !film : m.z0 < 5e-4) { w.sink = w.loose = 0; return; }
+    const { T, C, bins, land } = this, slow = w.vcx * w.vcx + w.vcy * w.vcy < 100;
+    if (!land || land.rot || slow && (v.stepNo + w.i) & 1) return;
     const still = Math.abs(w.vcx) < 0.03 && Math.abs(w.vcy) < 0.03 && w.slipVel < 0.05;
-    if (still && w.calm > 20 && (v.stepNo + w.i) % 8) return;
+    if (still && w.calm > 20 && (v.stepNo + w.i) % 16) { v.soil.stand(w.i + (v.soilId || 0)); return; }
     const mid = 2 * NS, S = v.R + 0.02, k = (BINS - 1) / (2 * S);
     bins.fill(-1);
     let last = -1, s0 = 0;
@@ -334,8 +344,9 @@ export class Contact {
     w.sink = v.soil.press({
       id: w.i + (v.soilId || 0), x, y: gy, z, hx: w.hub.x, hy: w.hub.y, hz: w.hub.z, gx: this.gx, gz: this.gz, fw: w.fwd, sa: w.spinAxis, half: v.P.tire.width / 2,
       s0: reach(lo) - 0.01, s1: reach(hi) + 0.01, map: bins, mapN: k, mapS: S, ring: w.ring, NS, rows: NR, press, soil: m,
-      slip: w.slipX || 0, slide: w.vcy, roll: w.roll, style, pitch, h: v.dt,
+      slip: w.slipX || 0, slide: w.vcy, spin: (w.slipX || 0) + w.vcx, roll: w.roll, style, pitch, h: slow ? 2 * v.dt : v.dt, film,
     });
+    w.loose = v.soil.loose;
     w.calm = still && Math.abs(w.sink - was) < 1e-6 ? w.calm + 1 : 0;
   }
 }

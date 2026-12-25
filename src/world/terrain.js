@@ -7,8 +7,8 @@ export const MAP_SIZE = 1024;
 export const CELL = 0.5;
 export const LIGHT_N = MAP_SIZE / 4;
 export const N = Math.round(MAP_SIZE / CELL);
-export const SURF = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4 };
-export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand];
+export const SURF = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, gravel: 5 };
+export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand, SURFACES.gravel];
 
 export const FAR_SIZE = 8192, FAR_CELL = 16, FAR_N = FAR_SIZE / FAR_CELL;
 export const WINDOW_STEP = 256;

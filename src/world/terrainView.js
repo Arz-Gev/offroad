@@ -316,7 +316,7 @@ vec4 gPomO; float gPomB;
 float gPomLod;
 #define POM_RISE 0.4
 const float RELIEF[7] = float[7]( 0.008, 0.008, 0.0, 0.025, 0.013, 0.03, 0.009 );
-float reliefOf(float l) { int i = int(l + 0.5); return clamp(RELIEF[i] / uTile[i], 0.035, 0.12); }
+float reliefOf(float l) { int i = int(l + 0.5); return i > 6 ? 0.02 : clamp(RELIEF[i] / uTile[i], 0.035, 0.12); }
 float pomH(float l, float t, vec2 xz) {
   vec2 uv = xz * t;
   float a = gPomB < 0.999 ? textureLod(tAlb, vec3(uv + gPomO.xy, l), gPomLod).a : 0.0;
@@ -646,11 +646,11 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float wDirt = wTrail * (1.0 - 0.8 * verge) * (1.0 - 0.85 * crown);
   float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree);
   float wForest = gd.g * (1.0 - wTrail) * (1.0 - wMud);
-${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil);
-  #define TINT(L) tintOf(L, lush, nzP, mac2, kind, kScree, ld.b)
+${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil - soClod);
+  #define TINT(L) (tintOf(L, lush, nzP, mac2, kind, kScree, ld.b) * (L > 13.5 ? soHue : vec3(1.0)))
   float w1 = wGrass, l1 = 0.0, w2 = 0.0, l2 = 0.0;
   #define TOP2(W, L) if (W > w1) { w2 = w1; l2 = l1; w1 = W; l1 = L; } else if (W > w2) { w2 = W; l2 = L; }
-  TOP2(wDirt, 1.0) TOP2(wMud, 3.0) TOP2(wSand, 4.0) TOP2(wForest, 5.0) TOP2(wSoil, 6.0)
+  TOP2(wDirt, 1.0) TOP2(wMud, 3.0) TOP2(wSand, 4.0) TOP2(wForest, 5.0) TOP2(wSoil, 6.0) TOP2(soClod, ${LAYER.clods}.0)
   float nk = 1.0 - smoothstep(90.0, 320.0, dist);
   float wob = (textureGrad(tNoise, p.xz / ${ppf(9)}, gDx / ${ppf(9)}, gDy / ${ppf(9)}).b - 0.5) * uEdge.y;
   vec3 c; vec4 nn; float hgt = 0.5;
@@ -689,6 +689,16 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
       }
     }
     layerAt(l1, pxz, two, a1, n1);
+    if (soWall > 0.01) {
+      bool ax = abs(so.y) < abs(so.z);
+      float t = uTile[int(l1)];
+      vec2 fall = so.yz / max(length(so.yz), 1e-4), wx = vec2(ax ? gDpx.x : gDpx.z, gDpx.y) * t, wy = vec2(ax ? gDpy.x : gDpy.z, gDpy.y) * t;
+      vec3 q = vec3(vec2(ax ? p.x : p.z, p.y) * t, l1);
+      vec4 wn = textureGrad(tLNrm, q, wx, wy);
+      a1 = mix(a1, textureGrad(tAlb, q, wx, wy), soWall);
+      n1 = mix(n1, vec4(0.5 + mat2(-fall.y, fall.x, fall.x, fall.y) * (wn.xy - 0.5), wn.zw), soWall);
+      gPomSh = mix(gPomSh, 1.0, soWall); gPomAO = mix(gPomAO, 1.0, soWall);
+    }
     a1.rgb *= TINT(l1);
     if (w2 > 0.02) {
       layerAt(l2, pxz, two, a2, n2);
@@ -813,7 +823,7 @@ ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 
   float soak = gWet * (1.0 - 0.55 * kRock * (1.0 - rMoss));
   c *= 1.0 - 0.42 * soak;
   c = max(mix(vec3(lum(c)), c, 1.0 + 0.3 * soak), 0.0);
-  gRough = mix(nn.b, mix(0.42 - 0.12 * hgt, 0.3, kRock * (1.0 - rMoss)), gWet * (0.9 - 0.65 * soTurn * smoothstep(-0.025, 0.0, so.r)));
+  gRough = mix(nn.b, mix(0.42 - 0.12 * hgt, 0.3, kRock * (1.0 - rMoss)), gWet * (0.9 - 0.7 * soTurn * mix(1.0, smoothstep(-0.025, 0.0, so.r), uWet)));
   float pud = 0.0;
   if (uWet > 0.0) {
     float blurK = smoothstep(5.0, 18.0, dist), wide = 0.13 * smoothstep(15.0, 90.0, dist);

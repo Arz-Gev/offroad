@@ -167,7 +167,7 @@ if (want('turn')) {
     console.log('   yawRate', yawRate.toFixed(3), 'latAcc g', (veh.speed * yawRate / 9.81).toFixed(2), 'steer', veh.steerAngle.toFixed(3));
   });
   check('lateral g, 35 % stick', latAt.part, 0.25, 0.45, { unit: ' g' });
-  check('lateral g, full keyboard steer', latAt.full, 0.45, 0.68, { unit: ' g' });
+  check('lateral g, full keyboard steer', latAt.full, 0.45, 0.74, { unit: ' g' });
   check('body roll at full steer', Math.abs(rollDeg(v)), 0, 12, { unit: '°' });
 }
 

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { SIDE, COARSE } from '../world/soil.js';
 
 const N = 1024, B = 32, CC = COARSE * COARSE;
-const NONE = 0;
+const NONE = 0, SPOTS = 14;
+const SKIN = 2, MID = 3, FAR = 4, SWAY = 5;
 
 export const SOIL = { tSoil: { value: null }, uSoilC: { value: new THREE.Vector4(0, 0, 0, 0) } };
 
@@ -11,7 +12,9 @@ precision highp sampler2DArray;
 uniform highp sampler2DArray tSoil;
 uniform vec4 uSoilC;
 vec4 soilNear(vec2 p) { return textureLod(tSoil, vec3((p * 32.0 + 0.5) / ${N}.0, 0.0), 0.0); }
-vec4 soilMid(vec2 p) { return textureLod(tSoil, vec3((p * 8.0 + 0.125) / ${N}.0, 2.0), 0.0); }
+vec4 soilSkin(vec2 p) { return textureLod(tSoil, vec3((p * 32.0 + 0.5) / ${N}.0, ${SKIN}.0), 0.0); }
+vec4 soilMid(vec2 p) { return textureLod(tSoil, vec3((p * 8.0 + 0.125) / ${N}.0, ${MID}.0), 0.0); }
+vec4 soilFar(vec2 p) { return textureLod(tSoil, vec3((p * 2.0 - 0.0625) / ${N}.0, ${FAR}.0), 0.0); }
 vec4 soilShape(vec2 xz, vec2 pat) {
   vec2 dw = abs(xz - uSoilC.xy);
   float m = max(dw.x, dw.y);
@@ -27,17 +30,19 @@ vec4 soilShape(vec2 xz, vec2 pat) {
 export class SoilMap {
   constructor(renderer, soil) {
     this.renderer = renderer; this.soil = soil;
-    this.target = new THREE.WebGLArrayRenderTarget(N, N, 5, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+    this.target = new THREE.WebGLArrayRenderTarget(N, N, 6, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
     this.target.texture.colorSpace = THREE.NoColorSpace;
     renderer.initRenderTarget(this.target);
     SOIL.tSoil.value = this.target.texture;
     this.have = [0, 1, 2].map(() => new Float64Array(B * B));
     this.at = [0, 1, 2].map(() => ({ x: NaN, z: NaN, v: -1 }));
     this.buf = new Float32Array(72 * 72 * 4);
-    this.zero = new Float32Array(B * B * 4);
+    this.fat = new Float32Array(66 * 66 * 12);
+    this.zero = new Float32Array(B * B * 12);
     this.m = new Uint32Array(72 * 72);
     this.g = new Float32Array(74 * 74 * 2);
     this.mids = []; this.fars = [];
+    this.late = new Set(); this.later = new Set();
     this.tick = 0;
     this.sent = 0;
   }
@@ -54,9 +59,9 @@ export class SoilMap {
     this.gl = gl;
   }
 
-  send(layer, x, y, w, h, data) {
+  send(layer, x, y, w, h, data, deep = 1) {
     const gl = this.gl;
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, layer, w, h, 1, gl.RGBA, gl.FLOAT, data, 0);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, layer, w, h, deep, gl.RGBA, gl.FLOAT, data, 0);
     this.sent++;
   }
 
@@ -74,19 +79,16 @@ export class SoilMap {
 
   fine(i0, j0, ni, nj) {
     this.split(i0, j0, ni, nj, (i, j, w, h, x, y) => {
-      const S = this.soil, { buf, m } = this, W = w + 2, H = h + 2, G = S.B, R = S.W;
+      const S = this.soil, { fat, m } = this, W = w + 2, H = h + 2, G = S.B, R = S.W, Q = S.Q, F = S.F, one = w * h * 4;
       S.load(i - 1, j - 1, W, H);
-      for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) {
-        const c = (a + 1) * H + b + 1, o = (b * w + a) * 4;
-        buf[o] = G[c]; buf[o + 1] = (G[c + H] - G[c - H]) * 16; buf[o + 2] = (G[c + 1] - G[c - 1]) * 16; buf[o + 3] = R[c] / 255;
-      }
-      this.send(0, x, y, w, h, buf);
       S.marks(i, j, w, h, m);
-      for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) {
-        const v = m[a * h + b], o = (b * w + a) * 4;
-        buf[o] = (v & 255) / 256; buf[o + 1] = ((v >>> 8 & 255) - 128) / 400; buf[o + 2] = (v >>> 16 & 255) / 256 * 2 * Math.PI; buf[o + 3] = (v >>> 30) + (v >>> 24 & 63) / 64;
+      for (let b = 0, o = 0; b < h; b++) for (let a = 0, c = H + b + 1; a < w; a++, o += 4, c += H) {
+        const v = m[a * h + b], p = o + one, q = p + one;
+        fat[o] = G[c]; fat[o + 1] = (G[c + H] - G[c - H]) * 16; fat[o + 2] = (G[c + 1] - G[c - 1]) * 16; fat[o + 3] = R[c] / 255;
+        fat[p] = (v & 255) / 256; fat[p + 1] = ((v >>> 8 & 255) - 128) / 400; fat[p + 2] = (v >>> 16 & 255) / 256 * 2 * Math.PI; fat[p + 3] = (v >>> 30) + (v >>> 24 & 63) / 64;
+        fat[q] = Q[c] * 25; fat[q + 1] = F[c] / 127; fat[q + 2] = 0; fat[q + 3] = 0;
       }
-      this.send(1, x, y, w, h, buf);
+      this.send(0, x, y, w, h, fat, 3);
     });
   }
 
@@ -104,7 +106,7 @@ export class SoilMap {
         const c = ((a + 1) * H + b + 1) * 2, o = (b * w + a) * 4;
         buf[o] = g[c]; buf[o + 1] = (g[c + 2 * H] - g[c - 2 * H]) * 4; buf[o + 2] = (g[c + 2] - g[c - 2]) * 4; buf[o + 3] = g[c + 1];
       }
-      this.send(2, x, y, w, h, buf);
+      this.send(MID, x, y, w, h, buf);
     });
   }
 
@@ -117,7 +119,7 @@ export class SoilMap {
         if (t) for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const c = at + i * COARSE + j; z += t[c]; v += t[c + CC]; }
         buf[o] = z / 16 * 1e-4; buf[o + 1] = 0; buf[o + 2] = 0; buf[o + 3] = v / 16 / 255;
       }
-      this.send(3, x, y, w, h, buf);
+      this.send(FAR, x, y, w, h, buf);
     });
   }
 
@@ -131,7 +133,7 @@ export class SoilMap {
       const was = have[q];
       have[q] = key;
       if (key !== NONE) fill(a, b);
-      else if (was !== NONE) for (const layer of k === 0 ? [0, 1] : [k + 1]) this.send(layer, (a & B - 1) * B, (b & B - 1) * B, B, B, this.zero);
+      else if (was !== NONE) this.send(k === 0 ? 0 : k + 2, (a & B - 1) * B, (b & B - 1) * B, B, B, this.zero, k === 0 ? 3 : 1);
     }
     at.v = version();
   }
@@ -142,8 +144,20 @@ export class SoilMap {
     this.begin();
     for (const { i, j, a } of blocks) {
       for (let p = 0, s = 0; p < B; p++) for (let q = 0; q < B; q++, s += 5) { const o = (q * B + p) * 4; buf[o] = a[s]; buf[o + 1] = a[s + 1]; buf[o + 2] = a[s + 4]; buf[o + 3] = 0; }
-      this.send(4, (i & B - 1) * B, (j & B - 1) * B, B, B, buf);
+      this.send(SWAY, (i & B - 1) * B, (j & B - 1) * B, B, B, buf);
     }
+  }
+
+  dabs(S) {
+    const n = Math.min(SPOTS, S.spots.length), P = S.spot;
+    for (let q = 0; q < n; q++) {
+      const s = S.spots[q], o = s * 4, i = S.tx[s] * SIDE, j = S.tz[s] * SIDE, d = [i + P[o] - 1, j + P[o + 1] - 1, i + P[o + 2] + 1, j + P[o + 3] + 1];
+      S.isSpot[s] = 0;
+      S.refresh(s);
+      this.rect(0, d, 1, (a, b, w, h) => this.fine(a, b, w, h));
+      this.late.add(s); this.later.add(s);
+    }
+    S.spots.splice(0, n);
   }
 
   has(k, a, b) { return this.have[k][(a & B - 1) * B + (b & B - 1)] === this.soil.key(a, b); }
@@ -180,7 +194,11 @@ export class SoilMap {
     this.settle(1, cx >> 2, cz >> 2, () => S.wide, (a, b) => S.quads.has(S.key(a, b)), (a, b) => this.mid(a * B, b * B, B, B));
     this.settle(2, cx >> 4, cz >> 4, () => S.wide, (a, b) => S.patches.has(S.key(a, b)), (a, b) => this.far(a * B, b * B, B, B));
     for (const d of live) this.rect(0, d, 1, (a, b, w, h) => this.fine(a, b, w, h));
+    if (S.spots.length) this.dabs(S);
     const flush = (L, k, scale, fill, pad) => { for (const m of L) if (m && m[2] >= m[0]) { this.rect(k, [m[0] - pad, m[1] - pad, m[2] + pad, m[3] + pad], scale, fill); m[2] = m[0] - 1; } };
+    const tiles = (L, k, scale, fill, pad) => { for (const s of L) { const i = S.tx[s] * SIDE, j = S.tz[s] * SIDE; this.rect(k, [i - pad, j - pad, i + SIDE - 1 + pad, j + SIDE - 1 + pad], scale, fill); } L.clear(); };
+    if (this.tick % 5 === 0) tiles(this.late, 1, SIDE / COARSE, (a, b, w, h) => this.mid(a, b, w, h), 4);
+    if (this.tick % 30 === 0) tiles(this.later, 2, SIDE / 2, (a, b, w, h) => this.far(a, b, w, h), 0);
     if (this.tick % 2 === 0) flush(this.mids, 1, SIDE / COARSE, (a, b, w, h) => this.mid(a, b, w, h), 4);
     if (this.tick % 12 === 0) flush(this.fars, 2, SIDE / 2, (a, b, w, h) => this.far(a, b, w, h), 0);
   }

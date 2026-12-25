@@ -57,6 +57,7 @@ import { ViewCull } from './world/viewCull.js';
 import { Settings } from './settings.js';
 import { GameAudio } from './audio/audio.js';
 import { Soil } from './world/soil.js';
+import { HARD } from './vehicle/tire.js';
 import { Particles, TINT } from './particles.js';
 import { SoilMap } from './render/soilMap.js';
 import { setWheelShade } from './render/wheelShade.js';
@@ -171,6 +172,8 @@ async function main() {
   const spawnY = terrain.heightAt(SPAWN.x, SPAWN.z) + 0.12 + rideRaise(P);
   const soil = new Soil({ cap: 2560 }), soilMap = new SoilMap(renderer, soil);
   soil.ox = ORIGIN.x; soil.oz = ORIGIN.z;
+  soil.heightAt = (x, z) => terrain.heightAt(x, z);
+  soil.kindAt = (x, z) => terrain.surfaceAt(x, z)?.soil?.id ?? HARD;
   terrainView.setSoil(soil);
   const bend = new Bend((x, z) => terrain.surfaceHeight(x, z));
   const vehicle = new Vehicle(RAPIER, world, P, { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw, surfaceAt, water: { level: (x, z) => terrain.waterLevelAt(x, z), flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } });

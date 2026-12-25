@@ -1,6 +1,6 @@
 # Ground, rock and mountain photos
 
-Sources of `public/ground/{rock,cliff,canopy,scree,alpine,crag}-a.avif`, generated with an AI image model
+Sources of `public/ground/{rock,cliff,canopy,scree,alpine,crag,clods}-a.avif`, generated with an AI image model
 (`gpt-image-2.6-sunburst`, 1536 x 1536 or 1536 x 1024). `tools/ground-textures.py` makes them tile, evens out their light
 and writes the height into alpha.
 
@@ -10,3 +10,4 @@ and writes the height into alpha.
 - `scree.webp`: "An aerial photograph looking straight down at a mountain slope above the tree line, about 150 metres across, filling the whole frame. It is an overcast day, so the light is completely even and nothing casts a shadow. Everything is in focus from edge to edge. Grey rock outcrops and broken ledges, fans of loose grey scree, thin olive and straw-coloured alpine grass between them, and narrow dry erosion gullies running down the slope."
 - `alpine.webp`: "An aerial photograph looking straight down at a high alpine meadow in late summer, about 150 metres across, filling the whole frame. It is an overcast day, so the light is completely even and nothing casts a shadow. Everything is in focus from edge to edge. Short olive-green and yellowish grass, low dark juniper bushes in patches, scattered grey boulders, small stony bare spots and faint animal paths."
 - `canopy.webp`: "An aerial photograph taken by a drone looking straight down at a wild conifer forest on a hillside, about 150 metres across, filling the whole frame. It is an overcast day, so the light is completely even and nothing casts a shadow. Everything is in focus from edge to edge. Hundreds of pointed spruce and round pine crowns packed together, dark blue-green to olive, a few yellowish young trees and some dead grey ones, with narrow black gaps between the crowns."
+- `clods.webp`: "A photograph looking straight down at loose dry earth that a spinning truck tyre has just thrown out of a dirt road, about one metre across, filling the whole frame. It is an overcast day, so the light is completely even and nothing casts a hard shadow. Everything is in focus from edge to edge. Crumbly light brown soil, many angular and rounded clods between one and four centimetres, fine powder and small pebbles between them, dark little hollows under the clods. The pattern is even over the whole frame."

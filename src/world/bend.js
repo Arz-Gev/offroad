@@ -12,7 +12,7 @@ uniform vec4 uBend;
 vec4 bendAt(vec2 xz, vec2 pat) {
   vec2 d = xz - uBend.xy;
   if (uBend.z <= 0.0 || dot(d, d) > uBend.z) return vec4(0.0);
-  return textureLod(tSoil, vec3(((xz + pat) * ${BEND_CPM}.0 + 0.5) / 1024.0, 4.0), 0.0);
+  return textureLod(tSoil, vec3(((xz + pat) * ${BEND_CPM}.0 + 0.5) / 1024.0, 5.0), 0.0);
 }
 vec2 bendShake(vec4 b, float t, float ph) { return b.xy + b.z * vec2(sin(t * 23.0 + ph * 6.3), sin(t * 19.0 + ph * 11.0)) * 0.3; }
 `;
