@@ -23,6 +23,7 @@ export class Mirrors {
         const k = Math.min(1, 640 / Math.max(px, py));
         g.rt = new THREE.WebGLRenderTarget(Math.round(px * k), Math.round(py * k), { type: THREE.HalfFloatType, depthBuffer: true });
         g.mat = new THREE.MeshBasicMaterial({ map: g.rt.texture, color: 0xcfd6d8, toneMapped: false, fog: false });
+        g.mat.defines = { GI_STICKY: '' };
       } else { g.rt?.dispose(); g.mat?.dispose(); g.rt = g.mat = null; g.drawn = false; g.mesh.material = g.plain; }
     }
   }

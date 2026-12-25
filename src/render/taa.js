@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
-const CARS = 2;
 const VERT = `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -10,28 +9,17 @@ export const MOTION = {
   uCurVP: { value: new THREE.Matrix4() },
   uPrevVP: { value: new THREE.Matrix4() },
   uCam: { value: new THREE.Vector3() },
-  uCarNow: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) },
-  uCarPrev: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) },
-  uCarBody: { value: Array.from({ length: CARS }, () => new THREE.Vector4(0, 0, 0, -1)) },
+  uCarMove: { value: new THREE.Matrix4() },
 };
 export const MOTION_GLSL = `
-#define CARS ${CARS}
-uniform mat4 uInvVP, uCurVP, uPrevVP;
+uniform mat4 uInvVP, uCurVP, uPrevVP, uCarMove;
 uniform vec3 uCam;
-uniform mat4 uCarNow[CARS];
-uniform mat4 uCarPrev[CARS];
-uniform vec4 uCarBody[CARS];
-vec2 motion(vec2 uv, float d) {
+vec2 motion(vec2 uv, float d, bool car) {
   vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   vec3 P = w.xyz / w.w;
   if (d >= 0.9999985) P = uCam + normalize(P - uCam) * 1e5;
   vec4 cn = uCurVP * vec4(P, 1.0);
-  for (int i = 0; i < CARS; i++) {
-    vec4 bb = uCarBody[i];
-    if (bb.w <= bb.z) continue;
-    vec3 l = (uCarNow[i] * vec4(P, 1.0)).xyz;
-    if (abs(l.x) < bb.x && abs(l.z) < bb.y && l.y > bb.z && l.y < bb.w) { P = (uCarPrev[i] * vec4(l, 1.0)).xyz; break; }
-  }
+  if (car) P = (uCarMove * vec4(P, 1.0)).xyz;
   vec4 c = uPrevVP * vec4(P, 1.0);
   return c.w > 0.0 && cn.w > 0.0 ? (c.xy / c.w - cn.xy / cn.w) * 0.5 : vec2(-9.0);
 }`;
@@ -119,9 +107,9 @@ export class TAA {
     this.prevVP = new THREE.Matrix4();
     this.vp = new THREE.Matrix4();
     this.jittered = false;
-    this.cars = [];
-    this.carLast = Array.from({ length: CARS }, () => new THREE.Matrix4());
-    this.carWas = Array.from({ length: CARS }, () => false);
+    this.car = null;
+    this.carLast = new THREE.Matrix4();
+    this.carWas = false;
     this.moved = true;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: RESOLVE_FRAG, depthTest: false, depthWrite: false,
@@ -137,7 +125,7 @@ export class TAA {
 
   setEnabled(on) { if (on !== this.enabled) { this.enabled = on; this.reset = true; } }
 
-  setCars(list) { this.cars = list; }
+  setCar(root) { this.car = root; this.carWas = false; }
 
   setSize(w, h, outW = w, outH = h) {
     if (w === this.width && h === this.height && outW === this.outWidth && outH === this.outHeight) return;
@@ -154,7 +142,7 @@ export class TAA {
   shift(m) {
     this.prevVP.multiply(m);
     _m.copy(m).invert();
-    for (const c of this.carLast) c.premultiply(_m);
+    this.carLast.premultiply(_m);
   }
 
   jitter(camera) {
@@ -183,17 +171,14 @@ export class TAA {
     M.uCurVP.value.copy(this.vp);
     M.uPrevVP.value.copy(this.moved ? this.vp : this.prevVP);
     M.uCam.value.copy(camera.position);
-    for (let i = 0; i < CARS; i++) {
-      const c = this.cars[i], bb = M.uCarBody.value[i];
-      if (!c || !c.root.visible) { bb.set(0, 0, 0, -1); this.carWas[i] = false; continue; }
-      c.root.updateWorldMatrix(true, false);
-      _t.makeTranslation(c.c.x, 0, c.c.z);
-      M.uCarNow.value[i].copy(c.root.matrixWorld).multiply(_t).invert();
-      M.uCarPrev.value[i].copy(this.carWas[i] && !this.moved ? this.carLast[i] : c.root.matrixWorld).multiply(_t);
-      bb.set(c.half.x + 0.15, c.half.z + 0.2, c.c.y - c.half.y - 0.1, c.c.y + c.half.y + 0.3);
-      this.carLast[i].copy(c.root.matrixWorld);
-      this.carWas[i] = true;
+    const car = this.car?.visible ? this.car : null;
+    M.uCarMove.value.identity();
+    if (car) {
+      car.updateWorldMatrix(true, false);
+      if (this.carWas && !this.moved) M.uCarMove.value.multiplyMatrices(this.carLast, _t.copy(car.matrixWorld).invert());
+      this.carLast.copy(car.matrixWorld);
     }
+    this.carWas = !!car;
     this.prevVP.copy(this.vp);
     this.moved = false;
   }
