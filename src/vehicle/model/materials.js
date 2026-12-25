@@ -19,10 +19,11 @@ void tkDirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
   float big = wide.g, run = near.r, fine = mix(near.b, 0.2 + 0.6 * near.a, up);
   float line = 0.66 + 0.26 * lvl + 0.3 * cake + 0.2 * plume + 0.16 * back;
   float low = 1.0 - smoothstep(line - 0.34, line + 0.42, p.y + 0.34 * (big - 0.5) + 0.16 * (run - 0.4));
-  float tau = 0.05 + 1.05 * low * low + up * (0.18 + 0.26 * big) + back * (0.42 + 0.3 * big);
+  float inner = smoothstep(0.86, 0.62, abs(p.x)) * smoothstep(1.12, 0.95, p.y) * smoothstep(2.08, 1.9, abs(p.z));
+  float tau = 0.05 + 1.05 * low * low + up * (0.18 + 0.26 * big) + back * (0.42 + 0.3 * big) + inner * (0.5 + 0.7 * big);
   tau *= lvl * (1.0 + cake) * k * mix(0.12 + 0.62 * big + 0.5 * run + 0.2 * wide.r, 0.35 + 0.6 * near.g + 0.5 * fine, up) * (0.86 + 0.28 * near.a) * (1.0 - 0.55 * uMudWet);
   tkFilm = (1.0 - exp(-tau / nv)) * 0.96;
-  float reach = clamp(low * (0.6 + 0.4 * plume) + 0.3 * back * smoothstep(1.9, 0.9, p.y), 0.0, 1.0) * lvl * min(k, 1.25);
+  float reach = clamp(low * (0.6 + 0.4 * plume) + 0.3 * back * smoothstep(1.9, 0.9, p.y) + 0.45 * inner, 0.0, 1.0) * lvl * min(k, 1.25);
   float t = 0.5;
   tkLay(tkTap(9.0, 2.9), reach * (0.5 + 0.45 * cake) * (0.55 + 0.9 * big), t);
   if (abs(n.x) > 0.6 && plume > 0.0) {
@@ -278,7 +279,7 @@ export function createMaterials() {
     chrome: std({ color: 0xd8dadc, roughness: 0.08, metalness: 1.0 }, { env: 1.8 }),
     yellow: std({ color: 0xd9a31a, roughness: 0.45, metalness: 0.1 }, { dirt: 0.6, env: 1.0, ...CAST }),
     rubber: std({ color: 0x151515, roughness: 0.88, metalness: 0.0 }, { dirt: 1.1, env: 1.0, tex: ['vinyl', 0.03], amp: 0.2, tone: 0.1 }),
-    galv: std({ color: 0x8a8f93, roughness: 0.55, metalness: 0.75 }, { dirt: 1.0, env: 1.0, ...CAST }),
+    galv: std({ color: 0x74787b, roughness: 0.68, metalness: 0.4 }, { dirt: 1.25, env: 0.9, ...IRON }),
     axle: std({ color: 0x27292c, roughness: 0.55, metalness: 0.0 }, { dirt: 0.9, env: 1.0, ...IRON, chip: 0.3 }),
     alloy: std({ color: 0x8c8f92, roughness: 0.62, metalness: 0.9 }, { dirt: 0.8, env: 1.0, ...IRON }),
     spring: std({ color: 0xe0ab18, roughness: 0.38, metalness: 0.1 }, { dirt: 0.3, env: 1.0, ...CAST }),

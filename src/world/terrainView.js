@@ -238,6 +238,7 @@ float gVar;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 const vec2 SUN_SIDE = vec2(0.41, -0.91);
+float gSteep = 0.0; vec2 gSide, gSideX, gSideY, gFall;
 void layerAt(float l, vec2 xz, bool two, out vec4 alb, out vec4 nrm) {
   float t = uTile[int(l)];
   vec2 uv = xz * t, dx = gDx * t, dy = gDy * t;
@@ -254,15 +255,31 @@ void layerAt(float l, vec2 xz, bool two, out vec4 alb, out vec4 nrm) {
       alb = mix(alb, a2, b); nrm = mix(nrm, n2, b);
     }
   }
-  float fine = uFine[int(l)];
-  if (uDetail > 0.5 && fine > 1.5) {
-    float k = smoothstep(0.7, -1.3, log2(max(t * float(textureSize(tAlb, 0).x) * sqrt(length(gDx) * length(gDy)), 1e-4)));
-    if (k > 0.01) {
-      vec4 a2 = textureGrad(tAlb, vec3(uv * fine + 0.37, l), dx * fine, dy * fine), n2 = textureGrad(tLNrm, vec3(uv * fine + 0.37, l), dx * fine, dy * fine);
-      alb.rgb *= mix(vec3(1.0), clamp(a2.rgb / uAvg[int(l)], 0.35, 2.0), 0.7 * k);
-      nrm.xy += (n2.xy - 0.5) * k;
-      nrm.a *= mix(1.0, n2.a, 0.7 * k);
-    }
+  if (uDetail < 0.5) return;
+  float fine = uFine[int(l)], mag = log2(max(t * float(textureSize(tAlb, 0).x) * sqrt(length(gDx) * length(gDy)), 1e-4));
+  if (gSteep > 0.0) {
+    vec3 q = vec3(uv + (fract(k) > 0.5 ? ob : oa), l);
+    alb.rgb = mix(alb.rgb, textureLod(tAlb, q, max(mag, 0.0) + 2.0).rgb, gSteep);
+    nrm = mix(nrm, textureLod(tLNrm, q, max(mag, 0.0) + 2.0), gSteep);
+  }
+  bool side = gSteep > 0.5;
+  vec2 fq = (side ? gSide : xz) * t, fx = (side ? gSideX : gDx) * t, fy = (side ? gSideY : gDy) * t;
+  mat2 turn = side ? mat2(-gFall.y, gFall.x, gFall.x, gFall.y) : mat2(1.0);
+  float k1 = fine > 1.5 ? smoothstep(0.7, -1.3, mag) : 0.0, k2 = smoothstep(0.7, -1.3, mag + log2(fine));
+  if (k1 > 0.01) {
+    vec3 q = vec3(fq * fine + 0.37, l);
+    vec4 a2 = textureGrad(tAlb, q, fx * fine, fy * fine), n2 = textureGrad(tLNrm, q, fx * fine, fy * fine);
+    alb.rgb *= mix(vec3(1.0), clamp(a2.rgb / uAvg[int(l)], 0.35, 2.0), 0.7 * k1);
+    nrm.xy += turn * (n2.xy - 0.5) * k1;
+    nrm.a *= mix(1.0, n2.a, 0.7 * k1);
+  }
+  if (k2 > 0.01) {
+    float f = fine * 4.0;
+    vec3 q = vec3(fq.yx * f + 0.19, l);
+    vec4 a2 = textureGrad(tAlb, q, fx.yx * f, fy.yx * f), n2 = textureGrad(tLNrm, q, fx.yx * f, fy.yx * f);
+    alb.rgb *= mix(vec3(1.0), clamp(a2.rgb / uAvg[int(l)], 0.45, 1.7), 0.45 * k2);
+    nrm.xy += turn * (n2.yx - 0.5) * 0.8 * k2;
+    nrm.a *= mix(1.0, n2.a, 0.6 * k2);
   }
 }
 vec4 gPomO; float gPomB;
@@ -574,6 +591,18 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
       if (pomS > 0.0) gPomSh = mix(1.0, pomShadow(l1, pxz, pomD, normalize((vec4(sunLights[0].direction, 0.0) * viewMatrix).xyz), nG, pomZ), pomS);
       #endif
       gPomAO = 1.0 - 0.5 * pomK * smoothstep(0.4, 1.0, pomD);
+      float side = 1.0 - smoothstep(7.0, 12.0, dist);
+      if (side > 0.0) {
+        float t = uTile[int(l1)], e = exp2(gPomLod) / (t * float(textureSize(tAlb, 0).x));
+        vec2 g = (vec2(pomH(l1, t, pxz + vec2(e, 0.0)), pomH(l1, t, pxz + vec2(0.0, e))) - pomD) * pomZ / e;
+        gSteep = side * smoothstep(0.55, 1.3, length(g));
+        vec2 lean = V.xz * side / min(V.y + dot(g, V.xz), -0.08);
+        gDx -= lean * dot(g, gDx); gDy -= lean * dot(g, gDy);
+        bool alongX = abs(g.x) < abs(g.y);
+        gSide = vec2(alongX ? pxz.x : pxz.y, pomD * pomZ);
+        gSideX = vec2(alongX ? gDx.x : gDx.y, dot(g, gDx)); gSideY = vec2(alongX ? gDy.x : gDy.y, dot(g, gDy));
+        gFall = g / max(length(g), 1e-4);
+      }
     }
     layerAt(l1, pxz, two, a1, n1);
     a1.rgb *= TINT(l1);
@@ -585,6 +614,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
       float k = b2 / max(b1 + b2, 1e-4);
       c = mix(a1.rgb, a2.rgb, k); nn = mix(n1, n2, k); hgt = mix(a1.a, a2.a, k);
     } else { c = a1.rgb; nn = n1; hgt = a1.a; }
+    gDx = gDpx.xz; gDy = gDpy.xz;
     nn.xy = mix(nn.xy, vec2(0.5), rut * 0.45);
     c *= 1.0 - 0.1 * rut;
     nn.b = mix(nn.b, 0.6, rut * 0.6);
