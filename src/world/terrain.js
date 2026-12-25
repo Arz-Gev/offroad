@@ -533,6 +533,20 @@ export class Terrain {
     return SURF_LIST[this.surface[ix * this.NN + iz]];
   }
 
+  surfaceMix(x, z, list, share) {
+    const half = MAP_SIZE / 2, fx = Math.max(0, Math.min(N - 1e-4, (x + half) / CELL)), fz = Math.max(0, Math.min(N - 1e-4, (z + half) / CELL));
+    const ix = fx | 0, iz = fz | 0, u = fx - ix, w = fz - iz, S = this.surface, i = ix * this.NN + iz;
+    let n = 0;
+    for (let k = 0; k < 4; k++) {
+      const s = SURF_LIST[S[i + (k & 1) * this.NN + (k >> 1)]], g = (k & 1 ? u : 1 - u) * (k >> 1 ? w : 1 - w);
+      let q = 0;
+      while (q < n && list[q] !== s) q++;
+      if (q === n) { list[n] = s; share[n++] = 0; }
+      share[q] += g;
+    }
+    return n;
+  }
+
   surfaceId(x, z) {
     const half = MAP_SIZE / 2;
     const ix = Math.max(0, Math.min(N, Math.round((x + half) / CELL)));

@@ -13,9 +13,12 @@ import { SKYLINE, setSkylineLand, prepareSkylineLand, applySkylineLand } from '.
 import { slices } from './slices.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import { SHADOWS } from '../render/quality.js';
+import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
+import { SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
 const P = 32, MAX_CAST = 512, LAND_PUSH = 0.3;
+const RUT_CELLS = [32, 16, 8, 2], RUT_FAR = [6.5, 13, 26];
 const LEVELS = 10;
 const HALF = MAP_SIZE / 2, NN = N + 1;
 const FAR_HALF = FAR_SIZE / 2, FN = FAR_SIZE / FAR_CELL + 1;
@@ -69,13 +72,35 @@ float tHgt(vec2 xz) { return max(abs(xz.x), abs(xz.y)) <= uMap.x + 0.01 ? tHgtNe
 const LAND_AT = `vec2 gIdx = position.xz;
 float stp = aPatch.z;
 vec2 wxz = aPatch.xy + gIdx * stp;
-vec2 mm = uMorph[int(aPatch.w)];
+vec2 mm = uMorph[min(int(aPatch.w), ${LEVELS - 1})];
 float morphK = clamp((distance(wxz, uCamXZ) - mm.x) * mm.y, 0.0, 1.0);
 vec2 frac2 = fract(gIdx * 0.5) * 2.0;
 vec2 txz = aPatch.xy + (gIdx - frac2) * stp;
 float h0 = tHgt(wxz);
 float h1 = (frac2.x + frac2.y) > 0.0 ? tHgt(txz) : h0;
 vec3 transformed = vec3(mix(wxz, txz, morphK), mix(h0, h1, morphK)).xzy;
+`;
+
+const RUT_PARS = `
+uniform vec2 uRutMorph[3];
+uniform vec2 uPat;
+float tFlat(vec2 xz) {
+  vec2 f = (xz + uMap.x) / uMap.y, g = min(floor(f), vec2(uMap.z - 2.0)), t = f - g;
+  ivec2 i = ivec2(g.yx);
+  if (t.x + t.y <= 1.0) { float h = texelFetch(tHeight, i, 0).r; return h + (texelFetch(tHeight, i + ivec2(0, 1), 0).r - h) * t.x + (texelFetch(tHeight, i + ivec2(1, 0), 0).r - h) * t.y; }
+  float h = texelFetch(tHeight, i + ivec2(1, 1), 0).r;
+  return h + (texelFetch(tHeight, i + ivec2(1, 0), 0).r - h) * (1.0 - t.x) + (texelFetch(tHeight, i + ivec2(0, 1), 0).r - h) * (1.0 - t.y);
+}
+float rutY(float lod, vec2 xz) { return tFlat(xz) + (lod < 1.5 ? soilNear(xz + uPat).r : lod < 2.5 ? soilMid(xz + uPat).r : 0.0); }
+`;
+const RUT_AT = `
+if (aPatch.w > 15.5) {
+  float lod = aPatch.w - 16.0, cells = floor(1.0 / aPatch.z + 0.5);
+  vec2 rm = uRutMorph[int(lod + 0.5)], even = position.xz - frac2, w1 = aPatch.xy + even * aPatch.z;
+  float k = clamp((distance(wxz, uCamXZ) - rm.x) * rm.y, 0.0, 1.0);
+  vec2 lip = step(cells - 0.5, position.xz) - step(position.xz, vec2(0.5));
+  transformed = vec3(mix(wxz, w1, k) + lip * 0.008, mix(rutY(lod, wxz), rutY(lod + 1.0, w1), k) - 0.002 * max(abs(lip.x), abs(lip.y))).xzy;
+}
 `;
 
 function bakeNormalTexture(renderer, heightTex, n, cell, trailTex = null) {
@@ -149,20 +174,21 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
   setSkylineLand(win.farLand);
   const DN = win.groundN;
 
-  const V = P + 1;
-  const pos = new Float32Array(V * V * 3);
-  for (let i = 0; i < V; i++) for (let j = 0; j < V; j++) { const o = (i * V + j) * 3; pos[o] = i; pos[o + 1] = 0; pos[o + 2] = j; }
-  const idx = [];
-  for (let a = 0; a < P; a++) for (let b = 0; b < P; b++) {
-    const v00 = a * V + b, v10 = (a + 1) * V + b, v01 = a * V + b + 1, v11 = (a + 1) * V + b + 1;
-    idx.push(v00, v01, v10, v10, v01, v11);
-  }
+  const gridOf = (P) => {
+    const V = P + 1, pos = new Float32Array(V * V * 3), idx = [];
+    for (let i = 0; i < V; i++) for (let j = 0; j < V; j++) { const o = (i * V + j) * 3; pos[o] = i; pos[o + 1] = 0; pos[o + 2] = j; }
+    for (let a = 0; a < P; a++) for (let b = 0; b < P; b++) {
+      const v00 = a * V + b, v10 = (a + 1) * V + b, v01 = a * V + b + 1, v11 = (a + 1) * V + b + 1;
+      idx.push(v00, v01, v10, v10, v01, v11);
+    }
+    return { pos: new THREE.BufferAttribute(pos, 3), idx: new THREE.BufferAttribute(new Uint16Array(idx), 1) };
+  };
   const MAX_INST = 2048;
-  const posAttr = new THREE.BufferAttribute(pos, 3), lists = [];
-  for (let l = 0; l < 2; l++) {
-    const geo = new THREE.InstancedBufferGeometry();
-    geo.setAttribute('position', posAttr);
-    geo.setIndex(idx);
+  const patchGrid = gridOf(P), posAttr = patchGrid.pos, idx = patchGrid.idx, lists = [], rutGrids = RUT_CELLS.map(gridOf);
+  for (let l = 0; l < 2 + 2 * RUT_CELLS.length; l++) {
+    const geo = new THREE.InstancedBufferGeometry(), grid = l < 2 ? patchGrid : rutGrids[(l - 2) % RUT_CELLS.length];
+    geo.setAttribute('position', grid.pos);
+    geo.setIndex(grid.idx);
     const data = new Float32Array(MAX_INST * 4), sent = new Float32Array(MAX_INST * 4);
     const attr = new THREE.InstancedBufferAttribute(data, 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aPatch', attr);
@@ -179,7 +205,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     uMorph: { value: morph }, uCamXZ: { value: new THREE.Vector2() },
     uMap: { value: new THREE.Vector4(HALF, CELL, NN, MAP_SIZE) }, uFar: { value: new THREE.Vector4(FAR_HALF, FAR_CELL, FN, 0) },
     uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
-    uWet: { value: 0 }, uDew: { value: 0 }, uTrack: { value: null }, uTrackOrigin: { value: new THREE.Vector2() }, uTrackSize: { value: 64 },
+    uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
     uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
     uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
@@ -190,12 +216,13 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
       .replace('#include <normal_pars_vertex>', '').replace('#include <normal_vertex>', '')
       .replace('#include <common>', `#include <common>
 ${LAND_PARS}
+${SOIL_GLSL}${RUT_PARS}
 varying vec3 vWPos;
 varying vec3 vFarN;
 varying vec3 vFarLand;`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <begin_vertex>', `
-${LAND_AT}vWPos = transformed;
+${LAND_AT}${RUT_AT}vWPos = transformed;
 vFarN = vec3(0.0, 1.0, 0.0);
 vFarLand = vec3(0.5, 0.0, 0.0);
 if (max(abs(transformed.x), abs(transformed.z)) > uMap.x - 48.0) {
@@ -212,7 +239,7 @@ ${CLOUD_DFG_GLSL}
 precision highp sampler2DArray;
 uniform highp sampler2DArray tFarHeight;
 #define SKYLINE_TEX tFarHeight
-uniform sampler2D tNrm, tSplat, tNoise, uTrack;
+uniform sampler2D tNrm, tSplat, tNoise;
 uniform highp sampler2DArray tGround;
 uniform sampler2DArray tAlb, tLNrm;
 uniform vec4 uMap, uFar;
@@ -221,13 +248,14 @@ uniform float uFine[${LAYER_COUNT}];
 uniform vec2 uEdge;
 uniform vec3 uRockLines;
 uniform vec3 uAvg[${LAYER_COUNT}];
-uniform float uDetail, uWet, uTrackSize, uSnow, uDipOff;
-uniform vec2 uTrackOrigin, uPat;
+uniform float uDetail, uWet, uSnow, uDipOff;
+uniform vec2 uPat;
 uniform vec2 uStoneR;
 uniform vec4 uStoneK;
 varying vec3 vWPos;
 varying vec3 vFarN;
 varying vec3 vFarLand;
+${SOIL_GLSL}${SOIL_FRAG_PARS}
 float gRough; float gAO; float gCav; vec3 gN; float gWet; float gPud = 0.0; float gPomSh = 1.0; float gPomAO = 1.0;
 #if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
 #define SSR_STEPS 20
@@ -603,9 +631,11 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   vec2 dip = vec2(0.035, -0.02);
   float sY = (p.y + (wq.x - 0.5) * 14.0 + dot(pL.xz, dip) + uDipOff) / bed.x;
   float sF = (abs(dFdx(sY)) + abs(dFdy(sY))) * lodK;
+  vec3 nBase = nG;
+  vec4 so = inMap ? soilShape(pL.xz, uPat) : vec4(0.0);
   float slope = 1.0 - nG.y;
   float wRock = max(sp.b, smoothstep(0.24, 0.36, slope + (mac2 - 0.5) * 0.08));
-  if (dist < 90.0 && inMap && wRock < 1.0) { vec3 gn = cross(gDpx, gDpy); wRock = max(wRock, smoothstep(0.38, 0.5, 1.0 - abs(gn.y) / max(length(gn), 1e-12)) * (1.0 - smoothstep(60.0, 90.0, dist))); }
+  if (dist < 90.0 && inMap && wRock < 1.0 && so.a < 0.01) { vec3 gn = cross(gDpx, gDpy); wRock = max(wRock, smoothstep(0.38, 0.5, 1.0 - abs(gn.y) / max(length(gn), 1e-12)) * (1.0 - smoothstep(60.0, 90.0, dist))); }
   float wMud = sp.g, wTrail = sp.r;
   float wScree = ld.g * (1.0 - wTrail) * (1.0 - wMud);
   float wSand = max(sp.a, wScree), kScree = wScree / max(wSand, 1e-3);
@@ -615,7 +645,7 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float wDirt = wTrail * (1.0 - 0.8 * verge) * (1.0 - 0.85 * crown);
   float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree);
   float wForest = gd.g * (1.0 - wTrail) * (1.0 - wMud);
-  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil);
+${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil);
   #define TINT(L) tintOf(L, lush, nzP, mac2, kind, kScree, ld.b)
   float w1 = wGrass, l1 = 0.0, w2 = 0.0, l2 = 0.0;
   #define TOP2(W, L) if (W > w1) { w2 = w1; l2 = l1; w1 = W; l1 = L; } else if (W > w2) { w2 = W; l2 = L; }
@@ -776,16 +806,13 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     farAt(p, pL.y, nFar, F, F.r, uAvg[0] * TINT(0.0), kind, m4, dz1, dz2, nzP, fc, fn, fr, fv);
     c = mix(c, fc, farK); nW = normalize(mix(nW, fn, farK)); nn.ba = mix(nn.ba, vec2(fr, fv), farK); hgt = mix(hgt, 0.5, farK); kRock *= 1.0 - farK;
   }
-  vec2 tuv = (pL.xz - uTrackOrigin) / uTrackSize + 0.5;
-  float track = inMap ? texture2D(uTrack, tuv).r : 0.0;
-  c *= 1.0 - track * 0.12;
-  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 * wMud + 0.25 * gd.g - 0.45 * kRock - 0.8 * slope + (nz0.g - 0.5) * 0.6, 0.0, 1.0);
+${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 * wMud + 0.25 * gd.g - 0.45 * kRock - 0.8 * slope + (nz0.g - 0.5) * 0.6, 0.0, 1.0);
   float rainWet = smoothstep(0.0, 0.3, uWet - (1.0 - hold) * 0.6);
-  gWet = clamp(max(gd.b * 0.9, rainWet) + wMud * 0.4 + track * wMud * 0.4, 0.0, 1.0);
+  gWet = clamp(max(gd.b * 0.9, rainWet) + wMud * 0.4 + track * (0.4 * wMud + 0.18 * soTurn * (1.0 - 0.5 * wSand)), 0.0, 1.0);
   float soak = gWet * (1.0 - 0.55 * kRock * (1.0 - rMoss));
   c *= 1.0 - 0.42 * soak;
   c = max(mix(vec3(lum(c)), c, 1.0 + 0.3 * soak), 0.0);
-  gRough = mix(nn.b, mix(0.42 - 0.12 * hgt, 0.3, kRock * (1.0 - rMoss)), gWet * 0.9);
+  gRough = mix(nn.b, mix(0.42 - 0.12 * hgt, 0.3, kRock * (1.0 - rMoss)), gWet * (0.9 - 0.65 * soTurn * smoothstep(-0.025, 0.0, so.r)));
   float pud = 0.0;
   if (uWet > 0.0) {
     float blurK = smoothstep(5.0, 18.0, dist), wide = 0.13 * smoothstep(15.0, 90.0, dist);
@@ -795,12 +822,12 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     pud = uWet * max(max(basin, inRut), pock) * smoothstep(0.45, 0.85, wTrail + wMud + wSoil + wSand * 0.5)
         * smoothstep(0.1, 0.03, slope) * (1.0 - kRock) * (1.0 - smoothstep(80.0, 220.0, dist));
   }
-  c *= 1.0 - 0.3 * pud;
+${SOIL_WATER}  c *= 1.0 - 0.3 * pud;
   gPud = pud;
   gRough = mix(gRough, 0.03, pud);
   gCav = mix(nn.a, 1.0, pud);
   gAO = mix(1.0, gCav, 0.8) * mix(gPomAO, 1.0, pud) * (giAtlas.x > 0.5 ? mix(1.0, vis, 0.15 + 0.6 * kRock) : mix(1.0, vis * vis, 0.85));
-  gN = normalize(mix(nW, nG, pud * 0.9));
+  gN = normalize(mix(nW, nBase, pud * 0.9));
   diffuseColor.rgb *= c;
   giLocal = vec4(mix(giGround.rgb, diffuseColor.rgb, 0.5), gd.r);
 }`)
@@ -843,13 +870,13 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-v35' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
+    m.customProgramCacheKey = () => 'terrain-cdlod-ruts' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
     return m;
   };
   const material = makeMaterial(false), materialLite = makeMaterial(true);
   const mesh = new THREE.Group();
-  for (const [l, mat] of [[0, material], [1, materialLite]]) {
-    const m = new THREE.Mesh(lists[l].geo, mat);
+  for (let l = 0; l < lists.length; l++) {
+    const m = new THREE.Mesh(lists[l].geo, l === 1 || l >= 2 + RUT_CELLS.length ? materialLite : material);
     m.frustumCulled = false;
     m.receiveShadow = true;
     m.castShadow = false;
@@ -895,8 +922,24 @@ reflectedLight.indirectSpecular *= gAO;
     }
   };
   setRanges();
+  const setRuts = () => {
+    rutR = Math.min(RUT_FAR[2], morph[0].x - 1.5);
+    RUT_FAR.forEach((r, i) => { const end = i < 2 ? r : rutR - 1.5, start = end * (i < 2 ? 0.76 : 0.72); uniforms.uRutMorph.value[i].set(start, 1 / (end - start)); });
+  };
   const frustum = new THREE.Frustum(), projView = new THREE.Matrix4(), box = new THREE.Box3();
-  let camX = 0, camZ = 0;
+  let camX = 0, camZ = 0, soil = null, rutR = 0;
+  const RL = RUT_CELLS.length;
+  const ruts = (flags, x0, z0, lo, hi, first) => {
+    for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) {
+      const x = x0 + a, z = z0 + b, d = Math.hypot(Math.max(x - camX, 0, camX - x - 1), Math.max(z - camZ, 0, camZ - z - 1));
+      box.min.set(x, lo - 0.4, z); box.max.set(x + 1, hi + 0.2, z + 1);
+      if (!frustum.intersectsBox(box)) continue;
+      const lod = flags[a * 16 + b] && d + 1.5 < rutR ? (d < RUT_FAR[0] ? 0 : d < RUT_FAR[1] ? 1 : 2) : 3, L = lists[first + lod];
+      if (L.count >= MAX_INST) continue;
+      const o = L.count++ * 4;
+      L.data[o] = x; L.data[o + 1] = z; L.data[o + 2] = 1 / RUT_CELLS[lod]; L.data[o + 3] = lod < 3 ? 16 + lod : 0;
+    }
+  };
   const select = (k, cx, cz) => {
     const size = 16 * (1 << k);
     const x0 = -FAR_HALF + cx * size, z0 = -FAR_HALF + cz * size;
@@ -906,7 +949,12 @@ reflectedLight.indirectSpecular *= gAO;
     const dx = Math.max(x0 - camX, 0, camX - x0 - size), dz = Math.max(z0 - camZ, 0, camZ - z0 - size);
     const d = Math.hypot(dx, dz);
     if (k === 0 || d > ranges[k - 1]) {
-      const L = lists[rocks[k][cz * n + cx] && d < 620 ? 0 : 1];
+      const rocky = rocks[k][cz * n + cx] && d < 620;
+      if (k === 0 && soil && lodK === 1 && d < rutR) {
+        const f = soil.patches.get(soil.key((x0 + soil.ox) / 16, (z0 + soil.oz) / 16));
+        if (f) { ruts(f, x0, z0, mins[0][cz * n + cx], maxs[0][cz * n + cx], rocky ? 2 : 2 + RL); return; }
+      }
+      const L = lists[rocky ? 0 : 1];
       if (L.count >= MAX_INST) return;
       const o = L.count * 4;
       L.data[o] = x0; L.data[o + 1] = z0; L.data[o + 2] = size / P; L.data[o + 3] = k;
@@ -947,6 +995,8 @@ reflectedLight.indirectSpecular *= gAO;
       return out;
     },
     get patchCount() { return lists[0].count + lists[1].count; },
+    get rutCount() { return lists.slice(2).map(L => L.count); },
+    setSoil(s) { soil = s; setRuts(); },
     prepareWindow(terrain, w) {
       const next = { win: w };
       return { next, steps: [...windowTextureSteps(renderer, terrain, w, floatLinear, next), slices(() => prepareSkylineLand(w.farLand, next), 1.5)] };
@@ -976,7 +1026,7 @@ reflectedLight.indirectSpecular *= gAO;
       return { enter: () => turn([u, s], next), leave: () => turn(was, old) };
     },
     configure(q) {
-      lodScale = q.lodScale || 1; farScale = Math.max(1, Math.min(2.6 / lodScale, 3 * lodScale)); setRanges();
+      lodScale = q.lodScale || 1; farScale = Math.max(1, Math.min(2.6 / lodScale, 3 * lodScale)); setRanges(); setRuts();
       const S = SHADOWS[q.shadows]; cast.reach = S ? S.far + 40 : 0; cast.x = NaN; caster.visible = !!S;
       uniforms.uDetail.value = q.terrainDetail ?? 2;
       const u = (q.terrainDetail ?? 2) >= 3, s = q.water;

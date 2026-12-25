@@ -1,28 +1,21 @@
 import * as THREE from 'three';
-import { TIRE_FAN, TIRE_ROWS, TIRE_ROW_OFFSET } from '../tire.js';
+import { NR, NS, FAN0, DTH } from '../contact.js';
 import { surfaces } from './surface.js';
 
 export const TIRE_DUST = { value: 0.6 };
 export const TIRE_WET = { value: 0 };
 
-const NF = TIRE_FAN.length, NR = TIRE_ROWS.length;
-const FAN0 = TIRE_FAN[0], FANSTEP = TIRE_FAN[1] - TIRE_FAN[0];
+const NA = NS / 2 + 1, STEP = 2 * DTH;
 
 const GLSL_COMMON = `
-uniform float uProf[${NR * NF}];
+uniform vec4 uRing[${2 * NA}];
+uniform vec4 uLean;
 uniform float uSpin;
 uniform mat4 uToWheel;
 uniform mat4 uFromWheel;
 uniform float uR;
 uniform float uRim;
 uniform float uHalfW;
-float tireProf(int r, float fk) {
-  int k0 = int(floor(fk));
-  float t = fk - float(k0);
-  float a = (k0 >= 0 && k0 < ${NF}) ? uProf[r * ${NF} + k0] : 0.0;
-  float b = (k0 + 1 >= 0 && k0 + 1 < ${NF}) ? uProf[r * ${NF} + k0 + 1] : 0.0;
-  return mix(a, b, t);
-}
 float tireRf = 0.0;
 vec2 tireWall = vec2(0.0);
 vec3 tireDeform(vec3 pos) {
@@ -33,20 +26,28 @@ vec3 tireDeform(vec3 pos) {
   tireRf = clamp((r - uRim) / max(uR - uRim, 1e-4), 0.0, 1.0);
   tireWall = vec2(0.0);
   if (r <= uRim) return pos;
-  float side = smoothstep(0.45, 0.95, abs(q.x) / uHalfW);
+  float side = smoothstep(0.45, 0.95, abs(q.x) / uHalfW), th = atan(-q.z, -q.y);
   tireWall.x = side;
-  float th = atan(-q.z, -q.y);
-  float fk = (th - ${FAN0.toFixed(6)}) / ${FANSTEP.toFixed(6)};
-  float xr = clamp(q.x / (uHalfW * ${(2 * TIRE_ROW_OFFSET).toFixed(4)}), -1.0, 1.0);
-  float d = max(xr < 0.0 ? mix(tireProf(1, fk), tireProf(0, fk), -xr) : mix(tireProf(1, fk), tireProf(2, fk), xr), 0.0);
-  float dB = max(d, 0.55 * max(tireProf(1, fk - 1.5), tireProf(1, fk + 1.5)));
-  if (dB <= 0.0) return pos;
-  float w = smoothstep(uRim + 0.02 * uR, uRim + 0.55 * (uR - uRim), r);
-  vec2 dir = q.yz / r;
-  q.yz -= dir * (d * w);
-  float wall = smoothstep(0.0, 0.45, tireRf) * (1.0 - 0.75 * smoothstep(0.6, 1.0, tireRf));
-  q.x += sign(q.x) * dB * 0.75 * side * wall;
-  tireWall.y = side * clamp(dB / (0.22 * (uR - uRim)), 0.0, 1.0);
+  float near = exp(-th * th * 1.1), flex = clamp(tireRf / 0.82, 0.0, 1.0);
+  float give = flex * (0.5 + 0.5 * flex);
+  float f = (th - ${FAN0.toFixed(6)}) / ${STEP.toFixed(6)};
+  if (f > 0.0 && f < ${(NA - 1).toFixed(1)}) {
+    int k = int(f), i0 = max(k - 1, 0), i2 = k + 1, i3 = min(k + 2, ${NA - 1});
+    float t = f - float(k), t2 = t * t, t3 = t2 * t;
+    vec4 w = vec4(t2 - 0.5 * (t + t3), 1.0 - 2.5 * t2 + 1.5 * t3, 0.5 * t + 2.0 * t2 - 1.5 * t3, 0.5 * (t3 - t2));
+    vec4 a = w.x * uRing[i0] + w.y * uRing[k] + w.z * uRing[i2] + w.w * uRing[i3];
+    vec4 b = w.x * uRing[i0 + ${NA}] + w.y * uRing[k + ${NA}] + w.z * uRing[i2 + ${NA}] + w.w * uRing[i3 + ${NA}];
+    float x = clamp(q.x / (uHalfW * 0.9), -1.0, 1.0) * 2.0, ax = abs(x);
+    vec2 e = x < 0.0 ? a.yx : a.zw;
+    float d = max(ax < 1.0 ? mix(b.x, e.x, ax) : mix(e.x, e.y, ax - 1.0), 0.0), out1 = max(x < 0.0 ? b.y : b.z, 0.0);
+    q.yz *= 1.0 - d * give / r;
+    float u = clamp(tireRf / 0.94, 0.0, 1.0), wall = sin(3.14159265 * pow(u, 0.9)) + 0.22 * smoothstep(0.55, 0.9, u);
+    q.x += sign(q.x) * out1 * side * wall;
+    tireWall.y = side * clamp(out1 / (0.13 * (uR - uRim)), 0.0, 1.0);
+  }
+  q.x += uLean.x * near * give;
+  float turn = uLean.y * near * give;
+  q.yz = vec2(q.y - turn * q.z, q.z + turn * q.y);
   p = vec3(q.x, cs * q.y - sn * q.z, sn * q.y + cs * q.z);
   return (uFromWheel * vec4(p, 1.0)).xyz;
 }
@@ -156,7 +157,8 @@ roughnessFactor = mix(roughnessFactor, mix(0.95, 0.5, uTireWet), tireDust);`)
 export function createTireMaterial(base = null) {
   const mat = base ? base.clone() : new THREE.MeshStandardMaterial({ color: 0x2f2f30, roughness: 0.8, metalness: 0.0 });
   const uniforms = {
-    uProf: { value: new Float32Array(NR * NF) },
+    uRing: { value: new Float32Array(8 * NA) },
+    uLean: { value: new THREE.Vector4(0, 0, 0, 0) },
     uSpin: { value: 0 },
     uToWheel: { value: new THREE.Matrix4() },
     uFromWheel: { value: new THREE.Matrix4() },
@@ -169,10 +171,10 @@ export function createTireMaterial(base = null) {
   mat.userData.uniforms = uniforms;
   const own = base?.userData.realBlack || null;
   mat.onBeforeCompile = sh => { own?.(sh); patch(sh, uniforms, false, !base); };
-  mat.customProgramCacheKey = () => own ? 'tire-deform-v6-real-black' : base ? 'tire-deform-v6' : 'tire-deform-v6-face';
+  mat.customProgramCacheKey = () => own ? 'tire-ring-real-black' : base ? 'tire-ring' : 'tire-ring-face';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => patch(sh, uniforms, true);
-  depth.customProgramCacheKey = () => 'tire-deform-depth-v4';
+  depth.customProgramCacheKey = () => 'tire-ring-depth';
   mat.userData.depth = depth;
   return mat;
 }
@@ -186,17 +188,34 @@ export function makeTireMesh(mesh, mat, { toWheel = null, R, rim, width }) {
   return mesh;
 }
 
+const row = Array.from({ length: NR }, () => new Float32Array(NA)), wallL = new Float32Array(NA), wallR = new Float32Array(NA);
+const SPREAD = [6, 5, 3, 1.5];
+
 export function setTireContact(mat, w, R, scale, spin) {
-  const u = mat.userData.uniforms, out = u.uProf.value;
+  const u = mat.userData.uniforms, out = u.uRing.value, lean = u.uLean.value;
   u.uSpin.value = spin;
-  if (w.rayPen && w.contact) {
-    for (let i = 0; i < out.length; i++) out[i] = Math.max(0, w.rayPen[i]) * scale;
-    return;
+  if (!w.contact || !(w.pen > 0)) { if (u.on !== 0) { out.fill(0); lean.set(0, 0, 0, 0); u.on = 0; } return; }
+  u.on = 1;
+  for (let r = 0; r < NR; r++) for (let k = 0; k < NA; k++) {
+    let d;
+    if (w.ring) { const j = r * NS + 2 * k; d = k === 0 ? w.ring[j] : k === NA - 1 ? w.ring[j - 1] : (w.ring[j - 1] + w.ring[j]) / 2; }
+    else { const c = Math.cos(FAN0 + k * STEP); d = c > 0.05 ? R - (R - w.pen) / c : 0; }
+    row[r][k] = d > 0 ? d * scale : 0;
   }
-  if (!w.contact || !(w.pen > 0)) { out.fill(0); return; }
-  const h = R - w.pen, tilt = w.nTilt || 0;
-  for (let r = 0; r < NR; r++) for (let k = 0; k < NF; k++) {
-    const c = Math.cos(TIRE_FAN[k] - tilt);
-    out[r * NF + k] = c > 0.05 ? Math.max(0, R - h / c) * scale : 0;
+  const H = u.uR.value - u.uRim.value, c0 = 0.8 * H, b0 = 0.08 * c0, arc = c0 + 8 / 3 * b0 * b0 / c0;
+  for (const [to, a, b] of [[wallL, row[0], row[1]], [wallR, row[NR - 1], row[NR - 2]]]) for (let k = 0; k < NA; k++) {
+    let d = 0, n = 0;
+    for (let q = -3; q <= 3; q++) { const i = k + q, g = SPREAD[q < 0 ? -q : q]; n += g; if (i >= 0 && i < NA) d += g * (0.6 * a[i] + 0.4 * b[i]); }
+    d /= n;
+    const c = Math.max(0.15 * c0, c0 - d);
+    to[k] = d <= 0 ? 0 : 0.35 * (Math.sqrt(0.375 * c * (arc - c)) - b0) * Math.min(1, d / (0.03 * H)) + 0.36 * d;
   }
+  for (let k = 0; k < NA; k++) {
+    const o = 4 * k, q = 4 * (NA + k);
+    out[o] = row[0][k]; out[o + 1] = row[1][k]; out[o + 2] = row[3][k]; out[o + 3] = row[4][k];
+    out[q] = row[2][k]; out[q + 1] = wallL[k]; out[q + 2] = wallR[k];
+  }
+  const lim = 0.3 * H, soft = w.kEff ? 1 / (0.75 * w.kEff) : 0;
+  lean.x += (Math.max(-lim, Math.min(lim, (w.Fy || 0) * soft * scale)) - lean.x) * 0.5;
+  lean.y += (Math.max(-0.09, Math.min(0.09, (w.Fx || 0) * soft * 0.35 / R)) - lean.y) * 0.5;
 }

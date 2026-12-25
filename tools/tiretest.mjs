@@ -40,7 +40,7 @@ for (let i = 0; i < 40 / H; i++) {
   if (near) {
     onTime += H;
     peakFn = Math.max(peakFn, w.FnAvg);
-    const rays = w.rayPen ? Array.from(w.rayPen).filter(x => x > 0.002).length : 0;
+    const rays = w.ring.filter(x => x > 0.002).length;
     peakRays = Math.max(peakRays, rays);
     peakTilt = Math.max(peakTilt, Math.acos(Math.min(1, w.n.dot(v.up))) * 57.3);
     if (w.pen > rimLim) rimTime += H;
@@ -49,5 +49,5 @@ for (let i = 0; i < 40 / H; i++) {
   }
   if (v.wheels[2].hub.z < zObs - 2) break;
 }
-console.log(`${process.env.CAR || 'defender'} ${kind} at ${kmh} km/h${psiArg ? `, ${psiArg} psi` : ''}: peak load ${(peakFn / 1000).toFixed(1)} kN, rays loaded ${peakRays}/39, ` +
+console.log(`${process.env.CAR || 'defender'} ${kind} at ${kmh} km/h${psiArg ? `, ${psiArg} psi` : ''}: peak load ${(peakFn / 1000).toFixed(1)} kN, belt pressed in ${(100 * peakRays / w.ring.length).toFixed(0)}%, ` +
   `normal tilt ${peakTilt.toFixed(1)}°, deepest ${(maxPen * 100).toFixed(1)} cm, rim on it ${(rimTime * 1000).toFixed(0)} ms, body vertical accel peak ${peakAcc.toFixed(1)} m/s², over in ${onTime.toFixed(2)} s`);

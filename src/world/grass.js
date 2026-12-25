@@ -4,6 +4,7 @@ import { FIELDS } from './undergrowth.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, ppf } from './origin.js';
 import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
 import { LEAF_PARS, leafLightsBegin } from './leafLight.js';
+import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1;
 const CLOSE = 14, NEAR = 30;
@@ -65,7 +66,7 @@ function bladeGeometry(parts) {
 
 const COMMON_GLSL = `
 uniform highp sampler2D tHeight;
-uniform sampler2D tSplat, tNoise, tTrack;
+uniform sampler2D tSplat, tNoise;
 uniform highp sampler2DArray tGround;
 uniform vec4 uMap;
 uniform vec4 uGrid;
@@ -77,8 +78,7 @@ uniform vec4 uCurve[65];
 uniform vec4 uWind;
 ${WIND_FIELD_GLSL}
 uniform vec4 uPush[5];
-uniform vec4 uTrackP;
-uniform vec4 uCloudSun;
+${SOIL_GLSL}uniform vec4 uCloudSun;
 uniform vec3 uCellPat;
 ${PAT_GLSL}attribute vec4 aBlade;
 attribute vec4 aTile;
@@ -114,11 +114,10 @@ void gShape(float sd, float tq, vec3 base, vec3 side, vec2 bend, float ht, float
 export function buildGrass(terrainView, cull) {
   const U = terrainView.uniforms;
   const shared = {
-    tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, tTrack: U.uTrack, uDew: U.uDew,
+    tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, ...SOIL, uDew: U.uDew,
     uMap: U.uMap,
     uWind: { value: new THREE.Vector4(0.8, 0.6, 1, 0) }, ...windUniforms(),
     uPush: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
-    uTrackP: { value: new THREE.Vector4(0, 0, MAP_SIZE, 0) },
     uPat: PAT,
   };
   const group = new THREE.Group();
@@ -180,7 +179,9 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   #else
   float gy = groundAt(bxz);
   #endif
-  float track = textureLod(tTrack, (bxz - uTrackP.xy) / uTrackP.z + 0.5, 0.0).r;
+  vec4 so = soilShape(bxz, uPat);
+  gy += so.r;
+  float track = min(so.a * 2.4, 1.0), torn = smoothstep(0.48, 0.72, so.a + (hC.y - 0.5) * 0.2);
   float trailK = textureLod(tSplat, ((bxz + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0).r;
   float lsh = textureLod(tGround, vec3((bxz + uMap.x + 0.5) / (uMap.w + 1.0), 1.0), 0.0).r;
   float tall = (0.45 + 0.95 * nz.g * nz.g) * (0.7 + 0.6 * lsh);
@@ -197,7 +198,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   }
   float hD = cv.y, wD = cv.z;
   if (gPart > 0) flower = 0.0;
-  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.75) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.9 : 1.0);
+  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.9 : 1.0);
   float wd = (flower > 0.5 ? max(wD, 0.13) : wD) * (0.7 + 0.6 * hC.y) * fade;
   float ang = hA.x * 6.2831853;
   vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1), out2 = vec2(0.0);
@@ -212,7 +213,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   vec2 facing = vec2(cos(ang), sin(ang));
   vec2 bend = (hC - 0.5) * 0.7 + (nz.rb - 0.5) * 0.7 + out2 * 0.5;
   float lean = bladeLean(bq, hA.y, uWind.w);
-  bend += uWind.xy * uWind.z * lean;
+  bend += uWind.xy * uWind.z * lean * (1.0 - 0.7 * track) + normalize(hS - 0.5 + 1e-3) * track * 1.1;
   float squash = 1.0;
   for (int i = 0; i < 5; i++) {
     vec2 dv = bxz - uPush[i].xz;

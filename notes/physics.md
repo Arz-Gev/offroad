@@ -12,7 +12,7 @@
 
 ## How it is built, and why
 
-- Rapier at **240 Hz** (`H` in `main.js`); each step `Vehicle.step()` casts the ray fans once, then runs **4 substeps** (960 Hz) and applies the averaged forces. Tyre relaxation and the damper terms are stable only because of 960 Hz: raise substeps if you add stiffness.
+- Rapier at **240 Hz** (`H` in `main.js`); each step `Vehicle.step()` reads the ground under each tyre once, then runs **4 substeps** (960 Hz) and applies the averaged forces. Tyre relaxation and the damper terms are stable only because of 960 Hz: raise substeps if you add stiffness.
 - **Axle DOF** uses absolute velocities (`vz`, `Om`); body-relative rates are `vz - vMountU`, `Om - rollRateBody`. Unsprung gravity along `up` is cancelled on the Rapier body, because the axle DOF carries it.
 - **Force split**: the tyre force along body-up goes into the axle DOF, the rest acts on the chassis at the hub (roll centre at axle height, panhard rod). The roll moment from side force at the patch goes into the axle roll; that is what lets the truck corner at 1 g without tipping.
 - **Independent corners** (`Vehicle.cornerSubstep`): one DOF per wheel; `rcHeight` sets the side force's share into the corner (`q = rc / (track/2)`), the rest goes to the body at the patch. An independent car's anti-roll bar is N/m at the wheels, a beam axle's is N·m/rad; `suspcheck.mjs` and the tuning panel count an independent bar as `arb · track²`.
@@ -20,7 +20,7 @@
   - Deflection `ux`, `uy` is clamped by the steady-state slip so a spinning wheel can't wind up; a low-speed damper stops parked trucks oscillating.
   - Radial damping (`tireRadialDamping`) grows when aired down and when creeping. The shocks do ~10× more, so it matters mostly for the heavy BTR.
   - Load sensitivity: the peak slip angle grows as `Fn^0.35` (`latPeak`), so cornering stiffness ~`Fn^0.65`; without it load transfer cost no grip and weight split and bars barely changed the balance. It is relative to `P.tire.fnRef` (the 33" tyre's load): without that the BTR's tyres lost a quarter of their μ and it couldn't stand on 30°.
-- **Contact patch** (`Vehicle.castContact` / `integrateTyre`): the tread band is stiff (`TIRE_BELT`): without it a step edge cut into the tyre and gave big acceleration spikes. Costs ~0.55–0.75 ms per physics step for 4 wheels.
+- **Contact patch** (`contact.js`): how far the tread is pushed in on 5 rows × 72 stations (`w.ring`, also what the tyre's drawing bends by), read from the heightfield and the ruts themselves; rays only near rocks, logs and buildings or with the wheel on its side. The tread band is stiff (`TIRE_BELT`): without it a step edge cut into the tyre and gave big acceleration spikes. A whole vehicle step costs ~0.27 ms on concrete, ~0.4 on soft ground (Node).
 - **Tilted tyres and hard landings**: a tyre squashed onto its rim gives back only `RIM_GIVE_BACK` of the strike; the tilted ground normal is `n_wheelplane·√(1−s²) + axle·s` (exact for a plane; the cheaper approximation let side grip hold a rolled truck up on its tyre shoulders); the outer ray rows add the tread overhang × s, else the downhill edge sank unfelt.
 - **Physics ground = drawn ground**: terrain rays and `surfaceHeight` must agree to fractions of a mm. A boulder's collider is the hull of its corners, and the drawn rock lies just inside it (`world/rocks.js`), so tyres don't float over dents. Hull above mesh (`groundmatch.mjs`): median ~9 mm, 90 % ~25 mm, 99 % ~67 mm; much more and a tyre visibly hovers.
 - **Drivetrain**: open diffs need no special code (the gear row with `-G/4` per wheel already splits equally). Torque reactions: body gets `-(Ie*αe + Tprop_f + Tprop_r)` about `+z`, each axle `+Tprop` (launch roll, axle wrap); sign follows a crank turning clockwise seen from the front.
@@ -40,7 +40,8 @@
 - **Loose parts** (`loose.js`, lists in `cars/parts/`): a part is the pieces of the model that lie inside its `in` boxes. Latch strain opens it (`give`), mount strain or a direct blow tears it off (`tear`, `snap`); then it is a Rapier body in its own group that the truck ignores until it is clear of it.
 - **Damage and driving** (`Vehicle.wheelHit`, `burst`): a wheel hit past its yield keeps a toe and a lean; a flat tyre is a soft one resting on its rim. More than two axles: none of it.
 - **Water** (`hydro.js`): lift, drag and flow on every wheel and on columns of the body's boxes. The body floods through (`FLOOD`), wet brakes bite less, and the engine drowns when its `intake` stays under. `hull.sealed` floats for good, `hull.jet` swims (the BTR-80).
-- **Rain and soft ground** (`tire.js`): `WET` is each surface's share of its dry grip (a wheel in water counts as wet), `SINK` how deep a tyre stands and how fast a spinning one digs; a sunk wheel rolls hard. Mud and sand are meant to stop a careless driver.
+- **Rain and soft ground** (`tire.js`): `WET` is each surface's share of its dry grip (a wheel in water counts as wet), `SOIL` what a surface does under load ([dry, wet]: how deep at the nominal pressure, how it hardens, how fast slip digs, berms, how steep a wall stands). Mud and sand are meant to stop a careless driver; 8 psi is the way out.
+- **Ruts** (`world/soil.js`): 3 cm cells in 1 m tiles, kept for the whole drive around the truck. A tyre presses cells down until they carry it, spinning throws soil back, the sides rise, steep walls settle. Rolling drag on soft ground comes from the rut itself, so `crr` of mud and sand is only the tyre's share. Friends' trucks leave none.
 - **Tyre stop** (`tyreRoom.js`, car data `room`): per wheel and (axle roll, steer) node, the axle heights where the tyre overlaps the body. Only the arch above the wheel, taken with the wheel straight, pushes it down, with rub drag: side contact (walls, rails, spring plates) starts deep inside an overlap and kicked the axle with the full 80 kN. The steering lock is one fixed angle per setup (where the tyre touches at ride height) and clamps the steering target; a lock that followed the axle yanked the wheels back up to 20° in one step on every bump. So a tyre at full lock may cut into the inner body while the axle is up. Axle-side parts (`seg`, link `fr` < 0.5) only limit steering.
 
 ## Traps
@@ -70,6 +71,7 @@
 
 | Check | Value |
 |---|---|
+| Soft ground, 20 psi, standing / steepest climb | dry mud 5.3 cm / 16°, wet mud 6.5 / 10°, dry sand 4.1 / 28°, wet grass 2.1 / 16°, dry dirt 0.2; at 8 psi mud 3.6 cm / 20°. Wheels spun on the spot 5 s: 12–16 cm in sand and mud, 2 in dry dirt |
 | Static load sum (simtest) | = weight; tyre squash ≈ 3.3 cm at 20 psi, 5–6 cm at 8 psi |
 | 0–100 km/h, auto (simtest) | Defender 8.7 s, G-Class 5.2 s (real 5.4), Lancia 5.5 s (real 5.7); static ride error under 1.5 cm (`simtest cars`) |
 | 0–100 per engine (`dyno.mjs`, auto / manual, in the Defender) | 4.6 V8 8.67 / 9.12 s, 5.0 V8 5.39 / 6.12, 3.5 V8 19.1 / 18.9, 300Tdi 21.7 / 23.3, Td5 17.6 / 18.0, 2.4 TDCi 17.7 / 15.9, G 500 5.10 / 5.91, Lancia 2.0 9.9 / 11.8. The tuning panel's estimate is within ~5 %; the Lancia engine is further off (~6 % auto, ~12 % manual) |

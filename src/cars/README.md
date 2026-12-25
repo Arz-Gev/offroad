@@ -31,7 +31,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `raise` | lifts the body over its computed ride height (m): ground clearance, not travel |
 | `archTop` | lowest body surface over the tyres (body frame): the tuning panel's arch room and the overlay's rub line. Measure with `tools/rigview.html?car=<id>`, `measureArches()` |
 | `axles[]` | front to back, see below |
-| `tire` | `size`, `widthIn` (nominal inches: radius and width follow), `rimRadius` (m), `inertia` (kg·m², wheel + tyre + hub + half shaft), `pressure` (psi, stock); `print` (tread of the tyre prints: `'mud'` default, `'road'`, `'gravel'`, `'chevron'`); optional `grip`, `minPressure`, `maxPressure`, `kScale` (radial stiffness x), `fnRef` (nominal load), `hubDrag`, `hubDragV` |
+| `tire` | `size`, `widthIn` (nominal inches: radius and width follow), `rimRadius` (m), `inertia` (kg·m², wheel + tyre + hub + half shaft), `pressure` (psi, stock); `print` (tread pressed into the ground: `'mud'` default, `'road'`, `'gravel'`, `'chevron'`); optional `grip`, `minPressure`, `maxPressure`, `kScale` (radial stiffness x), `fnRef` (nominal load), `hubDrag`, `hubDragV` |
 | `steer` | `maxAngle` (rad), `ratio`, `kingpinTrack`; optional `centreZ` (turning centre for several steered axles), `rate`, compliance |
 | `brakes` | max torque per wheel: `front`, `rear`, `handbrake`; optional `handbrakeHold` |
 | `manual`, `auto` | `{ ratios, reverse }`; `auto.stallK` for a small engine |
@@ -40,6 +40,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `drive` | drive layout, see below |
 | `colliders` | `[name, [cx, cy, cz, hx, hy, hz, rounding]]`, body frame at static ride (ground y 0); `colliderFrame: 'hub'` measures y from the static hub height |
 | `frame` | optional: `[name, [cx, cy, cz, hx, hy, hz]]` body-frame boxes of the metal over the beam axles (sump, rails, floor): an axle's `gear` stops against them |
+| `parts`, `panes` | optional, from `src/cars/parts/<id>.js`: what opens, bends and falls off (`in` boxes that pick the model's pieces, `cut` boxes left out, `box` its collider, `mounts`, `hinge` + `latch`, `up` the part it hangs on, strain limits `give`, `tear`, blow `snap`) and the glass that breaks. Without them the body only dents |
 | `load` | `{ cargo, roof }`: where the tuning panel's cargo and roof load sit (body frame) |
 | `turret` | optional: turret drives and weapons (`turret.js`, `weapons.js`) |
 | `intake` | `[x, y, z]` (body frame) where the engine breathes: held under water it drowns. Not set: it never does |
@@ -77,6 +78,8 @@ What the model is made of (`src/vehicle/model/index.js`; every part is chosen by
 | `searchlights` | optional: round lamps whose model has the cover shut, drawn open with a clear lens: `[{ at (face centre, hub frame), r (lens), rim, turret (rides the gun cradle), cone }]`; each carries a narrow aux beam |
 | `cockpit` | node names of the cabin's moving parts: `steeringWheel`, `gearLever`, `transferLever` (cut out with `tools/cutparts.mjs`); a node turns about its own thin axis |
 | `turret` | a turret of the model's nodes (`model/turretRig.js`): `yaw`, `pitch`, `recoil`, `ring`, `trunnion`, `muzzles`, `sight` (hub frame) |
+| `bay` | optional, a downloaded body: box `[x0, x1, y0, y1, z0, z1]` under the bonnet that gets our engine bay |
+| `flake` | optional: colour of the metal under scraped paint |
 | `runningGear` | options of the beam axle kit: `transferCase` (where the prop shafts start) |
 
 No `lamps.aux`, `lightBar` or `searchlights` = no extra lamps: the J key and menu switch hide.
