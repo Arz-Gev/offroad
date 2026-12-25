@@ -12,11 +12,11 @@ void tkLay(vec4 t, float amount, inout float tone) {
 void tkDirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
   float lvl = min(uDirt, 1.0), cake = max(uDirt - 1.0, 0.0) * 2.0;
   vec4 wide = tkTap(8.0, 0.37), near = tkTap(8.0, 2.3);
-  float big = wide.g, run = near.r, fine = near.b;
   vec2 dz = p.z - vec2(-1.4, 1.4);
   vec2 pl = smoothstep(vec2(0.05), vec2(0.5), dz) * smoothstep(vec2(1.5), vec2(0.6), dz);
   float plume = max(pl.x, pl.y);
   float back = smoothstep(0.5, 0.9, n.z) * step(1.5, p.z), up = smoothstep(0.45, 0.95, n.y);
+  float big = wide.g, run = near.r, fine = mix(near.b, 0.2 + 0.6 * near.a, up);
   float line = 0.66 + 0.26 * lvl + 0.3 * cake + 0.2 * plume + 0.16 * back;
   float low = 1.0 - smoothstep(line - 0.34, line + 0.42, p.y + 0.34 * (big - 0.5) + 0.16 * (run - 0.4));
   float tau = 0.05 + 1.05 * low * low + up * (0.18 + 0.26 * big) + back * (0.42 + 0.3 * big);
@@ -33,7 +33,7 @@ void tkDirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
     vec2 e = q / r;
     s.rg = (s.r * 2.0 - 1.0) * e + (s.g * 2.0 - 1.0) * vec2(-e.y, e.x);
     s.rg = s.rg * 0.5 + 0.5;
-    tkLay(s, plume * lvl * min(k, 1.25) * (0.8 + 0.4 * cake) * smoothstep(1.55, 0.72, p.y + 0.3 * (big - 0.5)), t);
+    tkLay(s, min(plume * lvl * min(k, 1.25) * (0.8 + 0.4 * cake), 0.8) * smoothstep(1.55, 0.72, p.y + 0.3 * (big - 0.5)), t);
   }
   if (low * k + cake > 0.55) tkLay(tkTap(11.0, 1.17), (low * low * (0.16 + 0.75 * cake) * k + 0.2 * cake * plume) * lvl, t);
   float wet = uMudWet * tkMud;
@@ -82,7 +82,7 @@ vTkUp = 0.0;
   float n = 0.5;
   #ifdef USE_MAP
   vec4 t = texture(tTk, vec3(vMapUv * 2.0, 8.0));
-  n = 0.5 * t.g + 0.6 * t.r;
+  n = 0.55 * t.g + 0.5 * t.a;
   #endif
   float film = (1.0 - exp(-uDirt * (${all.toFixed(3)} + ${up.toFixed(3)} * smoothstep(0.35, 0.95, vTkUp)) * (0.45 + 1.1 * n))) * (1.0 - 0.35 * uMudWet);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.29, 0.225, 0.155) * mix(1.0, 0.6, uMudWet), film);
@@ -103,17 +103,21 @@ vTkOn = 1.0;
 vTkOn = 0.0;
 #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uDirt, uMudWet;\nflat varying float vTkOn;\n${TK_FRAGMENT_PARS}${DIRT}`)
-    .replace('#include <normal_fragment_begin>', `tkInit(vTkPos, vTkNrm);\n${dirtBlock(`vTkOn * (${keep})`)}` + (cabin ? `
-float tkIn = vTkOn * (1.0 - (${keep}));
-vec4 tkG = tkTap(0.0, 7.0);
+    .replace('#include <normal_fragment_begin>', (cabin ? `float tkIn = vTkOn * (1.0 - (${keep}));
+vec3 tkFace = cross(dFdx(vTkPos), dFdy(vTkPos));
+float tkFaceL = length(tkFace);
+tkInit(vTkPos, tkIn > 0.5 && tkFaceL > 1e-12 ? tkFace / tkFaceL : vTkNrm);
+tkN = normalize(vTkNrm + vec3(0.0, 1e-5, 0.0));
+` : 'tkInit(vTkPos, vTkNrm);\n') + dirtBlock(`vTkOn * (${keep})`) + (cabin ? `
+vec4 tkG = tkTap(0.0, 19.0);
 {
   float wearK = smoothstep(0.5, 0.95, tkN.y);
   vec4 d = tkTap(8.0, 1.3);
-  diffuseColor.rgb *= 1.0 + tkIn * (0.22 * (d.g - 0.5) + 0.4 * (tkG.b - 0.5));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.135), tkIn * min(uDirt, 1.0) * wearK * (0.04 + 0.12 * d.b));
+  diffuseColor.rgb *= 1.0 + tkIn * (0.22 * (d.g - 0.5) + 0.32 * (tkG.b - 0.5));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.135), tkIn * min(uDirt, 1.0) * wearK * (0.04 + 0.1 * d.g * d.a + 0.04 * d.a));
   roughnessFactor = mix(roughnessFactor, clamp(roughnessFactor + 0.3 * (d.g - 0.5), 0.5, 0.9), tkIn);
 }` : '') + '\n#include <normal_fragment_begin>')
-    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + (cabin ? '\nif (tkIn > 0.0) normal = tkBend(normal, (tkG.rg * 2.0 - 1.0) * 0.45 * tkIn);' : '') + DIRT_NORMAL)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + (cabin ? '\nif (tkIn > 0.0) normal = tkBend(normal, (tkG.rg * 2.0 - 1.0) * 0.4 * tkIn);' : '') + DIRT_NORMAL)
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>' + DIRT_COAT);
 }
 
@@ -163,7 +167,7 @@ ${has.tex ? `vec4 tkG = tkTap(uTkG.x, uTkG.y);
 diffuseColor.rgb *= 1.0 + uTkG.w * (tkG.b * 2.0 - 1.0);
 ${has.ao ? `vec4 tkW = tkTap(8.0, 0.83);
 diffuseColor.rgb *= 1.0 + uTkA.w * 0.5 * (tkW.g - 0.5);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.25, 0.19), uTkA.w * smoothstep(0.5, 0.95, tkN.y) * (0.03 + 0.12 * tkW.g * tkW.b));` : ''}` : ''}`);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.25, 0.19), uTkA.w * smoothstep(0.5, 0.95, tkN.y) * (0.03 + 0.12 * tkW.g * tkW.a));` : ''}` : ''}`);
     if (has.tex) {
       frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor + uTkH.x * (tkG.a * 2.0 - 1.0)${has.ao ? ' + uTkA.w * 0.25 * (tkW.g - 0.5)' : ''}, 0.05, 1.0);`);

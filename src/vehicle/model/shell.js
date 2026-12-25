@@ -68,7 +68,7 @@ function realBlack(m, cabin) {
       .replace('#include <lights_fragment_begin>', CABIN_BEGIN).replace('#include <lights_fragment_maps>', CABIN_MAPS);
   };
   m.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { cabin }); };
-  m.customProgramCacheKey = () => 'real-black-v5' + (cabin || '');
+  m.customProgramCacheKey = () => 'real-black-v6' + (cabin || '');
   m.userData.realBlack = plain;
   m.userData.bodyDirt = true;
 }
