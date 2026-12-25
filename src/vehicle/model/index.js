@@ -18,11 +18,11 @@ import { lightBar, searchlight } from './accessories.js';
 import { Flex, tagShell } from './flex.js';
 import { bayFor } from './defender/bay.js';
 
-export async function buildCarModel(id) {
-  return buildModel(carDef(id));
+export async function buildCarModel(id, soft = true) {
+  return buildModel(carDef(id), soft);
 }
 
-export async function buildModel(car) {
+export async function buildModel(car, soft = true) {
   const look = car.look;
   const P = paramsFromDef(car);
   const ride = staticRide(P);
@@ -117,10 +117,12 @@ export async function buildModel(car) {
         for (const o of bayFor(mats, look.bay)) { inv.decompose(o.position, o.quaternion, o.scale); shell.add(o); }
       }
     }
-    model.flex = new Flex(model, parts, panes);
+    const names = new Map(Object.entries(mats).map(([k, m]) => [m, k]));
+    model.flex = new Flex(model, parts, panes, look.sheet);
+    await model.flex.mesh(names, soft);
     if (src) for (const [o, part] of src.riders) model.flex.ride(o, part);
     else if (model.cockpit) for (const k of ['steeringWheel', 'gearLever', 'transferLever']) if (model.cockpit[k]) model.flex.ride(model.cockpit[k].parent);
-    model.flex.dress(new Map(Object.entries(mats).map(([k, m]) => [m, k])));
+    model.flex.dress(names);
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
     cabin.build(root, model.driverEye);
   }

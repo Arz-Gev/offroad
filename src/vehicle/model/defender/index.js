@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeStatic } from '../geom.js';
-import { tagMeshes, subdivide } from '../flex.js';
+import { tagMeshes } from '../flex.js';
 import { steelWheel } from '../wheels.js';
 import { buildExterior } from './body.js';
 import { buildInterior } from './interior.js';
@@ -25,7 +25,6 @@ export function defenderBody(mats, { parts = [], panes = [] } = {}) {
   for (const o of dynamic) o.userData.rigid = true;
   ext.rack.userData.part = 'Rack';
   tagMeshes(body, parts, panes, new Set(Object.values(lenses).flat()));
-  subdivide(body);
   mergeStatic(body, o => dynamic.has(o) || o.userData.keep);
   mergeStatic(spare.steer);
   for (const o of [cab.steeringWheel, cab.gearLever, cab.transferLever, cab.tilt.pitch, cab.tilt.roll]) mergeStatic(o);

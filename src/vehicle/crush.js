@@ -9,16 +9,16 @@ const MU = 0.5, DIG = 0.32;
 const FRAME = /rail|frame|belly|tank|exhaust|tailpipe|steering|hitch|floor|lower/i;
 
 export const ZONES = [
-  [/turret|hull|glacis|nose|^tail$/i, { yield: 160000, cap: 4e6, room: 0.06, armour: true }],
-  [/rack/i, { yield: 5200, cap: 60000, room: 0.24 }],
-  [/spare/i, { yield: 9000, cap: 130000, room: 0.12 }],
-  [/bumper/i, { yield: 21000, cap: 300000, room: 0.24 }],
-  [/engine|bonnet|wing/i, { yield: 9500, cap: 260000, room: 0.5 }],
-  [/cabin|body|boot/i, { yield: 6000, cap: 100000, room: 0.4 }],
+  [/turret|hull|glacis|nose|^tail$/i, { yield: 160000, cap: 4e6, room: 0.06, armour: true, metal: [1e6, 1e6, 1e6, 5] }],
+  [/rack/i, { yield: 5200, cap: 60000, room: 0.24, metal: [1800, 3600, 900, 0.8] }],
+  [/spare/i, { yield: 9000, cap: 130000, room: 0.12, metal: [12000, 12000, 12000, 2.5] }],
+  [/bumper/i, { yield: 15000, cap: 130000, room: 0.3, metal: [9000, 12000, 9000, 3] }],
+  [/engine|bonnet|wing/i, { yield: 5200, cap: 150000, room: 0.8, metal: [3600, 6500, 2200, 1.3] }],
+  [/cabin|body|boot/i, { yield: 5000, cap: 130000, room: 0.6, metal: [4800, 15000, 1600, 1.8] }],
 ];
-const PLAIN = { yield: 8000, cap: 150000, room: 0.2 };
-const RAIL = { yield: 36000, cap: 520000, room: 0.5, frame: true };
-const HARDEN = [4, 2.6];
+const PLAIN = { yield: 8000, cap: 150000, room: 0.2, metal: [4000, 6000, 3000, 1.5] };
+const RAIL = { yield: 24000, cap: 150000, room: 0.7, frame: true, metal: [42000, 42000, 42000, 6] };
+const HARDEN = [3, 2.2];
 const WHEEL = { yield: 26000, cap: 170000, room: 0.12, wheel: true };
 export const zoneOf = name => (FRAME.test(name || '') && !ZONES[0][0].test(name) ? RAIL : ZONES.find(z => z[0].test(name || ''))?.[1] || PLAIN);
 
@@ -26,6 +26,27 @@ export function coreBox([cx, cy, cz, hx, hy, hz, r], zone) {
   const m = zone.armour ? zone.room : zone.room * 1.9, ix = Math.min(m * 0.75, hx - 0.03), top = Math.min(m, 2 * hy - 0.06), end = Math.min(m, 2 * hz - 0.06), side = cz < -0.5 ? 1 : -1;
   if (zone.frame || 2 * hy < m + 0.1 || 2 * hz < m + 0.1) return null;
   return [cx, cy - top / 2, cz + side * end / 2, hx - ix, hy - top / 2, hz - end / 2, r];
+}
+
+const holds = ([cx, cy, cz, hx, hy, hz], x, y, z, m) => Math.abs(x - cx) < hx + m && Math.abs(y - cy) < hy + m && Math.abs(z - cz) < hz + m;
+const HEAVY = /engine|sump|gearbox|transfer/i, KEEP = 0.62, NEARLY = 0.11;
+
+function fabric(list, frame, mid) {
+  const low = Math.min(...list.map(({ box }) => box[1] - box[4])), rails = [...list.filter(b => b.zone.frame), ...frame.filter(f => !HEAVY.test(f.name))], heavy = frame.filter(f => HEAVY.test(f.name));
+  return (x, y, z) => {
+    if (list.some(b => b.zone.armour)) return [1e6, 0];
+    if (heavy.some(f => holds(f.box, x, y, z, NEARLY))) return [110000, 22];
+    if (rails.some(f => holds(f.box, x, y, z, NEARLY))) return Math.abs(z - mid) < KEEP ? [60000, 0] : [42000, 6];
+    if (!rails.length && y < low + 0.15 && Math.abs(z - mid) < KEEP) return [60000, 0];
+    let Y = 0, m = 1.2;
+    for (const { box, zone } of list) {
+      if (!holds(box, x, y, z, NEARLY)) continue;
+      const [cx, cy, cz, hx, hy, hz] = box, edge = (Math.abs(x - cx) > hx - NEARLY ? 1 : 0) + (Math.abs(y - cy) > hy - NEARLY ? 1 : 0) + (Math.abs(z - cz) > hz - NEARLY ? 1 : 0), [face, rim, core, kg] = zone.metal;
+      const q = edge > 1 ? rim : edge ? face : core;
+      if (q > Y) { Y = q; m = kg * (edge > 1 ? 1.6 : edge ? 1 : 0.7); }
+    }
+    return [Y || 2500, m];
+  };
 }
 
 const _c = new V3(), _n = new V3(), _p = new V3(), _r = new V3(), _v = new V3(), _f = new V3(), _t = new V3(), _q = new THREE.Quaternion();
@@ -108,12 +129,13 @@ export class Crush {
     this.tgt = new v.RAPIER.ShapeContact(0, new V3(), new V3(), new V3(), new V3());
     this.lattice = null;
     this.off = new Uint8Array(32); this.sum = new Float64Array(32);
+    this.jobs = []; this.vel = new V3(); this.ang = new V3();
   }
 
-  setBoxes(list, core) {
+  setBoxes(list, frame) {
     const { RoundCuboid } = this.v.RAPIER, P = this.v.P, lo = new V3(Infinity, Infinity, Infinity), hi = new V3(-Infinity, -Infinity, -Infinity);
     const key = JSON.stringify(list.map(b => b.box));
-    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), core) : null; }
+    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), fabric(list, frame, P.axles.reduce((s, a) => s + a.z, 0) / P.axles.length)) : null; }
     const S = P.shell, bins = list.map(() => []);
     if (S) for (let i = 0; i < S.length; i += 3) {
       const x = S[i] / 1000, y = S[i + 1] / 1000, z = S[i + 2] / 1000;
@@ -324,7 +346,9 @@ export class Crush {
   apply(h) {
     this.load = 0; this.crushed = 0;
     const L = this.lattice;
-    if (!this.n) { if (L?.live) { L.relax(1); this.follow(); } return; }
+    if (L) this.swing(h, L);
+    if (!this.n) { if (L?.live) { L.step(h, this.jobs, 0); this.follow(); } return; }
+    let jobs = 0;
     const v = this.v, m = v.totalMass, I = v.P.bodyInertia, F = this.F.set(0, 0, 0), T = this.T.set(0, 0, 0);
     const share = 1 / Math.sqrt(this.n), iMin = Math.min(I[0], I[1], I[2]), inv = _q.copy(v.quat).invert();
     const all = this.rims ? this.zoned ||= [...this.boxes, ...this.rims] : this.boxes;
@@ -379,10 +403,10 @@ export class Crush {
       if (pi >= 0) sum[pi] += defs[pi].d.shear ? fn * Math.sqrt(Math.max(0, 1 - n.dot(v.up) ** 2)) + Math.min(ft, lim) : fn;
       if (this.soft && !B.zone.wheel && !B.zone.armour && !(pi >= 0 && defs[pi].d.brittle)) {
         const over = c.x - Math.max(fn, c.lim * B.scale) / c.stiff;
-        if (over > 0.0005) {
+        if (over > 0.0005 || L.live && fn > 200) {
           _t.copy(n).addScaledVector(_f, 0.35 / Math.max(fn, 1)).normalize().applyQuaternion(inv);
-          this.lay(c, over, _t);
-          this.crushed += over * fn; pushed = true;
+          this.lay(jobs++, c, Math.max(0, Math.min(0.09, over)), _t);
+          if (over > 0.0005) { this.crushed += over * fn; pushed = true; }
         }
       }
       else if (this.soft && B.zone.wheel && c.x * c.stiff > c.lim * B.scale * 1.05) this.onWheel?.(B.w, c.x - c.lim * B.scale / c.stiff, _t.copy(n).applyQuaternion(inv), c.P);
@@ -396,20 +420,46 @@ export class Crush {
     v.body.addForce(F, true);
     v.body.addTorque(T, true);
     for (let i = 0; i < defs.length; i++) if (sum[i] > 0) loose.pound(i, sum[i]);
-    if (pushed || L.live) { L.relax(pushed ? 2 : 1); this.follow(); }
+    if (pushed) L.wake();
+    if (L.live) { L.step(h, this.jobs, jobs); this.follow(); }
   }
 
-  lay(c, over, dir) {
-    const B = c.box, L = this.lattice, d = L.d, at = c.k * 8, o = c.k * 3;
-    if (c.k < 0) {
-      const p = _p.subVectors(c.P, this.v.pos).applyQuaternion(_q), i = this.oneI ||= new Int32Array(8), w = this.oneW ||= new Float32Array(8);
-      if (L.locate(p.x, p.y, p.z, i, w, 0) > 0) L.push(i, w, 0, dir.x, dir.y, dir.z, Math.min(0.09, over));
-      return;
+  lay(q, c, over, dir) {
+    const B = c.box, j = this.jobs[q] || (this.jobs[q] = { idx: null, wgt: null, at: 0, x: 0, y: 0, z: 0, over: 0, p: 0, g: 0, I: new Int32Array(8), W: new Float32Array(8) });
+    j.x = dir.x; j.y = dir.y; j.z = dir.z; j.over = over;
+    if (c.k >= 0) { j.idx = B.idx; j.wgt = B.wgt; j.at = c.k * 8; return; }
+    const p = _p.subVectors(c.P, this.v.pos).applyQuaternion(_q);
+    j.idx = j.I; j.wgt = j.W; j.at = 0;
+    if (!(this.lattice.locate(p.x, p.y, p.z, j.I, j.W, 0) > 0)) j.W.fill(0);
+  }
+
+  swing(h, L) {
+    const v = this.v, A = L.pull;
+    if (L.live) {
+      const inv = _q.copy(v.quat).invert();
+      _v.subVectors(this.vel, v.vel).multiplyScalar(1 / h); _v.y -= 9.81;
+      _v.clampLength(0, 600).applyQuaternion(inv); A[0] = _v.x; A[1] = _v.y; A[2] = _v.z;
+      _t.copy(v.angVel).clampLength(0, 14).applyQuaternion(inv); A[3] = _t.x; A[4] = _t.y; A[5] = _t.z;
+      _t.subVectors(v.angVel, this.ang).multiplyScalar(1 / h).clampLength(0, 250).applyQuaternion(inv); A[6] = _t.x; A[7] = _t.y; A[8] = _t.z;
+      _t.subVectors(v.com, v.pos).applyQuaternion(inv); A[9] = _t.x; A[10] = _t.y; A[11] = _t.z;
     }
-    let x = B.pts[o], y = B.pts[o + 1], z = B.pts[o + 2];
-    for (let q = at; q < at + 8; q++) { const w = B.wgt[q]; if (w > 0) { const i = B.idx[q] * 3; x += d[i] * w; y += d[i + 1] * w; z += d[i + 2] * w; } }
-    const done = (x - B.cur[o]) * dir.x + (y - B.cur[o + 1]) * dir.y + (z - B.cur[o + 2]) * dir.z, need = Math.min(0.09, over) - done;
-    if (need > 0) L.push(B.idx, B.wgt, at, dir.x, dir.y, dir.z, need);
+    this.vel.copy(v.vel); this.ang.copy(v.angVel);
+  }
+
+  marks(out, most) {
+    const inv = _q.copy(this.v.quat).invert(), at = this.v.pos;
+    let n = 0; this.rub = 0;
+    for (let i = 0; i < this.n && n < most; i++) {
+      const c = this.hits[i], o = n * 11;
+      if (c.box.zone.wheel || !(c.fn > 0)) continue;
+      _p.copy(c.P).addScaledVector(c.n, c.x).sub(at).applyQuaternion(inv); _r.copy(c.n).applyQuaternion(inv);
+      const S = solids.get(c.c), work = c.fn * c.vt;
+      out[o] = _p.x; out[o + 1] = _p.y; out[o + 2] = _p.z; out[o + 3] = _r.x; out[o + 4] = _r.y; out[o + 5] = _r.z;
+      out[o + 6] = S && (S.kind === TUBE || S.kind === BALL) ? 1 / S.a : 0; out[o + 7] = Math.min(0.5, work * 2e-6 + c.fn * 4e-7); out[o + 8] = out[o + 9] = out[o + 10] = 0;
+      if (work > this.rub) this.rub = work;
+      n++;
+    }
+    return n;
   }
 
   touches(cb) { for (let i = 0; i < this.n; i++) cb(this.hits[i].P, this.hits[i].box); }

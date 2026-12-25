@@ -1,26 +1,21 @@
 import * as THREE from 'three';
+import { weld, pieces } from './remesh.js';
 
 export const MAX_PARTS = 24, MAX_PANES = 28;
 export const STRIDE = 32;
-const EDGE = 0.085;
+const SHEET_EDGE = 0.07, EDGE = 0.17, CAP = 16384, WIDE = 128, MOST = 400;
 const half = THREE.DataUtils.toHalfFloat;
 
-const FOLD = `
-float fxFold(vec3 p) {
-  vec3 q = p * vec3(3.3, 3.9, 3.0) + 0.42 * sin(p.yzx * 6.1 + vec3(0.7, 2.1, 4.4)) + 0.16 * sin(p.zxy * 17.0 + vec3(1.9, 0.2, 3.3));
-  vec3 a = abs(fract(q) * 2.0 - 1.0);
-  return (a.x + a.y + a.z) * 0.667 - 1.0;
-}
-float fxDeep(float hurt) { return 0.05 * smoothstep(0.03, 0.75, hurt); }
-`;
 const VERT = `
 attribute float aPart;
+attribute vec4 aSkin;
 uniform highp sampler3D tFx;
+uniform highp sampler2D tSkP, tSkD, tSkR;
 uniform vec3 uFxLo, uFxK;
 uniform float uFx;
 uniform mat4 uPart[${MAX_PARTS}];
 #ifndef FX_DEPTH
-varying float vHurt;
+varying vec3 vHurt;
 flat varying float vPane;
 #endif
 #ifdef FX_REST
@@ -28,33 +23,43 @@ varying vec3 vFxRest;
 varying vec3 vFxN;
 #endif
 vec3 fxPos = vec3(0.0), fxNrm = vec3(0.0, 1.0, 0.0);
-${FOLD}
-vec4 fxAt(vec3 p) {
-  vec3 q = p + 0.04 * sin(p.zxy * 11.0 + vec3(0.3, 1.7, 4.1));
-  return textureLod(tFx, (q - uFxLo) * uFxK, 0.0);
-}
+vec4 fxAt(vec3 p) { return textureLod(tFx, (p - uFxLo) * uFxK, 0.0); }
+vec3 fxTurn(vec3 q, vec3 v) { vec3 t = 2.0 * cross(q, v); return v + sqrt(max(0.0, 1.0 - dot(q, q))) * t + cross(q, t); }
 void fxBend(vec3 p, vec3 n) {
   int id = int(aPart + 0.5);
   fxPos = p; fxNrm = n;
-  float hurt = 0.0;
+  vec3 hurt = vec3(0.0);
   if (uFx > 0.5) {
     vec4 d = fxAt(p);
-    hurt = d.a;
-    if (dot(d.xyz, d.xyz) + d.a > 1e-7) {
-      n = normalize(n);
-      float k = fxDeep(d.a), f = fxFold(p) * k;
+    vec3 hi = floor(aSkin.xyz / ${CAP}.0);
+    float f = aSkin.w > 0.5 ? dot(hi, vec3(1.0, 4.0, 16.0)) / 63.0 : 0.0;
+    hurt.x = d.a;
+    if (f < 0.99) {
+      fxPos = p + d.xyz;
       #ifndef FX_DEPTH
-      vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), t2 = cross(n, t1);
-      const float e = 0.045;
-      vec4 d1 = fxAt(p + t1 * e), d2 = fxAt(p + t2 * e);
-      vec3 q1 = t1 * e + d1.xyz - d.xyz, q2 = t2 * e + d2.xyz - d.xyz;
-      #ifndef FX_PIXEL
-      q1 += n * (fxFold(p + t1 * e) * k - f); q2 += n * (fxFold(p + t2 * e) * k - f);
+      if (dot(d.xyz, d.xyz) > 1e-8) {
+        n = normalize(n);
+        vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), t2 = cross(n, t1);
+        const float e = 0.06;
+        vec3 m = cross(t1 * e + fxAt(p + t1 * e).xyz - d.xyz, t2 * e + fxAt(p + t2 * e).xyz - d.xyz);
+        fxNrm = dot(m, m) > 1e-12 ? normalize(m) : n;
+      }
       #endif
-      vec3 m = cross(q1, q2);
-      fxNrm = dot(m, m) > 1e-12 ? normalize(m) : n;
-      #endif
-      fxPos = p + d.xyz + n * f;
+    }
+    if (f > 0.0) {
+      vec3 at = aSkin.xyz - hi * ${CAP}.0, w, P = vec3(0.0), N = vec3(0.0);
+      w.y = floor(aSkin.w / 256.0); w.x = aSkin.w - w.y * 256.0; w.z = 255.0 - w.x - w.y; w /= 255.0;
+      for (int k = 0; k < 3; k++) {
+        if (w[k] <= 0.0) continue;
+        ivec2 c = ivec2(int(at[k]) % ${WIDE}, int(at[k]) / ${WIDE});
+        vec3 r = texelFetch(tSkP, c, 0).xyz;
+        vec4 o = texelFetch(tSkD, c, 0), q = texelFetch(tSkR, c, 0);
+        P += w[k] * (r + fxAt(r).xyz + o.xyz + fxTurn(q.xyz, p - r));
+        N += w[k] * fxTurn(q.xyz, n);
+        hurt.yz += w[k] * vec2(o.w, q.w);
+      }
+      fxPos = f < 0.99 ? mix(fxPos, P, f) : P;
+      fxNrm = normalize(f < 0.99 ? mix(fxNrm, N, f) : N);
     }
   }
   int part = id % ${STRIDE};
@@ -111,34 +116,33 @@ worldPosition = modelMatrix * vec4(fxPos, 1.0);
 #endif`;
 
 const FRAG = `
-uniform mat3 normalMatrix;
-varying float vHurt;
+varying vec3 vHurt;
 flat varying float vPane;
-float fxBare = 0.0;
-${FOLD}`;
+float fxBare = 0.0;`;
 const DENT = `
-if (vHurt > 0.02) {
-  float k = fxDeep(vHurt), e = 0.004, f = fxFold(vTkRoot);
-  vec3 g = vec3(fxFold(vTkRoot + vec3(e, 0.0, 0.0)) - f, fxFold(vTkRoot + vec3(0.0, e, 0.0)) - f, fxFold(vTkRoot + vec3(0.0, 0.0, e)) - f) * (k / e);
-  g += (vec3(tkTap(4.0, 6.0).rg, 0.5) * 2.0 - 1.0) * min(k * 8.0, 0.25);
-  vec3 v = normalMatrix * g;
-  if (!gl_FrontFacing) v = -v;
-  v -= normal * dot(v, normal);
-  v /= 1.0 + 0.35 * length(v);
-  normal = normalize(normal - v);
+if (vHurt.z > 0.0008 || vHurt.x > 0.02) {
+  float k = smoothstep(0.0008, 0.007, vHurt.z);
+  vec3 f = cross(dFdx(vViewPosition), dFdy(vViewPosition)), g = tkTap(4.0, 5.0).rgb * 2.0 - 1.0;
+  f *= inversesqrt(max(dot(f, f), 1e-20));
+  if (dot(f, normal) < 0.0) f = -f;
+  f = normalize(mix(normal, f, 0.5 * k) + (g - normal * dot(g, normal)) * (0.05 * k + 0.06 * smoothstep(0.05, 0.8, vHurt.x)));
+  normal = f;
   #ifdef USE_CLEARCOAT
-  clearcoatNormal = normalize(clearcoatNormal - v);
+  clearcoatNormal = normalize(mix(clearcoatNormal, f, smoothstep(0.0, 0.3, k)));
   #endif
 }`;
 const SCUFF = `
-if (vHurt > 0.02) {
-  float h = smoothstep(0.02, 0.9, vHurt), big = tkTap(8.0, 0.9).g, line = tkTap(5.0, 1.3).a, crease = 1.0 - smoothstep(0.0, 0.16, abs(fxFold(vTkRoot) + 0.55));
-  float bare = smoothstep(0.62, 0.95, h * (0.35 + 0.55 * big) + 0.55 * h * line + 0.4 * h * crease);
-  float mark = smoothstep(0.25, 0.8, line * (0.4 + big)) * h;
-  diffuseColor.rgb = mix(mix(diffuseColor.rgb, diffuseColor.rgb * 0.6 + 0.08, 0.6 * mark), vec3(0.36, 0.36, 0.37), bare);
-  roughnessFactor = mix(roughnessFactor, 0.5, max(bare, 0.5 * mark));
-  metalnessFactor = mix(metalnessFactor, 0.75, bare);
-  fxBare = max(bare, 0.7 * mark);
+if (vHurt.y > 0.01 || vHurt.z > 0.004) {
+  float line = tkTap(5.0, 1.3).a, fine = tkTap(5.0, 3.1).a, big = tkTap(8.0, 1.7).g, worn = vHurt.y, fold = smoothstep(0.007, 0.02, vHurt.z);
+  float haze = smoothstep(0.02, 0.5, worn) * (0.35 + 0.65 * smoothstep(0.35, 0.75, 0.6 * line + 0.4 * fine));
+  float under = smoothstep(0.72, 0.9, worn * (0.35 + 0.65 * line) + 0.55 * big * smoothstep(0.1, 0.9, worn) + 0.6 * fold * fine);
+  float bare = smoothstep(0.95, 1.12, worn * (0.45 + 0.6 * fine) + 0.5 * line * smoothstep(0.2, 1.0, worn) + 0.62 * fold * big);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72 + 0.1, 0.55 * haze);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.195, 0.185), 0.85 * under);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.42, 0.43), bare);
+  roughnessFactor = mix(mix(roughnessFactor, 0.62, max(0.7 * haze, under)), 0.42, bare);
+  metalnessFactor = mix(metalnessFactor * (1.0 - 0.8 * under), 0.85, bare);
+  fxBare = max(max(bare, under), 0.6 * haze);
 }`;
 const PANE_PARS = `flat varying float vPane;
 uniform vec4 uPane[${MAX_PANES}];
@@ -163,7 +167,7 @@ void fxShatter(vec3 rest, vec3 n) {
 
 function weave(sh, u, kind) {
   Object.assign(sh.uniforms, u);
-  sh.vertexShader = (kind === 'sheet' ? '#define FX_PIXEL\n' : kind === 'pane' ? '#define FX_REST\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
+  sh.vertexShader = (kind === 'pane' ? '#define FX_REST\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
     .replace('#include <defaultnormal_vertex>', NORMAL).replace('#include <project_vertex>', PROJECT).replace('#include <worldpos_vertex>', WORLD);
   let f = sh.fragmentShader;
   const at = (a, b) => { f = f.replace(a, b); };
@@ -213,97 +217,96 @@ export function tagMeshes(root, parts, panes, lenses) {
     let tag;
     for (let q = o; q && q !== root; q = q.parent) if (q.userData.part !== undefined) { tag = parts.findIndex(p => p.name === q.userData.part) + 1; break; }
     o.userData.tag = tag ?? tagOf(parts, panes, _b, o.material, lenses.has(o.material));
-    const p = parts[o.userData.tag % STRIDE - 1];
-    if (p?.fold) o.userData.fold = { z: p.fold.z, step: parts.findIndex(q => q.name === p.fold.name) - parts.indexOf(p) };
   });
 }
 
-function split(geo, at, max) {
-  const names = Object.keys(geo.attributes), src = names.map(k => geo.attributes[k]), size = src.map(a => a.itemSize), W = size.reduce((a, b) => a + b, 0);
-  const ip = names.indexOf('position'), off = size.map((s, i) => size.slice(0, i).reduce((a, b) => a + b, 0)), op = off[ip], dirs = names.map((k, i) => (k === 'normal' || k === 'tangent' ? off[i] : -1)).filter(x => x >= 0);
-  const idx = geo.index, n = idx ? idx.count : src[ip].count, lim = max * max, e = at.elements, out = [];
-  const read = i => { const v = new Float32Array(W + 3); let o = 0; for (const a of src) for (let k = 0; k < a.itemSize; k++) v[o++] = a.getComponent(i, k);
-    const x = v[op], y = v[op + 1], z = v[op + 2]; v[W] = e[0] * x + e[4] * y + e[8] * z; v[W + 1] = e[1] * x + e[5] * y + e[9] * z; v[W + 2] = e[2] * x + e[6] * y + e[10] * z; return v; };
-  const len = (a, b) => (a[W] - b[W]) ** 2 + (a[W + 1] - b[W + 1]) ** 2 + (a[W + 2] - b[W + 2]) ** 2;
-  const mid = (a, b) => {
-    const m = new Float32Array(W + 3);
-    for (let k = 0; k < W + 3; k++) m[k] = (a[k] + b[k]) / 2;
-    for (const o of dirs) { const l = Math.hypot(m[o], m[o + 1], m[o + 2]) || 1; m[o] /= l; m[o + 1] /= l; m[o + 2] /= l; }
-    return m;
-  };
-  const stack = [];
-  for (let t = 0; t < n; t += 3) {
-    stack.push([0, 1, 2].map(k => read(idx ? idx.getX(t + k) : t + k)));
-    while (stack.length) {
-      const [a, b, c] = stack.pop(), ab = len(a, b), bc = len(b, c), ca = len(c, a), top = Math.max(ab, bc, ca);
-      if (top <= lim) out.push(a, b, c);
-      else if (top === ab) { const m = mid(a, b); stack.push([a, m, c], [m, b, c]); }
-      else if (top === bc) { const m = mid(b, c); stack.push([a, b, m], [a, m, c]); }
-      else { const m = mid(c, a); stack.push([a, b, m], [m, b, c]); }
-    }
+function read(geo) {
+  const attrs = {}, sizes = {};
+  for (const [k, a] of Object.entries(geo.attributes)) {
+    if (k === 'aSkin') continue;
+    const s = sizes[k] = a.itemSize, A = attrs[k] = new Float32Array(a.count * s);
+    if (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute) A.set(a.array.subarray(0, A.length));
+    else for (let i = 0, o = 0; i < a.count; i++) for (let j = 0; j < s; j++) A[o++] = a.getComponent(i, j);
   }
-  const g = new THREE.BufferGeometry();
-  names.forEach((k, i) => {
-    const s = size[i], o = off[i], data = new Float32Array(out.length * s);
-    for (let v = 0, q = 0; v < out.length; v++) for (let j = 0; j < s; j++) data[q++] = out[v][o + j];
-    g.setAttribute(k, new THREE.BufferAttribute(data, s));
-  });
-  return g;
+  return { attrs, sizes, index: geo.index ? Uint32Array.from(geo.index.array.subarray(0, geo.index.count)) : null };
 }
 
-function coarse(geo, max) {
-  const P = geo.attributes.position, I = geo.index, n = I ? I.count : P.count, lim = max * max, p = P.array;
-  if (P.isInterleavedBufferAttribute || !(p instanceof Float32Array)) return true;
-  const long = (i, j) => { const a = (I ? I.getX(i) : i) * 3, b = (I ? I.getX(j) : j) * 3; return (p[a] - p[b]) ** 2 + (p[a + 1] - p[b + 1]) ** 2 + (p[a + 2] - p[b + 2]) ** 2 > lim; };
-  for (let i = 0; i < n; i += 3) if (long(i, i + 1) || long(i + 1, i + 2) || long(i + 2, i)) return true;
-  return false;
-}
-
-export function subdivide(root) {
-  const done = new Map(), one = new THREE.Matrix4();
-  root.traverse(o => {
-    if (!o.isMesh || o.userData.mirror || !o.geometry?.attributes?.normal) return;
-    if (!done.has(o.geometry)) done.set(o.geometry, coarse(o.geometry, EDGE) ? split(o.geometry, one, EDGE) : o.geometry);
-    o.geometry = done.get(o.geometry);
-  });
+function carve(poly, box, W, out) {
+  for (let k = 0; k < 6; k++) {
+    const axis = W + (k >> 1), at = box[k], sign = k & 1 ? 1 : -1, far = [], keep = [];
+    poly.forEach((a, i) => {
+      const b = poly[(i + 1) % poly.length], da = (a[axis] - at) * sign, db = (b[axis] - at) * sign;
+      (da > 0 ? far : keep).push(a);
+      if ((da > 0) !== (db > 0)) { const f = da / (da - db), m = a.map((x, q) => x + (b[q] - x) * f); far.push(m); keep.push(m); }
+    });
+    if (far.length > 2) out.push(far);
+    if (keep.length < 3) return null;
+    poly = keep;
+  }
+  return poly;
 }
 
 export function tagShell(shell, root, parts, panes, lenses) {
   root.updateMatrixWorld(true);
   _inv.copy(root.matrixWorld).invert();
-  const list = [];
+  const list = [], cuts = parts.flatMap((p, i) => (p.cut || []).map(q => [q, i + 1]));
   shell.traverse(o => { if (o.isMesh) list.push(o); });
   for (const o of list) {
-    const M = new THREE.Matrix4().multiplyMatrices(_inv, o.matrixWorld), g = split(o.geometry, M, EDGE), P = g.attributes.position, n = P.count;
-    const up = new Int32Array(n), find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, seen = new Map(), at = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      up[i] = i;
-      _p.fromBufferAttribute(P, i).applyMatrix4(M).toArray(at, i * 3);
-      const key = `${Math.round(at[i * 3] * 4000)},${Math.round(at[i * 3 + 1] * 4000)},${Math.round(at[i * 3 + 2] * 4000)}`, j = seen.get(key);
-      if (j === undefined) seen.set(key, i); else up[find(i)] = find(j);
-    }
-    for (let i = 0; i < n; i += 3) { up[find(i + 1)] = find(i); up[find(i + 2)] = find(i); }
-    const boxes = new Map();
-    for (let i = 0; i < n; i++) { const r = find(i); let b = boxes.get(r); if (!b) boxes.set(r, b = new THREE.Box3()); b.expandByPoint(_p.fromArray(at, i * 3)); }
-    const tags = new Map(), tag = new Float32Array(n), lens = lenses.has(o.material);
+    const M = new THREE.Matrix4().multiplyMatrices(_inv, o.matrixWorld), { attrs, sizes, index } = read(o.geometry), names = Object.keys(attrs), n = index ? index.length : attrs.position.length / 3, W = names.reduce((s, k) => s + sizes[k], 0);
+    const at = new Float32Array(n * 3), corner = c => { const i = index ? index[c] : c, v = []; for (const k of names) for (let j = 0; j < sizes[k]; j++) v.push(attrs[k][i * sizes[k] + j]); v.push(at[c * 3], at[c * 3 + 1], at[c * 3 + 2]); return v; };
+    for (let c = 0; c < n; c++) _p.fromArray(attrs.position, (index ? index[c] : c) * 3).applyMatrix4(M).toArray(at, c * 3);
+    const { id, first } = weld(at, n), find = pieces(id, n / 3, first.length), boxes = new Map(), tags = new Map(), lens = lenses.has(o.material);
+    for (let i = 0; i < first.length; i++) { const r = find(i); let b = boxes.get(r); if (!b) boxes.set(r, b = new THREE.Box3()); b.expandByPoint(_p.fromArray(at, first[i] * 3)); }
     for (const [r, b] of boxes) tags.set(r, tagOf(parts, panes, b, o.material, lens));
-    const cuts = parts.map((p, i) => [p, i + 1]).filter(([p]) => p.cut);
-    for (let i = 0; i < n; i += 3) {
-      let t = tags.get(find(i));
-      if (!(t % STRIDE) && cuts.length) {
-        const x = (at[i * 3] + at[i * 3 + 3] + at[i * 3 + 6]) / 3, y = (at[i * 3 + 1] + at[i * 3 + 4] + at[i * 3 + 7]) / 3, z = (at[i * 3 + 2] + at[i * 3 + 5] + at[i * 3 + 8]) / 3;
-        const c = cuts.find(([p]) => p.cut.some(q => x >= q[0] && x <= q[1] && y >= q[2] && y <= q[3] && z >= q[4] && z <= q[5]));
-        if (c) t += c[1];
+    const out = names.map(() => []), tag = [];
+    const emit = (poly, t) => {
+      for (let k = 2; k < poly.length; k++) for (const v of [poly[0], poly[k - 1], poly[k]]) { let q = 0; names.forEach((_, i) => { for (let j = 0; j < sizes[names[i]]; j++) out[i].push(v[q++]); }); tag.push(t); }
+    };
+    const place = (poly, t, k) => {
+      for (; k < cuts.length; k++) {
+        const [q, part] = cuts[k], [x0, x1, y0, y1, z0, z1] = q;
+        if ([[0, x0, x1], [1, y0, y1], [2, z0, z1]].some(([a, l, h]) => poly.every(v => v[W + a] <= l) || poly.every(v => v[W + a] >= h))) continue;
+        const rest = [], mine = carve(poly, q, W, rest);
+        if (mine) emit(mine, t + part);
+        for (const r of rest) place(r, t, k + 1);
+        return;
       }
-      tag[i] = tag[i + 1] = tag[i + 2] = t;
-      const f = parts[t % STRIDE - 1]?.fold;
-      if (f) for (let k = i; k < i + 3; k++) if (at[k * 3 + 2] < f.z) tag[k] += parts.findIndex(q => q.name === f.name) - (t % STRIDE - 1);
+      emit(poly, t);
+    };
+    for (let c = 0; c < n; c += 3) {
+      const t = tags.get(find(id[c])), poly = [corner(c), corner(c + 1), corner(c + 2)];
+      if (t % STRIDE || !cuts.length) emit(poly, t); else place(poly, t, 0);
     }
-    g.setAttribute('aPart', new THREE.BufferAttribute(tag, 1));
+    const g = new THREE.BufferGeometry();
+    names.forEach((k, i) => g.setAttribute(k, new THREE.BufferAttribute(Float32Array.from(out[i]), sizes[k])));
+    g.setAttribute('aPart', new THREE.BufferAttribute(Float32Array.from(tag), 1));
     if (o.material.transparent) { g.applyMatrix4(M); o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.setScalar(1); o.updateMatrix(); root.add(o); o.userData.bend = true; }
     g.computeBoundingSphere();
     o.geometry = g;
   }
+}
+
+class Skinner {
+  constructor() {
+    this.w = new Worker(new URL('./skin.worker.js', import.meta.url), { type: 'module' });
+    this.ready = false; this.busy = false; this.live = 0; this.turn = 0; this.due = false; this.got = null;
+    this.hits = new Float32Array(MOST * 11);
+    this.w.onmessage = ({ data: m }) => {
+      if (m.type === 'built') { this.ready = m.n > 0; this.built(m); return; }
+      this.busy = false; this.live = m.live;
+      if (m.did && m.turn === this.turn) { if (this.got) this.w.postMessage({ type: 'spare', pack: this.got }, [this.got.buffer]); this.got = m.pack; } else this.w.postMessage({ type: 'spare', pack: m.pack }, [m.pack.buffer]);
+    };
+  }
+
+  build(meshes, soft, tents) {
+    return new Promise((done, fail) => { this.built = done; this.w.onerror = fail; this.w.postMessage({ type: 'build', meshes, soft, tents }, meshes.flatMap(m => [...Object.values(m.attrs).map(a => a.buffer), ...(m.index ? [m.index.buffer] : [])])); });
+  }
+
+  seat({ lo, s, n, X, Y }) { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'seat', lo, s, n, X, Y }); }
+
+  step(d, n) { this.busy = true; this.w.postMessage({ type: 'step', d, hits: this.hits.slice(0, n * 11), n, turn: this.turn }); }
+
+  reset() { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'reset' }); }
 }
 
 const SHEET = new Set(['paint', 'black', 'galv', 'chequer', 'chassis', 'olive', 'oliveCab', 'blackMetal', 'orange']);
@@ -313,18 +316,20 @@ const depthOf = u => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = '#define FX_DEPTH\n' + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <project_vertex>', PROJECT_DEPTH);
   };
-  d.customProgramCacheKey = () => 'fx-depth-v2';
+  d.customProgramCacheKey = () => 'fx-depth-v3';
   return d;
 };
 
+const dots = (type, make) => { const t = new THREE.DataTexture(make(CAP * 4), WIDE, WIDE, THREE.RGBAFormat, type); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+
 export class Flex {
-  constructor(model, parts = [], panes = []) {
-    this.model = model;
+  constructor(model, parts = [], panes = [], sheets = []) {
+    this.model = model; this.sheets = new Set(sheets);
     this.parts = parts;
     this.panes = panes;
     const blank = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
     blank.format = THREE.RGBAFormat; blank.type = THREE.HalfFloatType; blank.needsUpdate = true;
-    this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) },
+    this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) }, tSkP: { value: dots(THREE.FloatType, n => new Float32Array(n)) }, tSkD: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkR: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) },
       uPart: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4()) }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.lattice = null; this.shown = -1; this.stamp = 0; this.held = -1;
@@ -333,28 +338,53 @@ export class Flex {
     this.riders = [];
   }
 
-  dress(names = new Map()) {
-    const { model } = this, src = model.body || model.shell, flexible = new Set(), live = new Set(), rigid = new Map(), lens = new Set(Object.values(model.lenses).flat());
+  find() {
+    const { model } = this, src = model.body || model.shell, flexible = this.flexible = new Set();
     const take = o => {
-      if (!o.isMesh || o.userData.mirror || o.customDepthMaterial) return;
+      if (!o.isMesh || o.userData.mirror || o.customDepthMaterial || !o.geometry.attributes.normal) return;
       for (let q = o; q && q !== model.root; q = q.parent) if (q.userData.rigid) return;
       flexible.add(o);
     };
     src.traverse(take);
     model.root.children.forEach(o => { if (o.userData.bend) take(o); });
+    return flexible;
+  }
+
+  async mesh(names, soft) {
+    const root = this.model.root, list = [...this.find()];
+    root.updateMatrixWorld(true);
+    _inv.copy(root.matrixWorld).invert();
+    const meshes = list.map(o => {
+      const q = read(o.geometry), sheet = this.sheets.has(names.get(o.material) || o.material.name) && !o.material.transparent;
+      if (!q.attrs.aPart) { q.attrs.aPart = new Float32Array(q.attrs.position.length / 3).fill(o.userData.tag || 0); q.sizes.aPart = 1; }
+      return { ...q, at: [..._m.multiplyMatrices(_inv, o.matrixWorld).elements], sheet, limit: !soft ? 0 : sheet ? SHEET_EDGE : EDGE };
+    });
+    const skin = this.skin = new Skinner(), { meshes: done, rest, n } = await skin.build(meshes, soft, this.parts.flatMap((p, i) => (p.fold ? [{ part: i + 1, y0: p.hinge.at[1], z0: p.hinge.at[2], y1: p.latch[1], z1: p.latch[2], zf: p.fold }] : [])));
+    if (!soft || !n) { skin.w.terminate(); this.skin = null; }
+    list.forEach((o, i) => {
+      const { attrs, index, skin: s } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, was[k]?.itemSize || 1));
+      g.setAttribute('aSkin', new THREE.BufferAttribute(s || new Uint16Array(attrs.position.length / 3 * 4), 4));
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      g.computeBoundingSphere();
+      o.geometry = g;
+    });
+    this.u.tSkP.value.image.data.set(rest); this.u.tSkP.value.needsUpdate = true;
+  }
+
+  dress(names = new Map()) {
+    const { model, flexible } = this, live = new Set(), rigid = new Map(), lens = new Set(Object.values(model.lenses).flat());
     const kindOf = m => (lens.has(m) ? 'lens' : /^glass(Clear)?$/.test(names.get(m) || '') ? 'glass' : m.transparent ? 'pane' : m.userData.bodyDirt || SHEET.has(names.get(m)) ? 'sheet' : 'solid');
     const weaveIn = (m, u, kind) => {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx3-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx4-${kind}`;
       return m;
     };
     for (const o of flexible) {
       live.add(o.material);
       if (o.castShadow && !o.material.transparent) o.customDepthMaterial = this.depth;
       o.userData.flex = true;
-      const g = o.geometry;
-      if (!g.attributes.aPart) o.geometry = g.clone().setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(o.userData.tag || 0), 1));
     }
     model.root.traverse(o => {
       if (!o.isMesh || flexible.has(o) || !live.has(o.material)) return;
@@ -386,7 +416,8 @@ export class Flex {
     this.lattice = lattice; this.shown = -1; this.stamp++;
     if (!lattice) { this.u.uFx.value = 0; return; }
     const { X, Y, Z, N, lo, s } = lattice;
-    this.data = new Uint16Array(N * 4);
+    this.data = new Uint16Array(N * 4); this.full = new Float32Array(N * 3); this.scuffed = false; this.sentOnce = false;
+    this.skin?.seat(lattice);
     this.tex?.dispose();
     const t = this.tex = new THREE.Data3DTexture(this.data, X, Y, Z);
     t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType;
@@ -399,10 +430,14 @@ export class Flex {
     this.near = { i: new Int32Array(8), w: new Float32Array(8) };
   }
 
-  update(lattice, loose = null, pos, quat, k) {
-    if (lattice !== this.lattice) this.attach(lattice);
-    const L = this.lattice;
-    if (L && this.shown !== L.version) { this.shown = L.version; this.stamp++; this.fill(L); }
+  update(crush, loose = null, pos, quat, k) {
+    const L = crush.lattice, S = this.skin;
+    if (L !== this.lattice) this.attach(L);
+    if (L && this.shown !== L.version) { const was = this.shown; this.shown = L.version; this.stamp++; if (!L.bent && was >= 0) { this.scuffed = false; S?.reset(); this.blank(); } this.fill(L); this.due = L.bent; }
+    if (L && S) {
+      if (S.got) { this.show(S.got); S.w.postMessage({ type: 'spare', pack: S.got }, [S.got.buffer]); S.got = null; }
+      if (!S.busy) { const n = crush.marks(S.hits, MOST); if (this.due || S.live > 0 || n && crush.rub > 60) { this.due = false; S.step(this.full, n); } }
+    }
     if (loose && (loose.wild || loose.stamp !== this.held)) { this.held = loose.stamp; this.stamp++; loose.write(this.u.uPart.value, this.u.uPane.value, pos, quat, k); }
     if (this.stamp === this.sent) return;
     this.sent = this.stamp;
@@ -415,20 +450,29 @@ export class Flex {
     }
   }
 
+  show(pack) {
+    const D = this.u.tSkD.value, R = this.u.tSkR.value;
+    D.image.data.set(pack.subarray(0, CAP * 4)); R.image.data.set(pack.subarray(CAP * 4));
+    D.needsUpdate = R.needsUpdate = true;
+    this.scuffed = true; this.u.uFx.value = 1; this.stamp++;
+  }
+
+  blank() { for (const t of [this.u.tSkD.value, this.u.tSkR.value]) { t.image.data.fill(0); t.needsUpdate = true; } }
+
   fill(L) {
-    this.u.uFx.value = L.bent ? 1 : 0;
-    if (!L.bent) return;
-    const { d, hurt, N, on, skirt } = L, out = this.data;
+    this.u.uFx.value = L.bent || this.scuffed ? 1 : 0;
+    const { d, hurt, N, on, skirt } = L, out = this.data, full = this.full;
+    if (!L.bent) { out.fill(0); full.fill(0); this.tex.needsUpdate = true; return; }
     for (let i = 0; i < N; i++) {
       if (!on[i]) continue;
       const a = i * 4, b = i * 3;
-      out[a] = half(d[b]); out[a + 1] = half(d[b + 1]); out[a + 2] = half(d[b + 2]); out[a + 3] = half(Math.min(4, hurt[i]));
+      out[a] = half(full[b] = d[b]); out[a + 1] = half(full[b + 1] = d[b + 1]); out[a + 2] = half(full[b + 2] = d[b + 2]); out[a + 3] = half(Math.min(4, hurt[i]));
     }
     for (const [i, near] of skirt) {
       let x = 0, y = 0, z = 0, h = 0;
       for (const j of near) { x += d[j * 3]; y += d[j * 3 + 1]; z += d[j * 3 + 2]; h += hurt[j]; }
-      const k = 1 / near.length, a = i * 4;
-      out[a] = half(x * k); out[a + 1] = half(y * k); out[a + 2] = half(z * k); out[a + 3] = half(Math.min(4, h * k));
+      const k = 1 / near.length, a = i * 4, b = i * 3;
+      out[a] = half(full[b] = x * k); out[a + 1] = half(full[b + 1] = y * k); out[a + 2] = half(full[b + 2] = z * k); out[a + 3] = half(Math.min(4, h * k));
     }
     this.tex.needsUpdate = true;
   }

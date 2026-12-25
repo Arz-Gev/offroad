@@ -28,8 +28,7 @@ const skirt = s => ({
 export const parts = [
   { name: 'Bonnet', kg: 13, in: [[-0.7, 0.7, 0.69, 0.92, -1.95, -0.87]], box: [0, 0.8, -1.41, 0.65, 0.04, 0.49], face: [0, 1, 0],
     hinge: { at: [0, 0.87, -0.93], axis: [1, 0, 0], to: 1.5, hold: 2 }, latch: [0, 0.73, -1.86], mounts: [[-0.5, 0.83, -0.96], [0.5, 0.83, -0.96]],
-    give: 0.5, tear: 1.6, fold: { name: 'Bonnet front', z: -1.42, y: 0.82 } },
-  { name: 'Bonnet front', of: 'Bonnet', in: [] },
+    give: 0.5, tear: 1.6, fold: -1.42 },
   mirror(L), mirror(R),
   { name: 'Lamp pod', kg: 6, in: [[-0.38, 0.38, 0.52, 0.79, -2.08, -1.87]], box: [0, 0.67, -1.98, 0.33, 0.09, 0.06], mounts: [[-0.2, 0.62, -1.88], [0.2, 0.62, -1.88]], tear: 0.8, snap: 9000, light: true, brittle: true },
   { name: 'Aerial', kg: 0.2, in: [[-0.03, 0.03, 1.3, 1.75, 0.4, 0.66]], box: [0, 1.52, 0.53, 0.015, 0.19, 0.1], mounts: [[0, 1.28, 0.44]], tear: 0.6, snap: 160, light: true, brittle: true },

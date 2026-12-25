@@ -190,6 +190,7 @@ export default {
 
   look: {
     body: 'defender',
+    sheet: ['paint', 'chequer'],
     cabin: [[-0.87, 0.87, 0.77, 1.96, -0.71, 2.33]],
   },
 

@@ -5,13 +5,12 @@ export const FIXED = 0, OPEN = 1, GONE = 2;
 const FAR = 160, KEEP = 240;
 const V3 = THREE.Vector3;
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _g = new V3(), _u = new V3(), _q = new THREE.Quaternion(), _i = new THREE.Quaternion();
-const _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _r = new THREE.Matrix4(), ONE = new V3(1, 1, 1);
+const _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), ONE = new V3(1, 1, 1);
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 const inBox = (b, x, y, z, m) => x >= b[0] - m && x <= b[1] + m && y >= b[2] - m && y <= b[3] + m && z >= b[4] - m && z <= b[5] + m;
-const turn = (out, at, axis, angle, stretch = 1) => {
+const turn = (out, at, axis, angle) => {
   out.makeRotationAxis(axis, angle);
-  if (stretch !== 1) out.multiply(_r.makeScale(1, 1, stretch));
   out.setPosition(0, 0, 0);
   _c.copy(at).applyMatrix4(out);
   return out.setPosition(at.x - _c.x, at.y - _c.y, at.z - _c.z);
@@ -31,7 +30,7 @@ export class Loose {
   setDefs(parts = [], panes = []) {
     this.clear();
     const find = n => parts.findIndex(p => p.name === n);
-    this.parts = parts.map((d, i) => ({ d, i, up: d.up ? find(d.up) : d.of ? find(d.of) : -1, front: d.fold ? find(d.fold.name) : -1, state: FIXED, a: 0, w: 0, bend: 0, load: 0, hung: 0, age: 0,
+    this.parts = parts.map((d, i) => ({ d, i, up: d.up ? find(d.up) : -1, state: FIXED, a: 0, w: 0, load: 0, hung: 0, age: 0,
       M: new THREE.Matrix4(), rest: new THREE.Matrix4(), body: null, pos: new V3(), quat: new THREE.Quaternion(), was: new V3(), wasQ: new THREE.Quaternion(), hingeV: new V3(), known: false,
       c: new V3(d.box?.[0], d.box?.[1], d.box?.[2]), at: d.hinge ? new V3(...d.hinge.at) : null, axis: new V3(...(d.hinge?.axis || d.hang?.axis || [0, 1, 0])).normalize() }));
     this.panes = panes.map((d, i) => ({ d, i, at: new V3(...d.at), hit: new V3(...d.at), level: 0, on: d.on ? find(d.on) : -1 }));
@@ -49,7 +48,7 @@ export class Loose {
 
   reset() {
     this.clear();
-    for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.bend = p.load = p.hung = p.age = 0; p.known = p.hidden = false; p.with = p.squash = undefined; p.col = null; p.M.identity(); }
+    for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.load = p.hung = p.age = 0; p.known = p.hidden = false; p.with = undefined; p.col = null; p.M.identity(); }
     for (const g of this.panes) { g.level = 0; g.hit.copy(g.at); }
     this.shock = 0; this.busy = false; this.wild = 0;
     this.stamp++;
@@ -78,7 +77,7 @@ export class Loose {
     const hurt = this.enabled && L?.bent && C.soft;
     if (!hurt && !this.busy && !this.parts.some(p => p.load > (p.d.snap || 1e9))) { for (const p of this.parts) p.load = 0; return; }
     for (const p of this.parts) {
-      if (p.d.of || p.state === GONE) continue;
+      if (p.state === GONE) continue;
       const d = p.d, up = p.up >= 0 ? this.parts[p.up] : null;
       if (up?.state === GONE) { this.follow(p, up); continue; }
       const strain = hurt ? this.strain(d.mounts) : 0, over = p.load / d.snap;
@@ -90,19 +89,11 @@ export class Loose {
         const s = hurt ? Math.max(L.strain(...d.latch), strain * 0.6) : 0;
         if (s + Math.max(0, this.shock - 14) * 0.012 > d.give) { p.state = OPEN; p.a = 0.01; p.w = 0.6; p.known = false; this.busy = true; this.say('latch', p, this.world(p, _b.set(...d.latch))); this.stamp++; }
       }
-      if (d.fold && L) this.fold(p, L);
       if (p.state === OPEN) this.swing(p, dt);
     }
     if (hurt) this.glass(L);
     this.fly(dt);
     this.pose();
-  }
-
-  fold(p, L) {
-    const D = p.d, h = D.hinge.at, l = D.latch;
-    L.moved(l[0], l[1], l[2], _a); L.moved(h[0], h[1], h[2], _b);
-    const full = Math.abs(l[2] - h[2]), short = THREE.MathUtils.clamp(_a.z - _b.z, 0, full * 0.55), bend = short > 0.012 ? Math.acos((full - short) / full) : 0;
-    if (Math.abs(bend - p.bend) > 1e-3) { p.bend = bend; p.squash = full / (full - short); this.stamp++; }
   }
 
   hang(p) {
@@ -196,7 +187,7 @@ export class Loose {
     const out = _b.copy(p.c).sub(_u.set(0, 1.1, 0.2)).normalize().applyQuaternion(v.quat), s = Math.sin(this.tick * 1.7 + p.i * 2.3), k = (0.8 + 1.6 * kick) * Math.min(1.4, 0.4 + v.vel.length() * 0.09);
     p.body.setLinvel({ x: _c.x + out.x * k, y: _c.y + out.y * k + 0.9 * k, z: _c.z + out.z * k }, true);
     p.body.setAngvel({ x: 2.4 * k * s, y: 2.1 * k * Math.cos(s * 9), z: 2.6 * k * Math.sin(s * 5) }, true);
-    p.state = GONE; p.age = 0; p.a = 0; p.bend = p.d.fold ? p.bend : 0;
+    p.state = GONE; p.age = 0; p.a = 0;
     p.pos.copy(_a); p.quat.copy(_q); p.was.copy(_a); p.wasQ.copy(_q);
     this.busy = true; this.wild++; this.stamp++;
     this.say('tear', p, _a, kick);
@@ -213,7 +204,7 @@ export class Loose {
   glass(L) {
     for (const g of this.panes) {
       if (g.level >= 2) continue;
-      const q = g.d.at, on = g.on >= 0 ? this.parts[g.on] : null, s = L.strain(q[0], q[1], q[2]) + (on && !on.d.of ? 0.25 * L.strain(...on.d.mounts[0]) : 0);
+      const q = g.d.at, on = g.on >= 0 ? this.parts[g.on] : null, s = L.strain(q[0], q[1], q[2]) + (on ? 0.25 * L.strain(...on.d.mounts[0]) : 0);
       if (g.d.lamp) { if (s > 0.14) { g.level = 2; this.say('lamp', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; } continue; }
       if (g.d.layered) {
         const want = s > 0.06 ? Math.min(1, 0.25 + s * 1.6) : 0;
@@ -257,38 +248,25 @@ export class Loose {
   }
 
   matrix(p) {
-    const d = p.d, L = this.v.crush.lattice, up = p.up >= 0 && !d.of ? this.parts[p.up] : null;
+    const d = p.d, L = this.v.crush.lattice, up = p.up >= 0 ? this.parts[p.up] : null;
     p.M.identity();
     if (d.hinge || p.hung) {
-      const at = _a.copy(p.at).add(L ? L.moved(p.at.x, p.at.y, p.at.z, _b) : _b.set(0, 0, 0)), a = p.a + (d.fold ? p.bend : 0);
-      if (a) turn(p.M, at, p.axis, a, d.fold && p.bend ? p.squash : 1);
-      if (d.fold) {
-        const f = this.parts[p.front], z = d.fold.z;
-        f.M.copy(p.M);
-        if (p.bend) { L.moved(0, d.fold.y, z, _d); f.M.multiply(turn(_n, _d.add(_b.set(0, d.fold.y, z)), p.axis, -2 * p.bend)); }
-        f.state = p.state;
-      }
+      if (p.a) turn(p.M, _a.copy(p.at).add(L ? L.moved(p.at.x, p.at.y, p.at.z, _b) : _b.set(0, 0, 0)), p.axis, p.a);
     }
     if (up) p.M.premultiply(up.M);
   }
 
-  pose() { for (const p of this.parts) if (!p.d.of && p.state !== GONE) this.matrix(p); }
+  pose() { for (const p of this.parts) if (p.state !== GONE) this.matrix(p); }
 
   write(uPart, uPane, pos = this.v.pos, quat = this.v.quat, k = 1) {
     const inv = _m.compose(pos, quat, ONE).invert();
     for (const p of this.parts) {
-      if (p.d.of) continue;
       const M = uPart[p.i + 1];
       if (p.state !== GONE || p.with !== undefined && this.parts[p.with].state !== GONE) M.copy(p.M);
       else {
         const o = p.with !== undefined ? this.parts[p.with] : p;
         if (!o.body) M.copy(NOWHERE);
         else M.compose(_a.lerpVectors(o.was, o.pos, k), _q.slerpQuaternions(o.wasQ, o.quat, k), ONE).multiply(o.rest).premultiply(inv);
-      }
-      if (p.front >= 0) {
-        const f = this.parts[p.front], F = uPart[p.front + 1];
-        if (p.state !== GONE) F.copy(f.M);
-        else { F.copy(M); if (p.bend) F.multiply(_n.copy(p.M).invert()).multiply(f.M); }
       }
     }
     for (const g of this.panes) uPane[g.i + 1].set(g.hit.x, g.hit.y, g.hit.z, g.level);

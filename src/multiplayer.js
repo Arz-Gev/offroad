@@ -182,7 +182,7 @@ export class Multiplayer {
       if (+h.tw) P.tire.width = +h.tw;
       if (+h.sr) P.steer.ratio = +h.sr;
       if (+h.tr) P.tire.radius = +h.tr;
-      const model = await buildCarModel(car);
+      const model = await buildCarModel(car, false);
       for (const L of [model.lights.head, ...model.lights.aux, model.lights.rear]) { L.parent?.remove(L); L.target.parent?.remove(L.target); }
       if (!this.peers.has(p.id)) return;
       this.removeModel(p);

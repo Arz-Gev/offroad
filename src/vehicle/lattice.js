@@ -1,14 +1,13 @@
 const DIR = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1], [1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]];
 const ND = DIR.length;
-const STIFF = [0.9, 0.9, 0.9, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.3, 0.3, 0.3, 0.3];
-const SHORT = 0.012, LONG = 0.03, MIN = 0.32, MAX = 1.35;
-const HOLD_GIVE = 0.012;
-const STILL = 3e-4, SETTLE = 36;
+const SHARE = [1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.3, 0.3, 0.3, 0.3];
+const EASE = 0.008, MIN = 0.3, MAX = 1.25, WORK = 1.6, FAR = 1.15, FAST = 30, SCALE = 8, PULL = 5;
+const PARTS = 2, REST = 48, CALM = 72, QUIET = 0.05, CREEP = 0.03, SET = 0.35, GRIP = 0.5, HEFT = 10, FLAT = 0.24;
 
 const inside = (b, x, y, z, m) => Math.abs(x - b[0]) < b[3] + m && Math.abs(y - b[1]) < b[4] + m && Math.abs(z - b[2]) < b[5] + m;
 
 export class Lattice {
-  constructor(soft, core, cell = 0.2) {
+  constructor(soft, stuff, cell = 0.2) {
     const lo = this.lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const b of soft) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b[k] - b[k + 3] - 0.02); hi[k] = Math.max(hi[k], b[k] + b[k + 3] + 0.02); }
     const n = this.n = lo.map((l, k) => Math.max(2, Math.round((hi[k] - l) / cell)));
@@ -18,32 +17,43 @@ export class Lattice {
     this.v = DIR.map(([a, b, c]) => [a * s[0], b * s[1], c * s[2]]);
     this.len = this.v.map(v => Math.hypot(...v));
     this.on = new Uint8Array(N);
-    this.hold = new Float32Array(N);
-    this.link = new Uint8Array(N * ND);
+    this.im = new Float32Array(N);
     this.d = new Float32Array(N * 3);
-    this.o = new Float32Array(N * 3);
-    this.rest = new Float32Array(N * ND);
-    this.hurt = new Float32Array(N);
-    this.awake = new Uint8Array(N);
+    this.u = new Float32Array(N * 3);
     this.was = new Float32Array(N * 3);
-    this.list = new Int32Array(N); this.mark = new Int32Array(N); this.turn = 0;
+    this.act = new Uint8Array(N);
+    this.grip = new Float32Array(N);
+    this.hurt = new Float32Array(N);
     this.live = 0; this.version = 0; this.bent = false;
+    this.pull = new Float64Array(12);
     for (let c = 0; c < n[2]; c++) for (let b = 0; b < n[1]; b++) for (let a = 0; a < n[0]; a++) {
       const x = lo[0] + (a + 0.5) * s[0], y = lo[1] + (b + 0.5) * s[1], z = lo[2] + (c + 0.5) * s[2];
       if (!soft.some(q => inside(q, x, y, z, 0.03))) continue;
       const i = a + X * (b + Y * c);
       for (let k = 0; k < 8; k++) this.on[i + (k & 1) + X * ((k >> 1 & 1) + Y * (k >> 2))] = 1;
     }
+    const yields = new Float32Array(N), nodes = [], heavy = [], A = [], B = [], K = [], W = [];
     for (let c = 0; c < Z; c++) for (let b = 0; b < Y; b++) for (let a = 0; a < X; a++) {
-      const i = a + X * (b + Y * c), x = lo[0] + a * s[0], y = lo[1] + b * s[1], z = lo[2] + c * s[2];
+      const i = a + X * (b + Y * c);
       if (!this.on[i]) continue;
-      this.hold[i] = core.length ? (core.some(q => inside(q, x, y, z, 0.11)) ? 1 : 0) : b === 0 ? 1 : 0;
-      for (let k = 0; k < ND; k++) {
-        const [p, q, r] = DIR[k], a2 = a + p, b2 = b + q, c2 = c + r;
-        if (a2 < 0 || b2 < 0 || c2 < 0 || a2 >= X || b2 >= Y || c2 >= Z) continue;
-        if (this.on[i + this.off[k]]) this.link[i * ND + k] = 1;
+      const [y, m] = stuff(lo[0] + a * s[0], lo[1] + b * s[1], lo[2] + c * s[2]);
+      yields[i] = y; this.im[i] = m > 0 ? 1 / (m * SCALE) : 0; nodes.push(i);
+      this.grip[i] = y * GRIP * this.im[i];
+      if (m >= HEFT) heavy.push(i);
+    }
+    this.nodes = Int32Array.from(nodes); this.heavy = Int32Array.from(heavy);
+    this.from = new Int32Array(ND + 1);
+    for (let k = 0; k < ND; k++) {
+      const [p, q, r] = DIR[k];
+      this.from[k] = A.length;
+      for (const i of nodes) {
+        const a = i % X + p, b = (i / X | 0) % Y + q, c = (i / (X * Y) | 0) + r, j = i + this.off[k];
+        if (a < 0 || b < 0 || c < 0 || a >= X || b >= Y || c >= Z || !this.on[j] || !(this.im[i] + this.im[j])) continue;
+        A.push(i); B.push(j); K.push(k); W.push(Math.sqrt(yields[i] * yields[j]) * SHARE[k]);
       }
     }
+    this.from[ND] = A.length;
+    this.a = Int32Array.from(A); this.b = Int32Array.from(B); this.y = Float32Array.from(W); this.k = Uint8Array.from(K); this.R = new Float32Array(A.length);
     this.skirt = [];
     for (let c = 0; c < Z; c++) for (let b = 0; b < Y; b++) for (let a = 0; a < X; a++) {
       const i = a + X * (b + Y * c);
@@ -61,9 +71,9 @@ export class Lattice {
   }
 
   reset() {
-    this.d.fill(0); this.o.fill(0); this.hurt.fill(0); this.awake.fill(0);
-    for (let i = 0; i < this.N; i++) for (let k = 0; k < ND; k++) this.rest[i * ND + k] = this.len[k];
-    this.live = 0; this.bent = false; this.version++;
+    this.d.fill(0); this.u.fill(0); this.hurt.fill(0); this.act.fill(0);
+    for (let e = 0; e < this.R.length; e++) this.R[e] = this.len[this.k[e]];
+    this.live = 0; this.calm = 0; this.bent = false; this.version++;
   }
 
   locate(x, y, z, idx, wgt, at) {
@@ -95,72 +105,113 @@ export class Lattice {
     return h;
   }
 
-  push(idx, wgt, at, nx, ny, nz, amount) {
-    let q = 0;
-    for (let k = 0; k < 8; k++) q += wgt[at + k] * wgt[at + k];
-    if (!(q > 0)) return;
-    const d = this.d, g = amount / q;
-    for (let k = 0; k < 8; k++) {
-      const w = wgt[at + k];
-      if (w < 1e-4) continue;
-      const i = idx[at + k], o = i * 3, a = g * w;
-      d[o] += nx * a; d[o + 1] += ny * a; d[o + 2] += nz * a;
-      this.awake[i] = 3;
+  wake() { this.live = REST; }
+
+  step(h, jobs, n) {
+    const { d, u, was, im, act, grip, nodes, heavy, pull, lo, s, X, Y } = this, dt = h / PARTS, damp = Math.exp(-14 * dt), M = nodes.length, dt2 = dt * dt;
+    const f = 1 / Math.sqrt(SCALE), ox = pull[9], oy = pull[10], oz = pull[11], ax = pull[0] / SCALE, ay = pull[1] / SCALE, az = pull[2] / SCALE;
+    const wx = pull[3] * f, wy = pull[4] * f, wz = pull[5] * f, bx = pull[6] / SCALE, by = pull[7] / SCALE, bz = pull[8] / SCALE, ww = wx * wx + wy * wy + wz * wz;
+    let fast = 0, drive = 0;
+    for (let q = 0; q < n; q++) {
+      const j = jobs[q], D = j.idx, w = j.wgt, at = j.at;
+      let p = 0, g = 0;
+      for (let k = at; k < at + 8; k++) { const f = w[k]; if (f > 1e-4) { const i = D[k], o = i * 3; act[i] = 1; p += (d[o] * j.x + d[o + 1] * j.y + d[o + 2] * j.z) * f; g += f * f * im[i]; } }
+      j.p = p; j.g = g; drive += j.over;
     }
-    this.live = SETTLE; this.bent = true;
+    const jolt = ax * ax + ay * ay + az * az > 170;
+    for (let part = 1; part <= PARTS; part++) {
+      if (jolt) for (let q = 0; q < heavy.length; q++) {
+        const i = heavy[q], o = i * 3, rx = lo[0] + (i % X) * s[0] + d[o] - ox, ry = lo[1] + ((i / X | 0) % Y) * s[1] + d[o + 1] - oy, rz = lo[2] + (i / (X * Y) | 0) * s[2] + d[o + 2] - oz, wr = wx * rx + wy * ry + wz * rz;
+        act[i] = 1;
+        u[o] += (ax - (by * rz - bz * ry) - (wx * wr - rx * ww)) * dt; u[o + 1] += (ay - (bz * rx - bx * rz) - (wy * wr - ry * ww)) * dt; u[o + 2] += (az - (bx * ry - by * rx) - (wz * wr - rz * ww)) * dt;
+      }
+      for (let q = 0; q < M; q++) {
+        const i = nodes[q], o = i * 3;
+        was[o] = d[o]; was[o + 1] = d[o + 1]; was[o + 2] = d[o + 2];
+        if (!act[i] || !im[i]) continue;
+        d[o] += (u[o] *= damp) * dt; d[o + 1] += (u[o + 1] *= damp) * dt; d[o + 2] += (u[o + 2] *= damp) * dt;
+      }
+      this.hold(jobs, n, part / PARTS);
+      this.links(dt, drive > 0 ? CREEP : SET);
+      for (let q = 0; q < M; q++) {
+        const i = nodes[q], o = i * 3, x = d[o] - was[o], y = d[o + 1] - was[o + 1], z = d[o + 2] - was[o + 2];
+        if (x === 0 && y === 0 && z === 0) continue;
+        const l = Math.sqrt(x * x + y * y + z * z), f = grip[i] * dt2 / l;
+        if (f >= 1) { d[o] = was[o]; d[o + 1] = was[o + 1]; d[o + 2] = was[o + 2]; } else { d[o] -= x * f; d[o + 1] -= y * f; d[o + 2] -= z * f; }
+      }
+      this.hold(jobs, n, part / PARTS);
+      for (let q = 0; q < M; q++) {
+        const i = nodes[q], o = i * 3;
+        let x = d[o], y = d[o + 1], z = d[o + 2], vx = x - was[o], vy = y - was[o + 1], vz = z - was[o + 2];
+        if (vx === 0 && vy === 0 && vz === 0) { act[i] = 0; u[o] = u[o + 1] = u[o + 2] = 0; continue; }
+        const l = x * x + y * y + z * z;
+        if (!(l < FAR * FAR)) { if (l > 0 && l < 1e6) { const f = FAR / Math.sqrt(l); x *= f; y *= f; z *= f; } else { x = was[o]; y = was[o + 1]; z = was[o + 2]; } d[o] = x; d[o + 1] = y; d[o + 2] = z; vx = x - was[o]; vy = y - was[o + 1]; vz = z - was[o + 2]; }
+        vx /= dt; vy /= dt; vz /= dt;
+        const v = vx * vx + vy * vy + vz * vz;
+        if (v > FAST * FAST) { const f = FAST / Math.sqrt(v); vx *= f; vy *= f; vz *= f; }
+        if (v > fast) fast = v;
+        act[i] = 1; u[o] = vx; u[o + 1] = vy; u[o + 2] = vz;
+      }
+    }
+    this.speed = Math.sqrt(fast);
+    this.bent = true; this.version++;
+    if (drive > 0 || jolt) { this.live = REST; this.calm = 0; } else if (this.speed > QUIET) this.live = Math.max(this.live, 8);
+    if (--this.live <= 0 || ++this.calm > CALM) this.sleep();
   }
 
-  relax(rounds = 1) {
-    if (!this.live) return;
-    const { d, o, was, rest, link, hold, off, v, len, awake, hurt, list, mark, X, Y, Z, N } = this;
-    for (let round = 0; round < rounds; round++) {
-      let n = 0;
-      const turn = ++this.turn;
-      for (let i = 0; i < N; i++) {
-        if (!awake[i]) continue;
-        const a = i % X, b = (i / X | 0) % Y, c = i / (X * Y) | 0;
-        for (let r = c > 0 ? -1 : 0; r <= (c < Z - 1 ? 1 : 0); r++) for (let q = b > 0 ? -1 : 0; q <= (b < Y - 1 ? 1 : 0); q++) for (let p = a > 0 ? -1 : 0; p <= (a < X - 1 ? 1 : 0); p++) {
-          const j = i + p + X * (q + Y * r);
-          if (mark[j] !== turn) { mark[j] = turn; if (this.on[j]) list[n++] = j; }
-        }
-      }
-      for (let e = 0; e < n; e++) { const i = list[e] * 3; was[i] = d[i]; was[i + 1] = d[i + 1]; was[i + 2] = d[i + 2]; }
-      for (let e = 0; e < n; e++) {
-        const i = list[e], i3 = i * 3, ik = i * ND, hi = hold[i];
-        for (let k = 0; k < ND; k++) {
-          if (!link[ik + k]) continue;
-          const j = i + off[k], j3 = j * 3, V = v[k], L0 = len[k];
-          const x = V[0] + d[j3] - d[i3], y = V[1] + d[j3 + 1] - d[i3 + 1], z = V[2] + d[j3 + 2] - d[i3 + 2];
-          const L = Math.sqrt(x * x + y * y + z * z) || 1e-6;
-          let R = rest[ik + k], g = L - R;
-          if (g < 0) {
-            const lim = L0 * SHORT * (k < 3 ? 1 : 2.2);
-            if (g < -lim) {
-              const to = Math.max(L0 * MIN, L + lim);
-              if (to < R) { const lost = (R - to) / L0; hurt[i] += lost * 0.12; hurt[j] += lost * 0.12; R = rest[ik + k] = to; g = L - R; }
-            }
-          } else {
-            const lim = L0 * LONG;
-            if (g > lim) { const to = Math.min(L0 * MAX, L - lim); if (to > R) { const lost = (to - R) / L0; hurt[i] += lost * 0.1; hurt[j] += lost * 0.1; R = rest[ik + k] = to; g = L - R; } }
-          }
-          if (g > -1e-6 && g < 1e-6) continue;
-          const wi = hi ? 0.06 : 1, wj = hold[j] ? 0.06 : 1, m = STIFF[k] * g / (L * (wi + wj)), a = m * wi, b = m * wj;
-          d[i3] += x * a; d[i3 + 1] += y * a; d[i3 + 2] += z * a;
-          d[j3] -= x * b; d[j3 + 1] -= y * b; d[j3 + 2] -= z * b;
-        }
-        if (hi) {
-          const x = d[i3] - o[i3], y = d[i3 + 1] - o[i3 + 1], z = d[i3 + 2] - o[i3 + 2], l = Math.sqrt(x * x + y * y + z * z);
-          if (l > HOLD_GIVE) { const f = (l - HOLD_GIVE) / l; o[i3] += x * f; o[i3 + 1] += y * f; o[i3 + 2] += z * f; }
-          d[i3] = o[i3] + x * 0.5 * Math.min(1, HOLD_GIVE / Math.max(l, 1e-9)); d[i3 + 1] = o[i3 + 1] + y * 0.5 * Math.min(1, HOLD_GIVE / Math.max(l, 1e-9)); d[i3 + 2] = o[i3 + 2] + z * 0.5 * Math.min(1, HOLD_GIVE / Math.max(l, 1e-9));
-        }
-      }
-      for (let e = 0; e < n; e++) {
-        const i = list[e], q = i * 3;
-        if (Math.abs(d[q] - was[q]) + Math.abs(d[q + 1] - was[q + 1]) + Math.abs(d[q + 2] - was[q + 2]) > STILL) awake[i] = 3; else if (awake[i]) awake[i]--;
-      }
-      this.moving = n;
+  hold(jobs, n, t) {
+    const { d, im } = this;
+    for (let q = 0; q < n; q++) {
+      const j = jobs[q], D = j.idx, w = j.wgt, at = j.at;
+      if (!(j.g > 0)) continue;
+      let p = 0;
+      for (let k = at; k < at + 8; k++) { const f = w[k]; if (f > 1e-4) { const o = D[k] * 3; p += (d[o] * j.x + d[o + 1] * j.y + d[o + 2] * j.z) * f; } }
+      const need = (j.p + j.over * t - p) / j.g;
+      if (need <= 0) continue;
+      for (let k = at; k < at + 8; k++) { const f = w[k]; if (f > 1e-4) { const i = D[k], o = i * 3, g = need * f * im[i]; d[o] += j.x * g; d[o + 1] += j.y * g; d[o + 2] += j.z * g; } }
     }
-    if (--this.live <= 0) { this.live = 0; awake.fill(0); }
-    this.version++;
+  }
+
+  links(dt, set) {
+    const { d, im, act, a, b, y: Y, R, hurt, v, len, from } = this, dt2 = dt * dt;
+    for (let k = 0; k < ND; k++) {
+      const V = v[k], Vx = V[0], Vy = V[1], Vz = V[2], L0 = len[k], ease = EASE * L0, tight = MIN * L0, wide = MAX * L0, flat = FLAT * L0 * L0, s0 = from[k], n = from[k + 1] - s0;
+      for (let q = 0; q < n; q++) {
+        const e = s0 + q, i = a[e], j = b[e];
+        if (!(act[i] | act[j])) continue;
+        const i3 = i * 3, j3 = j * 3, wi = im[i], wj = im[j], w = wi + wj, r = R[e];
+        let x = Vx + d[j3] - d[i3], y = Vy + d[j3 + 1] - d[i3 + 1], z = Vz + d[j3 + 2] - d[i3 + 2];
+        const p = x * Vx + y * Vy + z * Vz;
+        if (p < flat) {
+          const f = (flat - p) / (L0 * L0), fi = f * wi / w, fj = f * wj / w;
+          d[i3] -= Vx * fi; d[i3 + 1] -= Vy * fi; d[i3 + 2] -= Vz * fi;
+          d[j3] += Vx * fj; d[j3 + 1] += Vy * fj; d[j3 + 2] += Vz * fj;
+          x += Vx * f; y += Vy * f; z += Vz * f;
+        }
+        const L = Math.sqrt(x * x + y * y + z * z) || 1e-6, g = L - r;
+        if (g < 2e-5 && g > -2e-5) continue;
+        const bent = r > L0 ? r - L0 : L0 - r;
+        let lim = Y[e] * dt2 * (1 + WORK * bent / L0) * (g > 0 ? PULL : 1);
+        if (L < tight * 1.15) lim *= 1 + 24 * Math.min(1, (tight * 1.15 - L) / (0.15 * tight)); else if (L > wide) lim *= 5;
+        let m = g / (w + ease / lim);
+        if (m > lim) m = lim; else if (m < -lim) m = -lim;
+        const f = m / L, fi = f * wi, fj = f * wj;
+        d[i3] += x * fi; d[i3 + 1] += y * fi; d[i3 + 2] += z * fi;
+        d[j3] -= x * fj; d[j3 + 1] -= y * fj; d[j3 + 2] -= z * fj;
+        const l = L - m * w - r;
+        if (l < ease && l > -ease) { if (bent > 0.012 * L0) R[e] = r + l * set; continue; }
+        if (l > ease) { const to = r + l - ease < wide ? r + l - ease : wide; if (to > r) { R[e] = to; const lost = (to - r) / L0 * 0.1; hurt[i] += lost; hurt[j] += lost; } }
+        else if (l < -ease) { const to = r + l + ease > tight ? r + l + ease : tight; if (to < r) { R[e] = to; const lost = (r - to) / L0 * 0.12; hurt[i] += lost; hurt[j] += lost; } }
+      }
+    }
+  }
+
+  sleep() {
+    const { d, a, b, k, v, R, len } = this;
+    this.live = 0; this.u.fill(0); this.act.fill(0);
+    for (let e = 0; e < R.length; e++) {
+      const i = a[e] * 3, j = b[e] * 3, V = v[k[e]], L0 = len[k[e]];
+      R[e] = Math.max(MIN * L0, Math.min(MAX * L0, Math.hypot(V[0] + d[j] - d[i], V[1] + d[j + 1] - d[i + 1], V[2] + d[j + 2] - d[i + 2])));
+    }
   }
 }

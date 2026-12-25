@@ -24,8 +24,7 @@ const flare = (s, z, end) => ({
 export const parts = [
   { name: 'Bonnet', kg: 19, in: [[-0.66, 0.66, 1.30, 1.46, -2.05, -0.73]], box: [0, 1.385, -1.39, 0.64, 0.035, 0.64], face: [0, 1, 0],
     hinge: { at: [0, 1.39, -0.748], axis: [1, 0, 0], to: 1.72, hold: 3 }, latch: [0, 1.36, -1.98], mounts: [[-0.5, 1.36, -0.78], [0.5, 1.36, -0.78]],
-    give: 0.55, tear: 1.7, fold: { name: 'Bonnet front', z: -1.40, y: 1.395 } },
-  { name: 'Bonnet front', of: 'Bonnet', in: [] },
+    give: 0.55, tear: 1.7, fold: -1.40 },
   mirror(L), mirror(R),
   { name: 'Snorkel', kg: 4.5, in: [[0.80, 1.08, 0.98, 2.19, -1.0, -0.42]], box: [0.93, 1.62, -0.7, 0.05, 0.52, 0.09], mounts: [[0.92, 1.15, -0.85], [0.85, 1.7, -0.6]], tear: 0.9, snap: 5200, light: true, brittle: true },
   door(L, true), door(R, true), door(L, false), door(R, false),

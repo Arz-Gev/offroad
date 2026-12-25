@@ -283,9 +283,7 @@ export function mergeStatic(group, skip = () => false) {
         for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
         if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
         if (c.userData.tag !== undefined) {
-          const n = g.attributes.position.count, a = new Float32Array(n).fill(c.userData.tag), f = c.userData.fold;
-          if (f) for (let i = 0; i < n; i++) if (g.attributes.position.getZ(i) < f.z) a[i] += f.step;
-          g.setAttribute('aPart', new THREE.BufferAttribute(a, 1));
+          g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(c.userData.tag), 1));
         }
         g.morphAttributes = {};
         const key = c.material.uuid + (c.castShadow ? 'c' : 'n') + (c.userData.tag !== undefined ? 'p' : '');

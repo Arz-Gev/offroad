@@ -45,6 +45,7 @@ export default {
 
   look: {
     url: 'models/lancia-delta.glb',
+    sheet: ['Paint'],
     author: 'TARANTULA',
     credit: 'Lancia Delta HF Integrale Evo 2 by TARANTULA, CC BY 4.0, https://sketchfab.com/3d-models/85614131e0dc4613a948472aaa935fc7',
     wheel: { R: 0.2965, width: 0.241 },

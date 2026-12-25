@@ -176,7 +176,7 @@ export class Vehicle {
       const core = coreBox(b, zones[i]);
       return world.createCollider(core ? box(core) : box(b).setSensor(true), this.body);
     });
-    this.crush.setBoxes(list.map((box, i) => ({ i, box, zone: zones[i] })), [...list.filter((b, i) => zones[i].frame), ...(this.P.frame || [])]);
+    this.crush.setBoxes(list.map((box, i) => ({ i, box, zone: zones[i] })), (this.P.frame || []).map((box, i) => ({ box, name: this.P.frameNames?.[i] || '' })));
     this.hydro?.setBoxes(list);
   }
 

@@ -24,8 +24,7 @@ const step = s => ({
 export const parts = [
   { name: 'Bonnet', kg: 24, in: [[-0.9, 0.9, 1.03, 1.33, -2.2, -0.8]], box: [0, 1.18, -1.5, 0.84, 0.05, 0.64], face: [0, 1, 0],
     hinge: { at: [0, 1.28, -0.86], axis: [1, 0, 0], to: 1.35, hold: 5 }, latch: [0, 1.08, -2.08], mounts: [[-0.6, 1.2, -0.9], [0.6, 1.2, -0.9]],
-    give: 0.55, tear: 1.7, fold: { name: 'Bonnet front', z: -1.5, y: 1.2 } },
-  { name: 'Bonnet front', of: 'Bonnet', in: [] },
+    give: 0.55, tear: 1.7, fold: -1.5 },
   mirror(L), mirror(R),
   door(L, true), door(R, true), door(L, false), door(R, false),
   { name: 'Tailgate', kg: 82, in: [[-0.63, 0.63, 0.64, 1.94, 1.985, 2.64]], cut: [[-0.55, 0.55, 0.78, 1.82, 1.99, 2.3]], box: [0, 1.29, 2.2, 0.54, 0.61, 0.16], face: [0, 0, 1],

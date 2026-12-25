@@ -57,6 +57,7 @@ export default {
 
   look: {
     url: 'models/gclass2021.glb',
+    sheet: ['Paint_Color'],
     author: 'ItsDiyor',
     credit: 'Mercedes-Benz G-Class 2021 by ItsDiyor, CC BY 4.0, https://sketchfab.com/3d-models/1768618c049b49fcb0d09a86d6f67c8d',
     wheel: { R: 0.4015, width: 0.285 },
