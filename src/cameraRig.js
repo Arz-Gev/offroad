@@ -61,14 +61,14 @@ export class CameraRig {
   }
 
   feel(dt, vehicle) {
-    if (this.first) { this.lastVel.copy(vehicle.vel); this.accSlow.set(0, 0, 0); this.trauma = 0; }
+    if (this.first) { this.lastVel.copy(vehicle.vel); this.accSlow.set(0, 0, 0); this.trauma = 0; this.rough = 0; }
     if (dt > 0) this.acc.subVectors(vehicle.vel, this.lastVel).multiplyScalar(1 / Math.max(dt, 1 / 240)).clampLength(0, 150);
     this.lastVel.copy(vehicle.vel);
     this.accSlow.lerp(this.acc, 1 - Math.exp(-dt * 5));
     const jolt = this.acc.distanceTo(this.accSlow);
     this.trauma = Math.min(1, this.trauma * Math.exp(-dt * 3.4) + Math.max(0, jolt - MOTION.joltFrom) * MOTION.jolt * dt);
     let work = 0;
-    for (const ax of vehicle.axles) work += ax.ind ? 0 : Math.abs(ax.vz - ax.vMountU);
+    for (const ax of vehicle.axles) if (!ax.ind && ax.vMountU !== undefined) work += Math.abs(ax.vz - ax.vMountU);
     this.rough += (Math.min(1.5, work) - this.rough) * (1 - Math.exp(-dt * 9));
     this.clock += dt;
   }

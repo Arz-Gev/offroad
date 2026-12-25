@@ -6,6 +6,7 @@ export const NR = ROWS.length, NS = 72;
 export const FAN0 = -80 * Math.PI / 180, DTH = -2 * FAN0 / NS;
 const SHARE = [0.1625, 0.225, 0.225, 0.225, 0.1625];
 const NF = 13, SUB = NS / (NF - 1), NP = 29, BINS = 96;
+const UPRIGHT = 0.3;
 const MARGIN = 0.06, NOT_GROUND = (0xffff << 16) | 0xfffe;
 
 const SIN = new Float64Array(NS), COS = new Float64Array(NS), FAN = [], FS = [], FC = [];
@@ -56,9 +57,14 @@ export class Contact {
     half.x = half.y = half.z = far;
     v.world.collidersWithAabbIntersectingAabb(w.hub, half, this.look);
     T.fill(far); C.fill(-2);
-    const flat = !!this.land && !this.land.rot && w.up.y > 0.5;
-    let any = false;
+    let flat = false, any = false;
     w.ground = false;
+    if (this.land && !this.land.rot) {
+      if (this.ground(this.land, w.hub.x, w.hub.z) + v.soil.at(w.hub.x, w.hub.z) > w.hub.y) { this.buried(w, R); return; }
+      const l = Math.hypot(this.gx, 1, this.gz);
+      flat = w.up.y - this.gx * w.up.x - this.gz * w.up.z > UPRIGHT * l;
+      this.low = w.spinAxis.y - this.gx * w.spinAxis.x - this.gz * w.spinAxis.z > 0 ? 1 : -1;
+    }
     if (flat) any = this.landFan(w, R, far, tyre.width);
     if (!flat && this.land || this.rocks) any = this.rayFan(w, far, tyre.width, flat) || any;
     if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; w.ring.fill(-MARGIN); return; }
@@ -91,16 +97,28 @@ export class Contact {
     w.contact = w.pen > -MARGIN;
   }
 
+  buried(w, R) {
+    const l = Math.hypot(this.gx, 1, this.gz);
+    this.under(w, this.land.c);
+    w.n.set(-this.gx / l, 1 / l, -this.gz / l);
+    w.P.copy(w.hub).addScaledVector(w.n, -0.5 * R);
+    w.pen = w.pen0 = 0.6 * R; w.latOff = 0; w.kEff = 0; w.F0 = this.v.rimMax;
+    w.muRatio = w.crrRatio = 1; w.sink = 0;
+    w.collider = this.land.c; w.surf = this.g.surf; w.contact = w.ground = true;
+    w.ring.fill(0.2 * R);
+  }
+
   landFan(w, R, far, width) {
     const { T, L, C, V, land } = this, soil = this.v.soil, up = w.up, fw = w.fwd, sa = w.spinAxis, hub = w.hub;
     const skip = (R + 0.09) * (R + 0.09), S = R + 0.04, ds = 2 * S / (NP - 1), fo = 1 / (ROWS[1] - ROWS[0]) / width;
     let any = false, v0 = -R, dv = 0;
-    for (let r = 0; r < NR; r++) {
+    const step = this.low, from = step > 0 ? 0 : NR - 1;
+    for (let q = 0, r = from; q < NR; q++, r += step) {
       const o = ROWS[r] * width, bx = hub.x + sa.x * o, by = hub.y + sa.y * o, bz = hub.z + sa.z * o;
-      if (r) { v0 = V[(r - 1) * NP]; dv = 0; }
+      if (q) { v0 = V[(r - step) * NP]; dv = 0; }
       for (let i = 0; i < NP; i++) {
         const s = i * ds - S, px = bx + fw.x * s, py = by + fw.y * s, pz = bz + fw.z * s;
-        if (r) { const m = V[(r - 1) * NP + i]; if (m < 0 && s * s + m * m > skip) { V[r * NP + i] = m; v0 = m; dv = 0; continue; } }
+        if (q) { const m = V[(r - step) * NP + i]; if (m < 0 && s * s + m * m > skip) { V[r * NP + i] = m; v0 = m; dv = 0; continue; } }
         let y = v0 + dv;
         for (let q = 0; q < 3; q++) {
           const x = px + up.x * y, z = pz + up.z * y, f = py + up.y * y - this.ground(land, x, z) - soil.at(x, z);
@@ -108,7 +126,7 @@ export class Contact {
           y -= f / Math.max(0.25, up.y - this.gx * up.x - this.gz * up.z);
         }
         V[r * NP + i] = y;
-        if (i || r) dv = i ? y - v0 : 0;
+        if (i || q) dv = i ? y - v0 : 0;
         v0 = y;
       }
     }
@@ -119,14 +137,14 @@ export class Contact {
         const vB = V[at + i], sB = i * ds - S, pB = Math.atan2(sB, -vB);
         const m = (V[rb + i] - V[ra + i]) * k, mf = (V[at + Math.min(NP - 1, i + 1)] - V[at + Math.max(0, i - 1)]) / (2 * ds);
         const nB = -m / Math.sqrt(1 + m * m + mf * mf);
-        if (i) {
+        if (i && Math.abs(pB - pA) < Math.PI) {
           const a = (pA - FAN0) / DTH - 0.5, b = (pB - FAN0) / DTH - 0.5, lo = Math.max(0, Math.ceil(Math.min(a, b))), hi = Math.min(NS - 1, Math.floor(Math.max(a, b)));
           const sA = sB - ds, ey = vB - vA;
           for (let j = lo; j <= hi; j++) {
             const den = SIN[j] * ey + COS[j] * ds;
             if (Math.abs(den) < 1e-9) continue;
             const t = (sA * ey - vA * ds) / den, c = r * NS + j;
-            if (t < T[c]) { T[c] = t; C[c] = -1; L[c] = nA + (nB - nA) * (b > a ? (j - a) / (b - a) : 0.5); any = true; }
+            if (t >= 0 && t < T[c]) { T[c] = t; C[c] = -1; L[c] = nA + (nB - nA) * (b > a ? (j - a) / (b - a) : 0.5); any = true; }
           }
         }
         vA = vB; pA = pB; nA = nB;
@@ -152,7 +170,7 @@ export class Contact {
         if (col.isGround ??= col.shape.type === this.HF) {
           w.ground = true;
           const h = soil.at(ray.origin.x + ray.dir.x * rt[i], ray.origin.z + ray.dir.z * rt[i]);
-          if (h) rt[i] = Math.min(far, rt[i] - h * n.y / Math.max(0.35, -(ray.dir.x * n.x + ray.dir.y * n.y + ray.dir.z * n.z)));
+          if (h) rt[i] = Math.max(0, Math.min(far, rt[i] - h * n.y / Math.max(0.35, -(ray.dir.x * n.x + ray.dir.y * n.y + ray.dir.z * n.z))));
         }
         rn[i] = n.x * sa.x + n.y * sa.y + n.z * sa.z;
         any = true;

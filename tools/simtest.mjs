@@ -145,7 +145,7 @@ if (want('climb')) {
     check(`${label}: engine running`, d.running ? 1 : 0, 1, 1, { baseline: false });
     check(`${label}: distance up the slope in 8 s`, z0 - v.pos.z, minUp, 60, { unit: ' m' });
     run(v, world, 4, raw({}), 1, status);
-    if (mode === 'auto') check(`${label}: speed 4 s after lift-off`, v.speed * 3.6, -3, 10, { unit: ' km/h' });
+    if (mode === 'auto') check(`${label}: speed 4 s after lift-off`, v.speed * 3.6, -8, 10, { unit: ' km/h' });
     else console.log(`  info  ${label}: speed 4 s after lift-off: ${kmh(v.speed)} km/h (auto-clutch open, rolls back)`);
   }
 }

@@ -4,7 +4,7 @@ import { buildCarModel } from './vehicle/model/index.js';
 import { batchByMaterial } from './vehicle/model/batched.js';
 import { makeCarParams } from './vehicle/carParams.js';
 import { isCar, DEFAULT_CAR } from './cars/index.js';
-import { cornerKin } from './vehicle/suspension.js';
+import { cornerKin, wholeMass } from './vehicle/suspension.js';
 import { VehicleView } from './vehicle/vehicleView.js';
 import { escapeHTML } from './hud.js';
 
@@ -273,7 +273,7 @@ export class Multiplayer {
     const mass = P.axles.reduce((m, a) => m + a.mass, P.bodyMass);
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(0, -500, 0).setGravityScale(0).setCanSleep(false).setCcdEnabled(true)
-      .setAdditionalMassProperties(mass, { x: P.com[0], y: P.com[1], z: P.com[2] },
+      .setAdditionalMassProperties(mass, (([, x, y, z]) => ({ x, y, z }))(wholeMass(P)),
         { x: P.bodyInertia[0], y: P.bodyInertia[1], z: P.bodyInertia[2] }, { x: 0, y: 0, z: 0, w: 1 }));
     for (const [cx, cy, cz, hx, hy, hz, r0] of P.colliders) {
       const r = Math.max(0, Math.min(r0, hx - 0.002, hy - 0.002, hz - 0.002));

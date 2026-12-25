@@ -13,9 +13,11 @@
 ## How it is built, and why
 
 - Rapier at **240 Hz** (`H` in `main.js`); each step `Vehicle.step()` reads the ground under each tyre once, then runs **4 substeps** (960 Hz) and applies the averaged forces. Tyre relaxation and the damper terms are stable only because of 960 Hz: raise substeps if you add stiffness.
-- **Axle DOF** uses absolute velocities (`vz`, `Om`); body-relative rates are `vz - vMountU`, `Om - rollRateBody`. Unsprung gravity along `up` is cancelled on the Rapier body, because the axle DOF carries it.
+- **Axle DOF** uses absolute velocities (`vz`, `Om`); body-relative rates are `vz - vMountU`, `Om - rollRateBody`. The Rapier body has the whole mass at the whole truck's centre (`wholeMass`; `P.com` is the sprung part only); `ownWeight` takes the axle's share along `up` off it again, `turnU` is the turning of `up` itself. Without both, a tumbling truck gains tens of kJ.
 - **Force split**: the tyre force along body-up goes into the axle DOF, the rest acts on the chassis at the hub (roll centre at axle height, panhard rod). The roll moment from side force at the patch goes into the axle roll; that is what lets the truck corner at 1 g without tipping.
 - **Independent corners** (`Vehicle.cornerSubstep`): one DOF per wheel; `rcHeight` sets the side force's share into the corner (`q = rc / (track/2)`), the rest goes to the body at the patch. An independent car's anti-roll bar is N/m at the wheels, a beam axle's is N·m/rad; `suspcheck.mjs` and the tuning panel count an independent bar as `arb · track²`.
+- **Wheel torque** (`twist`): whatever the brakes or the driveline put on a wheel pushes back on the body. Without it only half the weight moves under braking.
+- **Forces are bounded**: a contact never pushes apart faster than `OUT_MAX` (`gear.js`), a tyre gives back only the energy that went in (`tank`), rims and metal yield (`rimMax`), and `hold` / `bound` keep state and forces finite before Rapier sees them (a NaN kills the wasm world for good). `vehicle.saved` counts their emergencies: 0 in every test.
 - **Tyre model** (`tire.js`):
   - Deflection `ux`, `uy` is clamped by the steady-state slip so a spinning wheel can't wind up; a low-speed damper stops parked trucks oscillating.
   - Radial damping (`tireRadialDamping`) grows when aired down and when creeping. The shocks do ~10× more, so it matters mostly for the heavy BTR.
@@ -30,6 +32,7 @@
 - **Traction control** (`vehicle.tc`, Y) brakes any wheel faster than the ground under it so open diffs send torque to wheels with grip; full authority below ~30 km/h. Its cap scales with `P.brakes.front` (a fixed cap let eight spinning BTR wheels sit on a 30° ramp forever). Rolling backwards with wheels driven forwards counts as wheelspin, so TC brakes them and the vehicle slides on: gradient tests climb from a run-up, like real ones.
 - **Driving aids** are input filters: the truck is the same with them off. Player's switches in Driving > Assists, each with a HUD light.
   - **Steering assist** `STEER_ASSIST` (`Vehicle.applySteer`; keys, sticks, touch). `k`, `c`: full input is the angle for k × the grip limit + c × the front peak slip angle (`steerSpan`). `up`, `back`, `shape`: a held key as hands on the wheel (`keyHands`; the time held is the dose, eased in). `slip`: the fronts never point past this share of their peak slip angle from where the front is going. `follow`: rear slip (share of its peak) over which the hands take over in a slide; `damp`: how far they turn against the spin; `drift`: rear slip up to which a key held into the corner keeps its say; `hold`: the say of a key held the way the slide goes. `roll`: weight on one side from which the turn and the slip limit are eased. Light: `k`, `c` only. Off: full lock (a stick: a fixed speed curve).
+  - Both aids let go past 14–24° of lean on two wheels (`letGo`): they once balanced the truck there like a stunt driver.
   - **Stability control** `STABILITY` (`Vehicle.stability`): `cut`: rear slip over which the power fades (`ctl.cut`, applied after the gearbox saw the pedal); `brake`, `gain`, `cap`: the outer front wheel's brake; `roll`: weight on one side that does both; `from`: m/s below which it does nothing (crawling, climbing, mud).
 - **The automatic** (`Drivetrain.autoLogic`): a downshift lets go (`shift.sync`), matches revs (`blip`), then takes up, straight to the gear it needs. Off the throttle or braking it does not shift up (`offTime`); cornering (`ctl.lat`) it shifts up later; braking raises the downshift point. It waits for a pedal that is still moving (`pedalRate`): a key ramps the pedal, and a kickdown shifted twice.
 - **Auto upshift** uses `min(wheel speed, ground speed)` (else it upshifts while the wheels spin in the rock garden). Manual-only cars (`P.manualOnly`) get `autoShift`: at full throttle it upshifts only if the next gear still accelerates (else a 30° climb in 1st low shifted at the governor and bogged).
@@ -58,6 +61,7 @@
 - With no one steering the truck wanders slowly under full power (axle wrap + roll steer). Real, but headless runs need room.
 - **Teleport stall**: `reset()` zeroes the wheel speeds, which stalls an engine with the converter locked; so it drops the lock-up and sets `startGrace`.
 - After `world.step()` Rapier has cleared the solver contacts (`numSolverContacts()` is 0). Read `numContacts()` with `contactDist(j) < 0.01` and `localContactPoint1/2` (pick by `flipped`) instead (`touchPoints` in `colliderView.js`).
+- Rapier's getters without a target (`effectiveWorldInvInertia()`) share one scratch buffer: copy before the next call. After `createRigidBody` with colliders call `recomputeMassPropertiesFromColliders()` before the first impulse. `linvel()` is the centre of mass; resting bodies report a small steady speed, so judge rest by movement.
 - `contact_natural_frequency` does not soften a hit, contact manifold distances are stale while a body moves slowly (ask `contactShape` or `projectPoint`), and `contactImpulse` is 0 after `world.step()`.
 - **Static colliders cost even when far or disabled** (~0.12 µs per collider per 240 Hz step); only removal helps, hence `ColliderStream` (32 m chunks, ±2 around the truck).
 - Terrain features narrower than ~2 grid cells (0.5 m) alias into washboard bumps on diagonal trails. Keep features wide.
@@ -77,8 +81,11 @@
 | 0–100 per engine (`dyno.mjs`, auto / manual, in the Defender) | 4.6 V8 8.67 / 9.12 s, 5.0 V8 5.39 / 6.12, 3.5 V8 19.1 / 18.9, 300Tdi 21.7 / 23.3, Td5 17.6 / 18.0, 2.4 TDCi 17.7 / 15.9, G 500 5.10 / 5.91, Lancia 2.0 9.9 / 11.8. The tuning panel's estimate is within ~5 %; the Lancia engine is further off (~6 % auto, ~12 % manual) |
 | 80→0 km/h braking (simtest) | 34 m, ~0.75 g on dirt, stable with ABS (without ABS the rear locks and it spins) |
 | 30° slope, P + handbrake (simtest) | holds, ~2 cm settle |
-| 30° climb, low range (simtest) | open diffs + TC: climbs; centre locked: faster; TC off + open centre: can't (correct) |
-| Steady cornering (`handling.mjs`, a held key) | dirt ~0.58 g, grass ~0.48 g, concrete ~0.64 g (eased), ~8.5° roll, no wheel lift, slalom included. `ASSIST=light ESC=0`: dirt 0.60 g, concrete 0.78 g with the inner wheels up, and the slalom rolls it over (static stability factor ≈ 0.87) |
+| 30° climb, low range (simtest) | open diffs + TC: climbs, rolls back at ~6 km/h off the throttle; centre locked: faster, holds; TC off + open centre: can't (correct) |
+| Weight and balance (`statics.mjs`) | braking moves m·a·h/L to the front; the truck tips sideways at ~38° (G-Class the same, Lancia ~48°) |
+| Tumbles (`tumble.mjs 0 12`, `energytest.mjs 0 9`) | down a rocky cliff: no wild numbers, `saved` 0; thrown on the flat: at rest within ~5 s, never more than ~6 kJ gained (springs) |
+| Two wheels (`twowheels.mjs`) | flat ground, full lock at 60–90: never over 0.9 s; bumps and kerbs: down again or over within ~2 s |
+| Steady cornering (`handling.mjs`, a held key) | dirt ~0.62 g, grass ~0.5 g, concrete ~0.71 g (eased), ~8.5° roll, no wheel lift, slalom included. `ASSIST=light ESC=0`: dirt 0.60 g, concrete 0.78 g with the inner wheels up, and the slalom rolls it over (static stability factor ≈ 0.87) |
 | Keyboard moves (`steerassist.mjs`, dirt, 60 and 100 km/h) | tap 0.15 s: 0.05 g; held: ~0.6 g at 4-7° of body slip, settled ~1.5 s after the release; flick and slalom: no spin, no wheel up (roll to 13°); W floored in the turn: no spin |
 | Keyboard laps (`keylaps.mjs "now: A=1"`) | eight laps: no trail departures, rollovers or spins, 0-2 hits, sideways jerk ~0.9 g/s (`PAD=1`: 0.5). `PACE="65 0.4 90"`: about one departure a km, over this driver's head |
 | The automatic (`pedals.mjs`) | W from a steady 60 km/h in D4: D2 and 0.3 g within 0.5 s, dip under 0.05 g. Off the throttle at 80: holds the gear 3 s. S from 80: 35.4 m, down to D1 on the way |
@@ -106,6 +113,7 @@ Not checked: in manual with the auto-clutch, lifting off on a 30° climb in 1st 
 - `pedals.mjs [surface] [launch,kick,lift,brake]` (CAR): the automatic under the keys.
 - `tiretest.mjs rock|step [kmh] [psi]`, `tirehop.mjs bump|wash [kmh] [psi]` (CAR): one wheel over an obstacle; wheel hop after a hit.
 - `droptest.mjs [slopeDeg=30] [rollDeg=0] [drop=0.5] [secs=4]` or `sweep` (CAR): does a tilted landing throw the truck (energy gained after the drop). `resettest.mjs [count=60] [seed=1]` (CAR, `ROLL=90`): drops at random spots of the map.
+- `tumble.mjs [from] [count] [secs]` (CAR, `ALL=1`, `TRACE=n`), `energytest.mjs [from] [count] [secs]` (CAR, `KIND=roof`, `GAS=1`, `JUMPS=1`), `twowheels.mjs [surfaces] [speeds] [flat,bumps,trip]` (CAR, `AID=`, `ESC=0`), `statics.mjs [car,...]`: run several ranges side by side.
 - `bumptest.mjs [kmh=40] [height=0.10] [length=1.0] [both|left]`: heave, pitch, roll and wheel loads over a bump.
 - `climb.mjs [surface=grass] [high|low] [humps=0|1]` (`NOTC=1`): metres climbed in 12 s per slope and diff setting.
 - `ramptest.mjs [old|new|both] [deg,deg,...]` (`SURF=dirt|grass|rock`, `TUNE=`): sharp-edged ramps in low range, all locked: reaches the top or not, which collision boxes touched.

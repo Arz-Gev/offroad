@@ -576,6 +576,20 @@ export class Drivetrain {
     return { Tp: -T, Tt: -T };
   }
 
+  hold(top) {
+    const w = this.w;
+    let ok = true;
+    for (let i = 0; i < this.nB; i++) {
+      const m = i < 2 ? 1200 : top;
+      if (!(Math.abs(w[i]) < 1e6)) { w[i] = 0; ok = false; } else if (w[i] > m) w[i] = m; else if (w[i] < -m) w[i] = -m;
+    }
+    for (const k of ['thr', 'idleInt', 'crankAng', 'lockup', 'driverThrottle', 'fire']) if (!Number.isFinite(this[k])) { this[k] = 0; ok = false; }
+    if (ok) return true;
+    const clear = r => { if (Array.isArray(r)) r.forEach(clear); else r.lambda = 0; };
+    Object.values(this.rows).forEach(clear);
+    return false;
+  }
+
   solve(A, iters) {
     const w = this.w, inv = this.inv, B = this.nB;
     for (let r = 0; r < A.length; r++) {
