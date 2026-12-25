@@ -288,7 +288,7 @@ export class Vehicle {
       if (this.arcadeAuto && dt.selector === 'R') { throttle = raw.brake; brake = raw.throttle; }
       if (this.arcadeAuto && Math.abs(v) < 0.8) {
         const wantR = raw.brake > 0.5 && raw.throttle < 0.05 && dt.selector !== 'R';
-        const wantD = raw.throttle > 0.5 && raw.brake < 0.05 && dt.selector !== 'D';
+        const wantD = raw.throttle > 0.15 && raw.brake < 0.05 && dt.selector !== 'D';
         if (wantR || wantD) this.revTimer += h; else this.revTimer = 0;
         if (this.revTimer > 0.45) { dt.setSelector(wantR ? 'R' : 'D'); this.revTimer = 0; }
       } else this.revTimer = 0;

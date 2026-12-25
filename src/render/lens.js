@@ -268,7 +268,7 @@ export class Lens {
     this.water--;
     this.put(DROP, x, y, clamp(size * between(0.7, 1.4), 0.006, 0.042), between(7, 16));
     for (let i = (rnd() * 4 * this.amount) | 0; i > 0; i--) this.put(DROP, x + between(-3, 3) * size, y + between(-3, 3) * size, between(0.003, 0.012), between(3, 9));
-    this.events.push({ type: 'drop', power: Math.min(1, size / 0.03) });
+    this.events.push({ type: 'drop', power: Math.min(1, size / 0.03), x });
   }
 
   splat(x, y, size, col, wet = 1) {
@@ -280,7 +280,7 @@ export class Lens {
       const a = rnd() * 6.28, d = r * between(1.1, 3);
       this.put(rnd() < 0.5 ? SPLAT : SPECK, x + Math.cos(a) * d, y + Math.sin(a) * d, r * between(0.08, 0.3), between(4, 9), col, between(0.7, 0.95), rnd() * 6.28);
     }
-    this.events.push({ type: 'mud', power: Math.min(1, size / 0.05) });
+    this.events.push({ type: 'mud', power: Math.min(1, size / 0.05), x });
   }
 
   stone(x, y, size, speed) {
@@ -291,7 +291,7 @@ export class Lens {
     return power;
   }
 
-  soak(k) { if (!(this.amount > 0)) return; if (this.sheet < 0.05) { this.line = 0.75; } else this.line = Math.min(0.75, this.line + k * 0.5); this.sheet = Math.min(1, this.sheet + k); }
+  soak(k) { if (!(this.amount > 0)) return; this.events.push({ type: 'wash', power: Math.min(1, k) }); if (this.sheet < 0.05) { this.line = 0.75; } else this.line = Math.min(0.75, this.line + k * 0.5); this.sheet = Math.min(1, this.sheet + k); }
 
   spray(v, dt) {
     const H = v.hydro, speed = Math.hypot(v.vel.x, v.vel.z);

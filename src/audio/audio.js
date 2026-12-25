@@ -1,10 +1,12 @@
 import { Ambience } from './ambience.js';
 import { HitSounds } from './hitSounds.js';
+import { WorldSounds } from './worldSounds.js';
 import { soundSpec } from './engineSpecs.js';
 import { exhaustIR, bayIR, outdoorIR, engineMix } from './space.js';
 
 const KIND = { Dirt: 'gravel', Grass: 'grass', Mud: 'mud', Sand: 'sand', Rock: 'hard', Wood: 'hard', Concrete: 'hard' };
 const TREAD = 22;
+const OWN = { gravel: 0.5, grass: 0.4, sand: 0.4, spray: 0.45, wade: 0.7 };
 
 export class GameAudio {
   constructor() {
@@ -33,7 +35,9 @@ export class GameAudio {
     master.gain.value = this.masterLevel();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
-    master.connect(comp).connect(ctx.destination);
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -4; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.09;
+    master.connect(comp).connect(lim).connect(ctx.destination);
     this.master = master;
 
     const room = (list) => {
@@ -86,6 +90,8 @@ export class GameAudio {
     this.ambience.load(import.meta.env.BASE_URL);
     this.hits = new HitSounds(ctx, master, this.echo);
     this.hits.load(import.meta.env.BASE_URL);
+    this.world = new WorldSounds(ctx, master, this.echo);
+    this.world.load(import.meta.env.BASE_URL);
     this.ready = true;
   }
 
@@ -151,7 +157,9 @@ export class GameAudio {
       const x = e.x - L.x, y = e.y - L.y, z = e.z - L.z;
       return 0.6 * (x * opts.right.x + y * opts.right.y + z * opts.right.z) / Math.max(1, Math.hypot(x, y, z));
     } });
-    this.bus.gain.setTargetAtTime(this.muted ? 0 : 0.95, t, 0.05);
+    const room = 1 - 0.45 * Math.min(1, this.world.punch);
+    if (this.world.punch > 0.5) this.ambience.hush(7 + 9 * this.world.punch);
+    this.bus.gain.setTargetAtTime(this.muted ? 0 : 0.95 * room, t, 0.05);
     for (const k of ['ex', 'en', 'body']) E[k].gain.setTargetAtTime(M[k], t, 0.08);
     E.exCut.frequency.setTargetAtTime(M.exCut, t, 0.08); E.enCut.frequency.setTargetAtTime(M.enCut, t, 0.08);
     E.boom.gain.setTargetAtTime(inside ? 5 : 0, t, 0.08); E.boom2.gain.setTargetAtTime(inside ? 3.5 : 0, t, 0.08);
@@ -167,16 +175,18 @@ export class GameAudio {
       U[KIND[s.name] || 'gravel'] += dry / nW;
       if (s.soft > 0.3 && !s.mud) U.spray += dry * sv / nW; else U.skid += dry * sv / nW;
     }
+    this.world.update(dt, v, { eye: L, right: opts.right, inside, muted: this.muted, scene: opts.scene, under: U, wet: opts.wet || 0 });
     const m = this.muted ? 0 : 1;
     const amb = inside ? 0.7 : 1;
     const g = this.ground.parameters, rain = opts.rain || 0;
-    for (const k in U) g.get(k).setTargetAtTime(U[k], t, 0.03);
+    const own = this.world.ready ? OWN : {};
+    for (const k in U) g.get(k).setTargetAtTime(U[k] * (own[k] ?? 1), t, 0.03);
     g.get('speed').setTargetAtTime(speed, t, 0.04);
     g.get('tread').setTargetAtTime(speed / (2 * Math.PI * v.R) * TREAD, t, 0.03);
     g.get('wet').setTargetAtTime(opts.wet || 0, t, 0.3);
     g.get('rain').setTargetAtTime(rain, t, 0.3);
     g.get('roof').setTargetAtTime(inside ? 1 : 0, t, 0.05);
-    this.groundGain.gain.setTargetAtTime(m * (inside ? 0.5 : 0.62 * Math.min(1.2, Math.pow(7 / Math.max(3, dist), 0.6))), t, 0.05);
+    this.groundGain.gain.setTargetAtTime(m * room * (inside ? 0.5 : 0.62 * Math.min(1.2, Math.pow(7 / Math.max(3, dist), 0.6))), t, 0.05);
     this.groundCut.frequency.setTargetAtTime(inside ? 1700 + 2600 * rain : 14000, t, 0.05);
     this.wind.g.gain.setTargetAtTime(m * amb * Math.min(0.35, speed * speed * 0.00025), t, 0.1);
     this.wind.f.frequency.setTargetAtTime(300 + speed * 30, t, 0.2);

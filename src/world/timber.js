@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { crownOf } from './leafLight.js';
 
-const STAND = 0, SWAY = 1, FALL = 2, DOWN = 3;
+export const STAND = 0, SWAY = 1, FALL = 2, DOWN = 3;
 const YIELD = 0.035, STIFF = 2000, DAMP = 20, SINK = 0.15, KEEP = 95, WOKEN = 0.22, DRAWN = 330;
 const KIND = {
   spruce: { rho: 780, root: 105, leaf: [0.055, 0.085, 0.03], twig: true },
@@ -224,12 +224,11 @@ export class Timber {
     if (E < 1200 || S.age - S.last < 0.2) return;
     S.last = S.age;
     const big = Math.min(1, E / 60000), top = S.H * 0.7, x = S.t.x + dir.x * top, z = S.t.z + dir.z * top, y = S.t.y + dir.y * top;
-    this.events.push({ type: 'thud', x, y, z, size: S.r, H: S.H, power: big, energy: E });
+    this.events.push({ type: 'thud', x, y, z, size: S.r, H: S.H, power: big, energy: E, bx: S.t.x, bz: S.t.z, dx: dir.x, dz: dir.z, len: S.H });
     S.sh = Math.min(1, S.sh + 0.3 + 0.7 * big);
     if (S.thuds++ > 3) return;
     this.shed(S, 30 + 170 * big, 2.4);
     this.bend?.burst(x, z, 2.5 + S.H * 0.22, 5 * big);
-    this.puff?.(S, dir, big);
   }
 
   shed(S, n, v) {

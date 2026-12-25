@@ -8,9 +8,9 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _v = new THREE.Vector3
 const WHEEL = i => `${['Front', 'Rear'][i >> 1] || 'Middle'} ${i & 1 ? 'right' : 'left'}`;
 
 export class Wreck {
-  constructor({ vehicle, dust, bits, paint = [0.3, 0.02, 0.02], say, sound = null }) {
-    Object.assign(this, { v: vehicle, dust, bits, paint, say, sound });
-    this.coolant = 1; this.leak = 0; this.told = 0;
+  constructor({ vehicle, dust, bits, paint = [0.3, 0.02, 0.02], say }) {
+    Object.assign(this, { v: vehicle, dust, bits, paint, say });
+    this.coolant = 1; this.leak = 0; this.told = 0; this.events = [];
     const bonnet = (vehicle.P.parts || []).find(p => p.name === 'Bonnet');
     this.nose = bonnet ? [0, bonnet.latch[1] - 0.24, bonnet.latch[2] + 0.12] : null;
   }
@@ -25,7 +25,7 @@ export class Wreck {
 
   event(e) {
     const v = this.v, T = v.loose, near = _b.set(e.x, e.y, e.z), vel = v.pointVel(near, _v).clone(), out = near.clone().sub(v.pos).setY(0).normalize();
-    this.sound?.(e);
+    this.events.push(e);
     if (e.type === 'glass' || e.type === 'lamp' || e.type === 'crack') {
       const g = T.panes.find(p => p.d.name === e.name), box = g?.d.in[0];
       if (!box) return;

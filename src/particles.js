@@ -142,6 +142,18 @@ export class Particles {
       v.vel.x + f.x * back + a.x * side, v.vel.y * 0.5 + up, v.vel.z + f.z * back + a.z * side, size, life, col, alpha, spread, 0.35, 1, P.y - 0.05);
   }
 
+  fall(x, z, dx, dz, len, big, tint) {
+    const dry = 1 - 0.8 * (this.wet || 0);
+    for (let n = times((8 + 34 * big) * dry); n > 0; n--) {
+      const u = between(0.12, 1), side = rnd() < 0.5 ? -1 : 1, out = side * between(0.6, 2.6) * (0.4 + big), px = x + dx * len * u, pz = z + dz * len * u, y = this.heightAt(px, pz);
+      this.emit(DUST, px - dz * side * 0.3, y + 0.15, pz + dx * side * 0.3, -dz * out + dx * between(0, 1), between(0.2, 1.1), dx * out + dz * between(0, 1), between(0.5, 1.1), between(1.2, 2.8), tint, 0.16 + 0.22 * big, 1.1 + 1.2 * big, 1.4, -0.005, y - 0.05);
+    }
+    for (let n = times(6 + 26 * big); n > 0; n--) {
+      const u = between(0.3, 1), side = rnd() < 0.5 ? -1 : 1, out = side * between(0.8, 3) * (0.5 + big), px = x + dx * len * u, pz = z + dz * len * u, y = this.heightAt(px, pz);
+      this.emit(CLOD, px, y + 0.06, pz, -dz * out, between(1, 3.4) * (0.6 + 0.6 * big), dx * out, between(0.04, 0.16), between(0.7, 1.2), EARTH.dirt, 1, 0.1, 0.2, 1, y - 0.05);
+    }
+  }
+
   spatter(v, w, roll, col) {
     const P = w.P, f = w.fc, a = w.sc, out = (rnd() < 0.8 ? w.side : -w.side), o = roll * between(0.16, 0.5) + 0.4, up = Math.min(5, roll * between(0.12, 0.42) + between(0.3, 1.2)), fw = w.vcx * between(0.35, 0.95);
     this.emit(MUD, P.x + a.x * out * 0.16, P.y + 0.06, P.z + a.z * out * 0.16, f.x * fw + a.x * out * o, up, f.z * fw + a.z * out * o, between(0.14, 0.32) + roll * 0.012, 0.3 + up * 0.18, col, between(0.75, 1), between(0.4, 0.9), 0.4, 1, P.y - 0.05);

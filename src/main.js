@@ -57,7 +57,7 @@ import { ViewCull } from './world/viewCull.js';
 import { Settings } from './settings.js';
 import { GameAudio } from './audio/audio.js';
 import { Soil } from './world/soil.js';
-import { Particles } from './particles.js';
+import { Particles, TINT } from './particles.js';
 import { SoilMap } from './render/soilMap.js';
 import { Bend } from './world/bend.js';
 import { Wake } from './world/wake.js';
@@ -209,7 +209,7 @@ async function main() {
   const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
   bits.wind = grass.shared.uWind.value;
   dust.bits = bits;
-  Object.assign(trees.timber, { soil, bits, dust, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
+  Object.assign(trees.timber, { soil, bits, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
   vehicle.crush.onStill = (c, fx, fy, fz, P) => movers.strike(c.handle, fx, fy, fz, P) || trees.timber.strike(c, fx, fy, fz, P);
   const wipers = new Wipers(model);
@@ -621,11 +621,14 @@ async function main() {
   }
 
   let lookUntil = 0, settle = 0;
+  const ears = { timber: trees.timber, movers, brush, dust, lens: pipeline.lens, wipers, wreck }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
   const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
     let tm = performance.now();
     const mark = key => { const n = performance.now(); T[key] = (T[key] || 0) * 0.9 + (n - tm) * 0.1; tm = n; };
+    for (const s of heard) s.events.length = 0;
+    dust.pings.length = dust.plunges.length = 0;
     touch.update(dt, vehicle, view);
     input.update(dt);
     const gunnerView = rig.mode === 'gunner' && !!vehicle.turret;
@@ -713,6 +716,10 @@ async function main() {
       dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, floor, 1.3 * vehicle.R);
       wreck.update(dt);
       brush.update(dt);
+      for (const e of trees.timber.events) if (e.type === 'thud') {
+        dust.fall(e.bx, e.bz, e.dx, e.dz, e.len, e.power, TINT.grass);
+        rig.trauma = Math.min(1, rig.trauma + 0.95 * Math.sqrt(e.power) * Math.max(0, 1 - camera.position.distanceTo(e) / 40));
+      }
       if (brush.bump) rig.trauma = Math.min(1, rig.trauma + 0.06 * brush.bump * Math.min(1, Math.abs(vehicle.speed) / 10));
       if (dust.enabled) dust.update(dt, camera);
       bits.update(dt);
@@ -723,12 +730,11 @@ async function main() {
       if (pipeline.lens.wet) wipers.splash(pipeline.lens.wet);
       pipeline.lens.update(dt, { camera, vehicle, wipers, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
       if (pipeline.lens.hit) rig.trauma = Math.min(1, rig.trauma + 0.2 + 0.45 * pipeline.lens.hit);
-      for (const s of [trees.timber, movers, brush]) s.events.length = 0;
     }
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
-    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, scene: ears, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,
