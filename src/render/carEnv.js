@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GI_TRACED } from './gi.js';
 import { REFLECT } from './reflect.js';
 
+export const LOCAL_ENV = { tLocal: { value: null }, uLocal: { value: new THREE.Vector4() } };
+
 export class CarEnv {
   constructor(renderer, scene) {
     this.renderer = renderer;
@@ -25,6 +27,8 @@ export class CarEnv {
     this.lastPos = new THREE.Vector3(1e9, 0, 0);
     this.lightKey = '';
     this.pos = new THREE.Vector3();
+    this.mirrors = null;
+    this.turn = 0;
   }
 
   setCar(root, center) {
@@ -38,8 +42,12 @@ export class CarEnv {
     if (this.enabled) this.apply(true);
   }
 
+  setMirrors(m) { this.mirrors = m; m.configure(this.mirrorPx || 0); }
+
   configure(level) {
     const on = !!level;
+    this.mirrorPx = on ? level.mirrors || 0 : 0;
+    this.mirrors?.configure(this.mirrorPx);
     if (on && level.size !== this.size) {
       this.dispose();
       this.size = level.size;
@@ -67,18 +75,52 @@ export class CarEnv {
     }
   }
 
-  cut() { this.ready = false; }
+  cut() { this.ready = false; LOCAL_ENV.uLocal.value.w = 0; }
 
-  update(lightKey) {
+  update(lightKey, view = null) {
+    LOCAL_ENV.uLocal.value.w = 0;
     if (!this.enabled || !this.focus || (this.sun?.castShadow && !this.sun.shadow.map)) return;
     const root = this.focus;
     root.updateWorldMatrix(true, false);
     this.pos.copy(this.center).applyMatrix4(root.matrixWorld);
+    LOCAL_ENV.uLocal.value.set(this.pos.x, this.pos.y, this.pos.z, this.ready ? 1 : 0);
+    LOCAL_ENV.tLocal.value = this.cube.texture;
     if (this.pos.distanceToSquared(this.lastPos) > 1e-4 || lightKey !== this.lightKey) {
       this.due = 6; this.lastPos.copy(this.pos); this.lightKey = lightKey;
     }
+    if (view && this.ready && (++this.turn & 1)) {
+      const g = this.mirrors?.next(view);
+      if (g) return this.capture(() => {
+        const cam = this.mirrors.aim(g, view);
+        this.mirrors.hide(true);
+        this.renderer.setRenderTarget(g.rt);
+        this.onFace?.(cam, 0.55);
+        this.renderer.render(this.scene, cam);
+        this.mirrors.done(g);
+      }, () => this.mirrors.hide(false));
+    }
     if (this.ready && (this.due <= 0 || ++this.tick % this.every !== 0)) return;
     const n = this.ready ? 1 : 6;
+    this.capture(() => {
+      const r = this.renderer, cams = this.cam.children;
+      this.cam.position.copy(this.pos);
+      this.cam.updateMatrixWorld(true);
+      for (let i = 0; i < n; i++) {
+        r.setRenderTarget(this.cube, this.face);
+        this.onFace?.(cams[this.face], 0.3);
+        r.render(this.scene, cams[this.face]);
+        this.face = (this.face + 1) % 6;
+        this.fresh++; this.due--;
+      }
+      if (this.fresh >= 6 || (this.due <= 0 && this.fresh > 0)) {
+        this.fresh = 0;
+        this.pmrem.fromCubemap(this.cube.texture, this.envRT);
+        this.ready = true;
+      }
+    });
+  }
+
+  capture(draw, after) {
     const r = this.renderer, sm = r.shadowMap;
     const prevRT = r.getRenderTarget(), prevFace = r.getActiveCubeFace(), prevMip = r.getActiveMipmapLevel();
     const autoClear = r.autoClear, smAuto = sm.autoUpdate, smNeeds = sm.needsUpdate;
@@ -89,33 +131,22 @@ export class CarEnv {
     if (disc) this.sunDisc.value.set(0, 0, 0);
     r.autoClear = true; sm.autoUpdate = false; sm.needsUpdate = false;
     GI_TRACED.giAtlas.value.x = giX > 0.5 ? 2 : 0; REFLECT.reflInfo.value.x = 0;
-    this.cam.position.copy(this.pos);
-    this.cam.updateMatrixWorld(true);
-    const cams = this.cam.children;
-    try {
-      for (let i = 0; i < n; i++) {
-        r.setRenderTarget(this.cube, this.face);
-        this.onFace?.(cams[this.face]);
-        r.render(this.scene, cams[this.face]);
-        this.face = (this.face + 1) % 6;
-        this.fresh++; this.due--;
-      }
-      if (this.fresh >= 6 || (this.due <= 0 && this.fresh > 0)) {
-        this.fresh = 0;
-        this.pmrem.fromCubemap(this.cube.texture, this.envRT);
-        this.ready = true;
-      }
-    } finally {
+    const near = LOCAL_ENV.uLocal.value.w;
+    LOCAL_ENV.tLocal.value = null; LOCAL_ENV.uLocal.value.w = 0;
+    try { draw(); } finally {
+      after?.();
       for (let i = 0; i < this.hide.length; i++) this.hide[i].visible = shown[i];
       if (disc) this.sunDisc.value.copy(disc);
       this.onDone?.();
       GI_TRACED.giAtlas.value.x = giX; REFLECT.reflInfo.value.x = reflX;
+      LOCAL_ENV.tLocal.value = this.cube.texture; LOCAL_ENV.uLocal.value.w = near;
       r.autoClear = autoClear; sm.autoUpdate = smAuto; sm.needsUpdate = smNeeds;
       r.setRenderTarget(prevRT, prevFace, prevMip);
     }
   }
 
   dispose() {
+    LOCAL_ENV.tLocal.value = null; LOCAL_ENV.uLocal.value.w = 0;
     this.cube?.dispose(); this.envRT?.dispose(); this.pmrem?.dispose();
     this.cube = this.cam = this.pmrem = this.envRT = null;
   }

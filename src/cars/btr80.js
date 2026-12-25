@@ -12,6 +12,7 @@ export default {
       starterTorque: 1500, starterRpm: 190, compressionTorque: 900, startFlare: 350, catchMin: 0.6, catchSpread: 0.3, fireRamp: 0.35, stallRpm: 250 },
     manualOnly: true,
     bodyMass: 11800, bodyInertia: [60000, 66000, 13500], com: [0, 1.12, 0.10], aero: { cdA: 6.0 },
+    hull: { sealed: true, jet: 14000 },
     wheelbase: 4.44, track: 2.313,
     archTop: 1.22,
     axles: [
@@ -20,7 +21,7 @@ export default {
       { ...CORNER, ...ONE_SHOCK, z: 0.88, group: 0 },
       { ...CORNER, ...TWO_SHOCKS, z: 2.22, group: 1 },
     ],
-    tire: { size: 45, widthIn: 15.5, rimRadius: 0.2286, inertia: 25, pressure: 36, minPressure: 7, maxPressure: 43, kScale: 1.7, hubDrag: 9, hubDragV: 4.5, fnRef: 16000 },
+    tire: { print: 'chevron', size: 45, widthIn: 15.5, rimRadius: 0.2286, inertia: 25, pressure: 36, minPressure: 7, maxPressure: 43, kScale: 1.7, hubDrag: 9, hubDragV: 4.5, fnRef: 16000 },
     steer: { maxAngle: 0.33, ratio: 22, kingpinTrack: 2.0, centreZ: 1.55, rate: 0.42, casterTrail: 0.03, pneuTrail: 0.05, stiffness: 250000 },
     brakes: { front: 6500, rear: 5500, handbrake: 30000, handbrakeHold: 80000 },
     drive: { rwd: [], handbrake: [0, 1, 2, 3] },
@@ -55,6 +56,7 @@ export default {
     url: 'models/btr80.glb',
     author: 'Goga.Danelia',
     credit: 'BTR 80 by Goga.Danelia, CC BY 4.0, https://sketchfab.com/3d-models/2980ab7cbc4d41b7893e3233e9dcc1ce',
+    gain: { 'BTR_80_Body_Green': [2.1, 2.25, 1.8], 'BTR_80_Body_Darck_Green': [2.1, 2.25, 1.8], 'BTR_80_Rims_Green_Rusty': [0.55, 0.52, 0.5] },
     wheel: { R: 0.5715, width: 0.40, rim: 0.24, hubSpins: true },
     suspension: { parts: 'wishbones', pivotLow: [0.600, -0.006], pivotUp: [0.600, 0.190] },
     turret: {

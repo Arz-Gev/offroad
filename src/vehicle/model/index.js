@@ -3,6 +3,7 @@ import { carDef } from '../../cars/index.js';
 import { paramsFromDef } from '../carParams.js';
 import { staticRide } from '../tuning.js';
 import { createMaterials } from './materials.js';
+import { loadSurfaces } from './surface.js';
 import { buildLightRig, lampPairs, modelLenses } from './lamps.js';
 import { loadShell, placeShell, take } from './shell.js';
 import { steelWheel, modelWheels } from './wheels.js';
@@ -23,6 +24,7 @@ export async function buildModel(car) {
   const P = paramsFromDef(car);
   const ride = staticRide(P);
   const nA = P.axles.length;
+  await loadSurfaces(import.meta.env.BASE_URL);
   const mats = createMaterials();
   const root = new THREE.Group();
   root.name = 'vehicle';
@@ -35,7 +37,7 @@ export async function buildModel(car) {
     model.body = src.body;
     model.kits.push(...src.kits);
   } else {
-    shell = await loadShell(look.url);
+    shell = await loadShell(look);
     model.shell = shell;
   }
 
@@ -99,6 +101,7 @@ export async function buildModel(car) {
   }
   if (cockpit) model.cockpit = cockpitKit(cockpit);
 
+  model.mirrors = src?.mirrors || [];
   root.traverse(o => { if (o.isMesh) o.frustumCulled = true; });
   return model;
 }

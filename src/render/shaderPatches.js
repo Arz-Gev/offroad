@@ -76,9 +76,12 @@ const FOG_PARS_FRAGMENT = `
 				vec2 ad = abs( d.xz ) + 1e-4;
 				vec2 te = ( atmoVista.y - cameraPosition.xz * sign( d.xz ) ) / ad;
 				od += atmoVista.x * dist * ( 1.0 - clamp( min( te.x, te.y ), 0.0, 1.0 ) );
-				if ( atmoVista.z > 0.0 ) edgeF = smoothstep( atmoVista.z * 0.6, atmoVista.z * 0.78, length( d.xz ) );
+				if ( atmoVista.z > 0.0 ) edgeF = smoothstep( atmoVista.z * 0.7, atmoVista.z * 0.92, length( d.xz ) );
 			}
 			return mix( min( 1.0 - exp( - od ), atmoToward.w ), 1.0, edgeF );
+		}
+		vec3 atmoShare( float f ) {
+			return 1.0 - pow( vec3( max( 1.0 - f, 0.0 ) ), mix( vec3( 0.72, 1.0, 1.5 ), vec3( 1.0 ), atmoMistShare ) );
 		}
 		vec3 atmoFogColor( vec3 v ) {
 			vec2 hz = normalize( v.xz + vec2( 1e-5 ) );
@@ -107,7 +110,7 @@ const FOG_FRAGMENT = `
 			vec3 fogD = vFogWorldDir;
 			float fogFactor = atmoFogFactor( fogD );
 			vec3 fogCol = atmoFogColor( fogD / max( length( fogD ), 1e-4 ) );
-			gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
+			gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, atmoShare( fogFactor ) );
 		}
 	#else
 		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );

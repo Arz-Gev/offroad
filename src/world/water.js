@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { NOISE_GLSL } from './textures.js';
 import { PAT, PAT_GLSL, PAT_PERIOD, mod } from './origin.js';
-import { MAP_SIZE } from './terrain.js';
+import { MAP_SIZE, streamSpeed } from './terrain.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
+import { LOCAL_ENV } from '../render/carEnv.js';
+import { WAKE, WAKE_GLSL } from './wake.js';
 
 const HALF = MAP_SIZE / 2;
 
@@ -47,16 +49,19 @@ varying vec3 vWPos;
 const WATER_FRAG_PARS = `
 #define SSR_STEPS 26
 ${SSR_GLSL}
+${WAKE_GLSL}
 uniform sampler2D tRipple;
 uniform highp sampler2D tHeight;
 uniform vec4 uMap;
 uniform float uTime, uAbsorb, uRipple, uFoam, uShore, uStream, uGlitter, uRain, uUnder;
 uniform vec3 uScatter;
+uniform samplerCube tLocal;
+uniform vec4 uLocal;
 ${PAT_GLSL}varying vec4 vEdge;
 varying vec3 vFlow;
 varying vec2 vDir;
 varying vec3 vWPos;
-float wDepth, wFoam;
+float wDepth, wFoam, wWhite;
 vec2 rainRings(vec2 xz) {
   vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -106,7 +111,7 @@ export function buildWater(terrain, terrainView, renderer) {
       uPat: PAT,
       uAbsorb: { value: opts.absorb }, uRipple: { value: opts.ripple }, uFoam: { value: opts.foam }, uShore: { value: opts.shore ?? 0.7 }, uStream: { value: kind === 'stream' ? 1 : 0 }, uScatter: { value: new THREE.Color(...opts.scatter) },
       uGlitter: { value: opts.glitter ?? 1 }, uUnder: under,
-      ...REFLECT,
+      ...REFLECT, ...WAKE, ...LOCAL_ENV,
     };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
@@ -128,16 +133,30 @@ vec4 r1 = texture2D(tRipple, (fp + vec2(0.0, -uTime * spd)) / 7.0 + vec2(uTime *
 vec4 r2 = texture2D(tRipple, mat2(0.8, -0.6, 0.6, 0.8) * (fp + vec2(0.0, -uTime * spd * 1.6)) / 2.3 - vec2(uTime * 0.017, -uTime * 0.012));
 vec2 sl = ((r1.xy * 2.0 - 1.0) * 0.8 + (r2.xy * 2.0 - 1.0) * 0.6) * uRipple * (1.0 + spd * 0.6);
 sl *= 1.0 - 0.6 * smoothstep(40.0, 260.0, dist);
+float breeze = texture2D(tRipple, vec2(vWPos.x + uPat.x, (vWPos.z + uPat.y) * 0.5) / 64.0 + uTime * 0.0012).a * 0.6 + texture2D(tRipple, (vWPos.zx + uPat.yx) / 32.0 - uTime * 0.002).b * 0.4;
+sl *= mix(mix(0.3, 1.2, smoothstep(0.42, 0.58, breeze)), 1.0, uStream);
+roughnessFactor = sqrt(roughnessFactor * roughnessFactor + 0.05 * uRipple * uRipple * smoothstep(0.015, 0.7, length(fwidth(vWPos.xz))) * mix(0.4, 1.3, smoothstep(0.42, 0.58, breeze)));
 vec2 across = vec2(vDir.y, -vDir.x);
 vec2 slW = across * sl.x + vDir * sl.y;
 if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat) * 0.35 * uRain * (1.0 - smoothstep(25.0, 70.0, dist));
+vec3 wk = wakeAt(vWPos.xz);
+slW += wk.xy;
 vec3 nW = normalize(vec3(-slW.x, 1.0, -slW.y));
 vec3 normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 vec3 nonPerturbedNormal = normal;
 float foamN = r1.b * 0.6 + r2.b * 0.4;
 float r3Foam = texture2D(tRipple, vec2(fp.x * 0.5, fp.y - uTime * spd * 0.3) / 31.0).b;
 wFoam = uFoam * (smoothstep(0.1, 0.0, wDepth) * uShore + smoothstep(0.3, 0.05, wDepth) * smoothstep(0.9, 1.9, spd) * 0.8 * smoothstep(0.4, 0.7, r3Foam));
-wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));`)
+wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));
+wWhite = 0.0;
+float cover = min(wk.z * 1.25, 1.0);
+if (uStream < 0.5) { cover = max(cover, wFoam * 0.62); wFoam = 0.0; }
+if (cover > 0.012) {
+  vec2 lq = fp + vec2(0.0, -uTime * spd) + slW * 0.12;
+  float lace = texture2D(tLace, lq / 1.7).r * 0.65 + texture2D(tLace, lq.yx / 0.74 + 0.3).r * 0.45;
+  wWhite = smoothstep(1.02 - cover, 1.35 - cover * 0.95, lace) * smoothstep(0.0, 0.25, cover) * 0.9;
+  wFoam = max(wFoam, wWhite);
+}`)
         .replace('#include <opaque_fragment>', `
 {
   float d = max(wDepth, 0.0);
@@ -151,7 +170,14 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     Rw.y = abs(Rw.y);
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
     vec4 hit = ssrTrace(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0);
-    if (hit.a > 0.0) spec += (hit.rgb - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness) * hit.a;
+    vec3 seen = radiance, q = vWPos - uLocal.xyz;
+    float near = uLocal.w * (1.0 - smoothstep(60.0, 170.0, length(q)));
+    if (near > 0.0 && hit.a < 0.99) {
+      float b = dot(q, Rw);
+      seen = mix(seen, min(texture(tLocal, q + Rw * (sqrt(max(b * b - dot(q, q) + 32400.0, 0.0)) - b)).rgb, vec3(6.0)), near);
+    }
+    seen = mix(seen, hit.rgb, hit.a);
+    spec += (seen - radiance) * EnvironmentBRDF(normal, geometryViewDir, material.specularColorBlended, material.specularF90, material.roughness);
   }
   vec3 col = irr * uScatter * (1.0 - T) * (1.0 - Fr) + spec;
   float a = 1.0 - T * (1.0 - Fr);
@@ -163,7 +189,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
     vec3 jit = vec3((r3.x + r4.y - 1.0) * 0.45, 0.0, (r3.y + r4.x - 1.0) * 0.45);
     vec3 nGl = normalize(normal + (viewMatrix * vec4(jit, 0.0)).xyz);
     vec3 Rv = reflect(-geometryViewDir, nGl);
-    float glit = pow(max(dot(Rv, sunLights[0].direction), 0.0), 700.0) * smoothstep(0.5, 0.75, r3.b * r4.b * 1.6);
+    float glit = pow(max(dot(Rv, sunLights[0].direction), 0.0), 700.0) * smoothstep(0.5, 0.75, r3.b * r4.b * 1.6) * (1.0 - smoothstep(12.0, 45.0, dist) * 0.8);
     col += sunLights[0].color * glit * 25.0 * (1.0 - wFoam) * uGlitter;
   }
   #endif
@@ -182,13 +208,13 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
 #ifdef USE_FOG
 {
   vec3 fogD = vFogWorldDir;
-  float ff = atmoFogFactor(fogD);
+  vec3 ff = atmoShare(atmoFogFactor(fogD));
   vec3 fc = atmoFogColor(fogD / max(length(fogD), 1e-4));
   gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - ff) + fc * ff * gl_FragColor.a;
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v4';
+    m.customProgramCacheKey = () => 'water-v9';
     m.userData.uniforms = uniforms;
     return m;
   };
@@ -197,21 +223,25 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
   const streamMat = makeMaterial('stream', { absorb: 2.0, ripple: 0.8, foam: 1.0, shore: 0.12, scatter: [0.05, 0.12, 0.11] });
   const mudMat = makeMaterial('mud', { absorb: 9.0, ripple: 0.25, foam: 0.0, scatter: [0.16, 0.11, 0.065], rough: 0.12, glitter: 0.3 });
 
+  const geoFrom = (pos, flow, dir, idx, edge) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
+    g.setAttribute('aDir', new THREE.Float32BufferAttribute(dir, 2));
+    const n = pos.length / 3, e = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) e.set(edge, i * 4);
+    g.setAttribute('aEdge', new THREE.Float32BufferAttribute(e, 4));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    return g;
+  };
+  const spare = new THREE.Mesh(geoFrom([0, 0, 0, 0, 0, 1, 1, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 1], [0, 1, 2], [0, 0, 0, 0]), lakeMat);
+  spare.receiveShadow = true; spare.visible = false;
+  group.add(spare);
+
   const build = (terrain, pat) => {
     const meshes = [];
-    const geoFrom = (pos, flow, dir, idx, edge) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-      g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
-      g.setAttribute('aDir', new THREE.Float32BufferAttribute(dir, 2));
-      const n = pos.length / 3, e = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) e.set(edge, i * 4);
-      g.setAttribute('aEdge', new THREE.Float32BufferAttribute(e, 4));
-      g.setIndex(idx);
-      g.computeBoundingSphere();
-      return g;
-    };
     const disc = (cx, cz, rx, rz, y, rings, segs, edge) => {
       const px = pat[0], pz = pat[1];
       const pos = [cx, y, cz], flow = [cz + pz, cx + px, 0], dir = [0, 1], idx = [];
@@ -255,8 +285,7 @@ wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStre
           }
           if (k > 0) along += Math.hypot(p.x - pts[k - 1].x, p.z - pts[k - 1].z);
           const hw = w.width[k] + 1.6, back = k0 < 0 ? (-k0 / head) * hw : 0;
-          const drop = k < n - 1 ? (w.level[k] - w.level[k + 1]) / Math.max(0.5, Math.hypot(pts[k + 1].x - p.x, pts[k + 1].z - p.z)) : 0;
-          const spd = Math.min(2.2, 0.35 + drop * 45);
+          const spd = streamSpeed(w, k);
           for (const s of ACROSS) {
             const off = s * hw;
             const vx = p.x + tz * off - tx * back, vz = p.z - tz * back - tx * off;

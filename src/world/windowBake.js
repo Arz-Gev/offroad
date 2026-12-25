@@ -1,65 +1,72 @@
-import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { MAP_SIZE, CELL, N, SURF, FAR_SIZE, LIGHT_N } from './terrain.js';
-import { makeSimplex2D, mulberry32, fbm, smoothstep } from './noise.js';
+import { makeSimplex2D, mulberry32, fbm, hyp } from './noise.js';
 import { rngAt, hash3 } from './worldgen.js';
+import { bakeRocks, rockKind } from './rocks.js';
+import { footing } from './relief.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1;
 const sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function boxBlur(src, n, ch, r) {
-  const tmp = new Float32Array(src.length);
+  const tmp = new Float32Array(src.length), w = 2 * r + 1;
   for (let pass = 0; pass < 2; pass++) {
     const a = pass === 0 ? src : tmp, b = pass === 0 ? tmp : src;
+    const step = pass === 0 ? ch : n * ch, next = pass === 0 ? n * ch : ch;
     for (let line = 0; line < n; line++) for (let c = 0; c < ch; c++) {
+      const o = line * next + c, end = o + (n - 1) * step;
       let s = 0;
-      const at = k => { k = Math.max(0, Math.min(n - 1, k)); return pass === 0 ? a[(line * n + k) * ch + c] : a[(k * n + line) * ch + c]; };
-      for (let k = -r; k <= r; k++) s += at(k);
-      for (let k = 0; k < n; k++) {
-        const o = pass === 0 ? (line * n + k) * ch + c : (k * n + line) * ch + c;
-        b[o] = s / (2 * r + 1);
-        s += at(k + r + 1) - at(k - r);
+      for (let k = -r; k <= r; k++) s += a[k > 0 ? Math.min(end, o + k * step) : o];
+      for (let k = 0, i = o; k < n; k++, i += step) {
+        b[i] = s / w;
+        s += a[k + r + 1 < n ? i + (r + 1) * step : end] - a[k > r ? i - r * step : o];
       }
     }
   }
   return src;
 }
 
-function blurU8(data, n, ch, r) {
-  const tmp = new Uint8Array(data.length);
-  const w = 2 * r + 1, line = new Int32Array((n + 2 * r + 1) * ch);
-  for (let pass = 0; pass < 2; pass++) {
-    const a = pass === 0 ? data : tmp, b = pass === 0 ? tmp : data;
-    const step = pass === 0 ? ch : n * ch, lineStep = pass === 0 ? n * ch : ch;
-    for (let L = 0; L < n; L++) {
-      const base = L * lineStep;
-      for (let k = -r; k < n + r + 1; k++) {
-        const kk = k < 0 ? 0 : k >= n ? n - 1 : k, src = base + kk * step, dst = (k + r) * ch;
-        for (let c = 0; c < ch; c++) line[dst + c] = a[src + c];
-      }
-      for (let c = 0; c < ch; c++) {
-        let sum = 0;
-        for (let k = 0; k < w; k++) sum += line[k * ch + c];
-        for (let k = 0; k < n; k++) {
-          b[base + k * step + c] = (sum + (w >> 1)) / w;
-          sum += line[(k + w) * ch + c] - line[k * ch + c];
-        }
-      }
+function blurRGBA(data, n, r) {
+  const px = new Uint32Array(data.buffer), tmp = new Uint32Array(n * n), M = 0xff00ff;
+  const w = 2 * r + 1, half = w >> 1, mean = new Uint8Array(255 * w + 1), A = new Uint32Array(n), B = new Uint32Array(n);
+  for (let s = 0; s < mean.length; s++) mean[s] = (s + half) / w;
+  const pack = (a, b) => mean[a & 0xffff] | mean[b & 0xffff] << 8 | mean[a >>> 16] << 16 | mean[b >>> 16] << 24;
+  for (let L = 0; L < n; L++) {
+    let o = L * n;
+    const first = px[o], last = px[o + n - 1];
+    let a = (first & M) * (r + 1), b = (first >>> 8 & M) * (r + 1);
+    for (let k = 1; k <= r; k++) { a += px[o + k] & M; b += px[o + k] >>> 8 & M; }
+    for (let k = 0; k < n; k++, o++) {
+      if (a !== 0 || b !== 0) tmp[o] = pack(a, b);
+      const next = k + r + 1 < n ? px[o + r + 1] : last, gone = k > r ? px[o - r] : first;
+      if (next !== gone) { a += (next & M) - (gone & M); b += (next >>> 8 & M) - (gone >>> 8 & M); }
+    }
+  }
+  for (let k = 0; k < n; k++) {
+    let a = (tmp[k] & M) * (r + 1), b = (tmp[k] >>> 8 & M) * (r + 1);
+    for (let q = 1; q <= r; q++) { a += tmp[q * n + k] & M; b += tmp[q * n + k] >>> 8 & M; }
+    A[k] = a; B[k] = b;
+  }
+  for (let L = 0; L < n; L++) {
+    const base = L * n, add = Math.min(n - 1, L + r + 1) * n, sub = Math.max(0, L - r) * n;
+    for (let k = 0; k < n; k++) {
+      const a = A[k], b = B[k], next = tmp[add + k], gone = tmp[sub + k];
+      px[base + k] = a !== 0 || b !== 0 ? pack(a, b) : 0;
+      if (next !== gone) { A[k] = a + (next & M) - (gone & M); B[k] = b + (next >>> 8 & M) - (gone >>> 8 & M); }
     }
   }
   return data;
 }
 
 export function makeSplat(terrain) {
-  const splat = new Uint8Array(NN * NN * 4);
+  const splat = new Uint8Array(NN * NN * 4), surface = terrain.surface;
+  const slot = new Int8Array(5).fill(-1);
+  slot[SURF.dirt] = 0; slot[SURF.mud] = 1; slot[SURF.rock] = 2; slot[SURF.sand] = 3;
   for (let ix = 0; ix < NN; ix++) for (let iz = 0; iz < NN; iz++) {
-    const s = terrain.surface[ix * NN + iz];
-    const o = (iz * NN + ix) * 4;
-    if (s === SURF.dirt) splat[o] = 255; else if (s === SURF.mud) splat[o + 1] = 255; else if (s === SURF.rock) splat[o + 2] = 255; else if (s === SURF.sand) splat[o + 3] = 255;
+    const c = slot[surface[ix * NN + iz]];
+    if (c >= 0) splat[(iz * NN + ix) * 4 + c] = 255;
   }
-  blurU8(splat, NN, 4, 2);
-  blurU8(splat, NN, 4, 1);
+  blurRGBA(splat, NN, 2);
+  blurRGBA(splat, NN, 1);
   return splat;
 }
 
@@ -68,21 +75,23 @@ export function makeGroundData(terrain, splat, hgt) {
   const ox = terrain.ox, oz = terrain.oz;
   for (let i = 0; i < DN * DN; i++) groundData[i * 4] = 255;
   const clr = makeSimplex2D(4711);
-  for (let x = 0; x < DN; x++) for (let z = 0; z < DN; z++) {
+  for (let z = 0; z < DN; z++) for (let x = 0; x < DN; x++) {
     const ix = Math.min(N, x * 2), iz = Math.min(N, z * 2);
-    const o = (iz * NN + ix) * 4;
+    const o = (iz * NN + ix) * 4, i = z * DN + x;
     const other = (splat[o] + splat[o + 1] + splat[o + 2] + splat[o + 3]) / 255;
-    const h = (a, b) => hgt[Math.max(0, Math.min(DN - 1, b)) * DN + Math.max(0, Math.min(DN - 1, a))];
-    const slope = Math.hypot(h(x + 1, z) - h(x - 1, z), h(x, z + 1) - h(x, z - 1)) / 2;
+    const slope = hyp(hgt[x < DN - 1 ? i + 1 : i] - hgt[x > 0 ? i - 1 : i], hgt[z < DN - 1 ? i + DN : i] - hgt[z > 0 ? i - DN : i]) / 2;
+    if (slope >= 0.61) continue;
+    const td = terrain.trailDist[ix * NN + iz];
+    if (other > 0.87 && td >= 0.5) continue;
     const wx = -HALF + x + ox, wz = -HALF + z + oz;
-    const c = fbm(clr, wx * 0.035, wz * 0.035, 3) + 0.5 * fbm(clr, wx * 0.11 + 7, wz * 0.11, 2);
     const rag = fbm(clr, wx * 0.45 + 11, wz * 0.45, 2);
     let d = Math.max(0, Math.min(1, 1 - (other + rag * 0.45) * 2.5));
-    const td = terrain.trailDist[ix * NN + iz];
     if (td < 0.5) d = Math.max(d, (1 - td / 0.5) * 0.75 * Math.max(0, Math.min(1, (fbm(clr, wx * 0.07 + 3, wz * 0.07, 2) + 0.2) / 0.3)));
+    if (d === 0) continue;
+    const c = fbm(clr, wx * 0.035, wz * 0.035, 3) + 0.5 * fbm(clr, wx * 0.11 + 7, wz * 0.11, 2);
     d *= 1 - Math.max(0, Math.min(1, (slope - 0.35) / 0.25));
     d *= Math.max(0, Math.min(1, (c + 0.45) / 0.35));
-    groundData[(z * DN + x) * 4 + 3] = Math.round(255 * d);
+    groundData[i * 4 + 3] = Math.round(255 * d);
   }
   const wetAt = (x, z, wl) => {
     if (x < 0 || z < 0 || x >= DN || z >= DN) return;
@@ -103,6 +112,16 @@ export function makeGroundData(terrain, splat, hgt) {
   return groundData;
 }
 
+function highFirst(h) {
+  const n = h.length, f = Float32Array.from(h, v => v + 0), bits = new Int32Array(f.buffer), key = new Float64Array(n), out = new Uint32Array(n);
+  for (let i = 0; i < n; i++) key[i] = (bits[i] < 0 ? bits[i] >>> 0 : 0x7fffffff - bits[i]) * n + i;
+  key.sort();
+  for (let k = 0; k < n; k++) out[k] = key[k] % n;
+  return out;
+}
+
+const siteRocks = sites => sites.flatMap(s => s.type === 'quarry' ? [{ x: s.x, z: s.z, r0: 70, r1: 110, k: 2 / 3 }] : s.type === 'lookout' ? [{ x: s.x, z: s.z, r0: 120, r1: 190, k: 1 / 3 }] : []);
+
 export function bakeLand(terrain, hgt, wet, land = {}) {
   const dry = land.dry || [60, 160], slate = land.slate ?? true;
   const M = (DN - 1) / 2 + 1;
@@ -110,15 +129,12 @@ export function bakeLand(terrain, hgt, wet, land = {}) {
   const h2 = new Float32Array(M * M), sl2 = new Float32Array(M * M), rock2 = new Float32Array(M * M);
   for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) h2[z * M + x] = hgt[2 * z * DN + 2 * x];
   for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) {
-    const H = (a, b) => h2[Math.max(0, Math.min(M - 1, b)) * M + Math.max(0, Math.min(M - 1, a))];
-    const s = Math.hypot(H(x + 1, z) - H(x - 1, z), H(x, z + 1) - H(x, z - 1)) / 4;
-    sl2[z * M + x] = s;
+    const i = z * M + x, s = hyp(h2[x < M - 1 ? i + 1 : i] - h2[x > 0 ? i - 1 : i], h2[z < M - 1 ? i + M : i] - h2[z > 0 ? i - M : i]) / 4;
+    sl2[i] = s;
     const surf = terrain.surface[Math.min(N, 4 * x) * NN + Math.min(N, 4 * z)];
-    rock2[z * M + x] = Math.max(surf === SURF.rock ? 1 : 0, sst(0.8, 1.15, s));
+    rock2[i] = Math.max(surf === SURF.rock ? 1 : 0, sst(0.8, 1.15, s));
   }
-  const order = new Uint32Array(M * M);
-  for (let i = 0; i < order.length; i++) order[i] = i;
-  order.sort((a, b) => h2[b] - h2[a]);
+  const order = highFirst(h2);
   const acc = new Float32Array(M * M).fill(1), scree = new Float32Array(M * M);
   const NX = [1, -1, 0, 0, 1, 1, -1, -1], NZ = [0, 0, 1, -1, 1, -1, 1, -1], ND = [2, 2, 2, 2, 2.83, 2.83, 2.83, 2.83];
   const wk = new Float32Array(8);
@@ -151,16 +167,11 @@ export function bakeLand(terrain, hgt, wet, land = {}) {
   const b1 = boxBlur(Float32Array.from(hgt), DN, 1, 5), b2 = boxBlur(Float32Array.from(hgt), DN, 1, 22);
   const near = boxBlur(Float32Array.from(wet), DN, 1, 9);
   const kn = makeSimplex2D(9137);
-  const regions = land.regions ? [...land.regions] : [];
-  if (!land.regions) for (const s of terrain.sites) {
-    if (s.type === 'quarry') regions.push({ x: s.x, z: s.z, r0: 70, r1: 110, k: 2 / 3 });
-    else if (s.type === 'lookout') regions.push({ x: s.x, z: s.z, r0: 120, r1: 190, k: 1 / 3 });
-  }
+  const regions = land.regions || siteRocks(terrain.sites);
   const out = new Uint8Array(DN * DN * 4);
   for (let z = 0; z < DN; z++) for (let x = 0; x < DN; x++) {
     const i = z * DN + x, lx = -HALF + x, lz = -HALF + z, wx = lx + ox, wz = lz + oz, h = hgt[i];
-    const H = (a, b) => hgt[Math.max(0, Math.min(DN - 1, b)) * DN + Math.max(0, Math.min(DN - 1, a))];
-    const gx = (H(x + 1, z) - H(x - 1, z)) / 2, gz = (H(x, z + 1) - H(x, z - 1)) / 2, slope = Math.hypot(gx, gz);
+    const gx = (hgt[x < DN - 1 ? i + 1 : i] - hgt[x > 0 ? i - 1 : i]) / 2, gz = (hgt[z < DN - 1 ? i + DN : i] - hgt[z > 0 ? i - DN : i]) / 2, slope = hyp(gx, gz);
     const sunny = Math.max(-1, Math.min(1, (-gx * 0.41 + gz * 0.91) * 2.2));
     const drain = sst(5.5, 11, at2(acc, x / 2, z / 2));
     const hollow = Math.max(-1, Math.min(1, (b1[i] - h) * 0.7 + (b2[i] - h) * 0.12));
@@ -169,14 +180,7 @@ export function bakeLand(terrain, hgt, wet, land = {}) {
       - 0.2 * sst(dry[0], dry[1], h) + 0.22 * n;
     out[i * 4] = Math.round(255 * Math.max(0, Math.min(1, lush)));
     out[i * 4 + 1] = Math.round(255 * Math.max(0, Math.min(1, at2(scree, x / 2, z / 2) * 1.15)));
-    let kw = 1, ks = fbm(kn, wx * 0.0021 + 31, wz * 0.0021, 2) > 0.05 ? 1 / 3 : 0;
-    const sl = slate ? fbm(kn, wx * 0.0017 - 17, wz * 0.0017, 2) : 0;
-    if (sl > 0.25) { const w = sst(0.25, 0.4, sl) * 4; kw += w; ks += w; }
-    for (const r of regions) {
-      const d = Math.hypot(lx - r.x, lz - r.z);
-      if (d < r.r1) { const w = sst(r.r1, r.r0, d) * 4; kw += w; ks += w * r.k; }
-    }
-    out[i * 4 + 3] = Math.round(255 * ks / kw);
+    out[i * 4 + 3] = Math.round(255 * rockKind(wx, wz, lx, lz, regions, slate));
   }
   return out;
 }
@@ -269,9 +273,9 @@ function forestCell(gi, gj, ox, oz, ctx) {
   else if (y > 90 || k < -0.35 || roll < 0.2) vi = rnd() < 0.5 ? 2 : 3;
   else vi = rnd() < 0.55 ? 0 : 1;
   const s = 0.75 + rnd() * 0.5;
-  return { x, y, z, s, yaw: rnd() * Math.PI * 2, v: vi, h: rnd(), sub: hash3(gi, gj, 3311) < SUB_SHARE ? 1 : 0 };
+  return { x, y: ctx.foot ? ctx.foot(x, z) : y, z, s, yaw: rnd() * Math.PI * 2, v: vi, h: rnd(), sub: hash3(gi, gj, 3311) < SUB_SHARE ? 1 : 0 };
 }
-function meadowCell(ci, cj, ox, oz, ok, h) {
+function meadowCell(ci, cj, ox, oz, ok, foot) {
   const C = 36, rnd = rngAt(ci, cj, 3407), out = [];
   if (rnd() > 0.3) return out;
   const x = (ci + 0.2 + 0.6 * rnd()) * C - ox, z = (cj + 0.2 + 0.6 * rnd()) * C - oz;
@@ -284,7 +288,7 @@ function meadowCell(ci, cj, ox, oz, ok, h) {
     const vi = oak ? 8 : rnd() < 0.5 ? 6 : 7;
     const s = oak ? 0.85 + rnd() * 0.35 : 0.8 + rnd() * 0.4, yaw = rnd() * Math.PI * 2;
     if (k > 0 && !ok(px, pz, 4)) continue;
-    out.push({ x: px, y: h(px, pz), z: pz, s, yaw, v: vi, h: 0.5, sub: 1 });
+    out.push({ x: px, y: foot(px, pz), z: pz, s, yaw, v: vi, h: 0.5, sub: 1 });
   }
   return out;
 }
@@ -293,12 +297,14 @@ function placeTrees(terrain, dims, gd, ld) {
   const ox = terrain.ox, oz = terrain.oz;
   const trees = [];
   const nrm = { x: 0, y: 1, z: 0, set(a, b, c) { this.x = a; this.y = b; this.z = c; return this; } };
+  const was = terrain.before;
   const ctx = {
-    h: (x, z) => terrain.surfaceHeight(x, z),
-    flat: (x, z) => terrain.normalAt(x, z, nrm).y >= 0.8,
+    h: (x, z) => was.surfaceHeight(x, z),
+    foot: (x, z) => footing(terrain, x, z),
+    flat: (x, z) => was.normalAt(x, z, nrm).y >= 0.8,
     blocked: (x, z) => {
-      if (terrain.isTrail(x, z, 7.5) || !siteClear(terrain.sites, x, z, 0) || inLakes(terrain, x, z, 1, 6) || terrain.waterLevelAt(x, z) > -1e8) return true;
-      const sid = terrain.surfaceId(x, z);
+      if (terrain.isTrail(x, z, 7.5) || !siteClear(terrain.sites, x, z, 0) || inLakes(terrain, x, z, 1, 6) || was.waterLevelAt(x, z) > -1e8) return true;
+      const sid = was.surfaceId(x, z);
       return sid === SURF.mud || sid === SURF.sand;
     },
     lakes: terrain.lakes,
@@ -321,15 +327,15 @@ function placeTrees(terrain, dims, gd, ld) {
     };
     const ok = (x, z, clear) => {
       if (Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) return false;
-      const y = terrain.surfaceHeight(x, z);
+      const y = was.surfaceHeight(x, z);
       if (forestDens(x + ox, z + oz, y) > 0.22 || terrain.isTrail(x, z, clear + 2)) return false;
       if (!siteClear(terrain.sites, x, z, 2) || inLakes(terrain, x, z, 1, 10)) return false;
-      if (terrain.waterLevelAt(x, z) > -1e8 || terrain.surfaceId(x, z) !== SURF.grass) return false;
-      return terrain.normalAt(x, z, nrm).y > 0.88 && free(x, z, clear);
+      if (was.waterLevelAt(x, z) > -1e8 || was.surfaceId(x, z) !== SURF.grass) return false;
+      return was.normalAt(x, z, nrm).y > 0.88 && free(x, z, clear);
     };
     const C = 36;
     for (let ci = Math.ceil((ox - HALF) / C); ci <= Math.floor((ox + HALF) / C); ci++) for (let cj = Math.ceil((oz - HALF) / C); cj <= Math.floor((oz + HALF) / C); cj++) {
-      for (const t of meadowCell(ci, cj, ox, oz, ok, ctx.h)) { trees.push(t); occ[cellOf(t.x, t.z)] = 1; }
+      for (const t of meadowCell(ci, cj, ox, oz, ok, ctx.foot)) { trees.push(t); occ[cellOf(t.x, t.z)] = 1; }
     }
   }
 
@@ -344,10 +350,10 @@ function placeTrees(terrain, dims, gd, ld) {
     const L = LOG_LEN[Math.floor(rnd() * 3)], yaw = rnd() * Math.PI * 2;
     const dx = Math.sin(yaw) * L / 2, dz = Math.cos(yaw) * L / 2;
     let ok = true;
-    for (const f of [-1, 0, 1]) { const px = x + dx * f, pz = z + dz * f; if (terrain.isTrail(px, pz, 6) || terrain.waterLevelAt(px, pz) > -1e8 || Math.abs(px) > HALF - 20 || Math.abs(pz) > HALF - 20) ok = false; }
+    for (const f of [-1, 0, 1]) { const px = x + dx * f, pz = z + dz * f; if (terrain.isTrail(px, pz, 6) || was.waterLevelAt(px, pz) > -1e8 || Math.abs(px) > HALF - 20 || Math.abs(pz) > HALF - 20) ok = false; }
     if (!ok || !siteClear(terrain.sites, x, z, 0)) continue;
     const r = 0.14 + rnd() * 0.16 * (L / 6);
-    if (Math.abs(terrain.surfaceHeight(x + dx, z + dz) - terrain.surfaceHeight(x - dx, z - dz)) > L * 0.45) continue;
+    if (Math.abs(was.surfaceHeight(x + dx, z + dz) - was.surfaceHeight(x - dx, z - dz)) > L * 0.45) continue;
     const rest = logRest(terrain, x, z, yaw, LOG_LEN, LOG_LEN.indexOf(L), r);
     if (rest) logs.push(x, rest.y, z, yaw, rest.pitch, r, rest.len);
   }
@@ -368,7 +374,7 @@ export function forestFloor(trees, dims, gd, ld) {
     for (let dx = -ri; dx <= ri; dx++) for (let dz = -ri; dz <= ri; dz++) {
       const x = cx + dx, z = cz + dz;
       if (x < 0 || z < 0 || x >= DN || z >= DN) continue;
-      const d = Math.hypot(dx, dz) / R;
+      const d = hyp(dx, dz) / R;
       if (d > 1) continue;
       const o = (z * DN + x) * 4;
       const w = 1 - d * d;
@@ -379,6 +385,26 @@ export function forestFloor(trees, dims, gd, ld) {
       gd[o] = Math.max(100, gd[o] - 50 * w * canopy - (d < 0.25 ? 30 : 0));
     }
   }
+}
+
+export function placeVistaTrees(terrain, farLand, R = 1300) {
+  const f = terrain.far, n = f.n, half = f.size / 2, S = 4.2, m = Math.ceil(R / S), out = [];
+  const land = (x, z, c) => {
+    const a = (x + half) / f.cell, b = (z + half) / f.cell, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, o = (i * n + j) * 4 + c;
+    return (farLand[o] * (1 - u) + farLand[o + n * 4] * u) * (1 - v) + (farLand[o + 4] * (1 - u) + farLand[o + n * 4 + 4] * u) * v;
+  };
+  for (let i = -m; i <= m; i++) for (let j = -m; j <= m; j++) {
+    const rb = Math.max(Math.abs(i), Math.abs(j)) * S;
+    if (rb < HALF - 8 || rb > R) continue;
+    const rnd = rngAt(i, j, 5107), x = (i + (rnd() - 0.5) * 0.9) * S, z = (j + (rnd() - 0.5) * 0.9) * S;
+    if (Math.max(Math.abs(x), Math.abs(z)) < HALF - 6) continue;
+    const h = land(x, z, 0), round = (land(x + 48, z, 0) + land(x - 48, z, 0) + land(x, z + 48, 0) + land(x, z - 48, 0)) / 4 - h;
+    const crest = sst(1, 9, -round), thin = 0.46 * (1 - sst(HALF + 30, R, rb)) ** 1.5 + 0.03 + 0.3 * crest * (1 - sst(R - 250, R, rb));
+    if (rnd() > sst(0.3, 0.75, land(x, z, 2) + (fbm(nForest, x * 0.02, z * 0.02, 2)) * 0.25) * thin) continue;
+    const roll = rnd(), v = roll < 0.03 ? 5 : roll < 0.14 ? 4 : roll < 0.3 ? 2 + (rnd() < 0.5 ? 0 : 1) : rnd() < 0.55 ? 0 : 1;
+    out.push(x, h, z, 0.8 + rnd() * 0.5, rnd() * Math.PI * 2, v);
+  }
+  return Float32Array.from(out);
 }
 
 export const FAR_TREES = 1024;
@@ -430,9 +456,9 @@ function placeFarTrees(terrain) {
   return Float32Array.from(out);
 }
 
-function makeFarLand(terrain) {
+export function makeFarLand(terrain, { dens = forestDens, dry = [60, 160], green = 0, kindAt = null } = {}) {
   const f = terrain.far, n = f.n, H = f.heights, ox = terrain.ox, oz = terrain.oz, half = f.size / 2;
-  const out = new Float32Array(n * n * 4);
+  const L = n * n * 4, out = new Float32Array(n * n * 6), land = out.subarray(L, L + n * n), inner = MAP_SIZE / 2 - 1;
   const at = (i, j) => H[Math.max(0, Math.min(n - 1, i)) * n + Math.max(0, Math.min(n - 1, j))];
   const blur = (r) => {
     const b = new Float32Array(n * n);
@@ -443,7 +469,7 @@ function makeFarLand(terrain) {
     }
     return b;
   };
-  const b1 = blur(1), b2 = blur(3);
+  const b1 = blur(1), b2 = blur(3), cover = (v, s) => sst(0.28, 0.8, v) * 1.1 * (1 - sst(0.72, 1.02, s));
   const kn = makeSimplex2D(9137);
   const lakes = terrain.world ? terrain.world.lakesNear(ox, oz, half + 200) : [];
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -454,13 +480,15 @@ function makeFarLand(terrain) {
     let wet = 0;
     for (const l of lakes) wet = Math.max(wet, 1 - Math.hypot((X - l.x) / (l.rx * 1.6), (Z - l.z) / (l.rz * 1.6)));
     const nz = fbm(kn, X * 0.006, Z * 0.006, 3);
-    const lush = 0.58 + 0.45 * hollow - 0.2 * sunny + 0.45 * Math.max(0, wet) - 0.2 * sst(0.35, 0.9, slope) - 0.2 * sst(60, 160, h) + 0.22 * nz;
-    const canopy = sst(0.28, 0.8, forestDens(X, Z, h)) * 0.72 * (slope < 0.75 ? 1 : 0.3);
-    let kw = 1, ks = fbm(kn, X * 0.0021 + 31, Z * 0.0021, 2) > 0.05 ? 1 / 3 : 0;
-    const sl = fbm(kn, X * 0.0017 - 17, Z * 0.0017, 2);
-    if (sl > 0.25) { const w = sst(0.25, 0.4, sl) * 4; kw += w; ks += w; }
-    out[o * 4] = h; out[o * 4 + 1] = Math.max(0, Math.min(1, lush)); out[o * 4 + 2] = Math.min(1, canopy * 1.5); out[o * 4 + 3] = ks / kw;
+    const lush = 0.58 + green + 0.3 * hollow - 0.2 * sunny + 0.45 * Math.max(0, wet) - 0.2 * sst(0.35, 0.9, slope) - 0.2 * sst(dry[0], dry[1], h) + 0.22 * nz;
+    const canopy = cover(dens(X, Z, h), slope);
+    out[o * 4] = h; out[o * 4 + 1] = Math.max(0, Math.min(1, lush)); out[o * 4 + 2] = Math.min(1, canopy); out[o * 4 + 3] = kindAt ? kindAt(X, Z) : rockKind(X, Z, 0, 0, []);
+    const x = i * f.cell - half, z = j * f.cell - half;
+    land[o] = Math.abs(x) <= inner && Math.abs(z) <= inner ? terrain.heightAt(x, z) : out[o * 4];
   }
+  const lo = (v, r) => Math.max(0, v - r), hi = (v, r) => Math.min(n - 1, v + r);
+  const dip = (i, j, o, r) => (land[lo(i, r) * n + j] + land[hi(i, r) * n + j] + land[i * n + lo(j, r)] + land[i * n + hi(j, r)]) / 4 - land[o];
+  for (let i = 0, o = 0; i < n; i++) for (let j = 0; j < n; j++, o++) out[L + n * n + o] = Math.min(1, Math.max(0, 0.5 + dip(i, j, o, 2) * 0.018 + dip(i, j, o, 6) * 0.0065));
   return out;
 }
 
@@ -493,92 +521,25 @@ export function logRest(terrain, x, z, yaw, lens, li, r) {
   return null;
 }
 
-const rockNoise = makeSimplex2D(99);
-const _v = new THREE.Vector3();
-function rockShape(rnd, r, flat) {
-  let g = new THREE.IcosahedronGeometry(1, r > 0.9 ? 3 : 2);
-  g.deleteAttribute('normal'); g.deleteAttribute('uv');
-  g = mergeVertices(g);
-  const pos = g.attributes.position;
-  const seed = rnd() * 100;
-  const sx = r * (0.8 + rnd() * 0.5), sy = r * flat * (0.75 + rnd() * 0.4), sz = r * (0.8 + rnd() * 0.5);
-  const colors = new Float32Array(pos.count * 3);
-  const tint = 0.85 + rnd() * 0.25;
-  const planes = [];
-  for (let k = 0, n = 5 + Math.floor(rnd() * 4); k < n; k++) {
-    const a = rnd() * Math.PI * 2, e = (rnd() - 0.35) * 1.4;
-    planes.push([Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e), 0.74 + rnd() * 0.22]);
-  }
-  for (let i = 0; i < pos.count; i++) {
-    _v.fromBufferAttribute(pos, i).normalize();
-    let rad = 1;
-    for (const [px, py, pz, d] of planes) { const c = _v.x * px + _v.y * py + _v.z * pz; if (c > 1e-3) rad = Math.min(rad, d / c); }
-    const vx = _v.x * rad, vy = _v.y * rad, vz = _v.z * rad;
-    const n = 1 + 0.16 * fbm(rockNoise, vx * 1.3 + seed, vz * 1.3 + vy * 0.7 + seed, 3) + 0.05 * rockNoise(vx * 5 + seed, vy * 5 - vz * 5);
-    pos.setXYZ(i, vx * sx * n, vy * sy * n, vz * sz * n);
-    const c = tint * (0.98 + 0.27 * (vy * 0.5 + 0.5));
-    colors[i * 3] = c; colors[i * 3 + 1] = c * 0.97; colors[i * 3 + 2] = c * 0.92;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  g.rotateY(rnd() * Math.PI * 2);
-  g.rotateX((rnd() - 0.5) * 0.4);
-  const pts3 = [];
-  for (let i = 0; i < pos.count; i++) pts3.push(new THREE.Vector3().fromBufferAttribute(pos, i));
-  const hull = new ConvexHull().setFromPoints(pts3);
-  const nf = hull.faces.length, fp = new Float64Array(nf * 4);
-  const onHull = new Set();
-  hull.faces.forEach((f, k) => {
-    fp[k * 4] = f.normal.x; fp[k * 4 + 1] = f.normal.y; fp[k * 4 + 2] = f.normal.z; fp[k * 4 + 3] = f.constant;
-    let e = f.edge; do { onHull.add(e.vertex.point); e = e.next; } while (e !== f.edge);
-  });
-  for (let i = 0; i < pts3.length; i++) {
-    if (onHull.has(pts3[i])) continue;
-    const p = pts3[i];
-    let t = Infinity;
-    for (let k = 0; k < nf * 4; k += 4) { const d = fp[k] * p.x + fp[k + 1] * p.y + fp[k + 2] * p.z; if (d > 1e-9) { const tt = fp[k + 3] / d; if (tt < t) t = tt; } }
-    if (t > 1 && t < 2) pos.setXYZ(i, p.x * t, p.y * t, p.z * t);
-  }
-  g.computeVertexNormals();
-  return { pos: new Float32Array(pos.array), nrm: new Float32Array(g.attributes.normal.array), col: colors, idx: new Uint32Array(g.index.array), sx, sy, sz };
-}
-const shapeCache = new Map();
-const ROCK_CELL = 96;
-
-export function rocksByCell(pos, idx, stones) {
-  const cells = new Map(), out = new Uint32Array(idx.length);
-  for (const st of stones) {
-    const b = st.box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = st.v * 3; i < (st.v + st.nv) * 3; i += 3) for (let k = 0; k < 3; k++) { const p = pos[i + k]; if (p < b[k]) b[k] = p; if (p > b[k + 3]) b[k + 3] = p; }
-    const key = Math.floor((b[0] + b[3]) / 2 / ROCK_CELL) * 1000 + Math.floor((b[2] + b[5]) / 2 / ROCK_CELL), c = cells.get(key);
-    if (c) c.push(st); else cells.set(key, [st]);
-  }
-  let o = 0;
-  return { idx: out, cells: [...cells.values()].map(list => {
-    const start = o, b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (const st of list) { out.set(idx.subarray(st.i, st.i + st.ni), o); o += st.ni; for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], st.box[k]); b[k + 3] = Math.max(b[k + 3], st.box[k + 3]); } }
-    return { start, count: o - start, x: (b[0] + b[3]) / 2, y: (b[1] + b[4]) / 2, z: (b[2] + b[5]) / 2, r: Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 };
-  }) };
-}
-
 function placeRocks(terrain) {
-  const ox = terrain.ox, oz = terrain.oz;
+  const ox = terrain.ox, oz = terrain.oz, was = terrain.before;
   const rocks = [];
-  const clear = (x, z, m) => Math.abs(x) < HALF - 4 && Math.abs(z) < HALF - 4 && !terrain.isTrail(x, z, m) && siteClear(terrain.sites, x, z, m - 4) && terrain.waterLevelAt(x, z) < -1e8 && !inLakes(terrain, x, z, 1, 4);
-  const slopeAt = (x, z) => Math.hypot(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z), terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1)) / 2;
+  const clear = (x, z, m) => Math.abs(x) < HALF - 4 && Math.abs(z) < HALF - 4 && !terrain.isTrail(x, z, m) && siteClear(terrain.sites, x, z, m - 4) && was.waterLevelAt(x, z) < -1e8 && !inLakes(terrain, x, z, 1, 4);
+  const slopeAt = (x, z) => Math.hypot(was.heightAt(x + 1, z) - was.heightAt(x - 1, z), was.heightAt(x, z + 1) - was.heightAt(x, z - 1)) / 2;
   const C = 16;
   for (let ci = Math.ceil((ox - HALF) / C); ci < Math.floor((ox + HALF) / C); ci++) for (let cj = Math.ceil((oz - HALF) / C); cj < Math.floor((oz + HALF) / C); cj++) {
     const rnd = rngAt(ci, cj, 5501);
     if (rnd() > 0.16) continue;
     const x = (ci + rnd()) * C - ox, z = (cj + rnd()) * C - oz;
     if (!clear(x, z, 6)) continue;
-    const sl = slopeAt(x, z), rocky = terrain.surfaceId(x, z) === SURF.rock ? 1 : Math.min(1, Math.max(0, (sl - 0.2) / 0.35));
+    const sl = slopeAt(x, z), rocky = was.surfaceId(x, z) === SURF.rock ? 1 : Math.min(1, Math.max(0, (sl - 0.2) / 0.35));
     if (rnd() > 0.15 + 0.85 * rocky) continue;
     const big = rnd() < 0.15 + rocky * 0.15;
     const r = big ? 1.2 + rnd() * 1.4 : 0.35 + rnd() * 0.7;
-    rocks.push({ id: `b${ci}_${cj}`, seed: (rnd() * 4294967296) >>> 0, x, z, r, flat: 0.65 + rnd() * 0.3, sink: 0.3 });
+    rocks.push({ id: `b${ci}_${cj}`, seed: (rnd() * 4294967296) >>> 0, x, z, r, flat: 0.65 + rnd() * 0.3, sink: 0.5 });
     if (rnd() < 0.5) for (let c = 0; c < 3; c++) {
       const px = x + (rnd() - 0.5) * r * 4, pz = z + (rnd() - 0.5) * r * 4, seed = (rnd() * 4294967296) >>> 0, rr = r * (0.3 + rnd() * 0.4);
-      if (Math.abs(px) < HALF - 4 && Math.abs(pz) < HALF - 4) rocks.push({ id: `b${ci}_${cj}_${c}`, seed, x: px, z: pz, r: rr, flat: 0.7, sink: 0.35 });
+      if (Math.abs(px) < HALF - 4 && Math.abs(pz) < HALF - 4) rocks.push({ id: `b${ci}_${cj}_${c}`, seed, x: px, z: pz, r: rr, flat: 0.7, sink: 0.5 });
     }
   }
   const C2 = 48;
@@ -589,37 +550,14 @@ function placeRocks(terrain) {
     if (!clear(x, z, 10)) continue;
     const sl = slopeAt(x, z);
     if (sl < 0.3 || sl > 0.9) continue;
-    rocks.push({ id: `o${ci}_${cj}`, seed: (rnd() * 4294967296) >>> 0, x, z, r: 2.4 + rnd() * 2.2, flat: 0.55 + rnd() * 0.2, sink: 0.5 });
+    rocks.push({ id: `o${ci}_${cj}`, seed: (rnd() * 4294967296) >>> 0, x, z, r: 2.4 + rnd() * 2.2, flat: 0.55 + rnd() * 0.2, sink: 0.7 });
   }
-  let nv = 0, ni = 0;
-  const shapes = rocks.map(rk => {
-    let s = shapeCache.get(rk.id);
-    if (!s) {
-      s = rockShape(mulberry32(rk.seed), rk.r, rk.flat);
-      shapeCache.set(rk.id, s);
-    }
-    nv += s.pos.length / 3; ni += s.idx.length;
-    return s;
+  const list = rocks.map(k => {
+    const rnd = mulberry32(k.seed ^ 0x2f6b3d), side = () => k.r * (0.76 + rnd() * 0.48);
+    return { ...k, size: [side(), k.r * k.flat * (0.72 + rnd() * 0.38), side()], yaw: rnd() * Math.PI * 2, lean: (rnd() - 0.5) * 0.4 };
   });
-  if (shapeCache.size > 6000) shapeCache.clear();
-  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
-  const hulls = [], stones = [];
-  let vo = 0, io = 0;
-  rocks.forEach((rk, k) => {
-    const s = shapes[k];
-    const ground = Math.min(terrain.heightAt(rk.x - s.sx * 0.5, rk.z), terrain.heightAt(rk.x + s.sx * 0.5, rk.z), terrain.heightAt(rk.x, rk.z - s.sz * 0.5), terrain.heightAt(rk.x, rk.z + s.sz * 0.5), terrain.heightAt(rk.x, rk.z));
-    const y = ground + s.sy * (1 - rk.sink) - s.sy, cy = y + s.sy;
-    const n = s.pos.length / 3;
-    for (let i = 0; i < n; i++) {
-      pos[(vo + i) * 3] = s.pos[i * 3] + rk.x; pos[(vo + i) * 3 + 1] = s.pos[i * 3 + 1] + cy; pos[(vo + i) * 3 + 2] = s.pos[i * 3 + 2] + rk.z;
-    }
-    nrm.set(s.nrm, vo * 3); col.set(s.col, vo * 3);
-    for (let i = 0; i < s.idx.length; i++) idx[io + i] = s.idx[i] + vo;
-    hulls.push({ x: rk.x, y: cy, z: rk.z, pts: s.pos });
-    stones.push({ v: vo, nv: n, i: io, ni: s.idx.length });
-    vo += n; io += s.idx.length;
-  });
-  return { pos, nrm, col, hulls, ...rocksByCell(pos, idx, stones) };
+  const regions = siteRocks(terrain.sites);
+  return bakeRocks(terrain, list, (x, z) => rockKind(x + ox, z + oz, x, z, regions), (x, z) => sst(-0.2, 0.5, forestDens(x + ox, z + oz, was.heightAt(x, z))));
 }
 
 export function grassPyramid(groundData) {

@@ -1,7 +1,7 @@
 import { MAP_SIZE, CELL } from './terrain.js';
 
 const HALF = MAP_SIZE / 2;
-const MOVE = 2, TURN = 0.05, TURN_DOT = Math.cos(TURN / 2);
+const MOVE = 2, TURN = 0.05, WIDER = 0.02, TURN_DOT = Math.cos(TURN / 2);
 const BINS = 256, RINGS = 58, NEAREST = 9, GROW = 1.07, LOG_GROW = Math.log(GROW), BIN = 2 * Math.PI / BINS;
 const EYE_UP = 1, SINK = 0.3, BLIND = 26;
 const RING = Float32Array.from({ length: RINGS }, (_, i) => NEAREST * GROW ** i);
@@ -12,7 +12,7 @@ export class ViewCull {
     this.epoch = 0;
     this.margin = MOVE;
     this.x = 1e9; this.y = 0; this.z = 0;
-    this.q = [0, 0, 0, 0]; this.pe = [0, 0];
+    this.q = [0, 0, 0, 0]; this.half = [0, 0];
     this.planes = new Float32Array(16);
     this.horizon = new Float32Array(BINS * (RINGS + 1));
     this.range = [0, 0];
@@ -22,16 +22,16 @@ export class ViewCull {
   invalidate() { this.stale = true; }
 
   update(dt, camera) {
-    const p = camera.position, q = camera.quaternion, pe = camera.projectionMatrix.elements, Q = this.q;
+    const p = camera.position, q = camera.quaternion, pe = camera.projectionMatrix.elements, Q = this.q, hx = Math.atan(1 / pe[0]), hy = Math.atan(1 / pe[5]);
     const moved = this.stale || Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) > MOVE;
-    const turned = Math.abs(q.x * Q[0] + q.y * Q[1] + q.z * Q[2] + q.w * Q[3]) < TURN_DOT || Math.abs(pe[0] / this.pe[0] - 1) > 1e-4 || Math.abs(pe[5] / this.pe[1] - 1) > 1e-4;
+    const turned = Math.abs(q.x * Q[0] + q.y * Q[1] + q.z * Q[2] + q.w * Q[3]) < TURN_DOT || Math.abs(hx - this.half[0]) > WIDER || Math.abs(hy - this.half[1]) > WIDER;
     if (!moved && !turned) return;
     this.epoch++; this.stale = false;
     if (moved) { this.x = p.x; this.y = p.y; this.z = p.z; this.look(); }
-    Q[0] = q.x; Q[1] = q.y; Q[2] = q.z; Q[3] = q.w; this.pe[0] = pe[0]; this.pe[1] = pe[5];
+    Q[0] = q.x; Q[1] = q.y; Q[2] = q.z; Q[3] = q.w; this.half[0] = hx; this.half[1] = hy;
     const e = camera.matrixWorld.elements, P = this.planes;
     for (let i = 0; i < 4; i++) {
-      const a = i < 2 ? 0 : 4, s = i & 1 ? 1 : -1, h = Math.atan(1 / pe[i < 2 ? 0 : 5]) + TURN, c = Math.cos(h) * s, b = Math.sin(h);
+      const a = i < 2 ? 0 : 4, s = i & 1 ? 1 : -1, h = this.half[i >> 1] + TURN + WIDER, c = Math.cos(h) * s, b = Math.sin(h);
       const nx = c * e[a] - b * e[8], ny = c * e[a + 1] - b * e[9], nz = c * e[a + 2] - b * e[10];
       P[i * 4] = nx; P[i * 4 + 1] = ny; P[i * 4 + 2] = nz; P[i * 4 + 3] = MOVE - nx * this.x - ny * this.y - nz * this.z;
     }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { ATMOSPHERE_GLSL } from './atmosphere.js';
+import { ATMOSPHERE_GLSL, multiScatterData } from './atmosphere.js';
 import { mulberry32 } from './noise.js';
 
 const LUT_W = 256, LUT_H = 128;
@@ -32,7 +32,7 @@ void main() {
   vDir = position;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_Position.z = gl_Position.w * 0.99999;
+  gl_Position.z = gl_Position.w;
 }`;
 
 const DOME_FRAG = `
@@ -44,6 +44,8 @@ uniform vec2 uWind;
 uniform vec3 uCamPos;
 #ifdef NO_SUN
 uniform float uHoriz[32];
+uniform float uEnvClouds;
+uniform samplerCube tEnvClouds;
 #endif
 varying vec3 vDir;
 
@@ -85,15 +87,17 @@ void main() {
   vec3 col = lut(d);
   float up = d.y;
 
+  #ifndef NO_SUN
+  col = mix(col, lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, smoothstep(0.0, -0.08, up));
+  #endif
+  if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
   #ifdef NO_SUN
+  if (up > 0.0 && uEnvClouds > 0.0) { vec4 c = textureLod(tEnvClouds, d, 0.0); col = col * c.a + c.rgb; }
   float hzA = fract(atan(d.x, d.z) / 6.2831853) * 32.0;
   int hz0 = int(hzA) % 32;
   float hz = mix(uHoriz[hz0], uHoriz[(hz0 + 1) % 32], hzA - floor(hzA));
   col = mix(col, uBounce + lut(normalize(vec3(d.x, 0.0, d.z))) * uLowFill, smoothstep(0.0, -0.05, up - hz));
-  #else
-  col = mix(col, lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, smoothstep(0.0, -0.08, up));
   #endif
-  if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
 
   if (uStars > 0.001 && up > -0.02) {
     float hz = smoothstep(-0.02, 0.25, up);
@@ -181,6 +185,16 @@ function makeNoiseTexture(size = 256) {
   return t;
 }
 
+function multiTexture() {
+  const { data, width, height } = multiScatterData(), half = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(data[i]);
+  const t = new THREE.DataTexture(half, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+
 export class Sky {
   constructor(renderer) {
     this.renderer = renderer;
@@ -188,7 +202,7 @@ export class Sky {
     this.lut.texture.wrapS = THREE.RepeatWrapping;
     this.lutMat = new THREE.ShaderMaterial({
       vertexShader: LUT_VERT, fragmentShader: LUT_FRAG, depthTest: false, depthWrite: false,
-      uniforms: { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uSunE: { value: new THREE.Vector3() }, uMoonE: { value: new THREE.Vector3() }, uNightBase: { value: new THREE.Vector3() } },
+      uniforms: { tMulti: { value: multiTexture() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uSunE: { value: new THREE.Vector3() }, uMoonE: { value: new THREE.Vector3() }, uNightBase: { value: new THREE.Vector3() } },
     });
     this.quad = new FullScreenQuad(this.lutMat);
     this.noise = makeNoiseTexture();
@@ -208,8 +222,9 @@ export class Sky {
     this.dome.renderOrder = 1e6;
     this.dome.scale.setScalar(2500);
     this.envScene = new THREE.Scene();
+    this.envUniforms = { ...this.uniforms, uEnvClouds: { value: 0 }, tEnvClouds: { value: null } };
     this.envDome = new THREE.Mesh(this.dome.geometry, new THREE.ShaderMaterial({
-      vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, defines: { NO_SUN: '' },
+      vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: this.envUniforms, side: THREE.BackSide, depthWrite: false, defines: { NO_SUN: '' },
     }));
     this.envDome.scale.setScalar(100);
     this.envScene.add(this.envDome);

@@ -12,6 +12,7 @@ export default {
     bodyInertia: [3400, 4400, 1040],
     com: [0, 0.90, -0.04],
     aero: { cdA: 2.15 },
+    intake: [0.86, 1.12, -1.05],
     wheelbase: 2.794,
     track: 1.56,
     archTop: 1.01,

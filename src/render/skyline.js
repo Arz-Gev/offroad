@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FAR_SIZE, FAR_CELL, FAR_N, MAP_SIZE } from '../world/terrain.js';
+import { FAR_SIZE, FAR_CELL, FAR_N } from '../world/terrain.js';
 
 const FN = FAR_N + 1, HALF = FAR_SIZE / 2, CELLS = FN * FN, L1 = CELLS * 4;
 const SOFT = 1.5;
@@ -39,16 +39,10 @@ export function setSkylinePerPixel(on) {
 
 export function skylineUniforms() { return { tSkyline: { value: tex }, uSkyline: { value: SKYLINE.on } }; }
 
-export function setSkylineLand(terrain, farLand) {
+export function setSkylineLand(farLand) {
   data.set(farLand.subarray(0, L1));
-  const half = MAP_SIZE / 2 - 1;
-  for (let i = 0; i < FN; i++) {
-    const x = i * FAR_CELL - HALF;
-    for (let j = 0; j < FN; j++) {
-      const z = j * FAR_CELL - HALF, k = i * FN + j;
-      H[k] = Math.abs(x) <= half && Math.abs(z) <= half ? terrain.heightAt(x, z) : farLand[k * 4];
-    }
-  }
+  H.set(farLand.subarray(L1, L1 + CELLS));
+  for (let k = 0, o = L1 + 3, d = L1 + CELLS; k < CELLS; k++, o += 4) data[o] = farLand[d + k];
   tex.addLayerUpdate(0);
   SKYLINE.solved = false; SKYLINE.land++;
   solve();

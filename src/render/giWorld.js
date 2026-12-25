@@ -63,7 +63,7 @@ void giVolume(vec3 p, float h, out vec3 A, out vec4 Y, out vec2 X) {
   else if (h > GI_H[1]) { k0 = 1.0; k1 = 2.0; kt = (h - GI_H[1]) / (GI_H[2] - GI_H[1]); }
   else if (h > GI_H[0]) { k1 = 1.0; kt = (h - GI_H[0]) / (GI_H[1] - GI_H[0]); }
   A = vec3(0.0); Y = vec4(0.0); X = vec2(0.0);
-  float left = 1.0;
+  float over = clamp((h - GI_H[3]) / 10.0, 0.0, 1.0), left = 1.0 - over;
   for (int l = 0; l < ${GIW.LEVELS}; l++) {
     vec2 f = p.xz / GI_SP[l], r = f - uGICenter[l].xy;
     float m = max(abs(r.x + 0.5), abs(r.y + 0.5));
@@ -80,7 +80,7 @@ void giVolume(vec3 p, float h, out vec3 A, out vec4 Y, out vec2 X) {
     left -= wl;
     if (left < 0.002) break;
   }
-  A += uGIFallA * left; Y += vec4(uGIFallY, 1.0) * left;
+  A += uGIFallA * (left + over); Y += vec4(uGIFallY, 1.0) * (left + over);
 }
 `;
 }

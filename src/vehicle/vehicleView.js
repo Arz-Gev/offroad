@@ -75,7 +75,7 @@ export class VehicleView {
     const braking = v.ctl.brake > 0.05;
     const reversing = reversingNow(dt_);
     const tailOn = head > 0;
-    const live = env.night || head > 0 || ls.aux;
+    const want = env.night || head > 0 || ls.aux, live = this.lampGate ? this.lampGate(want) : want;
     for (const l of [L.head, ...L.aux, L.rear]) l.visible = live;
     if (live) writeLampPairs(L, m.root);
     const amb = this.ambientLevel(env.darkness ?? 0);

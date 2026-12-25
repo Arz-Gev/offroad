@@ -13,8 +13,8 @@ const CAST_RANGE = 56;
 const FIELD_RADIUS = 80;
 export const FIELDS = {
   far: { value: new THREE.Vector2(FIELD_RADIUS * 0.62, FIELD_RADIUS * 0.85) },
-  lavender: { value: new THREE.Vector4(0.95, pp(260), 0.6, 0.17) },
-  poppy: { value: new THREE.Vector4(0.9, pp(190), 0.62, 0.61) },
+  lavender: { value: new THREE.Vector4(0.42, pp(260), 0.62, 0.17) },
+  poppy: { value: new THREE.Vector4(0.36, pp(190), 0.65, 0.61) },
 };
 
 const PARS = `
@@ -49,6 +49,8 @@ const PLANT_LIGHT = {
   fern: { bulge: 0.9, sigma: 0.7, through: 0.8, foot: 0.65 },
   shrub: { bulge: 2.0, sigma: 1.1, through: 0.7, foot: 0.6 },
   flowers: { bulge: 0.7, sigma: 0.5, through: 0.9, foot: 0.55 },
+  meadow: { bulge: 0.7, sigma: 0.4, through: 1.0, foot: 0.55 },
+  willow: { bulge: 1.8, sigma: 0.8, through: 0.7, foot: 0.6 },
   tuft: { bulge: 0.7, sigma: 0.7, through: 0.9, foot: 0.45 },
   rockgrass: { bulge: 0.7, sigma: 0.7, through: 0.9, foot: 0.5 },
   lavender: { bulge: 0.8, sigma: 0.7, through: 0.6, foot: 0.55 },
@@ -70,7 +72,7 @@ vPlant = vec2(1.0); vPlTint = vec3(1.0);
 float plPush = 0.0;
 if (plSc > 0.0) {
   vec2 hT = uHash22(cellH + uShape.w + 5.3);
-  vPlTint = mix(vec3(0.89, 0.99, 1.07), vec3(1.1, 1.01, 0.84), hT.x) * (0.78 + 0.38 * hT.y);
+  vPlTint = mix(vec3(0.92, 0.99, 1.05), vec3(1.08, 1.01, 0.9), hT.x) * (0.78 + 0.38 * hT.y);
   vec3 pc = vec3(0.0, uLeafC.x, 0.0), pr = uLeafC.yzy;
   vec3 pe = (position - pc) / pr;
   pe /= max(length(pe), 1.0);
@@ -205,9 +207,11 @@ vSunPush = plPush;
   const kinds = [
     makeKind('fern', buildPlant('fern', 11), 1.6, 44, [0.75, 1.35, 0.8, 3.1], [1, 0, 0, 0]),
     makeKind('shrub', buildPlant('bush', 12), 3.6, 72, [0.45, 1.13, 0.55, 7.7], [0, 0, 1, 0], undefined, 0, { casts: true }),
-    makeKind('flowers', buildPlant('flowers', 13), 1.25, 36, [0.7, 1.15, 0.6, 11.3], [0, 1, 0, 0]),
+    makeKind('willow', buildPlant('willow', 22), 5.8, 72, [0.7, 1.5, 0.4, 67.9], [0, 0, 1, 0.1], undefined, 0, { casts: true, maxGrow: 1.6 }),
+    makeKind('flowers', buildPlant('flowers', 13), 1.25, 36, [0.7, 1.15, 0.42, 11.3], [0, 1, 0, 0]),
+    makeKind('meadow', buildPlant('meadow', 23), 1.05, 38, [0.7, 1.2, 0.5, 71.3], [0, 1, 0, 0.35]),
     makeKind('tuft', buildPlant('tuft', 14), 1.0, 32, [0.7, 1.4, 0.45, 19.9], [0.25, 0, 0, 1]),
-    makeKind('rockgrass', buildPlant('tuft', 21), 0.4, 14, [0.25, 0.55, 1.0, 37.1], [0, 0, 0, 0], undefined, 1, { maxRadius: 45, color: [0.9, 1.0, 0.58] }),
+    makeKind('rockgrass', buildPlant('tuft', 21), 0.4, 14, [0.14, 0.56, 1.0, 37.1], [0, 0, 0, 0], undefined, 1, { maxRadius: 45, color: [0.72, 0.73, 0.62] }),
     makeKind('yarrow', buildPlant('yarrow', 17), 1.9, 38, [0.7, 1.2, 0.45, 41.9], [0, 0.6, 0, 0.8], undefined, 0, { maxGrow: 1.6 }),
     makeKind('seedgrass', buildPlant('seedgrass', 18), 1.6, 40, [0.7, 1.3, 0.42, 47.3], [0.1, 0.5, 0, 0.9], undefined, 0, { maxGrow: 1.6 }),
     makeKind('juniper', buildPlant('juniper', 19), 5.2, 72, [0.45, 1.05, 0.45, 53.1], [0, 0, 1, 0.15], undefined, 0, { casts: true, maxGrow: 1.6 }),
@@ -250,7 +254,7 @@ vSunPush = plPush;
         noiseAt(qx + y * 0.7, qz + y * 0.7, pp(19), 0, nz); const blot = nz[3];
         noiseAt(qx, qz, pp(1.4), 5.3, nz);
         const drive = ld[0] * 0.55 + north * 0.35 + ss(0.55, 0.85, ny) * 0.45 + ss(0.75, 1, ld[3]) * 0.25 - 0.47 + (mn - 0.5) * 0.5 + (blot - 0.5) * 0.3;
-        dens += K.rock * rocky * ss(0.08, 0.3, drive) * ss(0.55, 0.68, nz[1] * 0.75 + nz[0] * 0.25);
+        dens += K.rock * rocky * ss(0.08, 0.3, drive) * ss(0.57, 0.8, nz[1] * 0.75 + nz[0] * 0.25);
       }
     }
     return hB[0] < dens * thin;

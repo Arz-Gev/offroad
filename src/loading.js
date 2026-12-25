@@ -9,6 +9,11 @@ export function setLoading(text, p) {
   if (p !== undefined) loading.style.setProperty('--p', p);
 }
 
+export function setProgress(text, p) {
+  loading.querySelector('.ld-t').textContent = text;
+  loading.style.setProperty('--p', p);
+}
+
 export const frame = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; r(); } };

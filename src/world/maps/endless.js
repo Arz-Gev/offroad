@@ -8,6 +8,6 @@ export const endless = {
     const streamer = new Streamer(this.seed, { prepare: (t, w) => hooks.prepare(t, w), apply: (t, w, dx, dz) => hooks.apply(t, w, dx, dz) });
     const spawn = await streamer.spawn;
     const win = await streamer.first(spawn.x, spawn.z);
-    return { terrain: Terrain.fromData(win), win, spawn, streamer, farLand: true, fallY: -400 };
+    return { terrain: Terrain.fromData(win), win, spawn, streamer, edge: 4096, fallY: -400 };
   },
 };

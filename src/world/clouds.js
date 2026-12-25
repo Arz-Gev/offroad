@@ -187,34 +187,37 @@ vec3 lut(vec3 d) {
   float t = sign(el) * sqrt(abs(el) / 1.5707963);
   return texture2D(tLUT, vec2(fract(atan(d.x, d.z) / 6.2831853), t * 0.5 + 0.5)).rgb;
 }
-float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
 float cTop = 0.3;
+float cRaw = 1.0;
 float cLod = 0.0;
+float bump(float v) { return clamp((v - 0.3) * 1.8, 0.0, 1.0); }
 float density(vec3 p, float detail) {
   float h = (p.y - BASE) / (TOP - BASE);
   if (h < 0.0 || h > 1.0) return 0.0;
-  float cov = cloudCover(p.xz);
-  if (cov < 0.01) return 0.0;
-  float top = cov * (0.3 + 0.55 * uCloudMap.z * uCloudMap.z);
-  cTop = top;
-  float hg = smoothstep(0.0, 0.02, h) * (1.0 - smoothstep(top * 0.45, top, h));
+  float raw = (textureLod(tCloudCover, (p.xz + uCloudMap.xy) / ${(CELL * NOISE_CELLS).toFixed(1)}, 0.0).r - 1.0 + uCloudMap.z) / 0.3;
+  if (raw < 0.01) return 0.0;
+  cRaw = raw;
+  float tall = 0.3 + 0.55 * uCloudMap.z * uCloudMap.z, y = max(h - 0.01, 0.0) / tall;
+  cTop = min(raw, 1.0) * tall;
+  float body = (min(raw, 1.5) * 1.3 - y * 0.5 - y * y * 0.9) * smoothstep(0.0, 0.015, h);
+  if (body <= 0.0) return 0.0;
   vec3 q = vec3(p.x + uWind3.x, p.y, p.z + uWind3.y);
-  float shape = textureLod(tShape, q / 900.0, cLod - 2.0).r;
-  float d = clamp(remap(shape * hg, 1.0 - cov * 0.92, 1.0, 0.0, 1.0), 0.0, 1.0);
-  if (d <= 0.0 || detail <= 0.0) return d;
-  float up = clamp(h * 5.0, 0.0, 1.0);
-  vec3 mid = textureLod(tShape, q / 720.0 + 0.37, cLod - 1.7).gba, f3 = textureLod(tShape, q / 240.0, cLod).gba;
-  float bm = dot(mid, vec3(0.6, 0.3, 0.1)), bf = dot(f3, vec3(0.55, 0.3, 0.15));
-  bm = 1.0 - bm; bf = mix(bf, 1.0 - bf, up);
-  float er = (bm * 0.78 * (0.55 + 0.45 * up) + bf * 0.34) * detail * (1.0 - 0.45 * smoothstep(0.45, 0.95, d));
-  return clamp((d - er) / (1.0 - er) * 3.4, 0.0, 1.0);
+  float up = clamp(y * 2.5, 0.0, 1.0);
+  float carve = bump(1.0 - textureLod(tShape, q / 900.0, cLod - 2.0).g) * 0.35;
+  if (detail > 0.0) {
+    float mid = dot(textureLod(tShape, q / 450.0 + 0.37, cLod - 1.0).gba, vec3(0.62, 0.28, 0.1));
+    float fine = dot(textureLod(tShape, q / 180.0, cLod + 0.4).gba, vec3(0.55, 0.3, 0.15));
+    carve += bump(1.0 - mid) * 0.4 + bump(mix(fine, 1.0 - fine, up)) * 0.2;
+  } else carve += 0.21;
+  carve *= (1.0 - 0.4 * smoothstep(0.5, 1.2, body)) * mix(0.7, 1.0, up);
+  return clamp((body - carve) / (1.0 - carve) * 4.0 * mix(0.3, 1.0, smoothstep(0.05, 0.5, raw)), 0.0, 1.0);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * 3.14159265 * pow(1.0 + g2 - 2.0 * g * mu, 1.5)); }
 void main() {
   float sky = 0.0;
   for (int i = 0; i < 4; i++) {
     vec2 o = (vec2(float(i & 1), float(i >> 1)) - 0.5) * uTexel;
-    sky = max(sky, step(0.99999, texture2D(tDepth, vUv + o).r));
+    sky = max(sky, step(0.9999985, texture2D(tDepth, vUv + o).r));
   }
   vec4 ndc = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec4 wp = uInvViewProj * ndc;
@@ -240,17 +243,16 @@ void main() {
         if (float(i) >= n || T < 0.02) break;
         vec3 p = uCam + dir * t;
         cLod = log2(max(t * uPixAngle / 3.75, 1.0));
-        float d = density(p, detail) * uDensity, top = cTop;
+        float d = density(p, detail) * uDensity, top = cTop, deep = mix(1.0, mix(1.35, 0.6, smoothstep(0.9, 2.2, cRaw)), uOvercast);
         if (d > 0.002) {
-          float od = 0.0, ls = 35.0;
-          vec3 lp = p + uLight * ls * (jit - 0.5);
-          for (int j = 0; j < 5; j++) { lp += uLight * ls; od += density(lp, j < 2 ? detail : 0.0) * uDensity * ls; ls *= 1.7; }
+          float od = 0.0, ls = 22.0, at = 0.0;
+          for (int j = 0; j < 6; j++) { od += density(p + uLight * (at + ls * jit), j < 3 ? detail : 0.0) * uDensity * ls; at += ls; ls *= 1.75; }
           float sigma = 0.026;
           float tau = od * sigma;
           float sun = exp(-tau) * ph0 + 0.5 * exp(-tau * 0.4) * ph1 + 0.25 * exp(-tau * 0.16) * ph2;
           float powder = 1.0 - exp(-tau * 2.0);
           float hr = clamp((p.y - BASE) / max(top * (TOP - BASE), 60.0), 0.0, 1.0);
-          vec3 S = uLightCol * sun * mix(1.0, powder, 0.5) * uSunGain + mix(uAmbBot, uAmbTop, hr) * (0.25 + 0.75 * hr * hr);
+          vec3 S = uLightCol * sun * mix(1.0, powder, 0.5) * uSunGain + mix(uAmbBot, uAmbTop, hr) * (0.25 + 0.75 * hr * hr) * deep;
           float ext = exp(-d * sigma * dt);
           col += T * S * (1.0 - ext);
           T *= ext;
@@ -272,6 +274,8 @@ void main() {
   }
   gl_FragColor = res;
 }`;
+
+const PROBE_N = 48;
 
 export class Clouds {
   constructor(renderer, sky) {
@@ -303,7 +307,35 @@ export class Clouds {
     });
     this.quad = new FullScreenQuad(this.mat);
     this.width = 1; this.height = 1;
+    this.cube = null;
   }
+  get ready() { return !!this.renderer.properties.get(this.mat).currentProgram?.isReady(); }
+  skyCube(at) {
+    const r = this.renderer, u = this.mat.uniforms;
+    if (!this.ready) return null;
+    if (!this.cube) {
+      const rt = new THREE.WebGLCubeRenderTarget(PROBE_N, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      const cam = new THREE.CubeCamera(1, 10, rt), clear = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      cam.coordinateSystem = r.coordinateSystem; cam.updateCoordinateSystem(); cam.updateMatrixWorld(true);
+      clear.needsUpdate = true;
+      this.cube = { rt, clear, faces: cam.children.map(c => new THREE.Matrix4().multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse)) };
+    }
+    const { rt, clear, faces } = this.cube, prev = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
+    u.uCam.value.copy(at);
+    this.blow();
+    u.uTexel.value.set(1 / PROBE_N, 1 / PROBE_N);
+    u.uFrame.value = 0; u.uBlend.value = 1; u.uSteps.value = 40; u.uPixAngle.value = 2 / PROBE_N;
+    u.tDepth.value = clear; u.tPrev.value = null;
+    faces.forEach((m, i) => {
+      if (i === 3) return;
+      u.uInvViewProj.value.makeTranslation(at.x, at.y, at.z).multiply(m);
+      r.setRenderTarget(rt, i);
+      this.quad.render(r);
+    });
+    r.setRenderTarget(prev, face, mip);
+    return rt.texture;
+  }
+  blow() { this.mat.uniforms.uWind3.value.set(mod(this.wind.x * 1.35 + ORIGIN.x, 3600), mod(this.wind.y * 1.35 + ORIGIN.z, 3600)); }
   get texture() { return this.rts[this.idx].texture; }
   setSize(w, h) {
     const cw = Math.max(1, Math.round(w * this.scale)), ch = Math.max(1, Math.round(h * this.scale));
@@ -323,7 +355,7 @@ export class Clouds {
     u.uInvViewProj.value.copy(_vp).invert();
     u.uPrevViewProj.value.copy(this.reset ? _vp : this.prevViewProj);
     u.uCam.value.copy(camera.position);
-    u.uWind3.value.set(mod(this.wind.x * 1.35 + ORIGIN.x, 3600), mod(this.wind.y * 1.35 + ORIGIN.z, 3600));
+    this.blow();
     u.uTexel.value.set(1 / this.width, 1 / this.height);
     u.uFrame.value = this.frame++ % 1024;
     u.uBlend.value = this.reset ? 1 : 0.06;

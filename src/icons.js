@@ -42,6 +42,7 @@ const P = {
 
   engine: '<path d="M7 7.8h6v2h3.2l1.8 2.2h2v-2.2h1.2v6.4H20v-2h-2l-2 2.6h-6.6L7.6 15H5.4v2.2H4.2v-6.6h1.2v2.2h1.6z"/><path d="M8.6 7.8V6h2.8"/>',
   handbrake: '<circle cx="12" cy="12" r="6.2"/><path d="M5 6.4a9 9 0 0 0 0 11.2M19 6.4a9 9 0 0 1 0 11.2"/><path d="M10.4 15.2V8.8h2.2a1.8 1.8 0 0 1 0 3.6h-2.2"/>',
+  stability: '<g transform="rotate(-24 12 9.5)"><rect x="8.8" y="3.4" width="6.4" height="12" rx="2"/><path d="M7.4 5.8v2.6M16.6 5.8v2.6M7.4 11v2.6M16.6 11v2.6M10 7.4h4"/></g><path d="M4.4 21.8c2.4-.5 3.6-2.1 3.9-4.3M11.2 22.4c2.4-.5 3.6-2.1 3.9-4.3"/>',
   traction: '<path d="M6.8 10 8.3 5.6h7.4l1.5 4.4"/><rect x="5.4" y="10" width="13.2" height="3.8" rx=".9"/><path d="M7.2 13.8v1.3M16.8 13.8v1.3"/><path d="M8.2 21.8c-1.7-1.2 1.7-2.3 0-3.5M15.8 21.8c-1.7-1.2 1.7-2.3 0-3.5"/>',
   abs: '<circle cx="12" cy="12" r="6.4"/><path d="M4.6 6.6a9.2 9.2 0 0 0 0 10.8M19.4 6.6a9.2 9.2 0 0 1 0 10.8"/><text x="12" y="13.9" text-anchor="middle" font-size="5.6" font-weight="800" fill="currentColor" stroke="none" font-family="system-ui, sans-serif" letter-spacing=".1">ABS</text>',
   steerAssist: '<circle cx="12" cy="12" r="7.6"/><circle cx="12" cy="12" r="1.8"/><path d="M4.6 10.6 10.2 11.6M13.8 11.6l5.6-1M12 13.8v5.8"/>',

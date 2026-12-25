@@ -482,7 +482,7 @@ export function defenderAxle(root, mats, P, ai, wheels) {
         setDamper(d.d, strut(d.d.g, d.top, toBody(d.low, tA), false, d.side));
       }
       for (const l of arbLinks) l.visible = ax.arb > 1;
-      const bf = Math.min(1.18, Math.max(0.9, Math.pow((front ? PP.brakes.front : PP.brakes.rear) / brake0, 0.3)));
+      const bf = Math.min(1.18, (PP.tire.radius * 0.4357 - 0.003) / 0.168, Math.max(0.9, Math.pow((front ? PP.brakes.front : PP.brakes.rear) / brake0, 0.3)));
       for (const r of rotors) r.r.scale.set(1, bf, bf);
       for (const c of calipers) c.scale.set(1, bf, bf);
       const room = stopMount - (a.droopY + travel - 0.05 + 0.05);

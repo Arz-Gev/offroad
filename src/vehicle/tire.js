@@ -9,6 +9,26 @@ export const SURFACES = {
 };
 for (const s of Object.values(SURFACES)) s.B = Math.tan(Math.PI / (2 * s.C));
 
+const WET = { dirt: 0.76, grass: 0.72, rock: 0.8, mud: 0.88, sand: 1.04, wood: 0.6, concrete: 0.82 };
+const SINK = {
+  dirt: { still: [0, 0.012], dig: [0.04, 0.1], rate: [0.002, 0.007] },
+  grass: { still: [0, 0.015], dig: [0.05, 0.12], rate: [0.003, 0.01] },
+  mud: { still: [0.05, 0.065], dig: [0.2, 0.22], rate: [0.018, 0.02] },
+  sand: { still: [0.035, 0.018], dig: [0.18, 0.12], rate: [0.016, 0.009] },
+};
+for (const k of Object.keys(SURFACES)) { SURFACES[k].wet = WET[k]; SURFACES[k].sink = SINK[k] || null; }
+
+export function sinkRate(w, h, wet, psi, fnRef, R) {
+  const S = w.surf.sink;
+  if (!S || !w.ground || !w.contact || w.FnAvg < 200) { w.sink = Math.max(0, w.sink - h * (0.05 + Math.abs(w.vcx) * 0.25)); w.dug = Math.min(w.dug, w.sink); return; }
+  const at = p => p[0] + (p[1] - p[0]) * wet, load = Math.min(1.6, w.FnAvg / fnRef);
+  const still = at(S.still) * load * Math.pow(Math.max(psi, 4) / 20, 0.6);
+  const roll = Math.min(1, Math.abs(w.vcx) * h / 0.6);
+  w.dug = Math.min(at(S.dig), Math.max(0, w.dug * (1 - roll) + at(S.rate) * Math.min(8, w.slipVel || 0) * load * h));
+  const to = Math.min(0.5 * R, still + w.dug);
+  w.sink += Math.max(-0.4 * h, Math.min(0.25 * h, to - w.sink));
+}
+
 const FN_REF = 5200;
 
 export const TIRE_FAN = [];
@@ -34,12 +54,13 @@ export function tireRadialDamping(tire, psi, treadSpeed) {
   return (tire.damping ?? 650) * (tire.kScale ?? 1) * pressure * rolling;
 }
 
-export function tireCoefs(tire, psi, surf, out) {
+export function tireCoefs(tire, psi, surf, out, wet = 0, dug = 0, R = 0.42) {
   const low = Math.max(0, Math.min(1, (30 - psi) / 24));
   const gripGain = 1 + low * (0.10 + 0.14 * surf.soft) + (surf === SURFACES.rock ? low * 0.08 : 0);
-  out.mu = surf.mu * gripGain * (tire.grip ?? 1);
+  out.mu = surf.mu * gripGain * (tire.grip ?? 1) * (1 + (surf.wet - 1) * wet);
   const hard = 1 - surf.soft;
   out.crr = surf.crr * (hard * Math.sqrt(28 / Math.max(psi, 4)) + surf.soft * Math.pow(Math.max(psi, 4) / 28, 0.6));
+  if (surf.sink) out.crr = out.crr * (1 + (surf === SURFACES.sand ? -0.35 : 0.6) * surf.soft * wet) + 0.8 * dug / R;
   out.Lx = tire.relaxX * (1 + 0.6 * low);
   out.Ly = tire.relaxY * (1 + 0.7 * low);
   out.kt = tireRadialStiffness(psi, tire.kScale ?? 1);

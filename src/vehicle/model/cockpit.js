@@ -4,7 +4,7 @@ const _v = new THREE.Vector3();
 const dialRot = f => Math.PI * 0.75 - Math.PI * 1.5 * Math.min(Math.max(f, 0), 1.03);
 
 export function cockpitKit(parts) {
-  let temp = 0.2;
+  let temp = 0.2, pitch = 0, roll = 0;
   return {
     ...parts,
     update(view, v, dt) {
@@ -20,6 +20,13 @@ export function cockpitKit(parts) {
           temp += ((d.running ? 0.52 : 0.2) - temp) * Math.min(1, dt * 0.05);
           n.temp.rotation.z = dialRot(temp);
         }
+      }
+      if (parts.tilt) {
+        const k = 1 - Math.exp(-dt * 5), q = view.m.root.quaternion;
+        pitch += (Math.asin(-_v.set(0, 0, 1).applyQuaternion(q).y) - pitch) * k;
+        roll += (Math.asin(_v.set(1, 0, 0).applyQuaternion(q).y) - roll) * k;
+        parts.tilt.pitch.rotation.z = pitch;
+        parts.tilt.roll.rotation.z = roll;
       }
       if (parts.gearLever) {
         const gl = d.mode === 'manual' ? d.manualGear : ({ P: -2, R: -1, N: 0, D: 1 })[d.selector] ?? 0;

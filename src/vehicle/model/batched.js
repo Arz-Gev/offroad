@@ -21,7 +21,7 @@ export function batchByMaterial(root) {
 
   const batches = [];
   for (const parts of groups.values()) {
-    if (parts.length < 2) continue;
+    if (parts.length < 2 && !parts[0].material.userData.bodyDirt) continue;
     const geos = [...new Set(parts.map(o => o.geometry))];
     let vertices = 0, indices = 0;
     for (const g of geos) { vertices += g.attributes.position.count; indices += g.index ? g.index.count : 0; }

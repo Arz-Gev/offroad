@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { ballisticStep, trajectory } from './vehicle/turret.js';
 import { SURFACES } from './vehicle/tire.js';
+import { DUST, WATER, CLOD } from './particles.js';
 
 const MAX_ROUNDS = 400, MAX_TRACERS = 160, MAX_FX = 1600;
 const TRACER_BURN = 3.0;
+const SMOKE = [0.55, 0.55, 0.54], SPRAY = [0.74, 0.79, 0.81], BLAST = [0.5, 0.42, 0.32];
 const FLASH_ROWS = 3, FLASH_FRONTS = 3;
 const FLASH_CD = 200, GLOW_CD = 3, FLASH_RANGE = 45, GLOW_RANGE = 3.5, FLASH_DAY = 0.12;
 const FLASH_ANGLE = 80 * Math.PI / 180;
@@ -111,7 +113,7 @@ class MuzzleFlash {
 
 class Fx {
   shift(dx, dz) { for (let i = 0; i < this.pos.length; i += 3) { this.pos[i] -= dx; this.pos[i + 2] -= dz; } }
-  constructor(scene, additive) {
+  constructor(scene) {
     const n = MAX_FX;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.col = new Float32Array(n * 3);
     this.size = new Float32Array(n); this.alpha = new Float32Array(n); this.life = new Float32Array(n); this.max = new Float32Array(n);
@@ -123,15 +125,15 @@ class Fx {
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uHalfH: { value: 360 }, uLight: { value: 1 } },
+      uniforms: { uHalfH: { value: 360 } },
       vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying float vA; varying vec3 vC; uniform float uHalfH;
         void main() { vA = alpha; vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vA *= smoothstep(3.0, 12.0, -mv.z);
           gl_PointSize = max(1.5, size * projectionMatrix[1][1] * uHalfH / max(0.3, -mv.z)); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying float vA; varying vec3 vC; uniform float uLight;
+      fragmentShader: `varying float vA; varying vec3 vC;
         void main() { vec2 d = gl_PointCoord - 0.5; float r = dot(d, d) * 4.0; if (r > 1.0) discard;
-          float a = vA * (1.0 - r); gl_FragColor = vec4(vC * ${additive ? '1.0' : 'uLight'}, ${additive ? 'a' : '0.38 * a * exp(-2.5 * r)'}); }`,
-      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+          gl_FragColor = vec4(vC, vA * (1.0 - r)); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
@@ -143,7 +145,7 @@ class Fx {
     this.size[i] = size; this.life[i] = life; this.max[i] = life; this.grav[i] = grav; this.drag[i] = drag; this.grow[i] = grow;
     this.live = MAX_FX;
   }
-  update(dt, light) {
+  update(dt) {
     if (!this.live) return;
     let any = 0;
     for (let i = 0; i < MAX_FX; i++) {
@@ -158,7 +160,6 @@ class Fx {
       this.alpha[i] = Math.min(1, f * 1.6);
     }
     if (!any) this.live = 0;
-    this.mat.uniforms.uLight.value = light;
     const a = this.points.geometry.attributes;
     a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = true;
   }
@@ -188,12 +189,11 @@ export class Gunnery {
     this.light = new THREE.SpotLight(warm, 0, FLASH_RANGE, FLASH_ANGLE, 0.5, 2);
     this.glow = new THREE.PointLight(warm, 0, GLOW_RANGE, 2);
     S.add(this.light, this.light.target, this.glow);
-    this.sparks = new Fx(S, true);
-    this.smoke = new Fx(S, false);
+    this.sparks = new Fx(S);
     this.recoilForce = 0;
   }
 
-  setViewport(h) { this.sparks.mat.uniforms.uHalfH.value = h / 2; this.smoke.mat.uniforms.uHalfH.value = h / 2; }
+  setViewport(h) { this.sparks.mat.uniforms.uHalfH.value = h / 2; }
 
 
   muzzle(pos, quat, T, weapon, outP, outDir, outTrun) {
@@ -232,9 +232,17 @@ export class Gunnery {
     const M = this.model.turret;
     this.flashes[e.weapon].fire(M[w.muzzle] || M.muzzle, w.flash);
     if (e.weapon === 0 || this.T.gun.count % 3 === 0) {
-      const s = 0.4 + Math.random() * 0.6;
-      this.smoke.emit(p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s, dir.x * 3 + (Math.random() - 0.5), dir.y * 3 + 0.6 + Math.random() * 0.4, dir.z * 3 + (Math.random() - 0.5),
-        e.weapon === 0 ? 0.3 : 0.18, 0.7 + Math.random() * 0.6, 0.72, 0.71, 0.68, -0.04, 2.2, 0.8);
+      const big = e.weapon === 0, rnd = Math.random;
+      for (let i = big ? 3 : 1; i > 0; i--) {
+        const s = 0.2 + rnd() * (big ? 1.4 : 0.6), k = 3 + rnd() * 6;
+        this.dust.emit(DUST, p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s, dir.x * k + (rnd() - 0.5) * 1.6, dir.y * k + 0.4 + rnd() * 0.6, dir.z * k + (rnd() - 0.5) * 1.6,
+          big ? 0.45 : 0.25, (big ? 1.3 : 0.8) + rnd() * 1.2, SMOKE, big ? 0.55 : 0.32, big ? 1.4 : 0.8, 2.4, -0.03, -1e4);
+      }
+      const gx = p.x + dir.x * 1.2, gz = p.z + dir.z * 1.2, gy = this.terrain.heightAt(gx, gz);
+      if (big && p.y - gy < 3.2 && !(this.terrain.waterLevelAt?.(gx, gz) > gy)) for (let i = 0; i < 2; i++) {
+        const a = rnd() * 6.283, sp = 1.5 + rnd() * 2.5;
+        this.dust.emit(DUST, gx + Math.cos(a) * 0.5, gy + 0.12, gz + Math.sin(a) * 0.5, Math.cos(a) * sp + dir.x * 2, 0.4 + rnd() * 0.5, Math.sin(a) * sp + dir.z * 2, 0.5, 1.6 + rnd() * 1.6, BLAST, 0.26, 1.2, 1.8, -0.004, gy);
+      }
     }
     this.audio?.gunshot?.(w.id);
   }
@@ -290,21 +298,20 @@ export class Gunnery {
 
   impact(p, n, surf, w, speed, glance) {
     const big = w.calibre > 10 ? 1 : 0.45, rnd = Math.random;
-    const [r, g, b] = surf.color || [0.5, 0.45, 0.35];
+    const [r, g, b] = surf.color || [0.5, 0.45, 0.35], pale = [r * 0.95, g * 0.95, b * 0.95], dark = surf === SURFACES.wood ? [0.4, 0.29, 0.17] : [r * 0.45, g * 0.42, b * 0.4];
     const hard = surf === SURFACES.rock || surf === SURFACES.concrete;
-    const wood = surf === SURFACES.wood;
     const nPuff = Math.round((hard ? 4 : 9) * big);
     for (let i = 0; i < nPuff; i++) {
       const up = (hard ? 2 : 4 + rnd() * 5) * big;
-      this.smoke.emit(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05,
+      this.dust.emit(DUST, p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05,
         n.x * up + (rnd() - 0.5) * 2.5, n.y * up + rnd() * 1.5, n.z * up + (rnd() - 0.5) * 2.5,
-        (0.18 + rnd() * 0.25) * big, 0.8 + rnd() * 1.4, r * 0.95, g * 0.92, b * 0.88, 0.25, 2.2, 0.7 * big);
+        (0.3 + rnd() * 0.35) * big, 1.1 + rnd() * 1.8, pale, 0.42, 1.1 * big, 2.4, 0.02, p.y - 0.05);
     }
     const nChip = Math.round((surf.soft > 0.3 || surf.mud ? 10 : 5) * big);
     for (let i = 0; i < nChip; i++) {
       const s = (3 + rnd() * 6) * big;
-      this.smoke.emit(p.x, p.y, p.z, n.x * s + (rnd() - 0.5) * 4, n.y * s + rnd() * 3, n.z * s + (rnd() - 0.5) * 4,
-        0.04 + rnd() * 0.05, 0.6 + rnd() * 0.5, wood ? 0.45 : r * 0.6, wood ? 0.33 : g * 0.55, wood ? 0.2 : b * 0.5, 1.0, 0.3, 0);
+      this.dust.emit(CLOD, p.x, p.y, p.z, n.x * s + (rnd() - 0.5) * 4, n.y * s + rnd() * 3, n.z * s + (rnd() - 0.5) * 4,
+        (0.1 + rnd() * 0.16) * big, 0.7 + rnd() * 0.6, dark, 1, 0.35, 0.3, 1);
     }
     if (hard || glance) {
       const ns = Math.round((glance ? 14 : 9) * big);
@@ -321,17 +328,17 @@ export class Gunnery {
     const big = w.calibre > 10 ? 1 : 0.5, rnd = Math.random;
     for (let i = 0; i < 14 * big; i++) {
       const s = 2 + rnd() * 6 * big;
-      this.smoke.emit(x, y + 0.02, z, (rnd() - 0.5) * 1.6, s, (rnd() - 0.5) * 1.6, (0.06 + rnd() * 0.12) * big, 0.7 + rnd() * 0.6, 0.82, 0.88, 0.92, 1.0, 0.4, 0.25);
+      this.dust.emit(WATER, x, y + 0.02, z, (rnd() - 0.5) * 1.6, s, (rnd() - 0.5) * 1.6, (0.25 + rnd() * 0.35) * big, 0.6 + rnd() * 0.5, SPRAY, 0.8, 0.8, 0.4, 1);
     }
     this.audio?.impact?.('water', { x, y, z });
   }
 
   shift(dx, dz) {
     for (const b of this.rounds) { b.p.x -= dx; b.p.z -= dz; b.prev.x -= dx; b.prev.z -= dz; }
-    this.sparks.shift(dx, dz); this.smoke.shift(dx, dz);
+    this.sparks.shift(dx, dz);
   }
 
-  update(dt, camera, light = 1, darkness = 0) {
+  update(dt, camera, darkness = 0) {
     let n = 0;
     const cp = camera.position;
     for (const b of this.rounds) {
@@ -366,8 +373,7 @@ export class Gunnery {
       L.intensity = FLASH_CD * li * day;
       G.intensity = GLOW_CD * li * day;
     } else L.intensity = G.intensity = 0;
-    this.sparks.update(dt, 1);
-    this.smoke.update(dt, light);
+    this.sparks.update(dt);
   }
 
   friendShots(model, proxy, n) {

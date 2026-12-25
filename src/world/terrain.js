@@ -1,6 +1,7 @@
-import { smoothstep, lerp, fbm } from './noise.js';
+import { smoothstep, lerp, fbm, hyp } from './noise.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { lakeShape, lakeE } from './worldgen.js';
+import { roughen } from './relief.js';
 
 export const MAP_SIZE = 1024;
 export const CELL = 0.5;
@@ -11,6 +12,12 @@ export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES
 
 export const FAR_SIZE = 8192, FAR_CELL = 16, FAR_N = FAR_SIZE / FAR_CELL;
 export const WINDOW_STEP = 256;
+
+export function streamSpeed(w, k) {
+  const p = w.pts[k], q = w.pts[k + 1];
+  const drop = q ? (w.level[k] - w.level[k + 1]) / Math.max(0.5, Math.hypot(q.x - p.x, q.z - p.z)) : 0;
+  return Math.min(2.2, 0.35 + drop * 45);
+}
 
 export class Path {
   constructor(xs, zs) {
@@ -51,7 +58,7 @@ function fordProfile(e, streams) {
   return hs;
 }
 
-const STREAM_BANKS = 36;
+const STREAM_BANKS = 36, NEAR = 1 + 1e-6;
 
 export function bankSpread(level, raw) {
   const n = raw.length, lift = new Array(n);
@@ -110,17 +117,7 @@ export class Terrain {
       const X = ox - FAR_SIZE / 2 + i * FAR_CELL;
       for (let j = 0; j < FN; j++) fh[i * FN + j] = W.macro(X, oz - FAR_SIZE / 2 + j * FAR_CELL);
     }
-    const sm = new Float32Array(fh.length);
-    for (let i = 0; i < FN; i++) for (let j = 0; j < FN; j++) {
-      let s = 0, w = 0;
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-        const ii = Math.min(FN - 1, Math.max(0, i + a)), jj = Math.min(FN - 1, Math.max(0, j + b));
-        const k = (a === 0 && b === 0) ? 4 : (a === 0 || b === 0) ? 2 : 1;
-        s += fh[ii * FN + jj] * k; w += k;
-      }
-      sm[i * FN + j] = s / w;
-    }
-    this.far = { heights: sm, n: FN, size: FAR_SIZE, cell: FAR_CELL };
+    this.setFar(fh);
     lap('far');
 
     const C2 = 4, CN = N / C2 + 1;
@@ -130,25 +127,7 @@ export class Terrain {
     const mg = new Float32Array(MN * MN);
     for (let i = 0; i < MN; i++) for (let j = 0; j < MN; j++) mg[i * MN + j] = W.mid(ox - half + i * M2 * CELL, oz - half + j * M2 * CELL);
     lap('grids');
-    const ix0A = Math.round((ox - half) / CELL), iz0A = Math.round((oz - half) / CELL);
-    const border = 40;
-    for (let ix = 0; ix < NN; ix++) {
-      const x = -half + ix * CELL;
-      const bx = half - Math.abs(x);
-      const ci = Math.min(CN - 2, ix >> 2), ctx = ix / 4 - ci;
-      const mi = Math.min(MN - 2, ix >> 1), mtx = ix / 2 - mi;
-      for (let iz = 0; iz < NN; iz++) {
-        const i = ix * NN + iz;
-        const cj = Math.min(CN - 2, iz >> 2), ctz = iz / 4 - cj, co = ci * CN + cj;
-        const mj = Math.min(MN - 2, iz >> 1), mtz = iz / 2 - mj, mo = mi * MN + mj;
-        let h = (cg[co] * (1 - ctx) + cg[co + CN] * ctx) * (1 - ctz) + (cg[co + 1] * (1 - ctx) + cg[co + CN + 1] * ctx) * ctz
-          + (mg[mo] * (1 - mtx) + mg[mo + MN] * mtx) * (1 - mtz) + (mg[mo + 1] * (1 - mtx) + mg[mo + MN + 1] * mtx) * mtz
-          + W.fineAt(ix0A + ix, iz0A + iz);
-        const b = Math.min(bx, half - Math.abs(-half + iz * CELL));
-        if (b < border) { const z = -half + iz * CELL; h = lerp(this.farHeight(x, z), h, smoothstep(0, border, b)); }
-        H[i] = h;
-      }
-    }
+    this.setHeights(cg, mg, W.fineTile, W.fineT);
     lap('heights');
 
     const M = 60;
@@ -230,6 +209,45 @@ export class Terrain {
       }
     }
     lap('surfaces');
+    roughen(this);
+    lap('relief');
+  }
+
+  setFar(fh, reach = Infinity) {
+    const FN = FAR_N + 1, sm = new Float32Array(fh.length), C = FAR_N / 2, r = Math.min(C, reach);
+    for (let i = C - r; i <= C + r; i++) for (let j = C - r; j <= C + r; j++) {
+      let s = 0, w = 0;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const ii = Math.min(FN - 1, Math.max(0, i + a)), jj = Math.min(FN - 1, Math.max(0, j + b));
+        const k = (a === 0 && b === 0) ? 4 : (a === 0 || b === 0) ? 2 : 1;
+        s += fh[ii * FN + jj] * k; w += k;
+      }
+      sm[i * FN + j] = s / w;
+    }
+    this.far = { heights: sm, n: FN, size: FAR_SIZE, cell: FAR_CELL };
+  }
+
+  setHeights(cg, mg, tile, T) {
+    const NN = this.NN, H = this.heights, half = MAP_SIZE / 2, CN = N / 4 + 1, MN = N / 2 + 1, border = 40, rim = border / CELL;
+    const ix0 = Math.round((this.ox - half) / CELL), iz0 = Math.round((this.oz - half) / CELL);
+    const c = new Float64Array(CN), m = new Float64Array(MN);
+    for (let ix = 0; ix < NN; ix++) {
+      const x = -half + ix * CELL, bx = half - Math.abs(x), fo = ((((ix0 + ix) % T) + T) % T) * T;
+      const ci = Math.min(CN - 2, ix >> 2), ctx = ix / 4 - ci, mi = Math.min(MN - 2, ix >> 1), mtx = ix / 2 - mi;
+      for (let j = 0, o = ci * CN; j < CN; j++, o++) c[j] = cg[o] * (1 - ctx) + cg[o + CN] * ctx;
+      for (let j = 0, o = mi * MN; j < MN; j++, o++) m[j] = mg[o] * (1 - mtx) + mg[o + MN] * mtx;
+      let fz = ((iz0 % T) + T) % T;
+      for (let iz = 0; iz < NN; iz++) {
+        const cj = Math.min(CN - 2, iz >> 2), ctz = iz / 4 - cj, mj = Math.min(MN - 2, iz >> 1), mtz = iz / 2 - mj;
+        let h = c[cj] * (1 - ctz) + c[cj + 1] * ctz + m[mj] * (1 - mtz) + m[mj + 1] * mtz + tile[fo + fz];
+        if (++fz === T) fz = 0;
+        if (bx < border || iz < rim || iz > N - rim) {
+          const z = -half + iz * CELL;
+          h = lerp(this.farHeight(x, z), h, smoothstep(0, border, Math.min(bx, half - Math.abs(z))));
+        }
+        H[ix * NN + iz] = h;
+      }
+    }
   }
 
   farHeight(x, z) {
@@ -253,7 +271,7 @@ export class Terrain {
   }
 
   cutChannel(pts, level, width, spread, lake, fordAt, noise) {
-    const H = this.heights, NN = this.NN, half = MAP_SIZE / 2, n = pts.length, R = STREAM_BANKS;
+    const H = this.heights, NN = this.NN, half = MAP_SIZE / 2, n = pts.length, R = STREAM_BANKS, R2 = R * R * NEAR;
     let bx0 = N, bx1 = 0, bz0 = N, bz1 = 0;
     for (const q of pts) {
       bx0 = Math.min(bx0, Math.floor((q.x - R + half) / CELL)); bx1 = Math.max(bx1, Math.ceil((q.x + R + half) / CELL));
@@ -267,15 +285,17 @@ export class Terrain {
       const ix0 = Math.max(bx0, Math.floor((Math.min(a.x, b.x) - R + half) / CELL)), ix1 = Math.min(bx1, Math.ceil((Math.max(a.x, b.x) + R + half) / CELL));
       const iz0 = Math.max(bz0, Math.floor((Math.min(a.z, b.z) - R + half) / CELL)), iz1 = Math.min(bz1, Math.ceil((Math.max(a.z, b.z) + R + half) / CELL));
       if (ix1 < ix0 || iz1 < iz0) continue;
-      const abx = b.x - a.x, abz = b.z - a.z, ab2 = abx * abx + abz * abz || 1;
+      const ax = a.x, az = a.z, abx = b.x - ax, abz = b.z - az, ab2 = abx * abx + abz * abz || 1;
       for (let ix = ix0; ix <= ix1; ix++) {
         const x = -half + ix * CELL;
-        for (let iz = iz0; iz <= iz1; iz++) {
-          const z = -half + iz * CELL;
-          let u = ((x - a.x) * abx + (z - a.z) * abz) / ab2;
-          u = Math.max(0, Math.min(1, u));
-          const d = Math.hypot(x - (a.x + abx * u), z - (a.z + abz * u)), o = (ix - bx0) * bw + iz - bz0;
-          if (d < near[o]) { near[o] = d; along[o] = k + u; }
+        for (let iz = iz0, o = (ix - bx0) * bw + iz0 - bz0; iz <= iz1; iz++, o++) {
+          const z = -half + iz * CELL, r = near[o];
+          let u = ((x - ax) * abx + (z - az) * abz) / ab2;
+          u = u < 0 ? 0 : u > 1 ? 1 : u;
+          const dx = x - (ax + abx * u), dz = z - (az + abz * u), d2 = dx * dx + dz * dz;
+          if (d2 > R2 || d2 > r * r * NEAR) continue;
+          const d = hyp(dx, dz);
+          if (d < r) { near[o] = d; along[o] = k + u; }
         }
       }
     }
@@ -334,6 +354,27 @@ export class Terrain {
     }
   }
 
+  nearSegment(ax, az, bx, bz, R, h0, h1, dist, th, touched) {
+    const NN = this.NN, half = MAP_SIZE / 2, R2 = R * R * NEAR;
+    const ix0 = Math.max(0, Math.floor((Math.min(ax, bx) - R + half) / CELL)), ix1 = Math.min(N, Math.ceil((Math.max(ax, bx) + R + half) / CELL));
+    const iz0 = Math.max(0, Math.floor((Math.min(az, bz) - R + half) / CELL)), iz1 = Math.min(N, Math.ceil((Math.max(az, bz) + R + half) / CELL));
+    const abx = bx - ax, abz = bz - az, ab2 = abx * abx + abz * abz || 1;
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const x = -half + ix * CELL;
+      for (let iz = iz0, i = ix * NN + iz0; iz <= iz1; iz++, i++) {
+        const z = -half + iz * CELL, r = dist[i];
+        let u = ((x - ax) * abx + (z - az) * abz) / ab2;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const dx = x - (ax + abx * u), dz = z - (az + abz * u), d2 = dx * dx + dz * dz;
+        if (d2 > R2 || d2 > r * r * NEAR) continue;
+        const d = hyp(dx, dz);
+        if (d >= r) continue;
+        if (r === 1e9) touched.push(i);
+        dist[i] = d; th[i] = h0 + (h1 - h0) * u;
+      }
+    }
+  }
+
   buildTrails(roads) {
     const NN = this.NN, H = this.heights, half = MAP_SIZE / 2, ox = this.ox, oz = this.oz, W = this.world;
     this.trailCurves = [];
@@ -353,23 +394,7 @@ export class Terrain {
       for (let k = 0; k < n - 1; k++) {
         const ax = xs[k], az = zs[k], bx = xs[k + 1], bz = zs[k + 1];
         if (Math.max(ax, bx) < -half - R || Math.min(ax, bx) > half + R || Math.max(az, bz) < -half - R || Math.min(az, bz) > half + R) continue;
-        const ix0 = Math.max(0, Math.floor((Math.min(ax, bx) - R + half) / CELL)), ix1 = Math.min(N, Math.ceil((Math.max(ax, bx) + R + half) / CELL));
-        const iz0 = Math.max(0, Math.floor((Math.min(az, bz) - R + half) / CELL)), iz1 = Math.min(N, Math.ceil((Math.max(az, bz) + R + half) / CELL));
-        const abx = bx - ax, abz = bz - az, ab2 = abx * abx + abz * abz || 1;
-        for (let ix = ix0; ix <= ix1; ix++) {
-          const x = -half + ix * CELL;
-          for (let iz = iz0; iz <= iz1; iz++) {
-            const z = -half + iz * CELL;
-            let u = ((x - ax) * abx + (z - az) * abz) / ab2;
-            u = Math.max(0, Math.min(1, u));
-            const d = Math.hypot(x - (ax + abx * u), z - (az + abz * u));
-            const i = ix * NN + iz;
-            if (d < dist[i]) {
-              if (dist[i] === 1e9) touched.push(i);
-              dist[i] = d; th[i] = hs[k] + (hs[k + 1] - hs[k]) * u;
-            }
-          }
-        }
+        this.nearSegment(ax, az, bx, bz, R, hs[k], hs[k + 1], dist, th, touched);
       }
       for (const i of touched) {
         const d = dist[i];
@@ -407,11 +432,11 @@ export class Terrain {
     const ker = new Float32Array(2 * R + 1);
     for (let k = -R; k <= R; k++) ker[k + R] = Math.exp(-0.5 * (k / sc) ** 2);
     for (let k = 0; k < list.length; k++) H[list[k]] -= detail[k];
-    const mw = (i) => smoothstep(3.2, 2.2, td[i]);
-    const num = new Float32Array(NN * NN), den = new Float32Array(NN * NN);
+    const num = new Float32Array(NN * NN), den = new Float32Array(NN * NN), bed = new Float64Array(NN * NN);
     const need = new Uint8Array(NN * NN);
     for (let k = 0; k < list.length; k++) {
       const i = list[k], iz = i % NN;
+      if (td[i] < 3.2) bed[i] = smoothstep(3.2, 2.2, td[i]);
       for (let d = -R; d <= R; d++) if (iz + d >= 0 && iz + d < NN) need[i + d] = 1;
     }
     for (let i = 0; i < need.length; i++) {
@@ -421,7 +446,9 @@ export class Terrain {
       for (let d = -R; d <= R; d++) {
         const jx = ix + d;
         if (jx < 0 || jx >= NN) continue;
-        const j = i + d * NN, w = td[j] < 3.2 ? ker[d + R] * mw(j) : 0;
+        const j = i + d * NN;
+        if (bed[j] === 0) continue;
+        const w = ker[d + R] * bed[j];
         sn += w * H[j]; sd += w;
       }
       num[i] = sn; den[i] = sd;
@@ -535,6 +562,24 @@ export class Terrain {
       }
     }
     return best;
+  }
+
+  waterFlowAt(x, z, out) {
+    out.x = out.z = 0;
+    for (const w of this.water) {
+      if (w.type !== 'stream') continue;
+      const pts = w.pts, n = pts.length;
+      let bd = 1e9, bk = -1;
+      for (let k = 0; k < n; k += 4) { const d = (pts[k].x - x) ** 2 + (pts[k].z - z) ** 2; if (d < bd) { bd = d; bk = k; } }
+      if (bd > 400) continue;
+      for (let k = Math.max(0, bk - 4); k < Math.min(n, bk + 5); k++) { const d = (pts[k].x - x) ** 2 + (pts[k].z - z) ** 2; if (d < bd) { bd = d; bk = k; } }
+      const off = Math.sqrt(bd) / (w.width[bk] + 0.5);
+      if (off >= 1) continue;
+      const a = pts[Math.max(0, bk - 1)], b = pts[Math.min(n - 1, bk + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const s = streamSpeed(w, bk) * (1 - 0.7 * off * off) / l;
+      out.x = (b.x - a.x) * s; out.z = (b.z - a.z) * s;
+    }
+    return out;
   }
 
   createCollider(RAPIER, world, groups, x = 0, z = 0) {

@@ -8,9 +8,10 @@ export function turretRig(root, shell, spec, take, hubY) {
   pitch.position.copy(trunAt).sub(ringAt);
   root.add(yaw); yaw.add(pitch); pitch.add(recoil);
   const node = name => shell.getObjectByName(name);
-  take(node(spec.recoil), recoil, trunAt);
-  for (const n of [].concat(spec.pitch)) take(node(n), pitch, trunAt);
-  take(node(spec.yaw), yaw, ringAt);
+  const dust = [0.1, 0.3];
+  take(node(spec.recoil), recoil, trunAt, dust);
+  for (const n of [].concat(spec.pitch)) take(node(n), pitch, trunAt, dust);
+  take(node(spec.yaw), yaw, ringAt, dust);
   const out = { yaw, pitch, recoil };
   Object.entries(spec.muzzles).forEach(([name, p], i) => {
     const o = new THREE.Object3D(); o.position.copy(hubFrame(p)).sub(trunAt);

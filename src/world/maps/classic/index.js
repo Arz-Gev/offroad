@@ -1,17 +1,29 @@
 import { ClassicTerrain, SPAWN, LANES, HILL, POI } from './terrain.js';
-import { bakeClassic } from './bake.js';
+import { bakeSoil, bakeStone, joinLand } from './bake.js';
 import { buildProvingGround } from './provingGround.js';
-import { TREE_KINDS } from '../../treeKinds.js';
+import { TREE_DIMS } from '../../treeKinds.js';
+import { loadVista } from './vista.js';
+
+const SEED = 7;
+const inWorker = (part, vista) => new Promise((resolve, reject) => {
+  const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  w.onmessage = ({ data }) => { w.terminate(); if (data.error) reject(new Error(data.error)); else resolve(data.land); };
+  w.onerror = e => { w.terminate(); reject(e); };
+  vista.then(v => w.postMessage({ part, vista: v, seed: SEED }));
+});
 
 export const classic = {
   id: 'classic',
-  async open() {
-    const terrain = new ClassicTerrain(7);
-    const dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
-    const win = bakeClassic(terrain, dims);
-    return { terrain, win, spawn: { ...SPAWN }, streamer: null, farLand: false, fallY: -60 };
+  async open({ base }) {
+    const vista = loadVista(base);
+    const win = await Promise.all([inWorker('soil', vista), inWorker('stone', vista)]).then(([a, b]) => joinLand(a, b), async e => {
+      console.warn('no land worker', e);
+      const terrain = new ClassicTerrain(SEED, await vista);
+      return joinLand(bakeSoil(terrain, TREE_DIMS), bakeStone(terrain));
+    });
+    return { terrain: ClassicTerrain.fromData(win), win, spawn: { ...SPAWN }, streamer: null, snow: 640, edge: 0, fallY: -60 };
   },
-  extras: ({ RAPIER, world, terrain, colliderSurface }) => buildProvingGround(RAPIER, world, terrain, colliderSurface),
+  extras: ({ RAPIER, world, terrain, colliderSurface, bark }) => buildProvingGround(RAPIER, world, terrain, colliderSurface, bark),
   places: (terrain, trailSpot) => [
     { name: 'Spawn', tag: 'Trail', title: 'Spawn', desc: 'Start of the trail loop: ruts, a mud hole and a branch towards the hills.', x: SPAWN.x, z: SPAWN.z, yaw: 0 },
     { name: 'Axle twister', tag: 'Proving ground · lane A', title: 'Axle twister and whoops', desc: 'Offset humps that lift one wheel at a time. Watch the axle articulation.', x: LANES.A, z: 47, yaw: 0 },

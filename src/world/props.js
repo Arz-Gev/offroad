@@ -3,34 +3,42 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32 } from './noise.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { makeBarkTexture } from './textures.js';
+import { plainWoodMaterial, endGrainMaterial, woodLength } from './bark.js';
+import { BARK } from './foliage.js';
 import { ColliderStream } from './colliderStream.js';
 
 const strHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
-export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial, win) {
+export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial, win, bark = null) {
   const group = new THREE.Group();
   const rockMat = rockMaterial || new THREE.MeshStandardMaterial({ color: 0xa8a49c, roughness: 0.88, vertexColors: true });
-  const beamMat = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.95, map: makeBarkTexture() });
+  const beamMat = bark ? [plainWoodMaterial('beam', bark), endGrainMaterial(), endGrainMaterial()] : new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.95, map: makeBarkTexture() });
   const stream = new ColliderStream(RAPIER, world, colliderSurface);
-  let cur = { meshes: [] };
+  let cur = { meshes: [], cells: [] };
+  const update = (dt, cam) => {
+    const p = cam.position;
+    for (const { c, near, far } of cur.cells) {
+      const close = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) - c.r < (near.visible ? 95 : 80);
+      near.visible = close; far.visible = !close;
+    }
+  };
 
   const prepare = (t, w) => {
-    const next = { meshes: [], items: [], rockCount: w.rocks.hulls.length };
+    const next = { meshes: [], cells: [], items: [], rockCount: w.rocks.hulls.length };
     return { next, steps: [() => {
       const R = w.rocks;
-      if (R.idx.length) {
-        const pos = new THREE.BufferAttribute(R.pos, 3), nrm = new THREE.BufferAttribute(R.nrm, 3), col = new THREE.BufferAttribute(R.col, 3), idx = new THREE.BufferAttribute(R.idx, 1);
-        for (const c of R.cells) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('color', col);
-          g.setIndex(idx); g.setDrawRange(c.start, c.count);
-          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, c.z), c.r);
-          const rocks = new THREE.Mesh(g, rockMat);
-          rocks.castShadow = true; rocks.receiveShadow = true;
-          rocks.name = 'boulders';
-          next.meshes.push(rocks);
-        }
-      }
+      const stones = (S, c) => {
+        const g = new THREE.BufferGeometry(), cut = (a, n, norm) => new THREE.BufferAttribute(a.subarray(c.v * n, (c.v + c.nv) * n), n, norm);
+        g.setAttribute('position', cut(S.pos, 3, false)); g.setAttribute('normal', cut(S.nrm, 4, true)); g.setAttribute('color', cut(S.col, 4, true));
+        g.setIndex(new THREE.BufferAttribute(S.idx.subarray(c.i, c.i + c.ni), 1));
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, c.z), c.r);
+        const rocks = new THREE.Mesh(g, rockMat);
+        rocks.castShadow = rocks.receiveShadow = true;
+        rocks.name = 'boulders';
+        next.meshes.push(rocks);
+        return rocks;
+      };
+      R.near.cells.forEach((c, k) => { next.cells.push({ c, near: stones(R.near, c), far: stones(R.far, R.far.cells[k]) }); });
       for (const h of R.hulls) next.items.push({ x: h.x, z: h.z, desc: () => { const d = RAPIER.ColliderDesc.convexHull(h.pts); return d && d.setTranslation(h.x, h.y, h.z).setFriction(0.9); }, surface: SURFACES.rock });
       for (const s of t.sites) if (s.type === 'hut') buildHut(next, RAPIER, t, s, rockMat, beamMat, mulberry32(s.seed ?? strHash(s.id)));
     }] };
@@ -45,7 +53,7 @@ export function buildProps(RAPIER, world, terrain, colliderSurface, rockMaterial
   };
   { const first = prepare(terrain, win); for (const s of first.steps) s(); apply(first.next); }
   group.userData.stream = stream;
-  return { group, stream, prepareWindow: prepare, applyWindow: apply, get rockMeshes() { return cur.meshes.filter(m => m.name === 'boulders'); } };
+  return { group, stream, update, prepareWindow: prepare, applyWindow: apply, get rockMeshes() { return cur.cells.map(c => c.near); } };
 }
 
 function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
@@ -64,9 +72,9 @@ function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
     g.rotateY(yaw);
     g.translate(wx, gy + y0 + h / 2, wz);
     const k = 0.8 + rnd() * 0.15;
-    const c = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < c.length; i += 3) { c[i] = k; c[i + 1] = k * 0.95; c[i + 2] = k * 0.88; }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    const c = new Float32Array(g.attributes.position.count * 4);
+    for (let i = 0; i < c.length; i += 4) { c[i] = k * 0.256; c[i + 1] = k * 0.239; c[i + 2] = k * 0.202; c[i + 3] = 0.6; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 4));
     parts.push(g);
     if (collide) {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, tilt));
@@ -101,15 +109,17 @@ function buildHut(out, RAPIER, terrain, site, stoneMat, beamMat, rnd) {
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.name = 'hut';
   out.meshes.push(mesh);
-  const beam = (lx0, ly0, lz0, lx1, ly1, lz1, r) => {
+  const beam = (lx0, ly0, lz0, lx1, ly1, lz1, r, moss, soil) => {
     const [ax, az] = toWorld(lx0, lz0), [bx, bz] = toWorld(lx1, lz1);
     const a = new THREE.Vector3(ax, base + ly0, az), b = new THREE.Vector3(bx, base + ly1, bz);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.1, a.distanceTo(b), 7), beamMat);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q.clone().invert());
+    const m = new THREE.Mesh(woodLength(new THREE.CylinderGeometry(r, r * 1.1, a.distanceTo(b), 10), BARK.wood, up, moss, soil), beamMat);
     m.position.copy(a).add(b).multiplyScalar(0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    m.quaternion.copy(q);
     m.castShadow = m.receiveShadow = true;
     out.meshes.push(m);
   };
-  beam(-W / 2 + 0.2, 3.25, 0, W / 2 - 1.8, 2.15, 0.2, 0.11);
-  beam(-1.2, 0.15, -1.6, 1.9, 1.05, 1.5, 0.1);
+  beam(-W / 2 + 0.2, 3.25, 0, W / 2 - 1.8, 2.15, 0.2, 0.11, 0.3, 0);
+  beam(-1.2, 0.15, -1.6, 1.9, 1.05, 1.5, 0.1, 0.75, 0.8);
 }

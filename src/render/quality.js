@@ -90,7 +90,7 @@ export const GI_LEVELS = {
 export const CAR_REFLECT = {
   off: null,
   low: { size: 64, every: 2 },
-  high: { size: 128, every: 1 },
+  high: { size: 256, every: 1, mirrors: 512 },
 };
 
 export const RAIN = { low: 0.5, high: 1 };

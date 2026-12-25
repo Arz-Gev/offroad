@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp } from '../../noise.js';
+import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp, hyp } from '../../noise.js';
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
+import { roughen } from '../../relief.js';
 
 export const SPAWN = { x: 0, z: 46, yaw: 0 };
 export const PAD = { x0: -80, x1: -12, z0: -38, z1: 52 };
@@ -39,10 +40,18 @@ function spiralPts() {
 export const STREAM = [[437, -412], [429, -394], [428, -336], [348, -244], [312, -232], [280, -188], [260, -180],
   [252, -128], [260, -120], [260, -84], [288, -56], [276, -20], [288, 12], [292, 24]];
 
+const trailCurve = t => new THREE.CatmullRomCurve3(t.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), t.closed, 'centripetal');
+
 export class ClassicTerrain extends Terrain {
-  constructor(seed = 7) {
-    super({ seed }, 0, 0);
+  constructor(seed = 7, vista = null) {
+    super({ seed, vista }, 0, 0);
     this.world = null;
+  }
+
+  static fromData(win) {
+    const t = Object.setPrototypeOf(Terrain.fromData(win), ClassicTerrain.prototype);
+    t.trailCurves = TRAILS.map(trailCurve);
+    return t;
   }
 
   setupNoise() {
@@ -63,7 +72,7 @@ export class ClassicTerrain extends Terrain {
         const hs = smoothstep(HILL.r, HILL.r * 0.18, dh);
         core += HILL.h * hs * hs * (0.85 + 0.15 * ridged(n2, x * 0.02, z * 0.02, 2));
       }
-      if (wCore >= 1) { this._lakeW = 0; return core; }
+      if (wCore >= 1) return core;
     }
     let outer = base + (fbm(n4, x * 0.0028, z * 0.0028, 3) * 18 + fbm(n5, x * 0.009, z * 0.009, 2) * 5) * (1 - smoothstep(900, 1600, r));
     const ring = smoothstep(150, 200, r) * smoothstep(290, 220, r);
@@ -88,8 +97,6 @@ export class ClassicTerrain extends Terrain {
       const pit = smoothstep(1.15, 0.85, eq);
       outer -= q.depth * (Math.floor(pit * 3) / 3 * 0.5 + pit * 0.5);
     }
-    const lk = POI.lake, el = Math.hypot((x - lk.x) / lk.rx, (z - lk.z) / lk.rz);
-    this._lakeW = el < 1.4 ? smoothstep(1.35, 0.8, el) : 0;
     return wCore > 0 ? lerp(outer, core, wCore) : outer;
   }
 
@@ -123,12 +130,12 @@ export class ClassicTerrain extends Terrain {
 
   generate() {
     this.setupNoise();
-    const NN = this.NN, H = this.heights, half = MAP_SIZE / 2;
+    const NN = this.NN, H = this.heights, half = MAP_SIZE / 2, vista = this.world.vista, reach = vista ? 640 : Infinity;
 
     const RN = FAR_SIZE / 16 + 1, rh = new Float32Array(RN * RN);
     for (let i = 0; i < RN; i++) for (let j = 0; j < RN; j++) {
       const x = -FAR_SIZE / 2 + i * 16, z = -FAR_SIZE / 2 + j * 16;
-      rh[i * RN + j] = Math.hypot(x, z) > 480 ? this.ranges(x, z) : 0;
+      if (Math.max(Math.abs(x), Math.abs(z)) <= reach) rh[i * RN + j] = Math.hypot(x, z) > 480 ? this.ranges(x, z) : 0;
     }
     this.rangeGrid = { h: rh, n: RN };
     const FN = FAR_N + 1, fh = new Float32Array(FN * FN);
@@ -136,55 +143,27 @@ export class ClassicTerrain extends Terrain {
       const x = -FAR_SIZE / 2 + i * FAR_CELL;
       for (let j = 0; j < FN; j++) {
         const z = -FAR_SIZE / 2 + j * FAR_CELL;
-        fh[i * FN + j] = this.coarse(x, z);
+        if (Math.max(Math.abs(x), Math.abs(z)) <= reach) fh[i * FN + j] = this.coarse(x, z);
       }
     }
-    const sm = new Float32Array(fh.length);
-    for (let i = 0; i < FN; i++) for (let j = 0; j < FN; j++) {
-      let s = 0, w = 0;
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-        const ii = Math.min(FN - 1, Math.max(0, i + a)), jj = Math.min(FN - 1, Math.max(0, j + b));
-        const k = (a === 0 && b === 0) ? 4 : (a === 0 || b === 0) ? 2 : 1;
-        s += fh[ii * FN + jj] * k; w += k;
-      }
-      sm[i * FN + j] = s / w;
-    }
-    this.far = { heights: sm, n: FN, size: FAR_SIZE, cell: FAR_CELL };
+    this.setFar(fh, vista ? 560 / FAR_CELL : Infinity);
+    if (vista) for (let i = 0, sm = this.far.heights; i < FN; i++) for (let j = 0; j < FN; j++) if (Math.max(Math.abs(i - FAR_N / 2), Math.abs(j - FAR_N / 2)) * FAR_CELL > 560) sm[i * FN + j] = vista[i * FN + j];
 
     const C2 = 4, CN = N / C2 + 1;
-    const cg = new Float32Array(CN * CN), lakeW = new Float32Array(CN * CN);
-    for (let i = 0; i < CN; i++) for (let j = 0; j < CN; j++) {
-      cg[i * CN + j] = this.coarse(-half + i * C2 * CELL, -half + j * C2 * CELL);
-      lakeW[i * CN + j] = this._lakeW;
+    const cg = new Float32Array(CN * CN);
+    for (let i = 0; i < CN; i++) for (let j = 0; j < CN; j++) cg[i * CN + j] = this.coarse(-half + i * C2 * CELL, -half + j * C2 * CELL);
+    for (let pass = 0; pass < 3; pass++) {
+      const o = Float32Array.from(cg);
+      for (let i = 1; i < CN - 1; i++) for (let j = 1; j < CN - 1; j++) {
+        const k = i * CN + j, over = o[k] - (o[k - 1] + o[k + 1] + o[k - CN] + o[k + CN] + o[k - CN - 1] + o[k - CN + 1] + o[k + CN - 1] + o[k + CN + 1]) / 8;
+        if (over > 0.35) cg[k] = o[k] - (over - 0.35) * 0.8;
+      }
     }
     const M2 = 2, MN = N / M2 + 1;
     const mg = new Float32Array(MN * MN);
     for (let i = 0; i < MN; i++) for (let j = 0; j < MN; j++) mg[i * MN + j] = this.mid(-half + i * M2 * CELL, -half + j * M2 * CELL);
     this.makeFineTile();
-    const ft = this.fineTile, FT = this.fineT;
-    this.lakeMask = new Float32Array(NN * NN);
-    const LM = this.lakeMask;
-    const border = 40;
-    for (let ix = 0; ix < NN; ix++) {
-      const x = -half + ix * CELL;
-      const bx = half - Math.abs(x);
-      const ci = Math.min(CN - 2, ix >> 2), ctx = ix / 4 - ci;
-      const mi = Math.min(MN - 2, ix >> 1), mtx = ix / 2 - mi;
-      const fo = ((ix + 2048 * FT) % FT) * FT;
-      for (let iz = 0; iz < NN; iz++) {
-        const i = ix * NN + iz;
-        const cj = Math.min(CN - 2, iz >> 2), ctz = iz / 4 - cj, co = ci * CN + cj;
-        const mj = Math.min(MN - 2, iz >> 1), mtz = iz / 2 - mj, mo = mi * MN + mj;
-        let h = (cg[co] * (1 - ctx) + cg[co + CN] * ctx) * (1 - ctz) + (cg[co + 1] * (1 - ctx) + cg[co + CN + 1] * ctx) * ctz
-          + (mg[mo] * (1 - mtx) + mg[mo + MN] * mtx) * (1 - mtz) + (mg[mo + 1] * (1 - mtx) + mg[mo + MN + 1] * mtx) * mtz
-          + ft[fo + (iz % FT)];
-        const b = Math.min(bx, half - Math.abs(-half + iz * CELL));
-        if (b < border) { const z = -half + iz * CELL; h = lerp(this.farHeight(x, z), h, smoothstep(0, border, b)); }
-        H[i] = h;
-        const lw = (lakeW[co] * (1 - ctx) + lakeW[co + CN] * ctx) * (1 - ctz) + (lakeW[co + 1] * (1 - ctx) + lakeW[co + CN + 1] * ctx) * ctz;
-        if (lw > 0) LM[i] = lw;
-      }
-    }
+    this.setHeights(cg, mg, this.fineTile, this.fineT);
 
     this.carveLake();
 
@@ -238,31 +217,24 @@ export class ClassicTerrain extends Terrain {
 
     const q = POI.quarry;
     for (let ix = 1; ix < N; ix++) {
-      const x = -half + ix * CELL;
+      const qx = Math.abs((-half + ix * CELL - q.x) / q.rx);
       for (let iz = 1; iz < N; iz++) {
         const i = ix * NN + iz;
         if (this.surface[i] !== SURF.grass) continue;
-        const z = -half + iz * CELL;
         const gx = (H[i + NN] - H[i - NN]) / (2 * CELL), gz = (H[i + 1] - H[i - 1]) / (2 * CELL);
-        const slope = Math.hypot(gx, gz);
+        if (qx >= 1.05 && gx * gx + gz * gz < 0.12) continue;
+        const slope = hyp(gx, gz);
         if (slope > 0.72) { this.surface[i] = SURF.rock; continue; }
-        const eq = Math.hypot((x - q.x) / q.rx, (z - q.z) / q.rz);
+        const eq = hyp(qx, (-half + iz * CELL - q.z) / q.rz);
         if (eq < 1.05) { this.surface[i] = slope > 0.45 ? SURF.rock : SURF.sand; continue; }
         if (H[i] > 70 && slope > 0.35) this.surface[i] = SURF.rock;
       }
     }
+    roughen(this, (x, z) => 0.35 + 0.65 * smoothstep(46, 62, Math.hypot(x - HILL.x, z - HILL.z)));
 
     this.lakes = [this.lake];
     this.sites = [{ type: 'hut', id: 'hut', x: POI.hut.x, z: POI.hut.z, ax: POI.hut.x, az: POI.hut.z, yaw: POI.hut.yaw }];
     this.roads = [];
-  }
-
-  farHeight(x, z) {
-    const f = this.far, n = f.n;
-    const fx = Math.max(0, Math.min(n - 1.001, (x + f.size / 2) / f.cell));
-    const fz = Math.max(0, Math.min(n - 1.001, (z + f.size / 2) / f.cell));
-    const i0 = Math.floor(fx), j0 = Math.floor(fz), tx = fx - i0, tz = fz - j0, o = i0 * n + j0, g = f.heights;
-    return (g[o] * (1 - tx) + g[o + n] * tx) * (1 - tz) + (g[o + 1] * (1 - tx) + g[o + n + 1] * tx) * tz;
   }
 
   carveLake() {
@@ -335,8 +307,7 @@ export class ClassicTerrain extends Terrain {
     const touchedAll = [];
     for (let ti = 0; ti < TRAILS.length; ti++) {
       const t = TRAILS[ti];
-      const pts = t.pts.map(([x, z]) => new THREE.Vector3(x, 0, z));
-      const curve = new THREE.CatmullRomCurve3(pts, t.closed, 'centripetal');
+      const curve = trailCurve(t);
       const len = curve.getLength();
       const ns = Math.ceil(len / 0.5);
       const sp = curve.getSpacedPoints(ns);
@@ -398,23 +369,7 @@ export class ClassicTerrain extends Terrain {
       const R = 6, touched = [];
       for (let k = 0; k < sp.length - 1; k++) {
         const a = sp[k], b = sp[k + 1];
-        const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - R + half) / CELL)), ix1 = Math.min(N, Math.ceil((Math.max(a.x, b.x) + R + half) / CELL));
-        const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - R + half) / CELL)), iz1 = Math.min(N, Math.ceil((Math.max(a.z, b.z) + R + half) / CELL));
-        const abx = b.x - a.x, abz = b.z - a.z, ab2 = abx * abx + abz * abz;
-        for (let ix = ix0; ix <= ix1; ix++) {
-          const x = -half + ix * CELL;
-          for (let iz = iz0; iz <= iz1; iz++) {
-            const z = -half + iz * CELL;
-            let u = ((x - a.x) * abx + (z - a.z) * abz) / ab2;
-            u = Math.max(0, Math.min(1, u));
-            const d = Math.hypot(x - (a.x + abx * u), z - (a.z + abz * u));
-            const i = ix * NN + iz;
-            if (d < dist[i]) {
-              if (dist[i] === 1e9) touched.push(i);
-              dist[i] = d; th[i] = hs[k] + (hs[k + 1] - hs[k]) * u;
-            }
-          }
-        }
+        this.nearSegment(a.x, a.z, b.x, b.z, R, hs[k], hs[k + 1], dist, th, touched);
       }
       for (const i of touched) {
         const d = dist[i];
@@ -441,46 +396,59 @@ export class ClassicTerrain extends Terrain {
       if (dmin < 2.7) this.surface[i] = SURF.dirt;
     });
     this.trailBand = { list: Int32Array.from(touchedAll), detail, weight };
+    this.easeBanks();
   }
 
-  smoothTrailBeds(sigma = 2.0) {
-    const { list, detail, weight } = this.trailBand;
-    const H = this.heights, NN = this.NN, td = this.trailDist;
-    const sc = sigma / CELL, R = Math.ceil(sc * 3);
-    const ker = new Float32Array(2 * R + 1);
-    for (let k = -R; k <= R; k++) ker[k + R] = Math.exp(-0.5 * (k / sc) ** 2);
-    for (let k = 0; k < list.length; k++) H[list[k]] -= detail[k];
-    const mw = (i) => smoothstep(3.2, 2.2, td[i]);
-    const num = new Float32Array(NN * NN), den = new Float32Array(NN * NN);
-    const need = new Uint8Array(NN * NN);
-    for (let k = 0; k < list.length; k++) {
-      const i = list[k], iz = i % NN;
-      for (let d = -R; d <= R; d++) if (iz + d >= 0 && iz + d < NN) need[i + d] = 1;
+  easeBanks() {
+    const { NN, heights: H, trailDist: D, n3, n5 } = this, half = MAP_SIZE / 2, R = 15, S2 = Math.SQRT2 * CELL;
+    const dist = new Float32Array(NN * NN).fill(99), was = Float32Array.from(H);
+    const B = 32, BN = N / B, block = new Uint8Array(BN * BN), at = [];
+    for (let ix = 0; ix < NN; ix++) for (let iz = 0; iz < NN; iz++) {
+      const i = ix * NN + iz;
+      if (D[i] >= 2.8) continue;
+      dist[i] = 0;
+      const a = Math.min(BN - 1, Math.floor(ix / B)), b = Math.min(BN - 1, Math.floor(iz / B));
+      for (let p = Math.max(0, a - 1); p <= Math.min(BN - 1, a + 1); p++) for (let q = Math.max(0, b - 1); q <= Math.min(BN - 1, b + 1); q++) block[p * BN + q] = 1;
     }
-    for (let i = 0; i < need.length; i++) {
-      if (!need[i]) continue;
-      const ix = (i / NN) | 0;
-      let sn = 0, sd = 0;
-      for (let d = -R; d <= R; d++) {
-        const jx = ix + d;
-        if (jx < 0 || jx >= NN) continue;
-        const j = i + d * NN, w = td[j] < 3.2 ? ker[d + R] * mw(j) : 0;
-        sn += w * H[j]; sd += w;
+    for (let ix = 1; ix < N; ix++) for (let q = 0, a = Math.floor(ix / B) * BN; q < BN; q++) if (block[a + q]) {
+      for (let iz = Math.max(1, q * B); iz < (q + 1) * B; iz++) if (dist[ix * NN + iz] > 0) at.push(ix * NN + iz);
+    }
+    const sweep = (A, step) => {
+      for (const way of [1, -1]) {
+        const a = -NN * way, b = -way, c = (-NN - 1) * way, e = (-NN + 1) * way, n = at.length;
+        for (let k = 0; k < n; k++) {
+          const i = at[way > 0 ? k : n - 1 - k], s = step ? step[i] : 1;
+          if (s === 0) continue;
+          let m = A[i], v = A[i + a] + CELL * s;
+          if (v < m) m = v;
+          if ((v = A[i + b] + CELL * s) < m) m = v;
+          if ((v = A[i + c] + S2 * s) < m) m = v;
+          if ((v = A[i + e] + S2 * s) < m) m = v;
+          A[i] = m;
+        }
       }
-      num[i] = sn; den[i] = sd;
+    };
+    sweep(dist);
+    const list = [], steep = new Float32Array(NN * NN);
+    for (const i of at) {
+      const d = dist[i];
+      if (d > R) continue;
+      const ix = Math.floor(i / NN), x = -half + ix * CELL, z = -half + (i - ix * NN) * CELL;
+      steep[i] = 0.95 + 0.4 * n5(x * 0.045, z * 0.045) + 0.25 * n3(x * 0.16, z * 0.16) + Math.max(0, d - 6) * 0.22;
+      list.push(i);
     }
+    for (let round = 0; round < 2; round++) sweep(H, steep);
     const out = new Float32Array(list.length);
-    for (let k = 0; k < list.length; k++) {
-      const i = list[k], iz = i % NN;
-      let sn = 0, sd = 0;
-      for (let d = -R; d <= R; d++) {
-        const jz = iz + d;
-        if (jz < 0 || jz >= NN) continue;
-        sn += ker[d + R] * num[i + d]; sd += ker[d + R] * den[i + d];
-      }
-      out[k] = sd > 1e-3 ? sn / sd : H[i];
+    for (let pass = 0; pass < 3; pass++) {
+      list.forEach((i, k) => { out[k] = H[i] * 0.4 + (H[i - 1] + H[i + 1] + H[i - NN] + H[i + NN]) * 0.15; });
+      list.forEach((i, k) => { const cut = Math.min(1, (was[i] - H[i]) * 1.5); if (cut > 0) H[i] = lerp(H[i], out[k], cut); });
     }
-    for (let k = 0; k < list.length; k++) { const i = list[k]; H[i] = lerp(H[i], out[k], weight[k]) + detail[k]; }
+    for (const i of list) {
+      const cut = Math.min(1, (was[i] - H[i]) * 0.8);
+      if (cut <= 0.02) continue;
+      const ix = Math.floor(i / NN), x = -half + ix * CELL, z = -half + (i - ix * NN) * CELL;
+      H[i] += cut * Math.min(1, dist[i] / 1.5) * (fbm(n3, x * 0.32, z * 0.32, 3) * 0.2 + n5(x * 0.11, z * 0.11) * 0.18);
+    }
   }
 
   buildLanes() {

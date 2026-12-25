@@ -31,7 +31,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `raise` | lifts the body over its computed ride height (m): ground clearance, not travel |
 | `archTop` | lowest body surface over the tyres (body frame): the tuning panel's arch room and the overlay's rub line. Measure with `tools/rigview.html?car=<id>`, `measureArches()` |
 | `axles[]` | front to back, see below |
-| `tire` | `size`, `widthIn` (nominal inches: radius and width follow), `rimRadius` (m), `inertia` (kg·m², wheel + tyre + hub + half shaft), `pressure` (psi, stock); optional `grip`, `minPressure`, `maxPressure`, `kScale` (radial stiffness x), `fnRef` (nominal load), `hubDrag`, `hubDragV` |
+| `tire` | `size`, `widthIn` (nominal inches: radius and width follow), `rimRadius` (m), `inertia` (kg·m², wheel + tyre + hub + half shaft), `pressure` (psi, stock); `print` (tread of the tyre prints: `'mud'` default, `'road'`, `'gravel'`, `'chevron'`); optional `grip`, `minPressure`, `maxPressure`, `kScale` (radial stiffness x), `fnRef` (nominal load), `hubDrag`, `hubDragV` |
 | `steer` | `maxAngle` (rad), `ratio`, `kingpinTrack`; optional `centreZ` (turning centre for several steered axles), `rate`, compliance |
 | `brakes` | max torque per wheel: `front`, `rear`, `handbrake`; optional `handbrakeHold` |
 | `manual`, `auto` | `{ ratios, reverse }`; `auto.stallK` for a small engine |
@@ -42,6 +42,8 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `frame` | optional: `[name, [cx, cy, cz, hx, hy, hz]]` body-frame boxes of the metal over the beam axles (sump, rails, floor): an axle's `gear` stops against them |
 | `load` | `{ cargo, roof }`: where the tuning panel's cargo and roof load sit (body frame) |
 | `turret` | optional: turret drives and weapons (`turret.js`, `weapons.js`) |
+| `intake` | `[x, y, z]` (body frame) where the engine breathes: held under water it drowns. Not set: it never does |
+| `hull` | optional, for a body made to swim: `sealed` (floats, never floods), `jet` (N of thrust in water) |
 
 **Axles** (`axles[i]`):
 - `type` `'beam'` (solid axle: heave + roll) or `'independent'` (one DOF per wheel; kinematic curves `rcHeight` roll-centre height in m and `camberGain` rad of camber per m of bump); `linkage` of an independent axle: `'wishbones'` (default) or `'strut'` (MacPherson; also picks the running gear drawn for a model without its own).
@@ -66,6 +68,7 @@ What the model is made of (`src/vehicle/model/index.js`; every part is chosen by
 | Field | Meaning |
 |---|---|
 | `body` | `'defender'`: the procedural Defender (`model/defender/`); else `url`: a GLB prepared by `tools/prepcar.mjs` (`public/models/`), with `author` and `credit` (menu credits, CC BY) |
+| `cabin`, `coat`, `gain` | for a GLB: `cabin`, boxes `[x0, x1, y0, y1, z0, z1]` round the inside (no dirt there); `coat`, `{ material: { roughness, ... } }` that gets a clearcoat; `gain`, `{ material: [r, g, b] }` to correct a colour |
 | `wheel` | the model's own wheels: `{ R, width }` (its tyre, measured by prepcar), `rim` (radius that stays round, default the physics rim), `hubSpins` (hub_<k> is on the rim and spins, not a caliper). A body without wheels gets our steel wheels |
 | `suspension` | the model's own double wishbones: `{ parts: 'wishbones', pivotLow, pivotUp }` (prepcar `parts` per corner, inner pivots in the hub frame). Independent corners without parts are drawn by us (`model/independent.js`, by `linkage`); beam axles are always ours (`model/beamAxle.js`) |
 | `eye`, `hoodEye`, `chase` | cameras: driver's eye, hood camera, `{ dist, target }` of the chase camera |
@@ -82,7 +85,7 @@ Variants (other axle types, another drive layout) without a new file: `carParams
 
 ## Adding a car
 
-**No code for one car.** Shared code (`src/` outside the car files) never checks which car it is: no `if (car === 'x')`, `P.car === ...`, and no `nA === 2` standing in for "the Defender". A behaviour the shared code doesn't have yet (a diff, a suspension, a gearbox) becomes a data field with a default that leaves other cars unchanged, like `drive.layout`, `drive.centre: 'viscous'`, `axles[i].type`, `manualOnly`, `look.turret`. Prove it: `npm run simtest` output for the other cars is identical before and after (diff it). Describe the new field here and in DEVNOTES.md.
+**No code for one car.** Shared code (`src/` outside the car files) never checks which car it is: no `if (car === 'x')`, `P.car === ...`, and no `nA === 2` standing in for "the Defender". A behaviour the shared code doesn't have yet (a diff, a suspension, a gearbox) becomes a data field with a default that leaves other cars unchanged, like `drive.layout`, `drive.centre: 'viscous'`, `axles[i].type`, `manualOnly`, `look.turret`. Prove it: `npm run simtest` output for the other cars is identical before and after (diff it). Describe the new field here.
 
 Where a car's data lives besides its file: list and menu order in `index.js`; the engine in `src/vehicle/engines.js` (`ENGINES.<preset>`, a catalogue: one engine can sit in several cars); the model in `public/models/<id>.glb`; credits in the root `CREDITS.md`; traps and rejected options in `notes/cars.md`. Anything a car doesn't set comes from `src/vehicle/defaults.js`: ordinary parts, not another car's. Start the file from the closest car of the same kind.
 

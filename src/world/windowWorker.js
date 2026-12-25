@@ -1,7 +1,7 @@
 import { World } from './worldgen.js';
 import { Terrain } from './terrain.js';
 import { bakeWindow, windowData } from './windowBake.js';
-import { TREE_KINDS } from './treeKinds.js';
+import { TREE_DIMS } from './treeKinds.js';
 
 let world = null, dims = null;
 
@@ -10,7 +10,7 @@ if (typeof self !== 'undefined') self.onmessage = (e) => {
   try {
     if (m.type === 'init') {
       world = new World(m.seed);
-      dims = TREE_KINDS.map(k => { const g = k.build(); return { kind: k.kind, crownR: g.crownR, trunkR: g.trunkR }; });
+      dims = TREE_DIMS;
       self.postMessage({ type: 'spawn', spawn: world.spawn() });
     } else if (m.type === 'window') {
       const { win, transfer } = buildWindow(world, dims, m.ox, m.oz);
@@ -34,7 +34,7 @@ export function buildWindow(world, dims, ox, oz) {
   const win = windowData(t, b);
   win.times = { ...t.times, ...b.bakeTimes, total: Math.round(performance.now() - t0) };
   const transfer = [win.trailByte.buffer, win.light.buffer, t.heights.buffer, t.surface.buffer, t.trailDist.buffer, t.far.heights.buffer, b.splat.buffer, b.groundData.buffer, b.landData.buffer,
-    b.trees.buffer, b.farTrees.buffer, b.farLand.buffer, b.logs.buffer, b.rocks.pos.buffer, b.rocks.nrm.buffer, b.rocks.col.buffer, b.rocks.idx.buffer,
+    b.trees.buffer, b.farTrees.buffer, b.farLand.buffer, b.logs.buffer, ...[b.rocks.near, b.rocks.far].flatMap(r => [r.pos.buffer, r.nrm.buffer, r.col.buffer, r.idx.buffer]),
     ...b.pyramid.mins.map(a => a.buffer), ...b.pyramid.maxs.map(a => a.buffer), ...b.pyramid.rocks.map(a => a.buffer), ...b.grassDens.map(l => l.a.buffer)];
   return { win, transfer };
 }
