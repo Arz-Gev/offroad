@@ -50,16 +50,26 @@ function coated(m, props) {
   c.setValues({ clearcoat: 1, clearcoatRoughness: 0.04, ...props });
   return c;
 }
+const same = (a, b) => !!a && !!b && a.source === b.source && a.channel === b.channel && a.offset.equals(b.offset) && a.repeat.equals(b.repeat) && a.rotation === b.rotation;
+function packed(m) {
+  const metal = same(m.metalnessMap, m.roughnessMap), ao = same(m.aoMap, m.roughnessMap);
+  return { key: (metal ? 'm' : '') + (ao ? 'a' : ''), patch(sh) {
+    if (metal) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', THREE.ShaderChunk.metalnessmap_fragment.replace('texture2D( metalnessMap, vMetalnessMapUv )', 'texelRoughness'));
+    if (ao) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', THREE.ShaderChunk.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )', 'texelRoughness'));
+  } };
+}
 function realBlack(m, cabin, room) {
   if (!m.isMeshStandardMaterial) return;
   if (m.aoMap) m.aoMapIntensity = BAKED_AO;
+  const orm = packed(m);
   const plain = sh => {
     Object.assign(sh.uniforms, room.uniforms);
     sh.fragmentShader = '#define GI_CABIN\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CABIN_PARS).replace('#include <metalnessmap_fragment>', REAL_BLACK);
+    orm.patch(sh);
   };
   m.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { cabin }); };
-  m.customProgramCacheKey = () => 'real-black-v7' + (cabin || '');
-  m.userData.realBlack = plain;
+  m.customProgramCacheKey = () => 'real-black-v8' + orm.key + (cabin || '');
+  m.userData.realBlack = plain; m.userData.orm = orm.key;
   m.userData.bodyDirt = true;
 }
 
@@ -71,7 +81,7 @@ export function flatDirt(m, flat) {
   if (!flats.has(key)) {
     const c = m.clone();
     c.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { flat }); };
-    c.customProgramCacheKey = () => 'real-black-flat-v2' + flat;
+    c.customProgramCacheKey = () => 'real-black-flat-v3' + m.userData.orm + flat;
     c.userData = { bodyDirt: true };
     flats.set(key, c);
   }

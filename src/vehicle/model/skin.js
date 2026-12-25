@@ -1,6 +1,6 @@
 import { weld, pieces } from './remesh.js';
 
-export const CAP = 16384, WIDE = 128;
+export const CAP = 16384, WIDE = 128, HIT = 12;
 const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, SMALL = 0.17, LEAST = 4e-6, WORK = 90000, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
 
 class Cells {
@@ -24,11 +24,11 @@ export class Skin {
     this.x = Float32Array.from(this.p); this.t = Float32Array.from(this.p); this.D = new Float32Array(N * 3); this.L = new Float32Array(N * 3);
     this.nor = Float32Array.from(this.n0); this.c0 = Float32Array.from(this.cr); this.R = Float32Array.from(this.r0);
     this.on = new Uint8Array(N); this.list = new Int32Array(N); this.nOn = 0;
-    this.wear = new Float32Array(N); this.plane = new Float32Array(N * 4); this.hit = new Uint8Array(N); this.bend = new Float32Array(N);
+    this.wear = new Float32Array(N * 3); this.soil = new Float32Array(N); this.plane = new Float32Array(N * 4); this.hit = new Uint8Array(N); this.bend = new Float32Array(N);
     this.idx = new Int32Array(N * 8); this.wgt = new Float32Array(N * 8);
     this.live = 0; this.bent = false;
     this.K = { kick: 0.35, flat: 0.5, fold: 0.0018, crease: 0.006, pull: 0.9, push: 0.7, give: 0.03, flow: 0.12, least: 0.7, most: 1.1 };
-    this.pix = [new Float32Array(CAP * 4), new Float32Array(CAP * 4)];
+    this.pix = [new Float32Array(CAP * 4), new Float32Array(CAP * 4), new Float32Array(CAP * 4)];
   }
 
   build(meshes) {
@@ -275,16 +275,16 @@ export class Skin {
   touch(hits, n) {
     const { list, nOn, x, plane, hit } = this, near = new Cells(0.13);
     for (let q = 0; q < this.nOn; q++) hit[list[q]] = 0;
-    for (let k = 0; k < n; k++) near.add(hits[k * 11], hits[k * 11 + 1], hits[k * 11 + 2], k);
+    for (let k = 0; k < n; k++) near.add(hits[k * HIT], hits[k * HIT + 1], hits[k * HIT + 2], k);
     if (n) for (let q = 0; q < nOn; q++) {
       const i = list[q], a = x[i * 3], b = x[i * 3 + 1], c = x[i * 3 + 2];
       let best = 0.0169, k = -1;
-      near.near(a, b, c, 0.13, j => { const o = j * 11, d = (hits[o] - a) ** 2 + (hits[o + 1] - b) ** 2 + (hits[o + 2] - c) ** 2; if (d < best) { best = d; k = j; } });
+      near.near(a, b, c, 0.13, j => { const o = j * HIT, d = (hits[o] - a) ** 2 + (hits[o + 1] - b) ** 2 + (hits[o + 2] - c) ** 2; if (d < best) { best = d; k = j; } });
       if (k < 0) continue;
-      const o = k * 11, nx = hits[o + 3], ny = hits[o + 4], nz = hits[o + 5], dx = a - hits[o], dy = b - hits[o + 1], dz = c - hits[o + 2], s = dx * nx + dy * ny + dz * nz, side = Math.max(0, best - s * s);
+      const o = k * HIT, nx = hits[o + 3], ny = hits[o + 4], nz = hits[o + 5], dx = a - hits[o], dy = b - hits[o + 1], dz = c - hits[o + 2], s = dx * nx + dy * ny + dz * nz, side = Math.max(0, best - s * s);
       plane[i * 4] = nx; plane[i * 4 + 1] = ny; plane[i * 4 + 2] = nz; plane[i * 4 + 3] = hits[o] * nx + hits[o + 1] * ny + hits[o + 2] * nz - side * hits[o + 6] * 0.5;
       hit[i] = 1;
-      if (s < 0.012) this.wear[i] = Math.min(4, this.wear[i] + hits[o + 7]);
+      if (s < 0.012) this.rub(i, hits, o, 1);
     }
   }
 
@@ -332,11 +332,12 @@ export class Skin {
   }
 
   write() {
-    const { N, x, p, L, nor, n0, ref, wear, c0, cr, pix: [P, Q], on } = this;
+    const { N, x, p, L, nor, n0, ref, wear, soil, c0, cr, pix: [P, Q, W], on } = this;
     for (let i = 0; i < N; i++) {
       const o = i * 3, q = i * 4;
-      if (!on[i]) { P[q + 3] = wear[i]; continue; }
-      P[q] = x[o] - p[o] - L[o]; P[q + 1] = x[o + 1] - p[o + 1] - L[o + 1]; P[q + 2] = x[o + 2] - p[o + 2] - L[o + 2]; P[q + 3] = wear[i];
+      W[q] = wear[o]; W[q + 1] = wear[o + 1]; W[q + 2] = wear[o + 2]; P[q + 3] = soil[i];
+      if (!on[i]) continue;
+      P[q] = x[o] - p[o] - L[o]; P[q + 1] = x[o + 1] - p[o + 1] - L[o + 1]; P[q + 2] = x[o + 2] - p[o + 2] - L[o + 2];
       const r = ref[i] * 3;
       if (r < 0) { Q[q] = Q[q + 1] = Q[q + 2] = Q[q + 3] = 0; continue; }
       const ax = n0[o], ay = n0[o + 1], az = n0[o + 2], bx = nor[o], by = nor[o + 1], bz = nor[o + 2];
@@ -357,18 +358,30 @@ export class Skin {
     }
   }
 
+  rub(i, hits, o, much) {
+    const W = this.wear, q = i * 3, a = hits[o + 7] * much, soft = hits[o + 11];
+    let x = hits[o + 8], y = hits[o + 9], z = hits[o + 10], b = a * (1 - 0.72 * soft);
+    if (W[q] * x + W[q + 1] * y + W[q + 2] * z < 0) b = -b;
+    x = W[q] + x * b; y = W[q + 1] + y * b; z = W[q + 2] + z * b;
+    const l = Math.sqrt(x * x + y * y + z * z), k = l > 2 ? 2 / l : 1;
+    W[q] = x * k; W[q + 1] = y * k; W[q + 2] = z * k;
+    this.soil[i] = Math.min(1, this.soil[i] + a * soft * 1.4);
+  }
+
   scrape(hits, n) {
-    const { N, p, on, wear } = this, near = new Cells(0.1);
+    const { N, p, on } = this, near = new Cells(0.13);
     let any = false;
-    for (let k = 0; k < n; k++) if (hits[k * 11 + 7] > 0.004) { near.add(hits[k * 11], hits[k * 11 + 1], hits[k * 11 + 2], k); any = true; }
+    for (let k = 0; k < n; k++) if (hits[k * HIT + 7] > 0.004) { near.add(hits[k * HIT], hits[k * HIT + 1], hits[k * HIT + 2], k); any = true; }
     if (!any) return false;
     let did = false;
     for (let i = 0; i < N; i++) {
       if (on[i]) continue;
       const o = i * 3, a = p[o] + this.D[o], b = p[o + 1] + this.D[o + 1], c = p[o + 2] + this.D[o + 2];
-      let best = 0.0049, k = -1;
-      near.near(a, b, c, 0.1, j => { const h = j * 11, d = (hits[h] - a) ** 2 + (hits[h + 1] - b) ** 2 + (hits[h + 2] - c) ** 2; if (d < best) { best = d; k = j; } });
-      if (k >= 0) { wear[i] = Math.min(4, wear[i] + hits[k * 11 + 7] * (1 - best / 0.0049)); did = true; }
+      let best = 0.0169, k = -1;
+      near.near(a, b, c, 0.13, j => { const h = j * HIT, d = (hits[h] - a) ** 2 + (hits[h + 1] - b) ** 2 + (hits[h + 2] - c) ** 2; if (d < best) { best = d; k = j; } });
+      if (k < 0) continue;
+      const h = k * HIT;
+      if ((a - hits[h]) * hits[h + 3] + (b - hits[h + 1]) * hits[h + 4] + (c - hits[h + 2]) * hits[h + 5] < 0.015) { this.rub(i, hits, h, 1 - best / 0.0169); did = true; }
     }
     return did;
   }
@@ -387,6 +400,6 @@ export class Skin {
 
   reset() {
     this.x.set(this.p); this.t.set(this.p); this.D.fill(0); this.L.fill(0); this.nor.set(this.n0); this.c0.set(this.cr); this.R.set(this.r0);
-    this.on.fill(0); this.nOn = 0; this.wear.fill(0); this.bend.fill(0); this.live = 0; this.bent = false;
+    this.on.fill(0); this.nOn = 0; this.wear.fill(0); this.soil.fill(0); this.bend.fill(0); this.live = 0; this.bent = false;
   }
 }

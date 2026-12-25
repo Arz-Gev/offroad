@@ -24,8 +24,8 @@ onmessage = ({ data: m }) => {
   else if (m.type === 'seat') { skin.reset(); skin.seat(m); }
   else if (m.type === 'reset') { skin.reset(); skin.pix.forEach(p => p.fill(0)); }
   else if (m.type === 'step') {
-    const did = skin.step(m.d, m.hits, m.n), pack = spare.pop() || new Uint16Array(CAP * 8);
-    if (did) for (let k = 0, o = 0; k < 2; k++) { const P = skin.pix[k], n = skin.N * 4; o = k * CAP * 4; for (let i = 0; i < n; i++) pack[o + i] = half(P[i]); }
+    const did = skin.step(m.d, m.hits, m.n), pack = spare.pop() || new Uint16Array(CAP * 12);
+    if (did) for (let k = 0, o = 0; k < 3; k++) { const P = skin.pix[k], n = skin.N * 4; o = k * CAP * 4; for (let i = 0; i < n; i++) pack[o + i] = half(P[i]); }
     postMessage({ type: 'pix', pack, did, live: skin.live, turn: m.turn }, [pack.buffer]);
   } else if (m.type === 'spare') spare.push(m.pack);
 };

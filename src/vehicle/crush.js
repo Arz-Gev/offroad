@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Lattice } from './lattice.js';
 import { Reach } from './reach.js';
+import { HIT } from './model/skin.js';
 
 const V3 = THREE.Vector3;
 const STEP = 0.17, NEAR = 0.15, SQUEEZE = 0.022, BACK = 0.15;
@@ -203,11 +204,11 @@ export class Crush {
   }
 
   hit(box, key, x, P, n, col) {
-    const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, k: 0, x: 0, mu: 0, box: null, other: null, mat: 'soft', vn: 0, vt: 0, fn: 0, fe: 0, stiff: 0 });
+    const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, k: 0, x: 0, mu: 0, soft: 0, box: null, other: null, mat: 'soft', vn: 0, vt: 0, fn: 0, fe: 0, stiff: 0 });
     this.n++;
     h.box = box; h.x = x; h.P.copy(P); h.n.copy(n); h.other = null;
     const surf = this.v.surfaceAt(col, P);
-    h.c = col; h.mu = (surf?.steel ?? MU) + (surf?.soft ? DIG * Math.min(1, surf.soft) : 0);
+    h.c = col; h.mu = (surf?.steel ?? MU) + (surf?.soft ? DIG * Math.min(1, surf.soft) : 0); h.soft = Math.min(1, surf?.soft || 0);
     h.mat = this.v.hits.material(col, surf);
     const b = col.parent();
     if (b) h.other = b;
@@ -450,12 +451,15 @@ export class Crush {
     const inv = _q.copy(this.v.quat).invert(), at = this.v.pos;
     let n = 0; this.rub = 0;
     for (let i = 0; i < this.n && n < most; i++) {
-      const c = this.hits[i], o = n * 11;
+      const c = this.hits[i], o = n * HIT;
       if (c.box.zone.wheel || !(c.fn > 0)) continue;
       _p.copy(c.P).addScaledVector(c.n, c.x).sub(at).applyQuaternion(inv); _r.copy(c.n).applyQuaternion(inv);
       const S = solids.get(c.c), work = c.fn * c.vt;
       out[o] = _p.x; out[o + 1] = _p.y; out[o + 2] = _p.z; out[o + 3] = _r.x; out[o + 4] = _r.y; out[o + 5] = _r.z;
-      out[o + 6] = S && (S.kind === TUBE || S.kind === BALL) ? 1 / S.a : 0; out[o + 7] = Math.min(0.5, work * 2e-6 + c.fn * 4e-7); out[o + 8] = out[o + 9] = out[o + 10] = 0;
+      out[o + 6] = S && (S.kind === TUBE || S.kind === BALL) ? 1 / S.a : 0; out[o + 7] = Math.min(0.5, work * 2.4e-6);
+      const vn = c.vx * c.n.x + c.vy * c.n.y + c.vz * c.n.z, k = 1 / Math.max(0.05, c.vt);
+      _r.set((c.vx - c.n.x * vn) * k, (c.vy - c.n.y * vn) * k, (c.vz - c.n.z * vn) * k).applyQuaternion(inv);
+      out[o + 8] = _r.x; out[o + 9] = _r.y; out[o + 10] = _r.z; out[o + 11] = c.soft;
       if (work > this.rub) this.rub = work;
       n++;
     }

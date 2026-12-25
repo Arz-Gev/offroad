@@ -1,21 +1,23 @@
 import * as THREE from 'three';
 import { weld, pieces } from './remesh.js';
+import { CAP, WIDE, HIT } from './skin.js';
 
 export const MAX_PARTS = 24, MAX_PANES = 28;
 export const STRIDE = 32;
-const SHEET_EDGE = 0.07, EDGE = 0.17, CAP = 16384, WIDE = 128, MOST = 400;
+const SHEET_EDGE = 0.07, EDGE = 0.17, MOST = 400;
 const half = THREE.DataUtils.toHalfFloat;
 
 const VERT = `
 attribute float aPart;
 attribute vec4 aSkin;
 uniform highp sampler3D tFx;
-uniform highp sampler2D tSkP, tSkD, tSkR;
+uniform highp sampler2D tSkP, tSkD, tSkR, tSkW;
 uniform vec3 uFxLo, uFxK;
 uniform float uFx;
 uniform mat4 uPart[${MAX_PARTS}];
 #ifndef FX_DEPTH
 varying vec3 vHurt;
+varying vec3 vWear;
 flat varying float vPane;
 #endif
 #ifdef FX_REST
@@ -28,7 +30,7 @@ vec3 fxTurn(vec3 q, vec3 v) { vec3 t = 2.0 * cross(q, v); return v + sqrt(max(0.
 void fxBend(vec3 p, vec3 n) {
   int id = int(aPart + 0.5);
   fxPos = p; fxNrm = n;
-  vec3 hurt = vec3(0.0);
+  vec3 hurt = vec3(0.0), worn = vec3(0.0);
   if (uFx > 0.5) {
     vec4 d = fxAt(p);
     vec3 hi = floor(aSkin.xyz / ${CAP}.0);
@@ -57,6 +59,9 @@ void fxBend(vec3 p, vec3 n) {
         P += w[k] * (r + fxAt(r).xyz + o.xyz + fxTurn(q.xyz, p - r));
         N += w[k] * fxTurn(q.xyz, n);
         hurt.yz += w[k] * vec2(o.w, q.w);
+        #ifndef FX_DEPTH
+        worn += w[k] * texelFetch(tSkW, c, 0).xyz;
+        #endif
       }
       fxPos = f < 0.99 ? mix(fxPos, P, f) : P;
       fxNrm = normalize(f < 0.99 ? mix(fxNrm, N, f) : N);
@@ -66,7 +71,7 @@ void fxBend(vec3 p, vec3 n) {
   if (uFx > -0.5 && part > 0) { mat4 M = uPart[part]; fxPos = (M * vec4(fxPos, 1.0)).xyz; fxNrm = mat3(M) * fxNrm; }
   #ifndef FX_DEPTH
   vPane = float(id / ${STRIDE});
-  vHurt = hurt;
+  vHurt = hurt; vWear = worn;
   #endif
   #ifdef FX_REST
   vFxRest = p; vFxN = n;
@@ -117,32 +122,68 @@ worldPosition = modelMatrix * vec4(fxPos, 1.0);
 
 const FRAG = `
 varying vec3 vHurt;
+varying vec3 vWear;
 flat varying float vPane;
-float fxBare = 0.0;`;
+float fxBare = 0.0, fxJit = 0.0;
+vec2 fxSide = vec2(1.0, 0.0);
+mat2 fxAxis(float k) { float a = k * 0.392699082, c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+#define FX_RUB(R, k, f) textureGrad(tTk, vec3(R * q * f + k * 0.37, 8.0), R * qx * f, R * qy * f).a`;
 const DENT = `
-if (vHurt.z > 0.0008 || vHurt.x > 0.02) {
+if (vHurt.z > 0.0008 || vHurt.x > 0.02 || fxBare > 0.0) {
   float k = smoothstep(0.0008, 0.007, vHurt.z);
   vec3 f = cross(dFdx(vViewPosition), dFdy(vViewPosition)), g = tkTap(4.0, 5.0).rgb * 2.0 - 1.0;
   f *= inversesqrt(max(dot(f, f), 1e-20));
   if (dot(f, normal) < 0.0) f = -f;
-  f = normalize(mix(normal, f, 0.5 * k) + (g - normal * dot(g, normal)) * (0.05 * k + 0.06 * smoothstep(0.05, 0.8, vHurt.x)));
+  f = normalize(mix(normal, f, 0.4 * k) + (g - normal * dot(g, normal)) * (0.05 * k + 0.06 * smoothstep(0.05, 0.8, vHurt.x)) + (tkT * fxSide.x + tkB * fxSide.y) * fxJit);
   normal = f;
   #ifdef USE_CLEARCOAT
-  clearcoatNormal = normalize(mix(clearcoatNormal, f, smoothstep(0.0, 0.3, k)));
+  clearcoatNormal = normalize(mix(clearcoatNormal, f, smoothstep(0.0, 0.3, max(k, fxBare))));
   #endif
 }`;
 const SCUFF = `
-if (vHurt.y > 0.01 || vHurt.z > 0.004) {
-  float line = tkTap(5.0, 1.3).a, fine = tkTap(5.0, 3.1).a, big = tkTap(8.0, 1.7).g, worn = vHurt.y, fold = smoothstep(0.007, 0.02, vHurt.z);
-  float haze = smoothstep(0.02, 0.5, worn) * (0.35 + 0.65 * smoothstep(0.35, 0.75, 0.6 * line + 0.4 * fine));
-  float under = smoothstep(0.72, 0.9, worn * (0.35 + 0.65 * line) + 0.55 * big * smoothstep(0.1, 0.9, worn) + 0.6 * fold * fine);
-  float bare = smoothstep(0.95, 1.12, worn * (0.45 + 0.6 * fine) + 0.5 * line * smoothstep(0.2, 1.0, worn) + 0.62 * fold * big);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72 + 0.1, 0.55 * haze);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.195, 0.185), 0.85 * under);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.42, 0.43), bare);
-  roughnessFactor = mix(mix(roughnessFactor, 0.62, max(0.7 * haze, under)), 0.42, bare);
-  metalnessFactor = mix(metalnessFactor * (1.0 - 0.8 * under), 0.85, bare);
-  fxBare = max(max(bare, under), 0.6 * haze);
+{
+  vec3 rx = dFdx(vTkRoot), ry = dFdy(vTkRoot);
+  float worn = length(vWear);
+  if (worn > 0.01 || vHurt.y > 0.01 || vHurt.z > 0.004) {
+    float s1 = 0.0, s2 = 0.0, L = min(worn, 1.7), hair = 0.0, prim = 0.0, bare = 0.0;
+    if (worn > 0.01) {
+      vec3 g = abs(cross(rx, ry));
+      vec2 q = vTkRoot.xy, qx = rx.xy, qy = ry.xy, d = vWear.xy;
+      if (g.x > max(g.y, g.z)) { q = vTkRoot.zy; qx = rx.zy; qy = ry.zy; d = vWear.zy; }
+      else if (g.y > g.z) { q = vTkRoot.xz; qx = rx.xz; qy = ry.xz; d = vWear.xz; }
+      d += 1e-4;
+      float k = atan(d.y, d.x) * 2.546479089;
+      if (k < 0.0) k += 8.0;
+      float k0 = min(floor(k), 7.0), k1 = k0 > 6.5 ? 0.0 : k0 + 1.0, t = smoothstep(0.25, 0.75, k - k0);
+      mat2 R0 = fxAxis(k0), R1 = fxAxis(k1);
+      const vec2 f1 = vec2(0.11, 2.7), f2 = vec2(0.21, 8.5);
+      s1 = mix(FX_RUB(R0, k0, f1), FX_RUB(R1, k1, f1), t);
+      s2 = mix(FX_RUB(R0, k0, f2), FX_RUB(R1, k1, f2), t);
+      fxSide = normalize(vec2(-d.y, d.x));
+      hair = smoothstep(0.54, 0.64, s2 + 0.24 * L) * smoothstep(0.0, 0.12, L);
+      prim = smoothstep(0.78, 0.9, 0.5 * s1 + 0.35 * s2 + 0.5 * L);
+      bare = smoothstep(0.98, 1.12, 0.55 * s1 + 0.35 * s2 + 0.42 * L);
+    }
+    float fold = smoothstep(0.006, 0.022, vHurt.z), chip = tkTap(4.0, 3.3).a, grain = tkTap(8.0, 5.0).a;
+    prim = max(prim, smoothstep(0.6, 0.72, fold * (0.5 + 0.5 * chip + 0.25 * grain)));
+    bare = max(bare, smoothstep(0.74, 0.86, fold * (0.45 + 0.45 * chip + 0.3 * grain)));
+    vec3 c = diffuseColor.rgb;
+    c = mix(c, c * 0.72 + 0.1, 0.65 * hair);
+    #ifdef FX_METAL
+    c = mix(mix(c, vec3(0.3, 0.305, 0.29), prim), vec3(0.56, 0.56, 0.55), bare);
+    roughnessFactor = mix(mix(mix(roughnessFactor, 0.5, 0.6 * hair), 0.78, prim), 0.36, bare);
+    metalnessFactor = mix(metalnessFactor * (1.0 - prim), 1.0, bare);
+    #else
+    prim = max(prim, bare); bare = 0.0;
+    c = mix(c, c * 0.5 + vec3(0.1, 0.1, 0.098), prim);
+    roughnessFactor = mix(roughnessFactor, 0.8, max(prim, 0.5 * hair));
+    #endif
+    float mud = smoothstep(0.22, 0.62, vHurt.y * (0.55 + 0.9 * s1)) * 0.86;
+    diffuseColor.rgb = mix(c, vec3(0.105, 0.077, 0.052) * (0.75 + 0.5 * s2), mud);
+    roughnessFactor = mix(roughnessFactor, 0.94, mud); metalnessFactor *= 1.0 - mud;
+    fxBare = max(max(prim, bare), max(0.5 * hair, mud));
+    fxJit = ((s2 - 0.5) * (0.5 * bare + 0.22 * hair) + (s1 - 0.5) * 0.2 * prim) * (1.0 - mud);
+  }
 }`;
 const PANE_PARS = `flat varying float vPane;
 uniform vec4 uPane[${MAX_PANES}];
@@ -167,12 +208,14 @@ void fxShatter(vec3 rest, vec3 n) {
 
 function weave(sh, u, kind) {
   Object.assign(sh.uniforms, u);
+  const metal = kind === 'metal';
+  if (metal) kind = 'sheet';
   sh.vertexShader = (kind === 'pane' ? '#define FX_REST\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
     .replace('#include <defaultnormal_vertex>', NORMAL).replace('#include <project_vertex>', PROJECT).replace('#include <worldpos_vertex>', WORLD);
   let f = sh.fragmentShader;
   const at = (a, b) => { f = f.replace(a, b); };
   if (kind === 'sheet') {
-    at('#include <common>', '#include <common>\n' + FRAG);
+    at('#include <common>', '#include <common>\n' + (metal ? '#define FX_METAL\n' : '') + FRAG);
     at('#include <normal_fragment_begin>', SCUFF + '\n#include <normal_fragment_begin>');
     at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!(dot(normal, normal) > 0.25 && dot(normal, normal) < 4.0)) normal = nonPerturbedNormal;');
     at('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = min(max(gl_FragColor.rgb, 0.0), 900.0);');
@@ -290,7 +333,7 @@ class Skinner {
   constructor() {
     this.w = new Worker(new URL('./skin.worker.js', import.meta.url), { type: 'module' });
     this.ready = false; this.busy = false; this.live = 0; this.turn = 0; this.due = false; this.got = null;
-    this.hits = new Float32Array(MOST * 11);
+    this.hits = new Float32Array(MOST * HIT);
     this.w.onmessage = ({ data: m }) => {
       if (m.type === 'built') { this.ready = m.n > 0; this.built(m); return; }
       this.busy = false; this.live = m.live;
@@ -304,7 +347,7 @@ class Skinner {
 
   seat({ lo, s, n, X, Y }) { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'seat', lo, s, n, X, Y }); }
 
-  step(d, n) { this.busy = true; this.w.postMessage({ type: 'step', d, hits: this.hits.slice(0, n * 11), n, turn: this.turn }); }
+  step(d, n) { this.busy = true; this.w.postMessage({ type: 'step', d, hits: this.hits.slice(0, n * HIT), n, turn: this.turn }); }
 
   reset() { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'reset' }); }
 }
@@ -329,7 +372,7 @@ export class Flex {
     this.panes = panes;
     const blank = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
     blank.format = THREE.RGBAFormat; blank.type = THREE.HalfFloatType; blank.needsUpdate = true;
-    this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) }, tSkP: { value: dots(THREE.FloatType, n => new Float32Array(n)) }, tSkD: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkR: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) },
+    this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) }, tSkP: { value: dots(THREE.FloatType, n => new Float32Array(n)) }, tSkD: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkR: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkW: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) },
       uPart: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4()) }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.lattice = null; this.shown = -1; this.stamp = 0; this.held = -1;
@@ -374,11 +417,11 @@ export class Flex {
 
   dress(names = new Map()) {
     const { model, flexible } = this, live = new Set(), rigid = new Map(), lens = new Set(Object.values(model.lenses).flat());
-    const kindOf = m => (lens.has(m) ? 'lens' : /^glass(Clear)?$/.test(names.get(m) || '') ? 'glass' : m.transparent ? 'pane' : m.userData.bodyDirt || SHEET.has(names.get(m)) ? 'sheet' : 'solid');
+    const kindOf = m => (lens.has(m) ? 'lens' : /^glass(Clear)?$/.test(names.get(m) || '') ? 'glass' : m.transparent ? 'pane' : this.sheets.has(names.get(m) || m.name) ? 'metal' : m.userData.bodyDirt || SHEET.has(names.get(m)) ? 'sheet' : 'solid');
     const weaveIn = (m, u, kind) => {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx4-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx5-${kind}`;
       return m;
     };
     for (const o of flexible) {
@@ -451,13 +494,11 @@ export class Flex {
   }
 
   show(pack) {
-    const D = this.u.tSkD.value, R = this.u.tSkR.value;
-    D.image.data.set(pack.subarray(0, CAP * 4)); R.image.data.set(pack.subarray(CAP * 4));
-    D.needsUpdate = R.needsUpdate = true;
+    ['tSkD', 'tSkR', 'tSkW'].forEach((k, i) => { const t = this.u[k].value; t.image.data.set(pack.subarray(i * CAP * 4, (i + 1) * CAP * 4)); t.needsUpdate = true; });
     this.scuffed = true; this.u.uFx.value = 1; this.stamp++;
   }
 
-  blank() { for (const t of [this.u.tSkD.value, this.u.tSkR.value]) { t.image.data.fill(0); t.needsUpdate = true; } }
+  blank() { for (const t of [this.u.tSkD.value, this.u.tSkR.value, this.u.tSkW.value]) { t.image.data.fill(0); t.needsUpdate = true; } }
 
   fill(L) {
     this.u.uFx.value = L.bent || this.scuffed ? 1 : 0;
