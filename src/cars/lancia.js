@@ -1,7 +1,9 @@
+import shell from './shell/lancia.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'lancia',
+  shell,
   label: 'Lancia Delta',
   suspensionV: 3,
 

@@ -4,7 +4,7 @@ import { SURFACES, tireCoefs, tireForces, tireRelax, tireRadialStiffness, tireRa
 import { axleShares, steerRefLength, ackermann, cornerKin } from './suspension.js';
 import { Gear } from './gear.js';
 import { TyreStops } from './tyreRoom.js';
-import { Crush, shellDepth } from './crush.js';
+import { Crush, zoneOf, coreBox } from './crush.js';
 import { Hits } from './hits.js';
 import { Hydro } from './hydro.js';
 
@@ -23,12 +23,12 @@ export const GROUP_GROUND = (GROUND_BIT << 16) | 0xffff;
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
 export const STEER_ASSIST = {
-  strong: { k: 1.2, c: 0.5, up: 1.8, back: 3.2, shape: 1.8, slip: 0.75, follow: [0.5, 1.0], damp: 0.7, drift: [1.0, 2.0], hold: 0.3, roll: 0.72 },
-  light: { k: 1.6, c: 0.6, up: 2.0, back: 3.2, shape: 1, slip: 0, follow: null, roll: 0 },
+  strong: { k: 1.2, c: 0.75, up: 3.0, back: 4.2, shape: 1.35, slip: 0.95, follow: [0.75, 1.5], damp: 0.6, drift: [1.5, 2.8], hold: 0.45, roll: 0.76 },
+  light: { k: 1.6, c: 0.8, up: 2.8, back: 4.0, shape: 1, slip: 0, follow: null, roll: 0 },
 };
-const HANDS_OFF = { up: 2.0, back: 3.2 };
+const HANDS_OFF = { up: 2.6, back: 3.8 };
 
-export const STABILITY = { cut: [0.8, 1.35], brake: 1.0, gain: 1.4, cap: 0.6, roll: [0.84, 0.97], from: [5, 10] };
+export const STABILITY = { cut: [1.6, 2.6], brake: 1.7, gain: 1.4, cap: 0.6, roll: [0.86, 0.97], from: [6, 12] };
 
 export class Vehicle {
   constructor(RAPIER, world, P, opts = {}) {
@@ -154,15 +154,17 @@ export class Vehicle {
   setColliders(list) {
     const { RAPIER, world } = this;
     for (const c of this.chassisColliders) world.removeCollider(c, false);
-    const box = ([cx, cy, cz, hx, hy, hz, r], s = 0) => {
-      hx -= s; hy -= s; hz -= s;
+    const box = ([cx, cy, cz, hx, hy, hz, r]) => {
       r = Math.max(0, Math.min(r, hx - 0.002, hy - 0.002, hz - 0.002));
       return RAPIER.ColliderDesc.roundCuboid(hx - r, hy - r, hz - r, r).setTranslation(cx, cy, cz).setDensity(0)
         .setFriction(0.55).setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min);
     };
-    const depth = list.map((b, i) => shellDepth(b, this.P.colliderNames?.[i]));
-    this.chassisColliders = list.map((b, i) => world.createCollider(box(b, depth[i]), this.body));
-    this.crush.setBoxes(list.map((box, i) => ({ i, box })).filter(b => depth[b.i] > 0));
+    const zones = list.map((b, i) => zoneOf(this.P.colliderNames?.[i]));
+    this.chassisColliders = list.map((b, i) => {
+      const core = coreBox(b, zones[i]);
+      return world.createCollider(core ? box(core) : box(b).setSensor(true), this.body);
+    });
+    this.crush.setBoxes(list.map((box, i) => ({ i, box, zone: zones[i] })), [...list.filter((b, i) => zones[i].frame), ...(this.P.frame || [])]);
     this.hydro?.setBoxes(list);
   }
 
@@ -173,7 +175,7 @@ export class Vehicle {
     for (const w of this.wheels) {
       if (w.sideCollider) world.removeCollider(w.sideCollider, false);
       const cd = RAPIER.ColliderDesc.cylinder(P.tire.width * 0.42, this.R - 0.12 * this.R / 0.42)
-        .setDensity(0).setFriction(0.35).setRestitution(0.0)
+        .setDensity(0).setSensor(true)
         .setCollisionGroups(GROUP_WHEEL_SIDE);
       w.sideCollider = world.createCollider(cd, this.body);
     }
@@ -721,7 +723,7 @@ export class Vehicle {
       for (const w of this.wheels) {
         this.hubPenDot(w);
         if (w.contact && (w.F0 > 0 || w.pen > 0)) {
-          let Fn = Math.max(0, w.F0 + w.kEff * (w.pen - w.pen0)) + w.ct * w.penDot;
+          let Fn = Math.max(0, w.F0 + w.kEff * (w.pen - w.pen0)) * (1 + Math.max(-T.lossOut, Math.min(T.lossIn, T.loss * w.penDot))) + w.ct * w.penDot;
           const rimLim = (this.R - T.rimRadius * this.R / T.radius) * 0.62;
           if (w.pen > rimLim) {
             const el = 2.5e6 * (w.pen - rimLim);
@@ -842,10 +844,12 @@ export class Vehicle {
   springForce(p, x, xd, k = p.k) {
     let F = Math.max(0, k * (x + p.preload));
     const ss = p.stopScale ?? 1;
+    const oil = x - (p.travel - p.stopZone);
+    if (oil > 0 && xd > 0) { const q = Math.min(1, oil / p.stopZone); F += Math.min(p.stopDamp * q * (0.35 + 0.65 * q) * xd, p.stopMax) * ss; }
     const bs = x - (p.travel - 0.05);
     if (bs > 0) {
       const el = (220000 * bs + 8e6 * bs * bs) * ss;
-      F += (xd > 0 ? el : 0.55 * el) + (xd > 0 ? 6000 * ss * xd * Math.min(1, bs / 0.02) : 0);
+      F += xd > 0 ? el : el * (p.stopReturn + (1 - p.stopReturn) * Math.max(0, 1 + xd / 0.25));
     }
     if (x > p.travel) F += 3e6 * ss * (x - p.travel) + (xd > 0 ? 25000 * ss * xd : 0);
     if (x < 0) F += 1.6e6 * ss * x + (xd < 0 ? 12000 * ss * xd : 0);
@@ -855,7 +859,7 @@ export class Vehicle {
   damperForce(p, xd) {
     const cd = xd > 0 ? p.bump : p.rebound;
     const v = Math.abs(xd), knee = p.damperKnee;
-    const Fd = v < knee ? cd * v : cd * (knee + p.damperHigh * (v - knee));
+    const Fd = v < knee ? cd * v : cd * (knee + (xd > 0 ? p.damperHigh : p.reboundHigh) * (v - knee));
     return xd > 0 ? Fd : -Fd;
   }
 

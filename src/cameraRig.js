@@ -5,7 +5,7 @@ export const CAM_NAMES = { chase: 'Chase camera', cockpit: 'Cockpit (first perso
 export const camModesFor = model => (model.turret ? CAM_MODES : CAM_MODES.filter(m => m !== 'gunner'));
 const DEG = Math.PI / 180;
 
-export const MOTION = { fov: 9, from: 8, to: 36, pull: 0.06, surge: 0.085, surgeMax: 0.75, lead: 0.11, leadMax: 2.6 };
+export const MOTION = { fov: 9, from: 8, to: 36, pull: 0.06, surge: 0.085, surgeMax: 0.75, lead: 0.11, leadMax: 2.6, lean: 0.22, leanMax: 0.13, jolt: 0.45, joltFrom: 5, shake: 0.055, twist: 0.016, rumble: 0.0022 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -31,6 +31,9 @@ export class CameraRig {
     this.surge = 0;
     this.lead = new THREE.Vector3();
     this.gunnerFov = 23;
+    this.acc = new THREE.Vector3(); this.accSlow = new THREE.Vector3(); this.lastVel = new THREE.Vector3();
+    this.trauma = 0; this.rough = 0; this.lean = 0; this.heaveV = 0; this.clock = 0;
+    this.nod = new THREE.Vector3();
   }
 
   get label() { return CAM_NAMES[this.mode]; }
@@ -57,6 +60,27 @@ export class CameraRig {
     return this.mode;
   }
 
+  feel(dt, vehicle) {
+    if (this.first) { this.lastVel.copy(vehicle.vel); this.accSlow.set(0, 0, 0); this.trauma = 0; }
+    if (dt > 0) this.acc.subVectors(vehicle.vel, this.lastVel).multiplyScalar(1 / Math.max(dt, 1 / 240)).clampLength(0, 150);
+    this.lastVel.copy(vehicle.vel);
+    this.accSlow.lerp(this.acc, 1 - Math.exp(-dt * 5));
+    const jolt = this.acc.distanceTo(this.accSlow);
+    this.trauma = Math.min(1, this.trauma * Math.exp(-dt * 3.4) + Math.max(0, jolt - MOTION.joltFrom) * MOTION.jolt * dt);
+    let work = 0;
+    for (const ax of vehicle.axles) work += ax.ind ? 0 : Math.abs(ax.vz - ax.vMountU);
+    this.rough += (Math.min(1.5, work) - this.rough) * (1 - Math.exp(-dt * 9));
+    this.clock += dt;
+  }
+
+  shake(k) {
+    const t = this.clock, q = this.trauma * this.trauma * this.motion * k, r = MOTION.rumble * this.rough * this.motion * k;
+    if (q < 1e-5 && r < 1e-6) return;
+    const a = Math.sin(t * 43) + 0.6 * Math.sin(t * 71 + 1.3), b = Math.sin(t * 51 + 2.1) + 0.6 * Math.sin(t * 83 + 0.4), c = Math.sin(t * 37 + 4.2) + 0.6 * Math.sin(t * 64 + 2.9);
+    this.cam.translateX(a * q * MOTION.shake); this.cam.translateY(b * q * MOTION.shake);
+    this.cam.quaternion.multiply(_q.setFromEuler(_e.set(b * (q * MOTION.twist + r), c * (q * MOTION.twist + r * 0.6), a * q * MOTION.twist, 'YXZ')));
+  }
+
   update(dt, input, pos, quat, vehicle, model) {
     const cam = this.cam, m = input.mouse;
     const idle = performance.now() - m.lastMove > 1600 && !m.down;
@@ -65,6 +89,7 @@ export class CameraRig {
     let near = 0.1, fov = this.fov;
     const mo = this.motion, sp = Math.abs(vehicle.speed);
     if (this.first) { this.speedK = smooth(MOTION.from, MOTION.to, sp); this.surge = 0; this.lead.set(0, 0, 0); }
+    this.feel(dt, vehicle);
     this.speedK += (smooth(MOTION.from, MOTION.to, sp) - this.speedK) * (1 - Math.exp(-dt * 2.5));
     const gain = THREE.MathUtils.clamp(vehicle.accel.dot(fwd) * MOTION.surge, -MOTION.surgeMax, MOTION.surgeMax);
     this.surge += (gain - this.surge) * (1 - Math.exp(-dt * 3));
@@ -85,16 +110,27 @@ export class CameraRig {
       const gy = this.floorAt(desired.x, desired.z, 0.7, 0.35);
       if (desired.y < gy) desired.y = gy;
       if (this.first) this.smoothPos.copy(desired);
-      const ky = 1 - Math.exp(-dt * 7), kh = 1 - Math.exp(-dt * 18);
+      const kh = 1 - Math.exp(-dt * 18);
       this.smoothPos.x += (desired.x - this.smoothPos.x) * kh;
       this.smoothPos.z += (desired.z - this.smoothPos.z) * kh;
-      this.smoothPos.y += (desired.y - this.smoothPos.y) * ky;
+      if (this.first) this.heaveV = vehicle.vel.y;
+      for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 120) {
+        const s = Math.min(left, 1 / 120);
+        this.heaveV += ((desired.y - this.smoothPos.y) * 64 + (vehicle.vel.y - this.heaveV) * 13) * s;
+        this.smoothPos.y += this.heaveV * s;
+      }
+      if (this.smoothPos.y < gy) { this.smoothPos.y = gy; this.heaveV = Math.max(this.heaveV, 0); }
       cam.position.copy(this.smoothPos);
       const vx = vehicle.vel.x, vz = vehicle.vel.z, vh = Math.hypot(vx, vz);
       const ahead = vehicle.speed > 3 && vh > 1 ? Math.min(MOTION.leadMax, MOTION.lead * vh) * mo * smooth(3, 10, vehicle.speed) / vh : 0;
       const kl = 1 - Math.exp(-dt * 5);
       this.lead.x += (vx * ahead - this.lead.x) * kl; this.lead.z += (vz * ahead - this.lead.z) * kl;
       cam.lookAt(target.x + this.lead.x, target.y + 0.15, target.z + this.lead.z);
+      const side = _v.set(1, 0, 0).applyQuaternion(quat), view = _v2.set(1, 0, 0).applyQuaternion(cam.quaternion);
+      const tilt = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(side.y, -1, 1)) * MOTION.lean * side.dot(view), -MOTION.leanMax, MOTION.leanMax) * mo;
+      this.lean += (tilt - this.lean) * (this.first ? 1 : 1 - Math.exp(-dt * 6));
+      cam.rotateZ(this.lean);
+      this.shake(1);
     } else if (this.mode === 'cockpit' || this.mode === 'hood') {
       this.lookYaw = THREE.MathUtils.clamp(this.lookYaw - m.dx * 0.0032, -2.6, 2.6);
       this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - m.dy * 0.0028, -1.1, 1.0);
@@ -103,8 +139,9 @@ export class CameraRig {
       if (this.mode === 'cockpit') {
         const inv = _q.copy(quat).invert();
         const a = _v2.copy(vehicle.accel).applyQuaternion(inv);
-        const target = new THREE.Vector3(-a.x * 0.0032, -a.y * 0.0022, -a.z * 0.0036);
-        target.clampLength(0, 0.07);
+        a.copy(this.acc).applyQuaternion(inv);
+        const target = new THREE.Vector3(-a.x * 0.0044, -a.y * 0.003, -a.z * 0.0046).multiplyScalar(0.4 + 0.6 * mo);
+        target.clampLength(0, 0.095);
         const kS = 160, kD = 22;
         const acc = target.sub(this.head).multiplyScalar(kS).addScaledVector(this.headVel, -kD);
         this.headVel.addScaledVector(acc, Math.min(dt, 0.033));
@@ -116,8 +153,10 @@ export class CameraRig {
         near = 0.08; fov = this.fov - 2 + 0.5 * MOTION.fov * mo * this.speedK;
       }
       cam.position.copy(eye).applyQuaternion(quat).add(pos);
-      _e.set(this.lookPitch - (this.mode === 'hood' ? 0.06 : 0.14), this.lookYaw, 0, 'YXZ');
+      const inside = this.mode === 'cockpit' ? mo : 0;
+      _e.set(this.lookPitch - (this.mode === 'hood' ? 0.06 : 0.14) + this.head.z * 0.35 * inside + this.head.y * 0.5 * inside, this.lookYaw, -this.head.x * 0.55 * inside, 'YXZ');
       cam.quaternion.copy(quat).multiply(_q.setFromEuler(_e));
+      this.shake(0.45);
     } else if (this.mode === 'gunner' && model.turret) {
       const T = model.turret;
       this.gunnerFov = THREE.MathUtils.clamp(this.gunnerFov * (1 + m.wheel * 0.12), 12, 50);

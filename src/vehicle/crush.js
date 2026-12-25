@@ -1,27 +1,94 @@
 import * as THREE from 'three';
+import { Lattice } from './lattice.js';
 
 const V3 = THREE.Vector3;
-const DEPTH = 0.12, STEP = 0.6;
-const K = 400, KX = 0.06, C_IN = 24, C_OUT = 80, KT = 1200, CT = 14;
-const NEAR = 0.35;
-const MU = 0.45;
+const STEP = 0.17, NEAR = 0.15, SQUEEZE = 0.022, BACK = 0.15;
+const C_IN = 18, C_OUT = 60, KT = 1200, CT = 14;
+const MU = 0.5, DIG = 0.32;
+const FRAME = /rail|frame|belly|tank|exhaust|tailpipe|steering|hitch|floor|lower/i;
+
+export const ZONES = [
+  [/turret|hull|glacis|nose|^tail$/i, { yield: 160000, cap: 4e6, room: 0.06, armour: true }],
+  [/rack/i, { yield: 5200, cap: 60000, room: 0.24 }],
+  [/spare/i, { yield: 9000, cap: 130000, room: 0.12 }],
+  [/bumper/i, { yield: 21000, cap: 300000, room: 0.24 }],
+  [/engine|bonnet|wing/i, { yield: 9500, cap: 260000, room: 0.5 }],
+  [/cabin|body|boot/i, { yield: 6000, cap: 100000, room: 0.4 }],
+];
+const PLAIN = { yield: 8000, cap: 150000, room: 0.2 };
+const RAIL = { yield: 36000, cap: 520000, room: 0.5, frame: true };
+const HARDEN = [4, 2.6];
+const WHEEL = { yield: 26000, cap: 170000, room: 0.12, wheel: true };
+export const zoneOf = name => (FRAME.test(name || '') && !ZONES[0][0].test(name) ? RAIL : ZONES.find(z => z[0].test(name || ''))?.[1] || PLAIN);
+
+export function coreBox([cx, cy, cz, hx, hy, hz, r], zone) {
+  const m = zone.armour ? zone.room : zone.room * 1.9, ix = Math.min(m * 0.75, hx - 0.03), top = Math.min(m, 2 * hy - 0.06), end = Math.min(m, 2 * hz - 0.06), side = cz < -0.5 ? 1 : -1;
+  if (zone.frame || 2 * hy < m + 0.1 || 2 * hz < m + 0.1) return null;
+  return [cx, cy - top / 2, cz + side * end / 2, hx - ix, hy - top / 2, hz - end / 2, r];
+}
 
 const _c = new V3(), _n = new V3(), _p = new V3(), _r = new V3(), _v = new V3(), _f = new V3(), _t = new V3(), _q = new THREE.Quaternion();
 
-const FRAME = /rail|frame|belly|tank|exhaust|tailpipe|steering|hitch|floor|lower/i;
-export const shellDepth = ([, , , hx, hy, hz], name = '') => (FRAME.test(name) ? 0 : Math.min(DEPTH, 0.72 * Math.min(hx, hy, hz)));
-
-function shellPoints([cx, cy, cz, hx, hy, hz, r]) {
+function boxPoints([cx, cy, cz, hx, hy, hz, r], all = false) {
   const nx = Math.max(1, Math.round(2 * hx / STEP)), ny = Math.max(1, Math.round(2 * hy / STEP)), nz = Math.max(1, Math.round(2 * hz / STEP));
   const out = [], q = 0.42 * r;
   for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) for (let k = 0; k <= nz; k++) {
     const ex = i === 0 || i === nx, ez = k === 0 || k === nz, top = j === ny;
-    if (!ex && !ez && !top) continue;
-    const x = -hx + 2 * hx * i / nx, y = -hy + 2 * hy * j / ny, z = -hz + 2 * hz * k / nz;
-    const e = (ex ? 1 : 0) + (ez ? 1 : 0) + (top ? 1 : 0), s = e > 1 ? q : 0;
-    out.push(cx + (ex ? x - Math.sign(x) * s : x), cy + (top ? y - s : y), cz + (ez ? z - Math.sign(z) * s : z));
+    if (!ex && !ez && !top && !(all && j === 0)) continue;
+    const x = -hx + 2 * hx * i / nx, y = -hy + 2 * hy * j / ny, z = -hz + 2 * hz * k / nz, s = (ex ? 1 : 0) + (ez ? 1 : 0) + (top ? 1 : 0) > 1 ? q : 0;
+    out.push(cx + (ex ? x - Math.sign(x) * s : x), cy + (top ? y - s : all && j === 0 ? y + s : y), cz + (ez ? z - Math.sign(z) * s : z));
   }
-  return Float64Array.from(out);
+  return out;
+}
+
+const THIN = 0.14;
+const NONE = 0, BALL = 1, BOX = 2, TUBE = 3, HULL = 4;
+const solids = new WeakMap();
+function solidOf(c, T) {
+  let s = solids.get(c);
+  if (s) return s;
+  const h = c.shape, t = h.type, e = h.halfExtents;
+  s = { kind: NONE, a: 0, b: 0, c: 0, round: 0, thin: false, inv: new THREE.Quaternion(), rot: new THREE.Quaternion() };
+  if (t === T.Ball) { s.kind = BALL; s.a = h.radius; s.thin = h.radius < THIN; }
+  else if (t === T.Cuboid || t === T.RoundCuboid) { s.kind = BOX; s.round = h.borderRadius || 0; s.a = e.x + s.round; s.b = e.y + s.round; s.c = e.z + s.round; s.thin = Math.min(s.a, s.b, s.c) < THIN * 0.7; }
+  else if (t === T.Cylinder || t === T.Capsule) { s.kind = TUBE; s.a = h.radius; s.b = h.halfHeight + (t === T.Capsule ? h.radius : 0); s.thin = h.radius < THIN; }
+  else if (h.vertices) {
+    s.kind = HULL;
+    for (let i = 0; i < h.vertices.length; i += 3) { s.a = Math.max(s.a, Math.abs(h.vertices[i])); s.b = Math.max(s.b, Math.abs(h.vertices[i + 1])); s.c = Math.max(s.c, Math.abs(h.vertices[i + 2])); }
+  }
+  solids.set(c, s);
+  return s;
+}
+
+function depthIn(S, c, p, t, out) {
+  const l = out.set(p.x - t.x, p.y - t.y, p.z - t.z).applyQuaternion(S.inv), x = l.x, y = l.y, z = l.z;
+  let s = 0;
+  if (S.kind === TUBE) {
+    const e = S.b - Math.abs(y), r = Math.hypot(x, z);
+    s = S.a - r;
+    if (e <= 0 || s <= 0) return 0;
+    if (s <= e) out.set(x / (r || 1), 0, z / (r || 1)); else { s = e; out.set(0, Math.sign(y), 0); }
+  } else if (S.kind === BOX) {
+    const ex = S.a - Math.abs(x), ey = S.b - Math.abs(y), ez = S.c - Math.abs(z);
+    if (ex <= 0 || ey <= 0 || ez <= 0) return 0;
+    if (ex <= ey && ex <= ez) { s = ex; out.set(Math.sign(x), 0, 0); } else if (ey <= ez) { s = ey; out.set(0, Math.sign(y), 0); } else { s = ez; out.set(0, 0, Math.sign(z)); }
+  } else if (S.kind === BALL) {
+    const r = Math.hypot(x, y, z);
+    s = S.a - r;
+    if (s <= 0) return 0;
+    out.set(x, y, z).multiplyScalar(1 / (r || 1));
+  } else {
+    if (S.kind === HULL && (Math.abs(x) > S.a || Math.abs(y) > S.b || Math.abs(z) > S.c)) return 0;
+    const a = c.projectPoint(p, false);
+    if (!a || !a.isInside) return 0;
+    out.set(a.point.x - p.x, a.point.y - p.y, a.point.z - p.z);
+    s = out.length();
+    if (s < 1e-5) return 0;
+    out.multiplyScalar(1 / s);
+    return s;
+  }
+  out.applyQuaternion(S.rot);
+  return s;
 }
 
 export class Crush {
@@ -30,39 +97,89 @@ export class Crush {
     this.boxes = [];
     this.F = new V3(); this.T = new V3();
     this.hits = []; this.n = 0;
-    this.load = 0; this.peak = 0;
+    this.load = 0; this.crushed = 0; this.worst = 0;
+    this.soft = true;
     this.stepNo = 0;
     this.grips = new Map();
     this.hfs = []; this.others = [];
     this.mid = new V3(); this.half = new V3();
     this.HF = v.RAPIER.ShapeType.HeightField;
     this.tgt = new v.RAPIER.ShapeContact(0, new V3(), new V3(), new V3(), new V3());
+    this.lattice = null;
+    this.onYield = null;
   }
 
-  setBoxes(list) {
-    const { RoundCuboid } = this.v.RAPIER, lo = new V3(Infinity, Infinity, Infinity), hi = new V3(-Infinity, -Infinity, -Infinity);
-    this.boxes = list.map(({ i, box }) => {
-      const pts = shellPoints(box), [cx, cy, cz, hx, hy, hz, r] = box;
+  setBoxes(list, core) {
+    const { RoundCuboid } = this.v.RAPIER, P = this.v.P, lo = new V3(Infinity, Infinity, Infinity), hi = new V3(-Infinity, -Infinity, -Infinity);
+    const key = JSON.stringify(list.map(b => b.box));
+    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), core) : null; this.shown = -1; }
+    const S = P.shell, bins = list.map(() => []);
+    if (S) for (let i = 0; i < S.length; i += 3) {
+      const x = S[i] / 1000, y = S[i + 1] / 1000, z = S[i + 2] / 1000;
+      let best = -1, near = 0.3;
+      list.forEach(({ i: at, box, zone }, k) => {
+        if (zone.frame) return;
+        const st = P.stockColliders?.[at];
+        if (st && st.some((q, j) => Math.abs(q - box[j]) > 1e-3)) return;
+        const d = Math.hypot(...[x, y, z].map((q, j) => Math.max(0, Math.abs(q - box[j]) - box[j + 3])));
+        if (d < near) { near = d; best = k; }
+      });
+      if (best >= 0) bins[best].push(x, y, z);
+    }
+    this.zoned = null;
+    this.boxes = list.map(({ i, box, zone }, b) => {
+      const pts = Float64Array.from(bins[b].length > 30 ? bins[b] : boxPoints(box, zone.frame)), n = pts.length / 3, [cx, cy, cz, hx, hy, hz, r] = box;
       lo.min(_p.set(cx - hx, cy - hy, cz - hz)); hi.max(_p.set(cx + hx, cy + hy, cz + hz));
-      return { i, box, pts, wc: new V3(), shape: new RoundCuboid(hx - r, hy - r, hz - r, r), u: new Float64Array(pts.length), seen: new Int32Array(pts.length / 3).fill(-9) };
+      const reach = new V3(hx, hy, hz), idx = new Int32Array(n * 8), wgt = new Float32Array(n * 8), give = new Float32Array(n);
+      for (let k = 0; k < n; k++) {
+        const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
+        reach.max(_p.set(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)));
+        lo.min(_p.set(x, y, z)); hi.max(_p.set(x, y, z));
+        this.lattice.locate(x, y, z, idx, wgt, k * 8);
+        give[k] = zone.yield * (cy + hy > 1.2 && !zone.armour ? 1 + 0.7 * THREE.MathUtils.smoothstep(cy + hy - y, 0.45, 0.85) : 1);
+      }
+      return { i, box, zone, pts, cur: Float64Array.from(pts), idx, wgt, give, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
+        shape: new RoundCuboid(Math.max(0.01, hx - r), Math.max(0.01, hy - r), Math.max(0.01, hz - r), r), u: new Float64Array(pts.length), seen: new Int32Array(n).fill(-9) };
     });
+    const wide = P.track / 2 + P.tire.width / 2 + 0.05;
+    lo.min(_p.set(-wide, 0, P.axles[0].z - P.tire.radius)); hi.max(_p.set(wide, 0, P.axles.at(-1).z + P.tire.radius));
     this.mid.addVectors(lo, hi).multiplyScalar(0.5); this.half.subVectors(hi, lo).multiplyScalar(0.5);
     this.grips.clear();
+    this.follow();
   }
 
-  reset() { this.n = 0; this.load = 0; this.grips.clear(); for (const b of this.boxes) b.seen.fill(-9); }
+  reset() { this.n = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.lattice?.reset(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
+
+  follow() {
+    const L = this.lattice;
+    if (!L || this.shown === L.version) return;
+    this.shown = L.version;
+    const d = L.d;
+    let worst = 0;
+    for (const b of this.boxes) {
+      const { pts, cur, idx, wgt, depth } = b;
+      for (let k = 0, o = 0; o < pts.length; k++, o += 3) {
+        let x = 0, y = 0, z = 0;
+        for (let q = k * 8, e = q + 8; q < e; q++) { const w = wgt[q]; if (w > 0) { const i = idx[q] * 3; x += d[i] * w; y += d[i + 1] * w; z += d[i + 2] * w; } }
+        cur[o] = pts[o] + x; cur[o + 1] = pts[o + 1] + y; cur[o + 2] = pts[o + 2] + z;
+        const l = depth[k] = Math.sqrt(x * x + y * y + z * z);
+        if (l > worst) worst = l;
+      }
+    }
+    this.worst = worst;
+  }
 
   hit(box, key, x, P, n, col) {
-    const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, x: 0, mu: 0, box: null, other: null, mat: 'soft', vn: 0, vt: 0, fn: 0 });
+    const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, k: 0, x: 0, mu: 0, box: null, other: null, mat: 'soft', vn: 0, vt: 0, fn: 0, fe: 0, stiff: 0 });
     this.n++;
     h.box = box; h.x = x; h.P.copy(P); h.n.copy(n); h.other = null;
     const surf = this.v.surfaceAt(col, P);
-    h.mu = surf?.steel ?? MU;
+    h.mu = (surf?.steel ?? MU) + (surf?.soft ? DIG * Math.min(1, surf.soft) : 0);
     h.mat = this.v.hits.material(col, surf);
     const b = col.parent();
     if (b) h.other = b;
     if (typeof key === 'number') {
-      h.u = box.u; h.o = key * 3;
+      h.u = box.u; h.k = key; h.o = key * 3;
       if (box.seen[key] < this.stepNo - 1) box.u[h.o] = box.u[h.o + 1] = box.u[h.o + 2] = 0;
       box.seen[key] = this.stepNo;
     } else {
@@ -70,7 +187,7 @@ export class Crush {
       if (!g) this.grips.set(key, g = { u: new Float64Array(3), seen: -9 });
       if (g.seen < this.stepNo - 1) g.u.fill(0);
       g.seen = this.stepNo;
-      h.u = g.u; h.o = 0;
+      h.u = g.u; h.o = 0; h.k = -1;
     }
     return h;
   }
@@ -89,56 +206,133 @@ export class Crush {
       if (c.shape.type === this.HF) hfs.push(gear.hfData(c)); else others.push(c);
       return true;
     }));
+    const q = v.quat, px = v.pos.x, py = v.pos.y, pz = v.pos.z;
+    const m00 = R.x, m10 = R.y, m20 = R.z, m01 = U.x, m11 = U.y, m21 = U.z, m02 = B.x, m12 = B.y, m22 = B.z;
     for (const b of this.boxes) {
-      const [cx, cy, cz, hx, hy, hz] = b.box, P = b.pts;
-      b.wc.set(cx, cy, cz).applyQuaternion(v.quat).add(v.pos);
+      const [cx, cy, cz] = b.box, P = b.cur, E = b.reach;
+      b.wc.set(cx, cy, cz).applyQuaternion(q).add(v.pos);
       for (const d of hfs) {
         const g = gear.hfGap(d, b.wc, _n);
-        if (!(g < 1e9) || g - Math.abs(_n.dot(R)) * hx - Math.abs(_n.dot(U)) * hy - Math.abs(_n.dot(B)) * hz > NEAR) continue;
+        if (!(g < 1e9) || g - Math.abs(_n.dot(R)) * E.x - Math.abs(_n.dot(U)) * E.y - Math.abs(_n.dot(B)) * E.z > NEAR) continue;
         for (let i = 0, o = 0; o < P.length; i++, o += 3) {
-          _p.set(P[o], P[o + 1], P[o + 2]).applyQuaternion(v.quat).add(v.pos);
+          const x = P[o], y = P[o + 1], z = P[o + 2];
+          _p.set(px + m00 * x + m01 * y + m02 * z, py + m10 * x + m11 * y + m12 * z, pz + m20 * x + m21 * y + m22 * z);
           const s = gear.hfGap(d, _p, _n);
           if (s < 0 && s > -1.5) this.hit(b, i, -s, _p, _n, d.c);
         }
       }
       for (const c of others) {
-        const t = c.contactShape(b.shape, b.wc, v.quat, 0, this.tgt);
-        if (!t || t.distance >= 0) continue;
-        this.hit(b, b.i + ':' + c.handle, -t.distance, _p.copy(t.point2), _n.copy(t.normal1), c);
+        const t = c.contactShape(b.shape, b.wc, q, 0.3, this.tgt);
+        if (!t) continue;
+        const first = this.n, S = solidOf(c, v.RAPIER.ShapeType), tr = c.translation(), ro = c.rotation(), hull = S.kind === HULL || S.kind === NONE;
+        S.rot.set(ro.x, ro.y, ro.z, ro.w); S.inv.copy(S.rot).invert();
+        const f = _f.set(m00, m10, m20).applyQuaternion(S.inv), a00 = f.x, a10 = f.y, a20 = f.z;
+        f.set(m01, m11, m21).applyQuaternion(S.inv); const a01 = f.x, a11 = f.y, a21 = f.z;
+        f.set(m02, m12, m22).applyQuaternion(S.inv); const a02 = f.x, a12 = f.y, a22 = f.z;
+        f.set(px - tr.x, py - tr.y, pz - tr.z).applyQuaternion(S.inv); const ox = f.x, oy = f.y, oz = f.z;
         for (let i = 0, o = 0; o < P.length; i++, o += 3) {
-          _p.set(P[o], P[o + 1], P[o + 2]).applyQuaternion(v.quat).add(v.pos);
-          const q = c.projectPoint(_p, false);
-          if (!q || !q.isInside) continue;
-          _n.set(q.point.x - _p.x, q.point.y - _p.y, q.point.z - _p.z);
-          const s = _n.length();
-          if (s > 1e-5) this.hit(b, i, s, _p, _n.multiplyScalar(1 / s), c);
+          const x = P[o], y = P[o + 1], z = P[o + 2];
+          const lx = ox + a00 * x + a01 * y + a02 * z, ly = oy + a10 * x + a11 * y + a12 * z, lz = oz + a20 * x + a21 * y + a22 * z;
+          let s = 0;
+          if (S.kind === TUBE) {
+            const e = S.b - Math.abs(ly);
+            if (e <= 0) continue;
+            const l = Math.hypot(lx, lz);
+            s = S.a - l;
+            if (s <= 0) continue;
+            if (s <= e) _n.set(lx / (l || 1), 0, lz / (l || 1)); else { s = e; _n.set(0, Math.sign(ly), 0); }
+          } else if (S.kind === BOX) {
+            const ex = S.a - Math.abs(lx), ey = S.b - Math.abs(ly), ez = S.c - Math.abs(lz);
+            if (ex <= 0 || ey <= 0 || ez <= 0) continue;
+            if (ex <= ey && ex <= ez) { s = ex; _n.set(Math.sign(lx), 0, 0); } else if (ey <= ez) { s = ey; _n.set(0, Math.sign(ly), 0); } else { s = ez; _n.set(0, 0, Math.sign(lz)); }
+          } else if (S.kind === BALL) {
+            const l = Math.hypot(lx, ly, lz);
+            s = S.a - l;
+            if (s <= 0) continue;
+            _n.set(lx, ly, lz).multiplyScalar(1 / (l || 1));
+          } else if (S.kind === HULL && (Math.abs(lx) > S.a || Math.abs(ly) > S.b || Math.abs(lz) > S.c)) continue;
+          _p.set(px + m00 * x + m01 * y + m02 * z, py + m10 * x + m11 * y + m12 * z, pz + m20 * x + m21 * y + m22 * z);
+          if (hull) {
+            const a = c.projectPoint(_p, false);
+            if (!a || !a.isInside) continue;
+            _n.set(a.point.x - _p.x, a.point.y - _p.y, a.point.z - _p.z);
+            s = _n.length();
+            if (s < 1e-5) continue;
+            _n.multiplyScalar(1 / s);
+          } else _n.applyQuaternion(S.rot);
+          this.hit(b, i, s, _p, _n, c);
+        }
+        if (this.n === first && t.distance < 0 && S.thin) {
+          _p.copy(t.point2); _n.copy(t.normal1);
+          let deep = 0;
+          if (this.lattice.bent) {
+            _v.subVectors(_p, v.pos).applyQuaternion(_q.copy(q).invert());
+            let near = 1e9;
+            for (let i = 0, o = 0; o < P.length; i++, o += 3) { const w = (b.pts[o] - _v.x) ** 2 + (b.pts[o + 1] - _v.y) ** 2 + (b.pts[o + 2] - _v.z) ** 2; if (w < near) { near = w; deep = b.depth[i]; } }
+          }
+          if (-t.distance - deep > 0) this.hit(b, b.i + ':' + c.handle, -t.distance - deep, _p, _n, c);
         }
       }
     }
+    if (others.length) this.wheels(others);
     if (this.grips.size) for (const [k, g] of this.grips) if (g.seen !== this.stepNo) this.grips.delete(k);
   }
 
+  wheels(others) {
+    const v = this.v, r = v.R - 0.1 * v.R / 0.42, half = v.P.tire.width * 0.42;
+    if (!this.rims) this.rims = v.wheels.map(w => ({ i: 'r' + w.i, w, box: null, zone: WHEEL, depth: [0], sum: 0, scale: 1, deep: 0, touch: 0 }));
+    for (const Z of this.rims) {
+      const w = Z.w, A = w.spinAxis, U = w.up, D = w.fwd, H = w.hub;
+      for (const c of others) {
+        const S = solidOf(c, v.RAPIER.ShapeType), t = c.translation(), reach = S.kind === NONE ? 50 : Math.hypot(S.a, S.b, S.c) + v.R + 0.1;
+        if (Math.abs(t.x - H.x) > reach || Math.abs(t.y - H.y) > reach || Math.abs(t.z - H.z) > reach) continue;
+        const ro = c.rotation();
+        S.rot.set(ro.x, ro.y, ro.z, ro.w); S.inv.copy(S.rot).invert();
+        for (let k = 0; k < 24; k++) {
+          const a = (k >> 1) * Math.PI / 6, cs = Math.cos(a) * r, sn = Math.sin(a) * r, o = k & 1 ? half : -half;
+          _p.set(H.x + A.x * o + U.x * cs + D.x * sn, H.y + A.y * o + U.y * cs + D.y * sn, H.z + A.z * o + U.z * cs + D.z * sn);
+          const s = depthIn(S, c, _p, t, _n);
+          if (s > 0) this.hit(Z, Z.i + ':' + k + ':' + c.handle, s, _p, _n, c);
+        }
+      }
+    }
+  }
+
   apply(h) {
-    this.load = 0;
-    if (!this.n) return;
+    this.load = 0; this.crushed = 0;
+    const L = this.lattice;
+    if (!this.n) { if (L?.live) { L.relax(1); this.follow(); } return; }
     const v = this.v, m = v.totalMass, I = v.P.bodyInertia, F = this.F.set(0, 0, 0), T = this.T.set(0, 0, 0);
     const share = 1 / Math.sqrt(this.n), iMin = Math.min(I[0], I[1], I[2]), inv = _q.copy(v.quat).invert();
+    const all = this.rims ? this.zoned ||= [...this.boxes, ...this.rims] : this.boxes;
+    for (const b of all) { b.sum = 0; b.deep = 0; b.touch = 0; }
     for (let i = 0; i < this.n; i++) {
-      const c = this.hits[i], n = c.n;
+      const c = this.hits[i], n = c.n, B = c.box;
       v.pointVel(c.P, _v);
       const b = c.other;
       if (b) {
         const lv = b.linvel(), av = b.angvel(), wc = b.worldCom(), x = c.P.x - wc.x, y = c.P.y - wc.y, z = c.P.z - wc.z;
         _v.x -= lv.x + av.y * z - av.z * y; _v.y -= lv.y + av.z * x - av.x * z; _v.z -= lv.z + av.x * y - av.y * x;
       }
-      const vn = _v.dot(n);
+      const vn = _v.dot(n), dep = c.k >= 0 ? B.depth[c.k] : 0, room = B.zone.room, give = (c.k >= 0 ? B.give[c.k] : B.zone.wheel ? B.zone.yield : B.zone.yield * 2.5) * (1 + Math.min(HARDEN[0], 2.2 * (dep / room) ** 2));
       _r.subVectors(c.P, v.com);
       _t.crossVectors(_r, n).applyQuaternion(inv);
       const im = 1 / m + _t.x * _t.x / I[0] + _t.y * _t.y / I[1] + _t.z * _t.z / I[2];
-      const C = (C_IN + (C_OUT - C_IN) * Math.max(0, Math.min(1, vn * 5))) * m * share;
-      const fn = Math.max(0, (K * m * share * c.x * (1 + (c.x / KX) ** 2) - C * vn) / (1 + C * h * im * this.n));
-      c.vn = -vn; c.fn = fn;
-      const o = c.o, u = c.u, vx = _v.x - n.x * vn, vy = _v.y - n.y * vn, vz = _v.z - n.z * vn;
+      const C = (vn < 0 ? C_IN : C_OUT) * m * share, k = give / SQUEEZE;
+      const back = 1 - (1 - BACK) * Math.max(0, Math.min(1, vn * 6));
+      c.fe = k * c.x; c.stiff = k; c.lim = give * (vn < 0 ? 1 + Math.min(0.5, -vn * 0.05) : 1);
+      c.fn = Math.max(0, Math.min(c.lim, (c.fe * back - C * vn) / (1 + C * h * im * this.n)));
+      c.vn = -vn; c.vx = _v.x; c.vy = _v.y; c.vz = _v.z;
+      B.sum += c.fn; B.touch++;
+      if (dep > B.deep) B.deep = dep;
+    }
+    for (const b of all) if (b.touch) { const cap = b.zone.cap * (1 + Math.min(HARDEN[1], 1.6 * (b.deep / b.zone.room) ** 2)); b.scale = b.sum > cap ? cap / b.sum : 1; }
+    let pushed = false;
+    for (let i = 0; i < this.n; i++) {
+      const c = this.hits[i], n = c.n, B = c.box, b = c.other;
+      const fn = c.fn *= B.scale, vn = -c.vn;
+      _r.subVectors(c.P, v.com);
+      const o = c.o, u = c.u, vx = c.vx - n.x * vn, vy = c.vy - n.y * vn, vz = c.vz - n.z * vn;
       c.vt = Math.hypot(vx, vy, vz);
       let ux = u[o] + vx * h, uy = u[o + 1] + vy * h, uz = u[o + 2] + vz * h;
       const un = ux * n.x + uy * n.y + uz * n.z;
@@ -150,6 +344,15 @@ export class Crush {
       _f.set(-kt * ux - ct * vx, -kt * uy - ct * vy, -kt * uz - ct * vz);
       const ft = _f.length();
       if (ft > lim) _f.multiplyScalar(lim / ft);
+      if (this.soft && !B.zone.wheel && !B.zone.armour) {
+        const over = c.x - Math.max(fn, c.lim * B.scale) / c.stiff;
+        if (over > 0.0005) {
+          _t.copy(n).addScaledVector(_f, 0.35 / Math.max(fn, 1)).normalize().applyQuaternion(inv);
+          this.lay(c, over, _t);
+          this.crushed += over * fn; pushed = true;
+        }
+      }
+      else if (this.soft && B.zone.wheel && c.x * c.stiff > c.lim * B.scale * 1.05) this.onWheel?.(B.w, c.x - c.lim * B.scale / c.stiff, _t.copy(n).applyQuaternion(inv), c.P);
       _f.addScaledVector(n, fn);
       F.add(_f);
       T.add(_t.crossVectors(_r, _f));
@@ -158,6 +361,20 @@ export class Crush {
     }
     v.body.addForce(F, true);
     v.body.addTorque(T, true);
+    if (pushed || L.live) { L.relax(pushed ? 2 : 1); this.follow(); }
+  }
+
+  lay(c, over, dir) {
+    const B = c.box, L = this.lattice, d = L.d, at = c.k * 8, o = c.k * 3;
+    if (c.k < 0) {
+      const p = _p.subVectors(c.P, this.v.pos).applyQuaternion(_q), i = this.oneI ||= new Int32Array(8), w = this.oneW ||= new Float32Array(8);
+      if (L.locate(p.x, p.y, p.z, i, w, 0) > 0) L.push(i, w, 0, dir.x, dir.y, dir.z, Math.min(0.09, over));
+      return;
+    }
+    let x = B.pts[o], y = B.pts[o + 1], z = B.pts[o + 2];
+    for (let q = at; q < at + 8; q++) { const w = B.wgt[q]; if (w > 0) { const i = B.idx[q] * 3; x += d[i] * w; y += d[i + 1] * w; z += d[i + 2] * w; } }
+    const done = (x - B.cur[o]) * dir.x + (y - B.cur[o + 1]) * dir.y + (z - B.cur[o + 2]) * dir.z, need = Math.min(0.09, over) - done;
+    if (need > 0) L.push(B.idx, B.wgt, at, dir.x, dir.y, dir.z, need);
   }
 
   touches(cb) { for (let i = 0; i < this.n; i++) cb(this.hits[i].P, this.hits[i].box); }

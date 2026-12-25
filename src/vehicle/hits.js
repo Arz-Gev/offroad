@@ -82,7 +82,8 @@ export class Hits {
     const C = v.crush;
     for (let i = 0; i < C.n; i++) {
       const c = C.hits[i];
-      this.touch(c.box.i, 'body', c.vn, c.mat, c.P);
+      const z = c.box.zone;
+      this.touch(c.box.i, z.wheel ? 'side' : z.frame ? 'frame' : 'body', c.vn, c.mat, c.P);
       if (c.fn > 0) this.slide(c.mat, c.mu * c.fn * c.vt * kr, c.vt);
     }
     const G = v.gear;

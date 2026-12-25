@@ -2,6 +2,7 @@ export const PARAM_DEFAULTS = {
   aero: { rho: 1.2 },
   tire: {
     damping: 650,
+    loss: 0.22, lossIn: 0.2, lossOut: 0.5,
     relaxX: 0.22,
     relaxY: 0.55,
     minPressure: 6, maxPressure: 38,
@@ -30,7 +31,8 @@ export const PARAM_DEFAULTS = {
 export const AXLE_DEFAULTS = {
   type: 'beam',
   preload: 0,
-  damperKnee: 0.22, damperHigh: 0.55,
+  damperKnee: 0.22, damperHigh: 0.55, reboundHigh: 0.8,
+  stopZone: 0.09, stopDamp: 16000, stopMax: 22000, stopReturn: 0.3,
   rollSteer: 0,
   steered: false,
 };

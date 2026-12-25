@@ -1,7 +1,9 @@
+import shell from './shell/gclass.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'gclass',
+  shell,
   label: 'G-Class',
   suspensionV: 3,
 
