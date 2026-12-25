@@ -714,7 +714,7 @@ async function main() {
   settings.applyAll({ startup: true });
   refreshSound();
 
-  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, lamps: [model.lights.head, ...model.lights.aux, model.lights.rear] });
+  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat], spares: () => carEnv.mirrors?.spares() ?? [], lamps: [model.lights.head, ...model.lights.aux, model.lights.rear] });
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
     gfx.rebuilt = false;

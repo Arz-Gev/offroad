@@ -5,8 +5,8 @@ const FLIP = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontS
 const one = o => ({ traverse: f => f(o), traverseVisible() {} });
 
 export class Warmup {
-  constructor({ renderer, scene, camera, pipeline, lamps }) {
-    Object.assign(this, { renderer, scene, camera, pipeline, lamps });
+  constructor({ renderer, scene, camera, pipeline, lamps, extra = [], spares = () => [] }) {
+    Object.assign(this, { renderer, scene, camera, pipeline, lamps, extra, spares });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'));
     this.flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.job = null;
@@ -21,7 +21,8 @@ export class Warmup {
     r.compile(this.scene, this.camera);
     const stage = this.stage();
     for (const caster of this.casters()) r.compile(one(caster()), this.camera, stage);
-    for (const m of rest) { this.quad.material = m; r.compile(this.quad, this.flat); }
+    for (const o of this.spares()) r.compile(one(o), this.camera, this.scene);
+    for (const m of [...rest, ...this.extra]) { this.quad.material = m; r.compile(this.quad, this.flat); }
     r.setRenderTarget(null);
     this.quad.material = last; r.compile(this.quad, this.flat);
     r.setRenderTarget(prev);
@@ -80,6 +81,7 @@ export class Warmup {
         if (!seen.has(key)) { seen.add(key); todo.push([() => o, stage]); }
       }
     });
+    for (const o of this.spares()) todo.push([() => o, stage]);
     this.job = { on, todo: todo.reverse(), known: new Set(r.info.programs), fresh: [], hurry: false };
   }
 

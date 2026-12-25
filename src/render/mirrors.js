@@ -61,6 +61,8 @@ export class Mirrors {
     return cam;
   }
 
+  spares() { return this.on ? this.list.slice(0, 1).map(g => Object.create(g.mesh, { material: { value: g.mat } })) : []; }
+
   hide(on) { for (const g of this.list) g.mesh.visible = !on; }
 
   done(g) { if (!g.drawn) { g.drawn = true; g.mesh.material = g.mat; } }
