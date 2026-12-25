@@ -130,7 +130,7 @@ export class Warmup {
   }
 
   async load({ now, later }, step) {
-    const J = this.submit(this.lit, now), all = J.fresh.length, t0 = performance.now();
+    const J = this.submit(this.lit, [...now, ...this.extra.map(m => [m, false])]), all = J.fresh.length, t0 = performance.now();
     for (let left = all; left && performance.now() - t0 < 90000;) {
       await wait(30);
       left = J.fresh.filter(p => !p.isReady()).length;

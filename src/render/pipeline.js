@@ -7,6 +7,7 @@ import { ScreenReflect, REFLECT } from './reflect.js';
 import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
 import { SWAY_READ_GLSL, windUniforms, setSwayOn } from '../world/wind.js';
 import { MotionBlur } from './motionBlur.js';
+import { Lens, LENS_PARS } from './lens.js';
 
 const VERT = `
 varying vec2 vUv;
@@ -316,6 +317,7 @@ vec4 dofAt(float coc) {
   }
   return s / ws;
 }
+${LENS_PARS}
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 vec3 film(vec3 c) {
   c = max(c, 0.0);
@@ -380,6 +382,7 @@ void main() {
     vec3 Tw = exp(-min(fogLinZ(texture2D(tDepth, vUv).r), 300.0) * uWater.w * vec3(1.7, 0.8, 0.65));
     c = c * Tw + uWater.rgb * (1.0 - Tw);
   }
+  if (uLens > 0.5) c = throughLens(c);
   c *= ex;
   if (uNight > 0.0) {
     float rods = dot(c, vec3(0.03, 0.57, 0.40));
@@ -531,6 +534,8 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.reflect = new ScreenReflect(renderer);
     this.taa = new TAA(renderer);
     this.motionBlur = new MotionBlur(renderer);
+    this.lens = new Lens(renderer);
+    Object.assign(this.compMat.uniforms, { uLens: { value: 0 }, tLens: { value: this.lens.rt.textures[0] }, tLensMud: { value: this.lens.rt.textures[1] }, tLensScene: { value: this.lens.small.texture } });
   }
 
   configure({ msaa, fxaa, taa, upscale, ssao, dofTaps }) {
@@ -564,6 +569,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.reflect.setSize(w, h);
     this.taa.setSize(w, h, outW, outH);
     this.motionBlur.setSize(outW, outH);
+    this.lens.setSize(outW, outH);
     this.fxaaMat.uniforms.resolution.value.set(1 / outW, 1 / outH);
     this.compMat.uniforms.uRes.value.set(outW, outH);
   }
@@ -578,7 +584,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     const now = [[fxaa ? this.fxaaMat : this.compMat, true]], later = [[fxaa ? this.compMat : this.fxaaMat, true]];
     (fxaa ? now : later).push([this.compMat, false]);
     for (const m of all(this)) if (!skip.has(m)) (off.has(m) ? later : now).push([m, false]);
-    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur]]) if (o) (on ? now : later).push(...all(o).map(m => [m, false]));
+    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur], [true, this.lens]]) if (o) (on ? now : later).push(...all(o).map(m => [m, false]));
     return { now, later };
   }
 
@@ -779,6 +785,14 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       gu.uRmax.value = P.dofMini ? cu.uDof.value.x * 0.5 * cu.uDofScale.value : 0;
       this.pass(this.dofGatherMat, this.dofRT[1]);
       cu.uDofTexel.value.copy(gu.uTexel.value);
+    }
+
+    const lens = this.lens, lensOn = lens.active;
+    cu.uLens.value = lensOn ? 1 : 0;
+    if (lensOn) {
+      lens.smallMat.uniforms.tSrc.value = scene; lens.smallMat.uniforms.uTexel.value.set(1 / this.width, 1 / this.height);
+      this.pass(lens.smallMat, lens.small);
+      lens.render();
     }
 
     cu.tExposure.value = exposureTex;

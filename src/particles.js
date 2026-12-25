@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { NO_SHADOW_MAP } from './render/cascadeShadow.js';
 
 export const DUST = 0, WATER = 1, MUD = 2, CLOD = 3, MIST = 4;
-const MAX = 1400, S = 22, I = 12, PUFF_CAP = 420;
+export const STRIDE = 22;
+const MAX = 1400, S = STRIDE, I = 12, PUFF_CAP = 420;
 const ROW = [0, 1, 2, 3, 0], PUFF = [true, false, false, false, true];
 export const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], mud: [0.36, 0.28, 0.2] };
 export const EARTH = { dirt: [0.24, 0.175, 0.115], grass: [0.17, 0.15, 0.085], sand: [0.5, 0.42, 0.29], mud: [0.125, 0.088, 0.055] };
+const STONY = { dirt: 1, rock: 0.8, grass: 0.12, sand: 0.1 }, PEBBLE = { dirt: [0.27, 0.235, 0.195], rock: [0.3, 0.295, 0.28], grass: [0.22, 0.2, 0.16], sand: [0.42, 0.36, 0.27] };
 const CLEAR = [0.74, 0.79, 0.81], MURKY = [0.42, 0.35, 0.26], VAPOUR = [0.62, 0.65, 0.66];
-const rnd = Math.random, times = x => Math.floor(x) + (rnd() < x % 1 ? 1 : 0), between = (a, b) => a + (b - a) * rnd();
+const i4 = (v, w) => v.wheels.indexOf(w);
+const rnd = Math.random, times = x => Math.floor(x) + (rnd() < x % 1 ? 1 : 0), between = (a, b) => a + (b - a) * rnd(), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 const VERT = `
 attribute vec4 iPos, iCol, iFx;
@@ -83,7 +86,7 @@ const _q = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3
 export class Particles {
   constructor(scene, { base = '', heightAt = null, waterAt = null } = {}) {
     this.p = new Float32Array(MAX * S);
-    this.n = 0; this.puffs = 0; this.turn = 0;
+    this.n = 0; this.puffs = 0; this.turn = 0; this.pings = []; this.plunges = []; this.soaked = []; this.bits = null; this.eye = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ready: false };
     this.enabled = true; this.wet = 0; this.ready = false;
     this.heightAt = heightAt; this.waterAt = waterAt;
     this.wind = { x: 0, y: 0, z: 0 };
@@ -134,8 +137,29 @@ export class Particles {
     const sg = T < 0 ? -1 : 1, speed = Math.abs(T), th = lo + (hi - lo) * Math.pow(rnd(), 1.5), c = Math.cos(th), s = Math.sin(th), k = between(0.5, 0.95), R = v.R;
     const up = Math.min(7.5, speed * s * k) + rnd() * 0.5, back = -sg * speed * c * k, off = between(-0.5, 0.5), side = off * (0.7 + 0.12 * speed);
     const P = w.P, f = w.fc, a = w.sc, W = v.P.tire.width;
+    if (kind !== CLOD) life = Math.max(life, 0.2 * up + rnd() * 0.2);
     this.emit(kind, P.x - f.x * sg * R * s + a.x * off * W, P.y + R * (1 - c) + 0.03, P.z - f.z * sg * R * s + a.z * off * W,
       v.vel.x + f.x * back + a.x * side, v.vel.y * 0.5 + up, v.vel.z + f.z * back + a.z * side, size, life, col, alpha, spread, 0.35, 1, P.y - 0.05);
+  }
+
+  spatter(v, w, roll, col) {
+    const P = w.P, f = w.fc, a = w.sc, out = (rnd() < 0.8 ? w.side : -w.side), o = roll * between(0.16, 0.5) + 0.4, up = Math.min(5, roll * between(0.12, 0.42) + between(0.3, 1.2)), fw = w.vcx * between(0.35, 0.95);
+    this.emit(MUD, P.x + a.x * out * 0.16, P.y + 0.06, P.z + a.z * out * 0.16, f.x * fw + a.x * out * o, up, f.z * fw + a.z * out * o, between(0.14, 0.32) + roll * 0.012, 0.3 + up * 0.18, col, between(0.75, 1), between(0.4, 0.9), 0.4, 1, P.y - 0.05);
+  }
+
+  aim(w, key) {
+    const E = this.eye, P = w.P, size = between(0.022, 0.05), dx = E.x - P.x, dz = E.z - P.z, far = Math.hypot(dx, dz), t = clamp(far / between(11, 15), 0.3, 0.9);
+    E.ready = false;
+    this.bits.add(7, P.x, P.y + 0.08, P.z, E.vx + (dx + between(-0.35, 0.35)) / t, E.vy + (E.y + between(-0.3, 0.2) - P.y - 0.08) / t + 4.905 * t, E.vz + (dz + between(-0.35, 0.35)) / t, size, PEBBLE[key] || PEBBLE.dirt, 9);
+  }
+
+  kick(v, w, T, key) {
+    const sg = T < 0 ? -1 : 1, speed = Math.abs(T), P = w.P, f = w.fc, a = w.sc, W = v.P.tire.width, off = between(-0.5, 0.5), size = 0.011 + 0.034 * Math.pow(rnd(), 2.4);
+    const squeezed = rnd() < 0.22, th = between(0.12, 0.95), k = between(0.35, 0.9), back = squeezed ? between(-1, 1) : -sg * speed * Math.cos(th) * k;
+    const side = squeezed ? Math.sign(off) * between(1.5, 3 + Math.min(5, speed * 0.35)) : off * (0.8 + 0.16 * speed), up = squeezed ? between(0.4, 2) : Math.min(8, speed * Math.sin(th) * k) + rnd();
+    this.bits.add(7, P.x - f.x * sg * 0.14 + a.x * off * W, P.y + 0.05, P.z - f.z * sg * 0.14 + a.z * off * W,
+      v.vel.x + f.x * back + a.x * side, v.vel.y * 0.5 + up, v.vel.z + f.z * back + a.z * side, size, PEBBLE[key] || PEBBLE.dirt, 9);
+    if (rnd() < 0.16) this.pings.push(Math.min(1, (0.2 + size * 14) * (0.3 + speed * 0.05)), i4(v, w));
   }
 
   puff(kind, v, w, T, slip, size, life, col, alpha, spread, rise) {
@@ -160,6 +184,23 @@ export class Particles {
     if (spin > 1.5) for (let n = times(spin * 1.5 * k * (1 - deep) * dt); n > 0; n--) this.fling(WATER, v, w, T, 0.1, 0.7, between(0.14, 0.32) + spin * 0.012, between(0.4, 0.8), col, between(0.45, 0.85), between(0.5, 1.0));
   }
 
+  plunge(v) {
+    const H = v.hydro, speed = Math.hypot(v.vel.x, v.vel.z);
+    if (!H) return;
+    for (const w of v.wheels) {
+      const d = H.depth[w.i], was = this.soaked[w.i] || 0;
+      this.soaked[w.i] = d;
+      if (!(d > 0.1 && was <= 0.1) || speed < 3.5) continue;
+      const dx = v.vel.x / speed, dz = v.vel.z / speed, k = Math.min(1, (speed - 2.5) / 10), wl = w.P.y + d, col = w.surf.mud ? MURKY : CLEAR;
+      for (let n = times(10 + 26 * k); n > 0; n--) {
+        const off = between(-1, 1), out = (rnd() < 0.7 ? w.side : -w.side) * speed * between(0.1, 0.55), fw = speed * between(0.35, 1.12), up = Math.min(8, speed * between(0.22, 0.62) + between(0.4, 1.4));
+        this.emit(WATER, w.P.x + v.right.x * off * 0.3 + dx * 0.3, wl + 0.05, w.P.z + v.right.z * off * 0.3 + dz * 0.3, dx * fw + v.right.x * out, up, dz * fw + v.right.z * out, between(0.3, 0.6) + speed * 0.03, 0.35 + up * 0.17, col, between(0.6, 0.95), between(0.8, 1.6) + speed * 0.06, 0.4, 1, wl - 0.08);
+      }
+      for (let n = times(3 + 5 * k); n > 0; n--) this.puff(MIST, v, w, speed, 0, between(0.5, 1), between(0.8, 1.6), VAPOUR, 0.12 + 0.12 * k, 1.6 + 1.6 * k, 2 + 2 * k);
+      this.plunges.push(w.i, k);
+    }
+  }
+
   bow(v, dt) {
     const H = v.hydro, speed = v.vel.dot(v.fwd);
     if (!H || !(H.wading > 0) || Math.abs(speed) < 1.2) return;
@@ -177,6 +218,7 @@ export class Particles {
   }
 
   spawnFromVehicle(v, dt) {
+    this.pings.length = this.plunges.length = 0;
     const wet = this.wet || 0, dry = Math.pow(1 - wet, 1.5);
     for (let i = 0; i < v.wheels.length; i++) {
       const w = v.wheels[i];
@@ -197,11 +239,21 @@ export class Particles {
       const earth = EARTH[key];
       if (earth) {
         const mud = s.mud ? 1 : wet * s.soft * 1.2;
-        if (mud > 0.05) for (let n = times((roll * 1.9 + slip * 4) * mud * load * dt); n > 0; n--)
-          this.fling(MUD, v, w, T || 0.5, 0.05, 1.05, between(0.12, 0.28) + Math.min(0.24, (roll + slip) * 0.014), between(0.6, 1.3), s.mud ? EARTH.mud : earth, between(0.7, 1), between(0.25, 0.7));
+        if (mud > 0.05) {
+          for (let n = times((roll * 2.4 + slip * 7) * mud * load * dt); n > 0; n--)
+            this.fling(MUD, v, w, T || 0.5, 0.05, 1.15, between(0.1, 0.3) + Math.min(0.3, (roll + slip) * 0.016), between(0.6, 1.3), s.mud ? EARTH.mud : earth, between(0.7, 1), between(0.25, 0.8));
+          if (roll > 5) for (let n = times((roll - 4) * 1.7 * mud * load * dt); n > 0; n--) this.spatter(v, w, roll, s.mud ? EARTH.mud : earth);
+        }
         const crumbs = s.mud ? 0.5 : s.soft * (1 - 0.4 * wet);
         for (let n = times((roll * 0.16 + Math.max(0, slip - 0.7) * 5) * crumbs * load * dt); n > 0; n--)
           this.fling(CLOD, v, w, T || 0.5, 0.05, 0.9, between(0.05, 0.15) + Math.min(0.08, slip * 0.01), between(0.6, 1.2), earth, 1, between(0.12, 0.3));
+      }
+      const stony = STONY[key] || 0;
+      if (stony && this.bits) for (let n = times((Math.max(0, slip - 1.1) * 3.2 + Math.max(0, roll - 6) * 0.3) * stony * load * dt); n > 0; n--) this.kick(v, w, T || 0.5, key);
+      const E = this.eye;
+      if (stony && this.bits && E.ready && spin + slip > 9) {
+        const dx = E.x - w.P.x, dz = E.z - w.P.z, back = -(dx * w.fc.x + dz * w.fc.z) * (T < 0 ? -1 : 1), beside = Math.abs(dx * w.sc.x + dz * w.sc.z);
+        if (back > 1.5 && back < 13 && beside < 1 + back * 0.4 && E.y - w.P.y < 6 && rnd() < (0.05 + 0.03 * Math.min(8, slip)) * stony * dt) this.aim(w, key);
       }
       if (wet > 0.2 && roll > 5) {
         const hard = earth ? 0.6 : 1.5;
@@ -210,7 +262,7 @@ export class Particles {
       }
       if (s.name === 'Concrete' && wet < 0.3 && slip > 5) for (let n = times(slip * 1.2 * room * dt); n > 0; n--) this.puff(DUST, v, w, T, slip * 0.4, between(0.25, 0.5), between(0.9, 1.8), [0.62, 0.62, 0.63], 0.16, 1.1, 0.9);
     }
-    if (this.waterAt) this.bow(v, dt);
+    if (this.waterAt) { this.plunge(v); this.bow(v, dt); }
   }
 
   setLight(sun, amb, sunDir, sunLight, car, carC, carHalf, here = null, floor = 0, sill = 0.55) {
