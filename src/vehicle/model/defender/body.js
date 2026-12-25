@@ -2,28 +2,11 @@ import * as THREE from 'three';
 import { D } from './dims.js';
 import {
   mesh, rbox, span, bar, pipe, extrudeProfile, extrudeFront, extrudePlan, extrudeShape,
-  plate, frame, mirrorGlass, rrPath, polyShape, polyPath, warpGroup, tumblehome,
+  plate, frame, mirrorGlass, rrPath, polyShape, polyPath, warpGroup, tumblehome, grid, latheX, crown, reshape,
 } from '../geom.js';
 import { archOutline, outlineNormals, offsetOutline, flareGeometry, flareBolts } from './arches.js';
 import { RG, buildChassis } from './chassis.js';
-import { buildDetails, rivets } from './details.js';
-
-const crossY = (poly, z) => {
-  let best = -Infinity;
-  for (let i = 1; i < poly.length; i++) {
-    const [z0, y0] = poly[i - 1], [z1, y1] = poly[i];
-    if ((z0 - z) * (z1 - z) <= 0 && z0 !== z1) best = Math.max(best, y0 + (y1 - y0) * (z - z0) / (z1 - z0));
-  }
-  return best;
-};
-const crossZ = (poly, y) => {
-  let best = Infinity;
-  for (let i = 1; i < poly.length; i++) {
-    const [z0, y0] = poly[i - 1], [z1, y1] = poly[i];
-    if ((y0 - y) * (y1 - y) <= 0 && y0 !== y1) best = Math.min(best, z0 + (z1 - z0) * (y - y0) / (y1 - y0));
-  }
-  return best;
-};
+import { buildDetails, rivets, bolts, hinge, doorHandle, wiper, shackle, lettering } from './details.js';
 
 const clipBelow = (poly, y0) => {
   const out = [];
@@ -48,31 +31,53 @@ export function buildExterior(mats, body) {
 
   const nose = [];
   for (let k = 0; k <= 6; k++) { const a = Math.PI - k / 6 * Math.PI / 2; nose.push([FRONT + 0.045 + 0.045 * Math.cos(a), 1.333 + 0.045 * Math.sin(a)]); }
-  add(extrudeProfile([
-    [FRONT, 0.80], ...nose, [SCREEN - 0.012, 1.383], [SCREEN - 0.012, SILL],
+  const WING = -0.757, POST = [-0.752, -0.690], DOOR_F = [-0.684, 0.226], DOOR_R = [0.234, 0.971], QUART = 0.979;
+  const side = (n, p) => { n.y += (p.y - 1.12) * 0.34; n.z += Math.sin((p.z + 0.2) * 2.1) * 0.012; };
+  add(crown(reshape(extrudeProfile([
+    [FRONT, 0.80], ...nose, [WING, 1.383], [WING, SILL],
     ...AFh, [FRONT + 0.02, 0.80],
-  ], 2 * W, mats.paint, 0.022));
+  ], 2 * W, mats.paint, 0.022), v => { if (v.z > WING - 0.0225) v.z = WING - (WING - v.z) * 0.2; }), 0, side));
+  add(crown(extrudeProfile([[POST[0], SILL], [POST[0], 1.381], [POST[1], 1.381], [POST[1], SILL]], 2 * W - 0.008, mats.paint, 0.005), 0, side));
   for (const s of sides) {
     const c = extrudeProfile([...AF, ...AFh.slice().reverse()], 0.04, mats.paint, 0);
     c.position.x = s * (W - 0.02);
     add(c);
   }
-  for (const s of sides) {
-    const p = extrudeProfile([
-      [SCREEN - 0.012, SILL], [SCREEN - 0.012, WAIST], [REAR - 0.012, WAIST], [REAR, WAIST - 0.012], [REAR, 0.70], [REAR - 0.03, 0.68],
-      ...AR,
-    ], 0.04, mats.paint, 0.01);
-    p.position.x = s * (W - 0.02);
-    add(p);
+  {
+    const top = WAIST - 0.012, low = 0.697, legF = AR.slice().reverse().filter(p => p[1] > low && p[0] < DOOR_R[1] - 0.004), tail = AR.filter(p => p[0] > QUART);
+    const c = 0.014, d = (x0, x1) => [[x0, low + c], [x0, top - c], [x0 + c, top], [x1 - c, top], [x1, top - c]];
+    for (const s of sides) {
+      for (const pts of [
+        [...d(...DOOR_F), [DOOR_F[1], low + c], [DOOR_F[1] - c, low], [DOOR_F[0] + c, low]],
+        [...d(...DOOR_R), [DOOR_R[1], legF.at(-1)[1]], ...legF.slice().reverse(), [legF[0][0] - 0.002, low], [DOOR_R[0] + c, low]],
+        [[QUART, tail.at(-1)[1]], [QUART, WAIST], [REAR - 0.012, WAIST], [REAR, WAIST - 0.012], [REAR, 0.70], [REAR - 0.03, 0.68], ...tail],
+        [[POST[1] + 0.004, SILL], [POST[1] + 0.004, 0.689], [0.896, 0.689], [0.884, SILL]],
+      ]) {
+        const p = extrudeProfile(pts, 0.04, mats.paint, pts.length > 4 ? 0.006 : 0.005);
+        p.position.x = s * (W - 0.02 - (pts.length > 4 ? 0 : 0.004));
+        add(crown(p, 0, side));
+      }
+      for (const z of [(POST[1] + DOOR_F[0]) / 2, (DOOR_F[1] + DOOR_R[0]) / 2, (DOOR_R[1] + QUART) / 2]) add(span(s * (W - 0.036), s * (W - 0.016), z > 0.9 ? 0.86 : SILL + 0.004, WAIST - 0.004, z - 0.02, z + 0.02, mats.seal));
+      add(span(s * (W - 0.036), s * (W - 0.016), low - 0.02, low + 0.012, DOOR_F[0], 0.9, mats.seal));
+      add(span(s * (W - 0.036), s * (W - 0.018), top - 0.008, WAIST + 0.002, DOOR_F[0], DOOR_R[1], mats.seal));
+    }
   }
-  add(span(-W, W, 0.70, WAIST, REAR - 0.04, REAR, mats.paint, 0.012));
+  {
+    const E = 0.034, DX = 0.516, y0 = 0.724, y1 = WAIST - 0.004, back = (x0, x1, a, b) => { const q = extrudeFront([[x0, a], [x1, a], [x1, b], [x0, b]], 0.04, mats.paint, 0.006); q.position.z = REAR - 0.02; return add(crown(q, 2, (n, p) => { n.y += (p.y - 1.05) * 0.2; n.x += p.x * 0.02; })); };
+    for (const s of sides) back(Math.min(s * 0.523, s * (W - 0.004)), Math.max(s * 0.523, s * (W - 0.004)), 0.70, WAIST);
+    back(-0.5225, 0.5225, 0.70, y0 - 0.007);
+    back(-DX, DX, y0, y1);
+    for (const s of sides) add(span(s * 0.50, s * 0.54, 0.705, WAIST, REAR - E, REAR - 0.016, mats.seal));
+    add(span(-0.52, 0.52, 0.706, 0.735, REAR - E, REAR - 0.016, mats.seal));
+    add(span(-0.52, 0.52, WAIST - 0.02, WAIST + 0.014, REAR - E, REAR - 0.016, mats.seal));
+  }
   for (const [x, z0, z1, y0] of [[W - 0.03, SCREEN, ARCH_R - 0.6, SILL], [0.503, ARCH_R - 0.6, ARCH_R + 0.6, 0.75], [W - 0.03, ARCH_R + 0.6, REAR - 0.03, 0.75]]) {
     add(span(-x, x, y0, D.FLOOR - 0.012, z0, z1, mats.chassis));
     add(span(-x + 0.01, x - 0.01, D.FLOOR - 0.012, D.FLOOR, z0, z1, mats.carpet));
   }
   add(span(-W + 0.03, W - 0.03, D.FLOOR, WAIST - 0.01, SCREEN - 0.012, SCREEN + 0.02, mats.cabinPaint));
-  for (const s of sides) add(span(s * (WG - 0.01), s * (W + 0.004), WAIST - 0.004, WAIST + 0.01, SCREEN + 0.01, REAR - 0.006, mats.paint, 0.005));
-  add(span(-W - 0.002, W + 0.002, WAIST - 0.004, WAIST + 0.012, REAR - 0.05, REAR + 0.006, mats.paint, 0.006));
+  for (const s of sides) for (const [z0, z1] of [[DOOR_F[0] + 0.012, DOOR_F[1]], DOOR_R, [QUART, REAR - 0.006]]) add(span(s * (WG - 0.01), s * (W + 0.003), WAIST - 0.007, WAIST + 0.008, z0, z1, mats.paint, 0.006));
+  for (const [x0, x1] of [[-W - 0.002, -0.523], [-0.516, 0.516], [0.523, W + 0.002]]) add(span(x0, x1, WAIST - 0.004, WAIST + 0.011, REAR - 0.05, REAR + 0.005, mats.paint, 0.006));
 
   const well = (A, H, zc, x0, x1, y0 = 0) => {
     const n = outlineNormals(A, zc), nh = outlineNormals(H, zc);
@@ -96,31 +101,31 @@ export function buildExterior(mats, body) {
   add(span(-W + 0.008, W - 0.008, 0.79, 0.799, FRONT + 0.04, AF[AF.length - 1][0] + 0.008, mats.chassis));
 
   const BON_Y = 1.383, NZ = FRONT - 0.028;
-  add(span(-0.645, 0.645, BON_Y - 0.004, BON_Y + 0.014, FRONT + 0.08, SCREEN - 0.045, mats.paint, 0.007));
-  add(span(-0.64, 0.64, 1.31, BON_Y + 0.013, NZ, FRONT + 0.12, mats.paint, 0.022));
   {
-    const pts = [[-0.50, SCREEN - 0.075], [0.50, SCREEN - 0.075], [0.37, NZ], [-0.37, NZ]];
-    const raised = extrudePlan(pts, 0.115, mats.paint, 0.018);
-    raised.position.y = 1.31;
-    add(raised);
-    const G = {
-      D: [[0, 0, 0, 1], [0, 1, 0.68, 1], [0.68, 1, 1, 0.74], [1, 0.74, 1, 0.26], [1, 0.26, 0.68, 0], [0.68, 0, 0, 0]],
-      E: [[0, 0, 0, 1], [0, 1, 1, 1], [0, 0.5, 0.8, 0.5], [0, 0, 1, 0]],
-      F: [[0, 0, 0, 1], [0, 1, 1, 1], [0, 0.5, 0.8, 0.5]],
-      N: [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 1]],
-      R: [[0, 0, 0, 1], [0, 1, 0.72, 1], [0.72, 1, 1, 0.8], [1, 0.8, 1, 0.7], [1, 0.7, 0.72, 0.5], [0.72, 0.5, 0, 0.5], [0.42, 0.5, 1, 0]],
-    };
-    const word = 'DEFENDER', lw = 0.03, lh = 0.034, adv = 0.05, st = 0.0065;
-    const x0 = -(word.length - 1) * adv / 2 - lw / 2, y0 = 1.367 - lh / 2;
-    [...word].forEach((ch, i) => {
-      for (const [a, b, c, d] of G[ch]) {
-        const ax = -(x0 + i * adv + a * lw), ay = y0 + b * lh, bx = -(x0 + i * adv + c * lw), by = y0 + d * lh;
-        const len = Math.hypot(bx - ax, by - ay) + st;
-        const m = add(mesh(new THREE.BoxGeometry(len, st, 0.004), mats.black, (ax + bx) / 2, (ay + by) / 2, NZ - 0.001));
-        m.rotation.z = Math.atan2(by - ay, bx - ax);
-        m.castShadow = false;
-      }
-    });
+    const hw = 0.645, z1 = SCREEN - 0.045, rf = 0.024, re = 0.011, lo = 1.31, sm = THREE.MathUtils.smoothstep;
+    const wide = z => 0.372 + 0.128 * THREE.MathUtils.clamp((z - NZ) / (SCREEN - 0.075 - NZ), 0, 1);
+    const cols = [], rows = [], half = [[0, 0], [0.3, 0], [0.62, 0], [0.86, 0], [1, -0.022], [1, -0.017], [1, -0.012], [1, -0.007], [1, -0.002], [1, 0.003], [1, 0.008], [1, 0.013]];
+    for (const [k, d] of half) cols.push(z => [wide(z) * k + d, 0]);
+    for (const k of [0.35, 0.7]) cols.push(z => { const a = wide(z) + 0.013; return [a + (hw - re - a) * k, 0]; });
+    for (let k = 0; k <= 5; k++) { const b = k / 5 * Math.PI / 2; cols.push(() => [hw - re + re * Math.sin(b), re * (1 - Math.cos(b))]); }
+    cols.push(() => [hw, 0.05]);
+    const all = [...cols.slice(1).reverse().map(f => z => { const [x, d] = f(z); return [-x, d]; }), ...cols];
+    const lift = (x, z) => (1 - sm(Math.abs(x) - wide(z), -0.02, 0.011)) * (1 - sm(z, z1 - 0.05, z1 - 0.012));
+    const top = (x, z) => BON_Y + 0.0145 - 0.007 * (x / hw) ** 2 - 0.004 * sm(z, NZ + 0.5, NZ) + 0.030 * lift(x, z);
+    rows.push((x, d) => [lo, FRONT + 0.012], () => [lo, NZ + 0.004], () => [lo + 0.004, NZ]);
+    for (const k of [0.35, 0.7, 1]) rows.push((x, d) => { const h = top(x, NZ + rf) - rf - d; return [lo + 0.004 + (h - lo - 0.004) * k, NZ]; });
+    for (let k = 1; k <= 6; k++) { const a = k / 6 * Math.PI / 2; rows.push((x, d) => [top(x, NZ + rf) - d - rf * (1 - Math.sin(a)), NZ + rf * (1 - Math.cos(a))]); }
+    for (let k = 1; k <= 16; k++) { const z = NZ + rf + (z1 - 0.055 - NZ - rf) * k / 16; rows.push((x, d) => [top(x, z) - d, z]); }
+    for (let k = 1; k <= 6; k++) { const z = z1 - 0.055 + 0.05 * k / 6; rows.push((x, d) => [top(x, z) - d, z]); }
+    rows.push((x, d) => [top(x, z1) - 0.004 - d, z1], () => [BON_Y - 0.004, z1]);
+    add(grid(rows.length, all.length, (i, j) => {
+      let z = i < 12 ? NZ + rf : 0, x, d;
+      if (!z) z = rows[i](0, 0)[1];
+      [x, d] = all[j](z);
+      const [y, zz] = rows[i](x, Math.min(d, 0.011));
+      return [x, d > 0.02 ? Math.min(y, zz < FRONT + 0.03 ? lo : BON_Y - 0.004) : y, zz];
+    }, mats.paint, { crease: 0.6 }));
+    lettering(add, mats.black, 'DEFENDER', { x: 0, y: 1.367, z: NZ - 0.001, dir: -1 });
   }
   for (const s of sides) add(span(s * 0.6465 - 0.003, s * 0.6465 + 0.003, BON_Y - 0.006, BON_Y + 0.008, FRONT + 0.1, SCREEN - 0.04, mats.seal));
   add(span(-0.647, 0.647, BON_Y - 0.006, BON_Y + 0.008, SCREEN - 0.046, SCREEN - 0.04, mats.seal));
@@ -130,6 +135,7 @@ export function buildExterior(mats, body) {
     for (const s of sides) {
       const cp = add(rbox(0.212, 0.006, z1 - z0, 0.002, mats.chequer, s * 0.774, yTop + 0.0024, zc));
       cp.rotation.x = -Math.atan(slope);
+      for (const x of [0.684, 0.774, 0.864]) bolts(add, mats.zinc, [[s * x, yTop + 0.0054 + slope * (z0 + 0.03 - zc), z0 + 0.03], [s * x, yTop + 0.0054 + slope * (z1 - 0.03 - zc), z1 - 0.03]], [0, 1, 0], 0.0065);
     }
   }
   const vent = (x0, x1, z0, z1, n) => {
@@ -173,6 +179,8 @@ export function buildExterior(mats, body) {
     g.add(Object.assign(mesh(pj, mats.headLens), { castShadow: false }));
     g.add(Object.assign(mesh(new THREE.TorusGeometry(0.038, 0.0042, 8, 32), mats.chrome, 0, 0, 0.031), { castShadow: false }));
     g.add(Object.assign(mesh(new THREE.TorusGeometry(0.0805, 0.0042, 8, 48), mats.sideLens, 0, 0, 0.013), { castShadow: false }));
+    g.add(lathe([[0.0005, 0.018], [0.03, 0.0168], [0.055, 0.0135], [0.075, 0.0085], [0.088, 0.002], [0.0935, -0.004]].reverse().map(([r, y]) => [r, y]), mats.glassClear, 48));
+    for (const a of [0.6, 2.7, 4.71]) g.add(Object.assign(mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 10).rotateX(Math.PI / 2), mats.zinc, Math.cos(a) * 0.099, Math.sin(a) * 0.099, -0.001), { castShadow: false }));
     return g;
   };
   for (const s of sides) {
@@ -191,27 +199,54 @@ export function buildExterior(mats, body) {
 
   {
     const BZ = FZ - 0.225, BT = 0.83;
-    const beam = extrudePlan([[-0.985, FZ + 0.05], [-0.985, FZ - 0.07], [-0.86, BZ], [0.86, BZ], [0.985, FZ - 0.07], [0.985, FZ + 0.05]], 0.165, mats.blackMetal, 0.014);
-    beam.position.y = 0.555;
-    add(beam);
+    const ends = v => { const k = Math.max(0, Math.abs(v.x) - 0.56), d = THREE.MathUtils.clamp((0.72 - v.y) / 0.165, 0, 1); v.y += k * 0.26 * d; };
     for (const s of sides) {
-      const deck = extrudePlan([[s * 0.30, FZ + 0.05], [s * 0.30, BZ], [s * 0.86, BZ], [s * 0.985, FZ - 0.07], [s * 0.985, FZ + 0.05]], BT - 0.705, mats.blackMetal, 0.012);
-      deck.position.y = 0.705;
-      add(deck);
+      const arm = extrudePlan([[s * 0.302, FZ + 0.05], [s * 0.302, BZ], [s * 0.56, BZ], [s * 0.86, BZ], [s * 0.985, FZ - 0.07], [s * 0.985, FZ + 0.05]], BT - 0.555, mats.blackMetal, 0.013);
+      arm.position.y = 0.555;
+      add(reshape(arm, v => { v.y += 0.555; ends(v); v.y -= 0.555; }));
+      add(span(s * 0.30, s * 0.306, 0.70, BT - 0.012, BZ + 0.02, FZ + 0.03, mats.blackMetal));
+      bolts(add, mats.zinc, [[s * 0.34, 0.80, BZ - 0.0005], [s * 0.34, 0.60, BZ - 0.0005], [s * 0.82, 0.785, BZ - 0.0005]], [0, 0, -1], 0.009);
     }
-    add(span(-0.31, 0.31, 0.70, 0.79, BZ, BZ + 0.02, mats.blackMetal, 0.006));
-    add(span(-0.30, 0.30, 0.715, 0.725, BZ + 0.02, FZ + 0.03, mats.seal));
-    const drum = add(mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.40, 20).rotateZ(Math.PI / 2), mats.chassis, 0, 0.79, FZ - 0.105));
-    drum.castShadow = true;
-    for (const s of sides) add(mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.08, 20).rotateZ(Math.PI / 2), mats.blackMetal, s * 0.245, 0.79, FZ - 0.105));
-    add(rbox(0.24, 0.07, 0.03, 0.012, mats.zinc, 0, 0.752, BZ - 0.012));
-    add(rbox(0.16, 0.02, 0.02, 0.008, mats.seal, 0, 0.752, BZ - 0.025));
-    add(bar([0, 0.75, BZ - 0.03], [0, 0.712, BZ - 0.034], 0.0075, mats.chassis, 8));
-    const hook = add(mesh(new THREE.TorusGeometry(0.02, 0.0075, 8, 18, Math.PI * 1.35), mats.reflector, 0, 0.69, BZ - 0.036));
-    hook.rotation.z = Math.PI * 0.85;
+    add(rbox(0.612, 0.166, 0.27, 0.01, mats.blackMetal, 0, 0.638, FZ - 0.088));
+    add(span(-0.302, 0.302, 0.70, 0.79, BZ + 0.001, BZ + 0.02, mats.blackMetal, 0.006));
+    {
+      const n = 34, w = 0.32, pts = [];
+      for (let k = 0; k <= n * 4; k++) { const u = k / (n * 4); pts.push([0.0535 + 0.0048 * Math.abs(Math.sin(u * n * Math.PI)) + 0.004 * Math.sin(u * 7), -w / 2 + u * w]); }
+      const rope = add(latheX(pts, 26, mats.tool));
+      rope.position.set(0, 0.79, FZ - 0.105);
+      for (const s of sides) {
+        const f = add(latheX([[0.03, 0], [0.078, 0], [0.08, 0.003], [0.08, 0.009], [0.077, 0.012], [0.03, 0.012]], 36, mats.blackMetal));
+        f.position.set(s > 0 ? 0.162 : -0.174, 0.79, FZ - 0.105);
+        const h = add(latheX([[0.0005, 0], [0.064, 0], [0.071, 0.006], [0.073, 0.02], [0.073, 0.075], [0.071, 0.085], [0.0005, 0.085]], 32, mats.blackMetal));
+        h.position.set(s > 0 ? 0.174 : -0.259, 0.79, FZ - 0.105);
+        for (let k = 0; k < 3; k++) add(span(s * 0.19, s * 0.245, 0.858 - k * 0.018, 0.862 - k * 0.018, FZ - 0.18, FZ - 0.03, mats.seal));
+      }
+      for (const y of [0.7345, 0.7695]) {
+        const r = add(latheX([[0.004, -0.088], [0.012, -0.088], [0.0145, -0.085], [0.0145, 0.085], [0.012, 0.088], [0.004, 0.088]], 18, mats.zinc));
+        r.position.set(0, y, BZ - 0.026);
+      }
+      for (const s of sides) {
+        add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.058, 16), mats.zinc, s * 0.105, 0.752, BZ - 0.026));
+        add(rbox(0.012, 0.086, 0.042, 0.004, mats.zinc, s * 0.127, 0.752, BZ - 0.02));
+      }
+      for (const y of [0.7115, 0.7925]) add(rbox(0.262, 0.007, 0.042, 0.003, mats.zinc, 0, y, BZ - 0.02));
+      add(rbox(0.262, 0.088, 0.006, 0.003, mats.seal, 0, 0.752, BZ - 0.002));
+      bolts(add, mats.zinc, [[-0.12, 0.7965, BZ - 0.02], [0.12, 0.7965, BZ - 0.02]], [0, 1, 0], 0.006);
+      add(pipe([[0.03, 0.752, BZ - 0.012], [0.03, 0.752, BZ - 0.044], [0.032, 0.738, BZ - 0.052], [0.033, 0.712, BZ - 0.05]], 0.0042, mats.tool, 0.012, 8));
+      const eye = add(mesh(new THREE.TorusGeometry(0.0095, 0.0036, 8, 18), mats.reflector, 0.033, 0.7065, BZ - 0.049));
+      eye.rotation.y = 0.5;
+      add(pipe([[0.033, 0.698, BZ - 0.049], [0.034, 0.683, BZ - 0.049], [0.0525, 0.672, BZ - 0.049], [0.047, 0.648, BZ - 0.048], [0.026, 0.643, BZ - 0.047], [0.0135, 0.659, BZ - 0.047], [0.0175, 0.674, BZ - 0.047]], 0.0058, mats.reflector, 0.014, 8));
+    }
     const AZ = BZ + 0.055;
     add(pipe([[-0.44, BT - 0.01, AZ], [-0.44, 1.015, AZ + 0.025], [0.44, 1.015, AZ + 0.025], [0.44, BT - 0.01, AZ]], 0.03, mats.blackMetal, 0.08, 12));
-    for (const s of sides) add(pipe([[s * 0.935, BT - 0.01, AZ + 0.03], [s * 0.70, 0.925, AZ + 0.028], [s * 0.465, 0.99, AZ + 0.025]], 0.026, mats.blackMetal, 0.08, 12));
+    for (const s of sides) {
+      add(pipe([[s * 0.855, BT - 0.012, AZ + 0.045], [s * 0.70, 0.905, AZ + 0.032], [s * 0.452, 0.99, AZ + 0.024]], 0.024, mats.blackMetal, 0.08, 14));
+      for (const [x, z, r] of [[0.44, AZ, 0.045], [0.85, AZ + 0.045, 0.038]]) {
+        const f = add(mesh(new THREE.CylinderGeometry(r, r, 0.008, 22), mats.blackMetal, s * x, BT + 0.002, z));
+        f.castShadow = false;
+        bolts(add, mats.zinc, [[s * x - r * 0.75, BT + 0.006, z], [s * x + r * 0.75, BT + 0.006, z]], [0, 1, 0], 0.005);
+      }
+    }
     for (const s of sides) {
       const x = s * 0.22, y = 1.107, z = AZ + 0.02;
       add(rbox(0.014, 0.05, 0.035, 0.004, mats.blackMetal, x, 1.045, z + 0.01));
@@ -219,17 +254,10 @@ export function buildExterior(mats, body) {
       add(frame(-0.07, -0.043, 0.07, 0.043, 0.012, 0.008, 0.014, mats.chrome)).position.set(x, y, z - 0.045);
       add(rbox(0.142, 0.088, 0.012, 0.006, mats.driveLens, x, y, z - 0.044)).castShadow = false;
     }
+    for (const s of sides) shackle(add, mats, s * 0.445, 0.545, FZ - 0.21, -1);
     for (const s of sides) {
-      const x = s * 0.445;
-      add(rbox(0.032, 0.09, 0.07, 0.008, mats.blackMetal, x, 0.56, FZ - 0.21));
-      const bow = add(mesh(new THREE.TorusGeometry(0.04, 0.011, 8, 20, Math.PI * 1.32), mats.zinc, x, 0.505, FZ - 0.238));
-      bow.rotation.z = Math.PI * 1.5 - Math.PI * 0.66;
-      add(bar([x - 0.042, 0.535, FZ - 0.238], [x + 0.042, 0.535, FZ - 0.238], 0.009, mats.zinc, 8));
-      add(mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 8).rotateZ(Math.PI / 2), mats.zinc, x + 0.05, 0.535, FZ - 0.238));
-    }
-    for (const s of sides) {
-      add(mesh(new THREE.TorusGeometry(0.05, 0.009, 8, 28), mats.black, s * 0.64, 0.64, BZ - 0.004)).castShadow = false;
-      add(mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.012, 28).rotateX(Math.PI / 2), mats.driveLens, s * 0.64, 0.64, BZ - 0.002)).castShadow = false;
+      add(mesh(new THREE.TorusGeometry(0.05, 0.009, 10, 32), mats.black, s * 0.64, 0.665, BZ - 0.004)).castShadow = false;
+      add(mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.012, 28).rotateX(Math.PI / 2), mats.driveLens, s * 0.64, 0.665, BZ - 0.002)).castShadow = false;
     }
     for (const s of sides) {
       const ind = add(rbox(0.085, 0.03, 0.016, 0.007, mats.amber, s * 0.9225, 0.77, FZ - 0.1475));
@@ -258,26 +286,23 @@ export function buildExterior(mats, body) {
     mf.castShadow = true;
   }
 
-  const seam = (x, y0, y1, z0, z1) => add(span(x - 0.0015, x + 0.0025 * Math.sign(x), y0, y1, z0, z1, mats.seal));
   for (const s of sides) {
-    const x = s * (W + 0.0005);
-    seam(x, SILL + 0.03, WAIST - 0.01, -0.688, -0.682);
-    seam(x, SILL + 0.03, WAIST - 0.01, 0.227, 0.233);
-    seam(x, crossY(flareEdge.R, 0.975), WAIST - 0.01, 0.972, 0.978);
-    seam(x, 0.692, 0.698, -0.688, crossZ(flareEdge.R, 0.695));
-    for (const z of [-0.705, 0.245]) for (const y of [0.86, 1.22]) {
-      add(rbox(0.026, 0.075, 0.06, 0.008, mats.paint, s * (W + 0.012), y, z));
-      add(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.085, 8), mats.paint, s * (W + 0.026), y, z));
-    }
-    for (const z of [0.115, 0.86]) {
-      add(rbox(0.022, 0.04, 0.15, 0.01, mats.black, s * (W + 0.011), 1.165, z));
-      add(rbox(0.012, 0.022, 0.11, 0.008, mats.seal, s * (W + 0.02), 1.158, z));
-    }
-    add(mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.02, 10).rotateZ(Math.PI / 2), mats.zinc, s * (W + 0.008), 1.12, 0.17));
+    for (const [z, lead] of [[(POST[1] + DOOR_F[0]) / 2, 0.05], [(DOOR_F[1] + DOOR_R[0]) / 2, 0]]) for (const y of [0.86, 1.22]) hinge(add, mats, [s * (W - 0.002), y, z], [s, 0, 0], lead);
+    for (const z of [0.115, 0.86]) doorHandle(add, mats, s, W, 1.165, z);
     add(rbox(0.012, 0.026, 0.065, 0.006, mats.amber, s * (W + 0.006), 1.22, -1.62)).castShadow = false;
+    add(frame(-0.0335, -0.0135, 0.0335, 0.0135, 0.005, 0.005, 0.008, mats.black)).position.set(s * (W + 0.003), 1.22, -1.62);
+    body.children.at(-1).rotation.y = Math.PI / 2;
   }
-  add(rbox(0.02, 0.15, 0.135, 0.02, mats.black, W + 0.008, 1.12, 2.0));
-  add(mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.014, 18).rotateZ(Math.PI / 2), mats.blackMetal, W + 0.02, 1.12, 2.0));
+  {
+    const f = o => { o.position.add(new THREE.Vector3(W, 1.12, 2.0)); return add(o); };
+    const rim = f(frame(-0.0575, -0.065, 0.0575, 0.065, 0.03, 0.012, 0.012, mats.black, 0.004)), dish = f(plate(-0.058, -0.0655, 0.058, 0.0655, 0.03, 0.004, mats.black, 0));
+    rim.rotation.y = dish.rotation.y = Math.PI / 2;
+    rim.position.x += 0.003; dish.position.x += 0.0015;
+    f(latheX([[0.047, 0.002], [0.047, 0.01], [0.0455, 0.014], [0.038, 0.0165], [0.0005, 0.0175]], 36, mats.black));
+    f(rbox(0.012, 0.018, 0.078, 0.006, mats.black, 0.0205, 0, 0)).rotation.x = 0.5;
+    f(mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.004, 12).rotateZ(Math.PI / 2), mats.zinc, 0.0272, 0, 0));
+    bolts(add, mats.zinc, [[W + 0.0092, 1.12 - 0.071, 2.0], [W + 0.0092, 1.12 + 0.071, 2.0]], [1, 0, 0], 0.0045);
+  }
 
   const gh = new THREE.Group();
   body.add(gh);
@@ -304,11 +329,26 @@ export function buildExterior(mats, body) {
     return outP;
   };
   for (const s of sides) {
-    const panel = extrudeShape(
-      (() => { const sh = polyShape([[pz(WAIST), WAIST], [REAR, WAIST], [REAR, EAVE], [pz(EAVE), EAVE]], 0.0); for (const w of windows) sh.holes.push(polyPath(w, 0.035)); return sh; })(),
-      0.035, mats.paint, 'zy', 0.008);
-    panel.position.x = s * (WG - 0.0175);
-    g(panel);
+    const top = EAVE - 0.018, A = 0.046;
+    for (const [outline, hole] of [
+      [[[pz(WAIST), WAIST], [pz(WAIST) + A, WAIST], [pz(top + 0.006) + A, top + 0.006], [QUART, top + 0.006], [QUART, WAIST], [REAR, WAIST], [REAR, EAVE], [pz(EAVE), EAVE]], windows[2]],
+      [[[pz(WAIST) + A + 0.007, WAIST + 0.003], [DOOR_F[1], WAIST + 0.003], [DOOR_F[1], top - 0.012], [DOOR_F[1] - 0.012, top], [pz(top) + A + 0.007, top]], windows[0]],
+      [[[DOOR_R[0], WAIST + 0.003], [DOOR_R[1], WAIST + 0.003], [DOOR_R[1], top - 0.012], [DOOR_R[1] - 0.012, top], [DOOR_R[0] + 0.012, top], [DOOR_R[0], top - 0.012]], windows[1]],
+    ]) {
+      const sh = polyShape(outline, 0);
+      sh.holes.push(polyPath(hole, 0.035));
+      const panel = extrudeShape(sh, 0.035, mats.paint, 'zy', 0.006);
+      panel.position.x = s * (WG - 0.0175);
+      g(panel);
+    }
+    {
+      const x0 = s * (WG - 0.032), x1 = s * (WG - 0.014);
+      for (const z of [(DOOR_F[1] + DOOR_R[0]) / 2, (DOOR_R[1] + QUART) / 2]) g(span(x0, x1, WAIST, EAVE - 0.006, z - 0.016, z + 0.016, mats.seal));
+      g(span(x0, x1, top - 0.012, top + 0.014, pz(EAVE) + 0.03, QUART, mats.seal));
+      const slat = extrudeProfile([[pz(WAIST) + 0.03, WAIST], [pz(WAIST) + 0.068, WAIST], [pz(top) + 0.068, top], [pz(top) + 0.03, top]], 0.018, mats.seal, 0);
+      slat.position.x = (x0 + x1) / 2;
+      g(slat);
+    }
     for (const [wi, w] of windows.entries()) {
       const seal = extrudeShape((() => { const sh = polyShape(grow(w, 0.022), 0.05); sh.holes.push(polyPath(w, 0.035)); return sh; })(), 0.014, mats.seal, 'zy', 0.004);
       seal.position.x = s * (WG + 0.002);
@@ -320,11 +360,8 @@ export function buildExterior(mats, body) {
     }
     for (const z of [0.615, 1.62]) g(span(s * (WG - 0.016), s * (WG - 0.004), winY0, winY1, z - 0.012, z + 0.012, mats.seal));
     const x = s * (WG + 0.0005);
-    g(span(x - 0.0015, x + 0.002 * s, WAIST, EAVE - 0.015, 0.227, 0.233, mats.seal));
-    g(span(x - 0.0015, x + 0.002 * s, WAIST, EAVE - 0.015, 0.972, 0.978, mats.seal));
-    g(span(x - 0.0015, x + 0.002 * s, EAVE - 0.018, EAVE - 0.012, pz(EAVE) + 0.02, 0.978, mats.seal));
     g(span(s * (WG - 0.004), s * (WG + 0.018), EAVE - 0.004, EAVE + 0.014, pz(EAVE) - 0.03, REAR - 0.002, mats.paint, 0.005));
-    rivets(g, mats.paint, [x, EAVE - 0.028, pz(EAVE) + 0.05], [x, EAVE - 0.028, REAR - 0.04], 20, [s, 0, 0]);
+    rivets(g, mats.paint, [x, EAVE - 0.028, QUART + 0.04], [x, EAVE - 0.028, REAR - 0.04], 12, [s, 0, 0]);
     rivets(g, mats.paint, [x, WAIST + 0.028, 1.02], [x, WAIST + 0.028, REAR - 0.05], 10, [s, 0, 0]);
   }
   const CH = 0.085;
@@ -352,13 +389,19 @@ export function buildExterior(mats, body) {
     }
   }
   {
-    const sh = polyShape([[-WG, WAIST], [WG, WAIST], [WG, EAVE], [WG - CH, ROOF - 0.002], [-(WG - CH), ROOF - 0.002], [-WG, EAVE]], 0);
     const holes = [[-0.795, 1.43, -0.585, 1.83, 0.045], [0.585, 1.43, 0.795, 1.83, 0.045], [-0.43, 1.43, 0.43, 1.87, 0.035]];
-    for (const [x0, y0, x1, y1, r] of holes) sh.holes.push(rrPath(x0, y0, x1, y1, r));
-    const rf = extrudeShape(sh, 0.035, mats.paint, 'xy', 0.008);
-    rf.position.z = REAR - 0.0175;
-    g(rf);
-    for (const [hi, [x0, y0, x1, y1, r]] of holes.entries()) {
+    const DX = 0.516, G = 0.523, dt = 1.931;
+    const around = polyShape([[-WG, WAIST], [-G, WAIST], [-G, dt + 0.007], [G, dt + 0.007], [G, WAIST], [WG, WAIST], [WG, EAVE], [WG - CH, ROOF - 0.002], [-(WG - CH), ROOF - 0.002], [-WG, EAVE]], 0);
+    const door = polyShape([[-DX, WAIST + 0.003], [DX, WAIST + 0.003], [DX, dt], [-DX, dt]], 0);
+    for (const [i, [x0, y0, x1, y1, r]] of holes.entries()) (i < 2 ? around : door).holes.push(rrPath(x0, y0, x1, y1, r));
+    for (const sh of [around, door]) {
+      const rf = extrudeShape(sh, 0.035, mats.paint, 'xy', 0.006);
+      rf.position.z = REAR - 0.0175;
+      g(rf);
+    }
+    for (const s of sides) g(span(s * 0.502, s * 0.538, WAIST, 1.945, REAR - 0.031, REAR - 0.014, mats.seal));
+    g(span(-0.53, 0.53, 1.92, 1.948, REAR - 0.031, REAR - 0.014, mats.seal));
+    for (const [x0, y0, x1, y1, r] of holes) {
       const sealF = frame(x0, y0, x1, y1, r, 0.02, 0.012, mats.seal);
       sealF.position.z = REAR + 0.002;
       g(sealF);
@@ -366,11 +409,7 @@ export function buildExterior(mats, body) {
       gl.position.z = REAR - 0.012;
       gl.castShadow = false;
       g(gl);
-      void hi;
     }
-    const sz = REAR + 0.0012;
-    for (const s of sides) g(span(s * 0.52 - 0.003, s * 0.52 + 0.003, WAIST, 1.935, sz - 0.002, sz + 0.002, mats.seal));
-    g(span(-0.523, 0.523, 1.932, 1.938, sz - 0.002, sz + 0.002, mats.seal));
     out.cbl = g(rbox(0.26, 0.032, 0.03, 0.01, mats.brake, 0, 1.955, REAR + 0.006));
   }
   {
@@ -399,12 +438,7 @@ export function buildExterior(mats, body) {
 
   {
     const t = Math.atan2(D.RAKE, EAVE - WAIST);
-    const onGlass = (x, h) => [x, WAIST + 0.05 + h * Math.cos(t), SCREEN - 0.034 + (0.05 + h) * Math.sin(t)];
-    for (const x0 of [-0.56, 0.02]) {
-      add(bar(onGlass(x0, 0.0), onGlass(x0 + 0.46, 0.035), 0.006, mats.black, 6));
-      add(bar(onGlass(x0 + 0.04, 0.02), onGlass(x0 + 0.5, 0.045), 0.0045, mats.black, 6));
-      add(mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.03, 10).rotateX(Math.PI / 2 - t), mats.black, ...onGlass(x0, -0.012)));
-    }
+    for (const x0 of [-0.56, 0.02]) wiper(add, mats, new THREE.Vector3(x0, WAIST + 0.048, SCREEN - 0.030 + 0.048 * Math.tan(t)), t);
   }
 
   out.mirrors = [];
@@ -446,10 +480,10 @@ export function buildExterior(mats, body) {
       for (let k = 0; k < 3; k++) add(rbox(0.074, 0.092, 0.016, 0.008, cm[k], s * cx[k], 0.835, REAR + 0.017)).castShadow = false;
       if (s > 0) add(rbox(0.06, 0.03, 0.01, 0.006, mats.reflector, s * 0.69, 0.925, REAR + 0.006));
     }
-    for (const s of sides) add(span(s * 0.52 - 0.003, s * 0.52 + 0.003, 0.72, WAIST, REAR - 0.001, REAR + 0.003, mats.seal));
-    add(span(-0.523, 0.523, 0.717, 0.723, REAR - 0.001, REAR + 0.003, mats.seal));
-    for (const y of [0.92, 1.24]) add(rbox(0.06, 0.08, 0.022, 0.008, mats.paint, 0.525, y, REAR + 0.01));
-    add(rbox(0.13, 0.035, 0.022, 0.01, mats.black, -0.35, 1.12, REAR + 0.01));
+    for (const y of [0.92, 1.24, 1.56]) hinge(add, mats, [y > WAIST ? 0.5195 * D.tumble(y) : 0.5195, y, REAR - 0.001], [0, 0, 1], 0.045);
+    add(rbox(0.15, 0.045, 0.006, 0.003, mats.black, -0.37, 1.12, REAR + 0.003));
+    add(pipe([[-0.43, 1.12, REAR + 0.004], [-0.425, 1.12, REAR + 0.034], [-0.325, 1.12, REAR + 0.036], [-0.31, 1.12, REAR + 0.02]], 0.0095, mats.black, 0.014, 10));
+    add(mesh(new THREE.CylinderGeometry(0.0105, 0.0115, 0.016, 16).rotateX(Math.PI / 2), mats.zinc, -0.47, 1.12, REAR + 0.008));
     add(rbox(0.36, 0.36, 0.06, 0.02, mats.blackMetal, 0, 1.17, REAR + 0.04));
     const bp = extrudePlan([[-0.955, REAR - 0.02], [-0.955, REAR + 0.11], [-0.9, REAR + 0.165], [0.9, REAR + 0.165], [0.955, REAR + 0.11], [0.955, REAR - 0.02]], 0.19, mats.blackMetal, 0.014);
     bp.position.y = 0.535;
@@ -458,11 +492,7 @@ export function buildExterior(mats, body) {
       const lx = [0.86, 0.785, 0.71], lm = [mats.amber, mats.brake, mats.reverse];
       add(rbox(0.235, 0.075, 0.012, 0.008, mats.seal, s * 0.785, 0.64, REAR + 0.164));
       for (let k = 0; k < 3; k++) add(rbox(0.065, 0.06, 0.014, 0.006, lm[k], s * lx[k], 0.64, REAR + 0.168)).castShadow = false;
-      const x = s * 0.47;
-      add(rbox(0.032, 0.08, 0.07, 0.008, mats.blackMetal, x, 0.54, REAR + 0.15));
-      const bow = add(mesh(new THREE.TorusGeometry(0.04, 0.011, 8, 20, Math.PI * 1.32), mats.zinc, x, 0.485, REAR + 0.175));
-      bow.rotation.z = Math.PI * 1.5 - Math.PI * 0.66;
-      add(bar([x - 0.042, 0.515, REAR + 0.175], [x + 0.042, 0.515, REAR + 0.175], 0.009, mats.zinc, 8));
+      shackle(add, mats, s * 0.47, 0.525, REAR + 0.15, 1);
     }
     add(span(-0.06, 0.06, 0.55, 0.62, REAR + 0.12, REAR + 0.24, mats.blackMetal, 0.008));
     add(span(-0.035, 0.035, 0.565, 0.605, REAR + 0.238, REAR + 0.242, mats.seal));

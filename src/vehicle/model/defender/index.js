@@ -20,7 +20,7 @@ export function defenderBody(mats) {
   const dynamic = new Set([...cab.dynamic, spare.steer]);
   mergeStatic(body, o => dynamic.has(o) || o.userData.keep);
   mergeStatic(spare.steer);
-  mergeStatic(cab.steeringWheel);
+  for (const o of [cab.steeringWheel, cab.gearLever, cab.transferLever, cab.tilt.pitch, cab.tilt.roll]) mergeStatic(o);
 
   const L = mats;
   return {
@@ -28,7 +28,7 @@ export function defenderBody(mats) {
     lamps: ext.anchors,
     eye: cab.driverEye,
     mirrors: [cab.mirror, ...ext.mirrors],
-    cockpit: { steeringWheel: cab.steeringWheel, gearLever: cab.gearLever, transferLever: cab.transferLever, needles: cab.needles,
+    cockpit: { steeringWheel: cab.steeringWheel, gearLever: cab.gearLever, transferLever: cab.transferLever, needles: cab.needles, tilt: cab.tilt,
       gaugeMat: cab.gaugeMat, needleMat: cab.needleMat, warnMat: cab.warnMat },
     lenses: { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens, L.driveLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],
       reverse: [L.reverse], amber: [L.amber], beacon: [L.beacon] },

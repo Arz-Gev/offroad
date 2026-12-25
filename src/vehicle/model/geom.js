@@ -23,6 +23,33 @@ export function span(x0, x1, y0, y1, z0, z1, mat, r = 0) {
   return r > 0 ? rbox(w, h, d, r, mat, cx, cy, cz) : box(w, h, d, mat, cx, cy, cz);
 }
 
+export function weighNormals(geo, crease = 0.72) {
+  const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position.array, n = p.length / 9, F = new Float32Array(n * 4), at = new Map(), next = new Int32Array(n * 3).fill(-1);
+  for (let f = 0; f < n; f++) {
+    const k = f * 9, ax = p[k + 3] - p[k], ay = p[k + 4] - p[k + 1], az = p[k + 5] - p[k + 2], bx = p[k + 6] - p[k], by = p[k + 7] - p[k + 1], bz = p[k + 8] - p[k + 2];
+    const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, l = Math.sqrt(x * x + y * y + z * z) || 1e-20;
+    F[f * 4] = x / l; F[f * 4 + 1] = y / l; F[f * 4 + 2] = z / l; F[f * 4 + 3] = l;
+    for (let c = 0; c < 3; c++) {
+      const key = (Math.round(p[k + c * 3] * 1e4) + 65536) + (Math.round(p[k + c * 3 + 1] * 1e4) + 65536) * 131072 + (Math.round(p[k + c * 3 + 2] * 1e4) + 65536) * 17179869184;
+      next[f * 3 + c] = at.get(key) ?? -1;
+      at.set(key, f * 3 + c);
+    }
+  }
+  const out = new Float32Array(p.length);
+  for (const head of at.values()) for (let i = head; i >= 0; i = next[i]) {
+    const f = (i / 3 | 0) * 4, nx = F[f], ny = F[f + 1], nz = F[f + 2];
+    let x = 0, y = 0, z = 0;
+    for (let j = head; j >= 0; j = next[j]) {
+      const e = (j / 3 | 0) * 4;
+      if (F[e] * nx + F[e + 1] * ny + F[e + 2] * nz > crease) { const w = F[e + 3]; x += F[e] * w; y += F[e + 1] * w; z += F[e + 2] * w; }
+    }
+    const l = Math.sqrt(x * x + y * y + z * z) || 1;
+    out[i * 3] = x / l; out[i * 3 + 1] = y / l; out[i * 3 + 2] = z / l;
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+  return g;
+}
+
 const _up = new THREE.Vector3(0, 1, 0);
 export function bar(a, b, r, mat, seg = 10, r2 = r) {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
@@ -55,32 +82,92 @@ export function pipe(points, r, mat, rc = 0.06, seg = 8, closed = false) {
   }
   const lenTotal = path.getLength();
   const geo = new THREE.TubeGeometry(path, Math.max(8, Math.ceil(lenTotal / 0.05)), r, seg, false);
-  return mesh(geo, mat);
+  if (closed) return mesh(geo, mat);
+  const tube = geo.toNonIndexed(), src = geo.attributes.position, rings = src.count / (seg + 1), ends = [];
+  for (const [ring, at, other] of [[0, P[0], P[1]], [rings - 1, P[n - 1], P[n - 2]]]) {
+    const out = at.clone().sub(other).normalize(), rim = [];
+    for (let j = 0; j <= seg; j++) rim.push(new THREE.Vector3().fromBufferAttribute(src, ring * (seg + 1) + j));
+    const inner = rim.map(v => v.clone().lerp(at, 0.18).addScaledVector(out, r * 0.14)), mid = at.clone().addScaledVector(out, r * 0.17);
+    for (let j = 0; j < seg; j++) for (const t of [[rim[j], rim[j + 1], inner[j + 1]], [rim[j], inner[j + 1], inner[j]], [inner[j], inner[j + 1], mid]]) {
+      const f = t[1].clone().sub(t[0]).cross(t[2].clone().sub(t[0])).dot(out) < 0;
+      ends.push(t[0], f ? t[2] : t[1], f ? t[1] : t[2]);
+    }
+  }
+  const cap = weighNormals(new THREE.BufferGeometry().setFromPoints(ends), 0.5);
+  tube.deleteAttribute('uv');
+  return mesh(mergeGeometries([tube, cap]), mat);
+}
+
+export function grid(nu, nv, at, mat, { flip = false, crease = 0.72, loop = false, uv = null } = {}) {
+  const P = [], pos = [], tex = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) P.push(at(i, j));
+  const put = (a, b, c) => { for (const k of flip ? [a, c, b] : [a, b, c]) { pos.push(...P[k]); if (uv) tex.push(...uv(k / nv | 0, k % nv)); } };
+  for (let i = 0; i < nu - (loop ? 0 : 1); i++) for (let j = 0; j < nv - 1; j++) {
+    const a = i * nv + j, b = (i + 1) % nu * nv + j;
+    put(a, b, b + 1);
+    put(a, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  if (uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(tex, 2));
+  return mesh(weighNormals(geo, crease), mat);
+}
+
+export function latheX(pts, seg, mat, flip = null, crease = 0.72) {
+  if (flip === null) {
+    const n = pts.length, cr = pts.reduce((s, p) => s + p[0], 0) / n * 0.5, cx = pts.reduce((s, p) => s + p[1], 0) / n;
+    let out = 0;
+    for (let k = 1; k < n; k++) { const [a, b] = [pts[k - 1], pts[k]]; out += (b[1] - a[1]) * ((a[0] + b[0]) / 2 - cr) - (b[0] - a[0]) * ((a[1] + b[1]) / 2 - cx); }
+    flip = out < 0;
+  }
+  return grid(seg, pts.length, (i, j) => {
+    const a = i / seg * Math.PI * 2, [r, x] = pts[j];
+    return [x, r * Math.cos(a), r * Math.sin(a)];
+  }, mat, { flip, crease, loop: true });
+}
+
+export function crown(o, axis, fn) {
+  const p = o.geometry.attributes.position, n = o.geometry.attributes.normal, v = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(n, i);
+    if (Math.abs(v.getComponent(axis)) < 0.92) continue;
+    fn(v, q.fromBufferAttribute(p, i).add(o.position));
+    v.normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+  return o;
+}
+
+export function reshape(o, fn) {
+  const p = o.geometry.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { fn(v.fromBufferAttribute(p, i)); p.setXYZ(i, v.x, v.y, v.z); }
+  o.geometry = weighNormals(o.geometry);
+  return o;
 }
 
 export function extrudeProfile(points, depth, mat, bevel = 0.015, holes = [], curveSegments = 6) {
   const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
   for (const h of holes) shape.holes.push(h);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments });
   geo.translate(0, 0, -(depth - 2 * bevel) / 2);
   geo.rotateY(-Math.PI / 2);
-  return mesh(geo, mat);
+  return mesh(weighNormals(geo), mat);
 }
 
 export function extrudeFront(points, depth, mat, bevel = 0.01, holes = [], curveSegments = 8) {
   const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
   for (const h of holes) shape.holes.push(h);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, depth - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, depth - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments });
   geo.translate(0, 0, -(depth - 2 * bevel) / 2);
-  return mesh(geo, mat);
+  return mesh(weighNormals(geo), mat);
 }
 
 export function extrudePlan(points, height, mat, bevel = 0.01, curveSegments = 8) {
   const shape = new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, height - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, height - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments });
   geo.translate(0, 0, bevel);
   geo.rotateX(-Math.PI / 2);
-  return mesh(geo, mat);
+  return mesh(weighNormals(geo), mat);
 }
 
 export function roundRect(shapeOrPath, x0, y0, x1, y1, r) {
@@ -99,9 +186,9 @@ export const rrPath = (x0, y0, x1, y1, r) => roundRect(new THREE.Path(), x0, y0,
 export function plate(x0, y0, x1, y1, r, depth, mat, bevel = 0.004, holes = []) {
   const s = rrShape(x0, y0, x1, y1, r);
   for (const h of holes) s.holes.push(h);
-  const geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(1e-4, depth - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, curveSegments: 6 });
+  const geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(1e-4, depth - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 6 });
   geo.translate(0, 0, -(depth - 2 * bevel) / 2);
-  return mesh(geo, mat);
+  return mesh(weighNormals(geo), mat);
 }
 
 export function mirrorGlass(w, h, r, mat, opts = {}) {
@@ -217,9 +304,9 @@ export const polyShape = (pts, r = 0) => roundPoly(new THREE.Shape(), pts, r);
 export const polyPath = (pts, r = 0) => roundPoly(new THREE.Path(), pts, r);
 
 export function extrudeShape(shape, depth, mat, plane = 'zy', bevel = 0.006, curveSegments = 6) {
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, depth - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, depth - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments });
   geo.translate(0, 0, -(depth - 2 * bevel) / 2);
   if (plane === 'zy') geo.rotateY(-Math.PI / 2);
   else if (plane === 'xz') geo.rotateX(Math.PI / 2);
-  return mesh(geo, mat);
+  return mesh(weighNormals(geo), mat);
 }
