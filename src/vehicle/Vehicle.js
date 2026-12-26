@@ -306,6 +306,7 @@ export class Vehicle {
     c.clutch = raw.clutch;
     c.handbrake = this.handbrakeLogic(raw, h);
     dt.burn = c.throttle > 0.55 && (c.brake > 0.55 || (this.hbMode === 'toggle' ? c.handbrake : raw.handbrake) > 0.5) && dt.running && !dt.cranking && Math.abs(this.speed) < (dt.burn ? 7 : 2.5);
+    if (!dt.burn && c.brake > 0.05) c.throttle *= 1 - Math.min(1, 1.2 * (c.brake - 0.05)) * Math.max(0, Math.min(1, Math.abs(this.speed) - 1.6));
     this.senseMotion(h);
     this.applySteer(raw, h);
     c.steer = this.steerAngle;

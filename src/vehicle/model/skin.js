@@ -1,7 +1,7 @@
 import { weld, pieces } from './remesh.js';
 
 export const CAP = 16384, WIDE = 128, HIT = 12;
-const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, SMALL = 0.17, LEAST = 4e-6, WORK = 90000, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
+const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, LINED = 0.09, LOOSE = 0.15, SMALL = 0.17, LEAST = 4e-6, WORK = 90000, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
 
 class Cells {
   constructor(size) { this.s = 1 / size; this.m = new Map(); }
@@ -16,7 +16,8 @@ class Cells {
 const noise = (x, y, z) => Math.sin(x * 23.1 + 1.7 * Math.sin(z * 9.7) + 0.6) * Math.sin(z * 19.3 + 1.9 * Math.sin(y * 13.1 + x * 7.3)) * Math.sin(y * 21.7 + 1.3 * Math.sin(x * 11.9 + 2.1)) + 0.5 * Math.sin(x * 47 + z * 31 + 2) * Math.sin(y * 43 - z * 37);
 
 export class Skin {
-  constructor(meshes, tents = []) {
+  constructor(meshes, tents = [], boxes = []) {
+    this.boxes = boxes;
     this.tented = new Set(tents.map(t => t.part));
     this.build(meshes);
     const N = this.N;
@@ -124,7 +125,9 @@ export class Skin {
   }
 
   embed(meshes, id, label) {
-    const { p, N, T, part, n0 } = this, cells = this.seedOf.cells, own = Array.from({ length: N }, () => []);
+    const { p, N, T, part, boxes } = this, cells = this.seedOf.cells, far = new Cells(0.13), own = Array.from({ length: N }, () => []);
+    for (let i = 0; i < N; i++) far.add(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], i);
+    const lined = (x, y, z) => { let s = 0; for (const b of boxes) s = Math.max(s, Math.min(1, 1 - Math.max(b[0] - x, x - b[1], b[2] - y, y - b[3], b[4] - z, z - b[5]) / 0.05)); return s; };
     for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) own[T[t + k]].push(t);
     const q = [0, 0, 0, 0, 0];
     const onto = (x, y, z, l) => {
@@ -156,17 +159,20 @@ export class Skin {
       for (let i = 0; i < tv.length; i++) tv[i] = w.id[m.index[i]];
       const find = pieces(tv, tv.length / 3, nV), box = new Map();
       for (let i = 0; i < nV; i++) { const r = find(i), o = w.first[i] * 3; let b = box.get(r); if (!b) box.set(r, b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 0, null]); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], C[o + k]); b[k + 3] = Math.max(b[k + 3], C[o + k]); } }
-      const close = (x, y, z, at, r) => { let best = r * r, l = -1; cells.near(x, y, z, r, k => { if (part[k] !== at) return; const d = (p[k * 3] - x) ** 2 + (p[k * 3 + 1] - y) ** 2 + (p[k * 3 + 2] - z) ** 2; if (d < best) { best = d; l = k; } }); return [l, Math.sqrt(best)]; };
-      const fade = d => 1 - Math.max(0, Math.min(1, (d - NEAR) / (REACH - NEAR)));
+      const close = (x, y, z, at, r) => { let best = r * r, l = -1; (r > 0.13 ? far : cells).near(x, y, z, r, k => { if (part[k] !== at) return; const d = (p[k * 3] - x) ** 2 + (p[k * 3 + 1] - y) ** 2 + (p[k * 3 + 2] - z) ** 2; if (d < best) { best = d; l = k; } }); return [l, Math.sqrt(best)]; };
+      const fade = (d, s) => 1 - Math.max(0, Math.min(1, (d - NEAR - s * LINED) / (REACH - NEAR + s * (LOOSE - LINED)))), seen = new Map();
       for (let i = 0; i < n; i++) {
         const b = box.get(find(w.id[i])), at = Math.round(m.part[i]) % 32, all = this.tented.has(at), size = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
         if (size < SMALL) {
-          if (!b[7]) { const x = (b[0] + b[3]) / 2, y = (b[1] + b[4]) / 2, z = (b[2] + b[5]) / 2, half = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2, [l, d] = close(x, y, z, at, all ? WHOLE : REACH + half * 0.7); b[7] = [l, l < 0 ? 0 : all ? 1 : fade(d - half * 0.7)]; }
+          if (!b[7]) { const x = (b[0] + b[3]) / 2, y = (b[1] + b[4]) / 2, z = (b[2] + b[5]) / 2, half = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2, s = m.clear ? 0 : lined(x, y, z), [l, d] = close(x, y, z, at, all ? WHOLE : REACH + s * LOOSE + half * 0.7); b[7] = [l, l < 0 ? 0 : all ? 1 : fade(d - half * 0.7, s)]; }
           if (b[7][0] >= 0) { q[0] = q[1] = q[2] = b[7][0]; q[3] = 1; q[4] = 0; put(A, i, b[7][1]); }
           continue;
         }
-        const x = C[i * 3], y = C[i * 3 + 1], z = C[i * 3 + 2], [l, d] = close(x, y, z, at, all ? WHOLE : REACH);
-        if (l >= 0) { onto(x, y, z, l); put(A, i, all ? 1 : fade(d)); }
+        const was = seen.get(w.id[i]);
+        if (was !== undefined && was[0] === at) { for (let k = 0; k < 4; k++) A[i * 4 + k] = A[was[1] * 4 + k]; continue; }
+        seen.set(w.id[i], [at, i]);
+        const x = C[i * 3], y = C[i * 3 + 1], z = C[i * 3 + 2], s = m.clear ? 0 : lined(x, y, z), [l, d] = close(x, y, z, at, all ? WHOLE : REACH + s * LOOSE);
+        if (l >= 0) { onto(x, y, z, l); put(A, i, all ? 1 : fade(d, s)); }
       }
     }
   }

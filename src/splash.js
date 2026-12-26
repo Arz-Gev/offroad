@@ -219,7 +219,11 @@ export class Splash {
         }
         if (w.axle.front && w.vcx > 4) this.ahead(MUD, v, w, S.many((w.vcx - 3) * 1.1 * mud * load * dt), 0.003, 0.017, 6, col, dt);
       }
-      if (due && s.soil && soft && mud < 0.7 && roll > 1.5) this.off(CRUMB, v, w, T || 0.5, Math.min(1, (roll * 2.4 + slip * 9) * (1 - mud) * (1 - 0.5 * wet) * load / 130), col);
+      if (due && s.soil && soft && mud < 0.7 && roll > 1.5) {
+        const go = Math.min(1, (roll * 2.4 + slip * 9) * (1 - mud) * (1 - 0.5 * wet) * load / 130), turf = s.name === 'Grass';
+        this.off(CRUMB, v, w, T || 0.5, go, col);
+        if (turf) this.off(CRUMB, v, w, T || 0.5, 0.4 * go, GREEN, 1.3);
+      }
       if (wet > 0.15 && roll > 3) {
         const turf = s.name === 'Grass', hard = turf ? 0.16 : s.soil ? 0.35 : 1.3, col = s.soil && !turf ? MURKY : CLEAR;
         if (due) this.off(WATER, v, w, T || 0.5, Math.min(1, (roll - 2.5) / 22 * wet * hard), col, 0.75);

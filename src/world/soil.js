@@ -7,7 +7,7 @@ export const NOMINAL = 57e3;
 export const FLY = 14;
 const CELL = 1 / CPM, AREA = CELL * CELL, TT = SIDE * SIDE, CC = COARSE * COARSE, BLK = SIDE / COARSE;
 const NEAR = 64, BOX = 72;
-const SKIRT = 0.11, WAKE = 0.07, FLOW = 3.2, PACK = 1.3, DRAGGED = 0.5, BULK = 1.22, LUG = 0.03, SOD = 0.045;
+const SKIRT = 0.11, WAKE = 0.07, FLOW = 3.2, PACK = 1.3, DRAGGED = 0.5, BULK = 1.22, LUG = 0.03, SOD = 0.045, TEAR = 45000;
 const NOISE = 64;
 const TICK = 4, SLUMPS = 14, AIR = 640, NEWS = 128, FEET = 16;
 
@@ -540,6 +540,7 @@ export class Soil {
             if (r > 0) {
               const e = cutK * Math.min(2.5, pr / NOMINAL) * r * cov * (down < SOD ? sod : 1) * (0.6 + 0.8 * lump) / (1 + qk * qk * 1e4);
               sk = sk > 0.6 * e ? sk - 0.6 * e : 0; qk += BULK * e; b += (BULK - 1) * e; dug += e; if (e > change) change = e;
+              if (sod < 1 && down < SOD && W[c] < 215) W[c] = Math.min(215, W[c] + e * TEAR + lump);
             }
           }
           B[c] = b; S[c] = sk; Q[c] = qk;

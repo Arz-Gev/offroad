@@ -13,9 +13,9 @@ onmessage = ({ data: m }) => {
   if (m.type === 'build') {
     const out = m.meshes.map(q => {
       const r = remesh({ attrs: q.attrs, sizes: q.sizes, at: q.at, index: q.index, limit: () => q.limit });
-      return { attrs: r.attrs, index: r.index, coarse: r.coarse, car: r.car, part: r.attrs.aPart, sheet: q.sheet };
+      return { attrs: r.attrs, index: r.index, coarse: r.coarse, car: r.car, part: r.attrs.aPart, sheet: q.sheet, clear: q.clear };
     });
-    skin = m.soft && out.some(q => q.sheet) ? new Skin(out, m.tents) : null;
+    skin = m.soft && out.some(q => q.sheet) ? new Skin(out, m.tents, m.boxes) : null;
     const rest = new Float32Array(CAP * 4), move = [rest.buffer];
     if (skin) for (let i = 0; i < skin.N; i++) rest.set([skin.p[i * 3], skin.p[i * 3 + 1], skin.p[i * 3 + 2], 1], i * 4);
     const meshes = out.map(q => { for (const a of Object.values(q.attrs)) move.push(a.buffer); move.push(q.index.buffer); if (q.skin) move.push(q.skin.buffer); if (q.coarse) move.push(q.coarse.buffer); return { attrs: q.attrs, index: q.index, coarse: q.coarse, skin: q.skin || null }; });

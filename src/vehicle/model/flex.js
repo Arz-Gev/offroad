@@ -57,7 +57,7 @@ void fxBend(vec3 p, vec3 n) {
         ivec2 c = ivec2(int(at[k]) % ${WIDE}, int(at[k]) / ${WIDE});
         vec3 r = texelFetch(tSkP, c, 0).xyz;
         vec4 o = texelFetch(tSkD, c, 0), q = texelFetch(tSkR, c, 0);
-        P += w[k] * (r + fxAt(r).xyz + o.xyz + fxTurn(q.xyz, p - r));
+        P += w[k] * (r + fxAt(r).xyz + o.xyz + fxTurn(q.xyz, p - r) * (1.0 + min(0.35, 8.0 * length(o.xyz))));
         N += w[k] * fxTurn(q.xyz, n);
         hurt.yz += w[k] * vec2(o.w, q.w);
         #ifndef FX_DEPTH
@@ -190,20 +190,35 @@ const PANE_PARS = `flat varying float vPane;
 uniform vec4 uPane[${MAX_PANES}];
 float fxCrack = 0.0;
 float fxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float fxLine(float d, float w) { float a = fwidth(d) + 1e-5; return 1.0 - smoothstep(w, w + a, abs(d)); }
+float fxLine(float d, float w, float px) { return (1.0 - smoothstep(w, w + px, abs(d))) * min(1.0, 0.35 + 1.3 * w / px); }
+vec2 fxDh = vec2(0.0);
 void fxShatter(vec3 rest, vec3 n) {
   vec4 S = uPane[int(vPane + 0.5)];
+  vec3 q = rest - S.xyz, a = abs(n);
+  vec2 c = a.x > max(a.y, a.z) ? q.zy : a.y > a.z ? q.xz : q.xy, cx = dFdx(c), cy = dFdy(c);
   if (S.w > 1.5) discard;
   if (S.w < 0.01) return;
-  vec3 q = rest - S.xyz, a = abs(n);
-  vec2 c = a.x > max(a.y, a.z) ? q.zy : a.y > a.z ? q.xz : q.xy;
-  float r = length(c), th = atan(c.y, c.x), reach = S.w * 1.5, wob = 0.06 * sin(r * 21.0 + S.x * 9.0) + 0.05 * sin(r * 47.0);
-  float n1 = 17.0, t = (th + wob) / 6.2831853 * n1, id = floor(t), off = (fxHash(vec2(id, 3.0)) - 0.5) * 0.6, len = reach * (0.35 + 0.8 * fxHash(vec2(id, 7.0)));
-  fxCrack = fxLine((fract(t) - 0.5 - off) * 6.2831853 / n1 * r, 0.0011) * step(r, len) * step(0.012, r);
-  float ring = r * 13.0 + 0.9 * sin(id * 2.7) + 0.35 * sin(th * 9.0), rid = floor(ring);
-  fxCrack = max(fxCrack, fxLine((fract(ring) - 0.5) / 13.0, 0.0009) * step(r, reach * 0.55) * step(0.35, fxHash(vec2(rid, id))));
-  fxCrack = max(fxCrack, (1.0 - smoothstep(0.0, 0.05 + 0.05 * S.w, r)) * 0.75);
-  fxCrack *= 1.0 - 0.5 * smoothstep(0.3 * reach, reach, r);
+  const float N = 19.0, W = 6.2831853 / N;
+  float r = length(c), px = max(length(cx), length(cy)), reach = 0.25 + S.w * 1.45, t = (atan(c.y, c.x) / 6.2831853 + 0.5) * N + 3.0 * S.x, u = 1.6 * log2(1.0 + r / 0.05), k = floor(u);
+  float r0 = 0.05 * (exp2(k / 1.6) - 1.0), r1 = 0.05 * (exp2((k + 1.0) / 1.6) - 1.0), f = (r - r0) / (r1 - r0), i = mod(floor(t), N), x = fract(t) - 0.5;
+  float len = reach * (0.3 + 0.85 * fxHash(vec2(i, 7.0))), root = (fxHash(vec2(i, 3.0)) - 0.5) * 0.44, off = root + mix(fxHash(vec2(i, k)), fxHash(vec2(i, k + 1.0)), f) * 0.16 - 0.08;
+  float ray = fxLine((x - off) * W * r, 0.00045, px) * step(r, len) * (0.5 + 0.5 * fxHash(vec2(i, k + 20.0)));
+  float fork = len * (0.25 + 0.4 * fxHash(vec2(i, 11.0))), way = fxHash(vec2(i, 13.0)) < 0.5 ? -1.0 : 1.0;
+  ray = max(ray, fxLine((x - off - way * 0.3 * (1.0 - fork / max(r, fork))) * W * r, 0.0004, px) * step(fork, r) * step(r, len * 0.9) * (0.4 + 0.5 * fxHash(vec2(i, k + 40.0))));
+  float j = floor(t - 0.5), g = mod(j, N), phi = (t - j - 1.0) * W, web = 0.0;
+  for (float m = 0.0; m < 1.5; m += 1.0) {
+    float e = k + m, R = 0.05 * (exp2(e / 1.6) - 1.0) * (0.86 + 0.28 * fxHash(vec2(g, e + 60.0))), lean = (fxHash(vec2(g, e + 80.0)) - 0.5) * 0.7;
+    if (e > 0.5 && fxHash(vec2(g, e + 100.0)) < 1.05 - 0.75 * R / (reach * 0.6)) web = max(web, fxLine(r * cos(phi) - R * (cos(0.5 * W) + lean * sin(phi)), 0.0004, px) * (0.45 + 0.55 * fxHash(vec2(g, e + 120.0))));
+  }
+  float core = 0.018 + 0.05 * S.w, grain = fxHash(floor(c / 0.004)), mash = 1.0 - smoothstep(0.35 * core, core * (0.8 + 0.4 * fxHash(vec2(i, 17.0))), r);
+  fxCrack = max(max(ray, web), mash * mix(0.45 + 0.5 * grain, 0.7, smoothstep(0.002, 0.006, px)));
+  vec2 tilt = (vec2(fxHash(vec2(g, k + 140.0)), fxHash(vec2(g, k + 160.0))) - 0.5) * 0.1 * smoothstep(reach * 0.85, 0.05, r);
+  fxDh = vec2(dot(tilt, cx), dot(tilt, cy));
+}
+vec3 fxFacet(vec3 N, vec3 P) {
+  vec3 sx = dFdx(P), sy = dFdy(P), a = cross(sy, N), b = cross(N, sx);
+  float d = dot(sx, a);
+  return abs(d) > 1e-12 ? normalize(abs(d) * N - sign(d) * (fxDh.x * a + fxDh.y * b)) : N;
 }
 `;
 
@@ -227,13 +242,15 @@ material.clearcoat *= 1.0 - fxBare;
   } else if (kind === 'glass') {
     at('#include <common>', '#include <common>\n' + PANE_PARS);
     at('#include <roughnessmap_fragment>', 'fxShatter(vTkRoot, tkN);\n#include <roughnessmap_fragment>');
-    at('gl_FragColor = vec4( totalDiffuse * tkVeil', `tkVeil = max(tkVeil, fxCrack * 0.85);
-totalDiffuse = mix(totalDiffuse, (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * 2.2, fxCrack);
-tkA = max(tkA, fxCrack * 0.8);
+    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);');
+    at('gl_FragColor = vec4( totalDiffuse * tkVeil', `tkVeil = max(tkVeil, fxCrack * 0.9);
+totalDiffuse = mix(totalDiffuse, (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * vec3(2.4, 2.95, 4.0), fxCrack);
+tkA = max(tkA, fxCrack * 0.85);
 gl_FragColor = vec4( totalDiffuse * tkVeil`);
   } else if (kind === 'pane') {
     at('#include <common>', '#include <common>\nvarying vec3 vFxRest;\nvarying vec3 vFxN;\n' + PANE_PARS);
     at('#include <roughnessmap_fragment>', 'fxShatter(vFxRest, normalize(vFxN));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.8), fxCrack);\n#include <roughnessmap_fragment>');
+    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);');
     at('#include <opaque_fragment>', 'diffuseColor.a = max(diffuseColor.a, fxCrack * 0.8);\n#include <opaque_fragment>');
   } else if (kind === 'lens') {
     at('#include <common>', `#include <common>\nflat varying float vPane;\nuniform vec4 uPane[${MAX_PANES}];`);
@@ -342,8 +359,8 @@ class Skinner {
     };
   }
 
-  build(meshes, soft, tents) {
-    return new Promise((done, fail) => { this.built = done; this.w.onerror = fail; this.w.postMessage({ type: 'build', meshes, soft, tents }, meshes.flatMap(m => [...Object.values(m.attrs).map(a => a.buffer), ...(m.index ? [m.index.buffer] : [])])); });
+  build(meshes, soft, tents, boxes) {
+    return new Promise((done, fail) => { this.built = done; this.w.onerror = fail; this.w.postMessage({ type: 'build', meshes, soft, tents, boxes }, meshes.flatMap(m => [...Object.values(m.attrs).map(a => a.buffer), ...(m.index ? [m.index.buffer] : [])])); });
   }
 
   seat({ lo, s, n, X, Y }) { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'seat', lo, s, n, X, Y }); }
@@ -360,15 +377,15 @@ const depthOf = u => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = '#define FX_DEPTH\n' + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <project_vertex>', PROJECT_DEPTH);
   };
-  d.customProgramCacheKey = () => 'fx-depth-v3';
+  d.customProgramCacheKey = () => 'fx-depth-v4';
   return d;
 };
 
 const dots = (type, make) => { const t = new THREE.DataTexture(make(CAP * 4), WIDE, WIDE, THREE.RGBAFormat, type); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
 
 export class Flex {
-  constructor(model, parts = [], panes = [], sheets = []) {
-    this.model = model; this.sheets = new Set(sheets);
+  constructor(model, parts = [], panes = [], sheets = [], boxes = []) {
+    this.model = model; this.sheets = new Set(sheets); this.boxes = boxes;
     this.parts = parts;
     this.panes = panes;
     const blank = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
@@ -401,9 +418,9 @@ export class Flex {
     const meshes = list.map(o => {
       const q = read(o.geometry), sheet = this.sheets.has(names.get(o.material) || o.material.name) && !o.material.transparent;
       if (!q.attrs.aPart) { q.attrs.aPart = new Float32Array(q.attrs.position.length / 3).fill(o.userData.tag || 0); q.sizes.aPart = 1; }
-      return { ...q, at: [..._m.multiplyMatrices(_inv, o.matrixWorld).elements], sheet, limit: !soft ? 0 : sheet ? SHEET_EDGE : EDGE };
+      return { ...q, at: [..._m.multiplyMatrices(_inv, o.matrixWorld).elements], sheet, clear: !!o.material.transparent, limit: !soft ? 0 : sheet ? SHEET_EDGE : EDGE };
     });
-    const skin = this.skin = new Skinner(), { meshes: done, rest, n } = await skin.build(meshes, soft, this.parts.flatMap((p, i) => (p.fold ? [{ part: i + 1, y0: p.hinge.at[1], z0: p.hinge.at[2], y1: p.latch[1], z1: p.latch[2], zf: p.fold }] : [])));
+    const skin = this.skin = new Skinner(), { meshes: done, rest, n } = await skin.build(meshes, soft, this.parts.flatMap((p, i) => (p.fold ? [{ part: i + 1, y0: p.hinge.at[1], z0: p.hinge.at[2], y1: p.latch[1], z1: p.latch[2], zf: p.fold }] : [])), this.boxes);
     if (!soft || !n) { skin.w.terminate(); this.skin = null; }
     list.forEach((o, i) => {
       const { attrs, index, coarse, skin: s } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
@@ -423,7 +440,7 @@ export class Flex {
     const weaveIn = (m, u, kind) => {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx5-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx7-${kind}`;
       return m;
     };
     for (const o of flexible) {

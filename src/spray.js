@@ -55,7 +55,7 @@ void drop(vec3 P, vec3 V, float rad, float kind, float seed, vec3 col, float alp
   gl_Position = projectionMatrix * vec4(s * -z, z, 1.0);
   vQ = q / R;
   vS = vec4(hl / R, pad, kind, seed);
-  vC = vec4(col, alpha * cover * mix(bare, 1.0, kind < 0.5 ? 0.0 : kind > 2.5 ? 0.8 : 0.6) * smoothstep(0.2, 0.75 + 2.0 * rad, -a.z));
+  vC = vec4(col, alpha * cover * mix(bare, 1.0, kind < 0.5 ? 0.0 : kind > 2.5 ? 0.8 : kind > 1.5 ? 0.35 : 0.6) * smoothstep(0.2, 0.75 + 2.0 * rad, -a.z));
   float sh = 1.0;
   if (uShadowOn > 0.5) for (int i = 1; i >= 0; i--) {
     if (-a.z >= uCascade[i].x && -a.z < uCascade[i].y) {
@@ -108,7 +108,7 @@ void main() {
     vec2 g = b.x > s.x * 0.9 ? b.yz : s.yz;
     float up = dot(vDir * g.x + vec2(-vDir.y, vDir.x) * g.y, vUpV.xy), sun = dot(vDir * g.x + vec2(-vDir.y, vDir.x) * g.y, vSunV.xy), k = near * full / max(full + film, 1e-3);
     float lit = mix(0.42 + 0.4 * n, 0.62 - 0.42 * up, k);
-    c = vC.rgb * (vAmb * (0.33 + 0.56 * lit) + vSun * (0.12 + 0.42 * lit + 0.6 * vGlow.x)) + vSun * (k * 1.1 * smoothstep(0.35, 0.75, sun));
+    c = vC.rgb * (vAmb * (0.52 + 0.72 * lit) + vSun * (0.18 + 0.58 * lit + 0.6 * vGlow.x)) + vSun * (k * 1.1 * smoothstep(0.35, 0.75, sun));
     gl_FragColor = vec4(c * a, a);
     return;
   }

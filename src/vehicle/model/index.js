@@ -125,7 +125,7 @@ export async function buildModel(car, soft = true) {
     }
     const names = new Map(Object.entries(mats).map(([k, m]) => [m, k]));
     await rest();
-    model.flex = new Flex(model, parts, panes, look.sheet);
+    model.flex = new Flex(model, parts, panes, look.sheet, look.cabin);
     await model.flex.mesh(names, soft);
     await rest();
     if (src) for (const [o, part] of src.riders) model.flex.ride(o, part);

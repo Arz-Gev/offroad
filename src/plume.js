@@ -33,7 +33,7 @@ void main() {
   vec4 h = rnd4(id * 3u);
   if (h.w > iE.y) return;
   bool clump = kind == 0 && fract(h.w * 61.0) < (mode == 1 ? 0.3 : 0.46);
-  uint gang = clump ? 1u : kind == 1 ? 8u : kind == 0 ? 5u : 1u;
+  uint gang = clump ? 1u : kind == 1 ? 8u : kind == 0 ? 5u : 7u;
   float along = gang > 1u ? float(id % gang) / float(gang - 1u) : 0.0;
   vec4 g = rnd4((id / gang) * 3u + 1u), j = rnd4(id * 3u + 2u);
   float born = h.x * iB.w;
@@ -51,6 +51,7 @@ void main() {
     P0 += f * (0.26 * (1.0 - q)) + s * (side * W * (0.6 + 0.6 * q)) + up * 0.01;
     r = clump ? mix(0.011, 0.048, j.y * j.y) * (0.6 + 0.6 * jet) : 0.0009 + 0.0046 * pow(j.y, 3.0);
   } else if (mode == 1) {
+    if (kind == 2 && wave(vec2(tb * 31.0, g.z * 2.6 + iF.z * 19.0)) < 0.44) return;
     float th = 0.05 + (kind == 2 ? 0.75 : 1.2) * open * pow(g.y, 1.35), off = g.z - 0.5, k = mix(kind == 2 ? 0.35 : 0.5, 1.0, g.w), u = U * k;
     V0 = iB.xyz * vec3(1.0, 0.6, 1.0) - f * (u * cos(th)) + up * (u * sin(th) + 0.1) + s * (off * (0.4 + 0.1 * U) + (j.x - 0.5) * (0.2 + 0.03 * U));
     P0 += s * (off * 2.0 * W) - f * (iF.z * sin(th) + 0.14 * j.z) + up * (iF.z * (1.0 - cos(th)) + 0.015);
@@ -59,7 +60,7 @@ void main() {
       V0 = f * (e * mix(0.25, 0.95, g.y)) + s * (o * (U * mix(0.12, 0.46, g.z) + 0.3)) + up * min(4.5, U * mix(0.06, 0.36, fract(g.y * 13.0)) + mix(0.2, 0.9, g.z));
       P0 = iA.xyz + iB.xyz * born + s * (o * W) + up * 0.03;
     }
-    r = clump ? mix(0.008, 0.03, j.y * j.y) : kind == 0 ? 0.0009 + 0.0036 * pow(j.y, 2.8) : kind == 1 ? 0.0022 + 0.012 * pow(j.y, 3.0) : 0.0011 + 0.0075 * pow(j.y, 3.4);
+    r = clump ? mix(0.008, 0.03, j.y * j.y) : kind == 0 ? 0.0009 + 0.0036 * pow(j.y, 2.8) : kind == 1 ? 0.0022 + 0.012 * pow(j.y, 3.0) : 0.0006 + 0.0046 * pow(j.y, 2.6) + 0.02 * pow(j.y, 24.0);
   } else if (mode == 2) {
     float a = 6.2832 * g.y, jet = wave(vec2(a * 2.2, iE.w * 5.0)), u = U * (0.3 + 0.9 * jet * sqrt(g.z));
     V0 = iB.xyz * 0.25 + (f * cos(a) + s * sin(a)) * (u * mix(0.25, 0.75, g.w)) + up * (u * mix(1.05, 0.55, g.w));
@@ -71,9 +72,9 @@ void main() {
     P0 += s * (q * W) + up * 0.01;
     r = clump ? mix(0.016, 0.055, j.y * j.y) : 0.0011 + 0.005 * pow(j.y, 2.8);
   }
-  V0 *= 1.0 - (kind == 1 ? 0.45 : 0.3) * along;
-  V0 += (vec3(j.x, j.z, fract(j.x * 57.0)) - 0.5) * 0.06 * length(V0);
-  if (gang > 1u) r *= 1.25 - 0.7 * along;
+  V0 *= 1.0 - (kind == 1 ? 0.45 : kind == 2 ? 0.16 : 0.3) * along;
+  V0 += (vec3(j.x, j.z, fract(j.x * 57.0)) - 0.5) * (kind == 2 ? 0.22 : 0.06) * length(V0);
+  if (gang > 1u && kind < 2) r *= 1.25 - 0.7 * along;
   float sp = length(V0), k = clump ? 1.1 + 1.8 * j.z : clamp((kind == 0 ? 2.25e-4 : 1.35e-4) * (0.6 * sp + 3.0) / r, 0.25, 16.0), e = exp(-k * t);
   vec3 vt = vec3(uGust.x, -9.81 / k, uGust.z), dv = V0 - vt, P = P0 + vt * t + dv * ((1.0 - e) / k), V = vt + dv * e;
   if (P.y < iF.y) return;
