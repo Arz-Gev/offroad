@@ -105,9 +105,11 @@ float tFlat(vec2 xz) {
   float h = texelFetch(tHeight, i + ivec2(1, 1), 0).r;
   return h + (texelFetch(tHeight, i + ivec2(1, 0), 0).r - h) * (1.0 - t.x) + (texelFetch(tHeight, i + ivec2(0, 1), 0).r - h) * (1.0 - t.y);
 }
-float rutY(float lod, vec2 xz, float level) { return tFlat(xz) + (lod < 1.5 ? max(soilNear(xz + uPat).r, level) : lod < 2.5 ? max(soilMid(xz + uPat).r, level) : 0.0); }
+float farDip(vec2 xz) { vec2 d = abs(xz - uSoilC.xy); return uSoilC.z > 0.5 && max(d.x, d.y) < 230.0 ? soilFar(xz + uPat).r * (1.0 - smoothstep(180.0, 230.0, max(d.x, d.y))) : 0.0; }
+float rutY(float lod, vec2 xz, float level) { return tFlat(xz) + (lod < 1.5 ? max(soilNear(xz + uPat).r, level) : lod < 2.5 ? max(soilMid(xz + uPat).r, level) : farDip(xz)); }
 `;
 const RUT_AT = `
+if (aPatch.w < 3.5) transformed.y += farDip(transformed.xz);
 if (aPatch.w > 15.5) {
   float lod = aPatch.w - 16.0, cells = floor(1.0 / aPatch.z + 0.5);
   vec2 rm = uRutMorph[int(lod + 0.5)], even = position.xz - frac2, w1 = aPatch.xy + even * aPatch.z;

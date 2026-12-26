@@ -167,7 +167,7 @@ export const SOIL_WATER = `
     pud = max(pud, soFlood);
     gPomAO = mix(gPomAO, 1.0, soFlood * murk); gPomSh = mix(gPomSh, 1.0, soFlood * murk);
     soWave = wk.xy;
-    if (uRainT.y > 0.01 && dist < 34.0) soWave += rainRings(p.xz * 1.9, uRainT.x) * 0.22 * uRainT.y * (1.0 - smoothstep(14.0, 34.0, dist));
+    if (uRainT.y > 0.01 && dist < 34.0) soWave += rainRings(p.xz * 2.6, uRainT.x) * 0.2 * uRainT.y * (1.0 - smoothstep(14.0, 34.0, dist));
     vec4 b0 = textureGrad(tNoise, p.xz / ${ppf(2.3)} + uRainT.x * vec2(0.021, 0.013), gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)}), b1 = textureGrad(tNoise, p.zx / ${ppf(0.9)} - uRainT.x * vec2(0.03, 0.017), gDy / ${ppf(0.9)}, gDx / ${ppf(0.9)});
     soWave += ((b0.rg - 0.5) * 0.05 + (b1.gb - 0.5) * 0.035) * smoothstep(0.01, 0.08, soDeep);
     float scum = wakeFoam(pL.xz) * soFlood;

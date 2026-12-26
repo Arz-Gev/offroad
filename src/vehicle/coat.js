@@ -32,8 +32,8 @@ export class Coat {
       const w = v.wheels[i], roll = w.spin - this.spin[i], om = Math.abs(roll) / dt, R = v.R;
       this.spin[i] = w.spin;
       const s = w.surf || {}, on = w.contact && w.Fn > 0 ? 1 : 0, mud = s.mud || 0, soft = s.soft || 0, sink = w.sink || 0;
-      const deep = waterAt ? waterAt(w.P.x, w.P.z) - w.P.y : -1, ford = deep > 0.03;
-      const stick = mud ? 1 : clamp(soft * wet * (s.dust > 1 ? 0.7 : 1.5), 0, 1), damp = mud ? 0.95 : clamp(wet, 0, 1), dusty = (s.dust || 0) * (1 - damp);
+      const deep = waterAt ? waterAt(w.P.x, w.P.z) - w.P.y : -1, ford = deep > 0.03, bed = mud || s.soil && !s.soil.grain ? 0.12 : 1;
+      const stick = mud ? 1 : clamp(Math.max(w.mire || 0, soft * wet * (s.dust > 1 ? 0.7 : 1.5)), 0, 1), damp = mud ? 0.95 : clamp(wet, 0, 1), dusty = (s.dust || 0) * (1 - damp);
       const load = stick * clamp(0.35 + 9 * sink, 0, 1.12), high = stick * clamp(0.2 + 8 * sink, 0, 1), tint = TINT[s.name] || TINT.Dirt;
       const slip = Math.min(w.slipVel || 0, 12) * dt / (2 * HALF * R) * 0.5, gs = om * om * R / 9.81, turns = Math.abs(roll) / TURN;
       const shed = 1 - Math.exp(-Math.max(0, gs - 6) * 0.012 * dt), hub = R - Math.max(0, w.pen), speed = om * R, at = i * STATIONS * COAT;
@@ -59,7 +59,7 @@ export class Coat {
         }
         if (ford && hub - R * Math.cos(th) < deep) {
           a[c + 1] = grow(a[c + 1], 1, dt * 25); a[c + 2] *= Math.exp(-dt * 8);
-          a[c] *= Math.exp(-dt * (0.2 + 0.3 * speed)); a[c + 3] *= Math.exp(-dt * (0.1 + 0.2 * speed));
+          a[c] *= Math.exp(-dt * bed * (0.2 + 0.3 * speed)); a[c + 3] *= Math.exp(-dt * bed * (0.1 + 0.2 * speed));
         }
         if (a[c] > KEEP) { const f = (a[c] - KEEP) * shed; a[c] -= f; gone += f; }
         a[c + 1] = clamp(a[c + 1] + (rain > a[c + 1] ? rain * 0.12 : -(1 - rain) * (0.005 + 0.0012 * Math.min(speed, 15))) * dt, 0, 1);

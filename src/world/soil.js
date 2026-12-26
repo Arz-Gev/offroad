@@ -502,7 +502,7 @@ export class Soil {
   }
 
   press(p) {
-    const { id, x, y, z, hx, hy, hz, gx, gz, fw, sa, half, s0, s1, map, mapN, mapS, ring, NS, rows, press, soil: g, slip, slide, spin, roll, style, pitch, h, film } = p;
+    const { id, x, y, z, hx, hy, hz, gx, gz, fw, sa, half, s0, s1, map, mapN, mapS, ring, NS, rows, press, soil: g, slip, slide, spin, roll, style, pitch, h, film, wear = 0 } = p;
     const ax = fw.x + gx * fw.y, az = fw.z + gz * fw.y, bx = sa.x + gx * sa.y, bz = sa.z + gz * sa.y, det = ax * bz - az * bx;
     this.loose = this.dug = 0;
     if (Math.abs(det) < 0.2) return 0;
@@ -580,6 +580,7 @@ export class Soil {
             const f = y * cov;
             Y[c] = y; b -= f; sk += f; vol += f; if (f > change) change = f;
           }
+          if (wear > 0) { const e = wear * cov * (0.5 + lump); b -= e; vol += e; if (e > change) change = e; }
           if (cutK > 0) {
             const r = 1 - down * down * room;
             if (r > 0) {

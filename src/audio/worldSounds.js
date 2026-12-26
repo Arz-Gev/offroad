@@ -209,7 +209,7 @@ export class WorldSounds {
       const deep = H ? H.depth[w.i] : 0, roll = Math.abs(v.drivetrain.w[2 + w.i] * v.R), go = Math.min(1, roll / 5);
       if (deep > 0.03) wet += Math.min(1, 0.3 + deep * 2);
       const r = this.rolled[w.i] = (this.rolled[w.i] || 0) + roll * dt;
-      if (w.contact && w.surf.mud && r > 0.55) {
+      if (w.contact && (w.surf.mud || w.mire > 0.4 && w.sink > 0.02) && r > 0.55) {
         this.rolled[w.i] = rand(-0.5, 0.2); mud++;
         if (mud < 3) this.play(Math.random() < 0.7 ? 'suck' : 'splat', 0.55 * (1.1 - 0.5 * go) + 0.2, { at: this.spot(w.P), bus, rate: rand(0.55, 0.9) + 0.2 * go, cut: 5200 });
       } else if (w.contact && w.gone && r > 0.5) {
