@@ -36,6 +36,7 @@ import { CameraRig, CAM_NAMES, camModesFor } from './cameraRig.js';
 import { Turret } from './vehicle/turret.js';
 import { Gunnery, muzzleLights } from './weapons.js';
 import { Input, setCarControls, hasControl, capsHTML } from './input.js';
+import { DriveMemory } from './driveMemory.js';
 import { TouchControls } from './touch.js';
 import { HUD, fmtPressure, escapeHTML } from './hud.js';
 import { loadLog, setLoading, setProgress, frame, hideLoading, showError } from './loading.js';
@@ -195,6 +196,8 @@ async function main() {
   const ground = { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), surfaceAt, water: { level: waterAt, flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } };
   let vehicle = new Vehicle(RAPIER, world, P, { ...ground, position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw });
   vehicle.pressures = [tuning.setup.tyres.pressF, tuning.setup.tyres.pressR];
+  const memory = new DriveMemory();
+  memory.recall(vehicle);
   vehicle.stops.refresh()?.fill();
   world.step();
   setLoading('Building the truck…', 0.68); await frame();
@@ -294,6 +297,7 @@ async function main() {
     key: id => k(id),
     waterAt: ground.water.level,
     onStill: vehicle.crush.onStill,
+    recall: v => memory.recall(v),
     inside: p => Math.max(Math.abs(p.x), Math.abs(p.z)) < MAP_SIZE / 2 - 12 && p.y > fallY,
     params: id => {
       const now = getCar();
@@ -627,7 +631,7 @@ async function main() {
       else if (key === 'traction') vehicle.tc = !!v;
       else if (key === 'abs') vehicle.abs = !!v;
       else if (key === 'timeQuick') settings.set('time', QUICK_HOURS[v], silent);
-      else if (key === 'resetSettings') { settings.reset(); applyGraphics(); }
+      else if (key === 'resetSettings') { settings.reset(); memory.forget(vehicle); applyGraphics(); }
     else if (key === 'menuPause') {
       settings.set(key, v, silent);
       if (!v && menuHold) setPaused(false);
@@ -739,6 +743,7 @@ async function main() {
     const raw = game.autopilot ? game.autopilot(vehicle, dt) : input.raw;
     if (game.paused && (raw.throttle > 0.15 || raw.brake > 0.15 || Math.abs(raw.steer) > 0.15)) setPaused(false);
     const paused = game.paused;
+    memory.watch(paused ? 1 : dt, vehicle);
     const now = performance.now() / 1000;
     if (gunnerView && !paused) {
       const k = (rig.gunnerFov * Math.PI / 180) / window.innerHeight;

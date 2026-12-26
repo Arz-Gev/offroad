@@ -50,6 +50,7 @@ export class CarPark {
       const v = new Vehicle(this.RAPIER, this.world, P, { ...this.opts, position: at.pos, yaw: 0 });
       v.guest = true;
       v.pressures = pressures;
+      this.recall?.(v);
       v.body.setRotation({ x: at.quat.x, y: at.quat.y, z: at.quat.z, w: at.quat.w }, true); v.readBody(); v.updateGeometry();
       v.setDamage(this.settings.get('damage'));
       v.stops.refresh()?.fill();
