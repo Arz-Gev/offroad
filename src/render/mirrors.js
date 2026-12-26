@@ -5,7 +5,7 @@ const _c = new THREE.Vector3(), _n = new THREE.Vector3(), _u = new THREE.Vector3
 const _m = new THREE.Matrix4();
 
 export class Mirrors {
-  constructor(glasses) {
+  constructor(glasses, own) {
     this.list = glasses.map(mesh => ({ mesh, w: mesh.userData.mirror.w, h: mesh.userData.mirror.h, k: mesh.userData.mirror.wide || 1, turn: mesh.userData.mirror.turn || 1, rt: null, mat: null, plain: mesh.material, wait: 0, drawn: false }));
     this.cam = new THREE.PerspectiveCamera();
     this.cam.matrixAutoUpdate = false;
@@ -14,7 +14,7 @@ export class Mirrors {
     for (const g of this.list) {
       g.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true });
       g.mat = new THREE.MeshBasicMaterial({ map: g.rt.texture, color: 0xcfd6d8, toneMapped: false, fog: false });
-      g.mat.defines = { GI_STICKY: '' };
+      g.mat.defines = { GI_STICKY: '' }; g.mat.giOwn = own;
     }
   }
 

@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { LIT as SHARED } from '../../render/gi.js';
 
 export const LAMP_KNEE = 2.0;
 const THIN_BACK = 0.6, THIN_GAIN = 0.55;
 const LEAF_MEAN = 0.5;
 const LAMP_PAIRS = 3, PAIRED = 3;
 const pairData = new Float32Array(LAMP_PAIRS * 8);
+const TILE = 512, COOKIE = { tkCookie: { value: null }, tkHigh: { value: 0 } };
+SHARED.push(COOKIE);
 const LIT = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
 const SPOTS = `#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
 
@@ -29,7 +32,7 @@ const SPOTS = `#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
 		tkAt = vSpotLightCoord[ i ].xyz / vSpotLightCoord[ i ].w;
 		if ( spotLights[ i ].color.r > 0.0 && vSpotLightCoord[ i ].w > 0.0 && all( lessThan( abs( tkAt * 2.0 - 1.0 ), vec3( 1.0 ) ) ) ) {
 			#if ( SPOT_LIGHT_MAP_INDEX < NUM_SPOT_LIGHT_MAPS )
-			tkSeen[ i ] = textureLod( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], tkAt.xy, 0.0 ).r;
+			tkSeen[ i ] = textureLod( tkCookie, vec2( ( clamp( tkAt.x, ${(0.5 / TILE).toFixed(6)}, ${(1 - 0.5 / TILE).toFixed(6)} ) + ( SPOT_LIGHT_MAP_INDEX == 0 ? tkHigh : 2.0 ) ) / 3.0, tkAt.y ), 0.0 ).r;
 			#endif
 			#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
 			spotLightShadow = spotLightShadows[ i ];
@@ -82,7 +85,7 @@ function installLamps() {
   const a = to.lastIndex = C.lights_fragment_begin.indexOf(from), end = a < 0 ? null : to.exec(C.lights_fragment_begin), falloff = 'spotLight.distance, spotLight.decay )', list = 'uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];';
   if (!end || !C.lights_pars_begin.includes(falloff) || !C.lights_pars_begin.includes(list)) { console.warn('lamps: the light chunks changed, lamps are plain spot lights'); return; }
   C.lights_fragment_begin = C.lights_fragment_begin.slice(0, a) + SPOTS + C.lights_fragment_begin.slice(end.index + end[0].length);
-  C.lights_pars_begin = C.lights_pars_begin.replace(falloff, 'spotLight.distance, 2.0 )').replace(list, `${list}\n\tuniform vec4 tkLampPair[ ${2 * LAMP_PAIRS} ];`);
+  C.lights_pars_begin = C.lights_pars_begin.replace(falloff, 'spotLight.distance, 2.0 )').replace(list, `${list}\n\tuniform vec4 tkLampPair[ ${2 * LAMP_PAIRS} ];\n\tuniform sampler2D tkCookie;\n\tuniform float tkHigh;`);
   for (const id in THREE.ShaderLib) {
     const u = THREE.ShaderLib[id].uniforms;
     if (u && 'spotLights' in u) u.tkLampPair = { value: pairData };
@@ -207,13 +210,23 @@ export const BEAM = {
   searchlight: 55000,
 };
 
+const ANG = 0.78;
+let beams = null;
+function beamCookies() {
+  if (beams) return beams;
+  beams = { low: makeCookie(lowBeam, ANG, TILE), high: makeCookie(highBeam, ANG, TILE), aux: makeCookie(auxBeam, ANG, TILE) };
+  const data = new Uint16Array(3 * TILE * TILE);
+  Object.values(beams).forEach((t, k) => { const from = t.image.data; for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) data[(j * 3 + k) * TILE + i] = from[(j * TILE + i) * 4]; });
+  const all = COOKIE.tkCookie.value = new THREE.DataTexture(data, 3 * TILE, TILE, THREE.RedFormat, THREE.HalfFloatType);
+  all.magFilter = all.minFilter = THREE.LinearFilter;
+  all.needsUpdate = true;
+  return beams;
+}
+
+export function setHighBeam(on) { COOKIE.tkHigh.value = on ? 1 : 0; }
+
 export function buildLightRig(root, at) {
-  const ANG = 0.78;
-  const cookies = {
-    low: makeCookie(lowBeam, ANG),
-    high: makeCookie(highBeam, ANG),
-    aux: makeCookie(auxBeam, ANG, 256),
-  };
+  const cookies = beamCookies();
   const rig = { cookies };
 
   const spot = (color, pos, dir, angle, penumbra, dist, parent = root) => {

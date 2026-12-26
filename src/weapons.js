@@ -168,6 +168,11 @@ class Fx {
   }
 }
 
+export function muzzleLights() {
+  const warm = new THREE.Color(1, 0.62, 0.32);
+  return [new THREE.SpotLight(warm, 0, FLASH_RANGE, FLASH_ANGLE, 0.5, 2), new THREE.PointLight(warm, 0, GLOW_RANGE, 2)];
+}
+
 export class Gunnery {
   constructor(api) {
     Object.assign(this, api);
@@ -184,10 +189,7 @@ export class Gunnery {
     S.add(this.tracers);
     this.flashes = this.spec.weapons.map(() => new MuzzleFlash(S));
     this.friendFlash = null;
-    const warm = new THREE.Color(1, 0.62, 0.32);
-    this.light = new THREE.SpotLight(warm, 0, FLASH_RANGE, FLASH_ANGLE, 0.5, 2);
-    this.glow = new THREE.PointLight(warm, 0, GLOW_RANGE, 2);
-    this.lights = [this.light, this.glow];
+    [this.light, this.glow] = api.lights;
     this.sparks = new Fx(S);
     this.recoilForce = 0;
   }
@@ -199,8 +201,6 @@ export class Gunnery {
     const D = [200, 400, 600, 800, 1000, 1200, 1500, 2000];
     this.marks = this.spec.weapons.map(w => trajectory(w, D).map(r => ({ d: r.d, a: Math.atan2(r.drop, r.d) })));
   }
-
-  show(on) { if (on) this.scene.add(this.light, this.light.target, this.glow); else for (const o of [this.light, this.light.target, this.glow]) o.removeFromParent(); }
 
   setViewport(h) { this.sparks.mat.uniforms.uHalfH.value = h / 2; }
 

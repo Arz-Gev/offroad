@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { shared } from './model/materials.js';
-import { writeLampPairs } from './model/lamps.js';
+import { setHighBeam, writeLampPairs } from './model/lamps.js';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _c = new THREE.Color();
@@ -94,6 +94,7 @@ export class VehicleView {
 
     const hp = L.head.userData.peak;
     L.head.map = head === 2 ? L.cookies.high : L.cookies.low;
+    if (live && L.head.parent) setHighBeam(head === 2);
     L.head.intensity = head === 0 ? 0 : (head === 1 ? hp.low : hp.high) * k * (hl + hr) / 2;
     L.head.distance = head === 2 ? 260 : 150;
     L.head.shadow.autoUpdate = live && head > 0 && env.shadows !== false;
