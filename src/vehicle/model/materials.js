@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAYER, surfaces, tkVertex, TK_FRAGMENT_PARS } from './surface.js';
+import { CABIN_PARS } from './cabin.js';
 
 const DIRT = `
 float tkFilm = 0.0, tkMud = 0.0;
@@ -61,7 +62,6 @@ export const shared = {
   uEnvSpec: { value: 1.0 },
   uDirt: { value: 1.0 },
   uMudWet: { value: 0.0 },
-  uCabinAO: { value: 2.2 },
   uInside: { value: 0.0 },
 };
 
@@ -125,26 +125,24 @@ vec4 tkG = tkTap(0.0, 19.0);
 const WIPERS = [[-0.56, 0.0], [0.02, 0.0]];
 export const REAR_WIPER = { x: 0, y: 1.906, r0: 0.05, r1: 0.392, size: 0.81 };
 
-function patch(mat, opts) {
+function patch(mat, opts, room) {
   const { dirt = 0, env = 0, ao = 0, glass = false, tex = null, amp = 0.4, tone = 0.2, rough = 0.2, panel = 0, wear = 0, chip = 0, uv = false } = opts;
   const [layer, size] = tex || [];
   const lens = layer === 'lens';
   const has = { dirt: dirt > 0, env: env > 0 || dirt > 0, ao: ao > 0, glass, tex: !!tex, lens, panel: panel > 0, uv: !!tex && uv };
-  const key = 'tk4-' + Object.keys(has).filter(k => has[k]).join('-');
+  const key = 'tk5-' + Object.keys(has).filter(k => has[k]).join('-');
   const own = {
     uTkA: { value: new THREE.Vector4(dirt, env, ao, wear) },
     uTkG: { value: new THREE.Vector4(LAYER[layer] ?? 0, 1 / (size || 1), amp, tone) },
     uTkH: { value: new THREE.Vector3(rough, chip, panel) },
   };
   mat.customProgramCacheKey = () => key;
-  mat.userData.cabin = has.ao;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uEnvSpec = shared.uEnvSpec;
     sh.uniforms.uDirt = shared.uDirt;
     sh.uniforms.uMudWet = shared.uMudWet;
-    sh.uniforms.uCabinAO = shared.uCabinAO;
     sh.uniforms.uInside = shared.uInside;
-    Object.assign(sh.uniforms, own);
+    Object.assign(sh.uniforms, own, glass ? null : room.uniforms);
     const tk = has.dirt || has.tex || has.panel || glass;
     if (tk) tkVertex(sh);
     if (has.uv) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vTkUv;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTkUv = uv;');
@@ -152,12 +150,11 @@ function patch(mat, opts) {
 uniform float uEnvSpec;
 uniform float uDirt;
 uniform float uMudWet;
-uniform float uCabinAO;
 uniform float uInside;
 uniform vec4 uTkA, uTkG;
 uniform vec3 uTkH;
 ${has.uv ? 'varying vec2 vTkUv;' : ''}
-${tk ? TK_FRAGMENT_PARS : ''}${has.dirt ? DIRT : ''}`);
+${tk ? TK_FRAGMENT_PARS : ''}${has.dirt ? DIRT : ''}${glass ? '' : CABIN_PARS}`);
     if (tk) frag = frag.replace('#include <map_fragment>', `#include <map_fragment>
 tkInit(vTkPos, vTkNrm);
 ${has.uv ? `{
@@ -220,9 +217,8 @@ radiance *= tkEnv;
   radiance *= 1.0 - 0.8 * under; irradiance *= 1.0 - 0.4 * under; iblIrradiance *= 1.0 - 0.4 * under;
 }
 `;
-    if (has.ao) post += `irradiance *= uCabinAO * uTkA.z; iblIrradiance = mix(iblIrradiance, vec3(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722))), 0.7) * (uCabinAO * uTkA.z); radiance *= uCabinAO * uTkA.z;\n`;
     if (post) frag = frag.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${post}`);
-    if (has.ao) frag = '#define GI_CABIN\n' + frag.replace('#include <lights_fragment_begin>', '#ifdef GI_PARS\ngiCabin = 1.0;\n#endif\n#include <lights_fragment_begin>');
+    if (!glass) frag = '#define GI_CABIN\n' + frag;
     if (glass) {
       frag = frag
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (!gl_FrontFacing) discard;')
@@ -268,10 +264,8 @@ gl_FragColor = vec4( totalDiffuse * tkVeil + totalSpecular * (1.0 - 0.94 * uInsi
   return mat;
 }
 
-const std = (o, p = {}) => patch(new THREE.MeshStandardMaterial(o), p);
-const phys = (o, p = {}) => patch(new THREE.MeshPhysicalMaterial(o), p);
-
-export function createMaterials() {
+export function createMaterials(room = { uniforms: {} }) {
+  const std = (o, p = {}) => patch(new THREE.MeshStandardMaterial(o), p, room), phys = (o, p = {}) => patch(new THREE.MeshPhysicalMaterial(o), p, room);
   const CAST = { tex: ['cast', 0.24], amp: 0.3, tone: 0.06, rough: 0 }, IRON = { tex: ['cast', 0.16], amp: 0.6, tone: 0.1, rough: 0 };
   const m = {
     paint: phys({ color: 0x861a14, roughness: 0.52, metalness: 0.0, specularIntensity: 0.4, clearcoat: 1, clearcoatRoughness: 0.03 }, { dirt: 1, env: 0.7, panel: 1 }),
@@ -312,6 +306,7 @@ export function createMaterials() {
     driveLens: std({ color: 0x8a9096, roughness: 0.1, metalness: 0.55, emissive: 0xf2f6ff, emissiveIntensity: 0 }, { env: 1.2, tex: ['lens', 0.09], amp: 0.5, tone: 0.35, rough: 0 }),
     workLens: std({ color: 0xb8bec4, roughness: 0.1, metalness: 0.2, emissive: 0xffffff, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.09], amp: 0.5, tone: 0.3, rough: 0 }),
     sideLens: std({ color: 0xd6d9dc, roughness: 0.1, metalness: 0.1, emissive: 0xfff4e0, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.5, tone: 0.4, rough: 0 }),
+    roofLens: std({ color: 0x9a9d99, roughness: 0.36, metalness: 0.0 }, { ao: 0.6 }),
     tail: std({ color: 0x4a0604, roughness: 0.16, emissive: 0xff1a08, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.55, tone: 0.6, rough: 0 }),
     brake: std({ color: 0x4a0604, roughness: 0.16, emissive: 0xff1a08, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.55, tone: 0.6, rough: 0 }),
     amber: std({ color: 0x8a4600, roughness: 0.16, emissive: 0xff8a10, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.55, tone: 0.6, rough: 0 }),

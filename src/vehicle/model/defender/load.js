@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mesh, rbox, box, span, bar, pipe, extrudeShape, polyShape, rrPath, mergeStatic, warpGroup } from '../geom.js';
+import { mesh, rbox, roundedBox, box, span, bar, pipe, extrudeShape, polyShape, rrPath, mergeStatic, warpGroup } from '../geom.js';
 
 const V = a => new THREE.Vector3(...a);
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
@@ -219,7 +218,7 @@ function puff(W, H, L, kx, ky) {
 function bag(m, { W, H, L, body, trim, k = 0.1, ky = 0.06, ends = true, handles = true, webs = [] }) {
   const g = new THREE.Group(), a = o => (g.add(o), o);
   const W0 = W / (1 + k), H0 = (H - (handles ? 0.024 : 0.005)) / (1 + ky), r = Math.min(W0, H0) * 0.4, o = 0.003;
-  const geo = new RoundedBoxGeometry(W0, H0, L, 3, r);
+  const geo = roundedBox(W0, H0, L, 3, r);
   geo.translate(0, H0 / 2, 0);
   a(mesh(geo, body));
   if (ends) for (const s of [-1, 1]) a(rbox(W0 * 0.84, H0 * 0.84, 0.01, r * 0.8, trim, 0, H0 / 2, s * (L / 2 - 0.004), 1));

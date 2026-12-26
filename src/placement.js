@@ -91,11 +91,11 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     props.stream.update(x, z);
     world.step();
   };
-  const placeVehicle = (x, z, yaw, lift = 0.5) => {
+  const placeVehicle = (x, z, yaw, lift = 0.5, keep = false) => {
     let y = terrain.heightAt(x, z);
     for (const dx of [-1.5, 1.5]) for (const dz of [-2.2, 2.2]) y = Math.max(y, terrain.heightAt(x + dx, z + dz));
     streamAround(x, z);
-    vehicle.reset({ x, y: y + lift + rideRaise(vehicle.P), z }, yaw);
+    vehicle.reset({ x, y: y + lift + rideRaise(vehicle.P), z }, yaw, null, keep);
     onPlaced();
   };
   const near = (ax, az) => Math.abs(ax - ORIGIN.x) < MAP_SIZE / 2 - 120 && Math.abs(az - ORIGIN.z) < MAP_SIZE / 2 - 120;
@@ -196,9 +196,9 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     const st = recoverSpot();
     if (st) {
       streamAround(st.pos.x, st.pos.z);
-      vehicle.reset(st.pos, 0, st.quat);
+      vehicle.reset(st.pos, 0, st.quat, true);
       onPlaced();
-    } else placeVehicle(vehicle.pos.x, vehicle.pos.z, vehicle.yaw(), 1.0);
+    } else placeVehicle(vehicle.pos.x, vehicle.pos.z, vehicle.yaw(), 1.0, true);
   };
 
   return { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover };

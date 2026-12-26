@@ -1,7 +1,12 @@
+import shell from './shell/gclass.js';
+import { parts, panes } from './parts/gclass.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'gclass',
+  shell,
+  parts,
+  panes,
   label: 'G-Class',
   suspensionV: 3,
 
@@ -52,13 +57,17 @@ export default {
 
   look: {
     url: 'models/gclass2021.glb',
+    sheet: ['Paint_Color'],
     author: 'ItsDiyor',
     credit: 'Mercedes-Benz G-Class 2021 by ItsDiyor, CC BY 4.0, https://sketchfab.com/3d-models/1768618c049b49fcb0d09a86d6f67c8d',
-    wheel: { R: 0.4015, width: 0.285 },
+    wheel: { R: 0.4015, width: 0.285, tyre: 'road', rubber: 'Index_0_2' },
     cabin: [[-0.81, 0.81, 0.55, 1.2, -0.72, 2.02], [-0.73, 0.73, 1.15, 1.9, -0.6, 2.02]],
     coat: { Paint_Color: { roughness: 0.42, metalness: 0.45 } },
     eye: [-0.40, 1.62, 0.10],
+    screen: { lo: [1.326, -0.786], hi: [1.809, -0.485], half: 0.73 },
     hoodEye: [0, 1.68, -1.05],
+    flake: [0.12, 0.12, 0.12],
+    bay: [-0.63, 0.63, 0.50, 1.055, -2.0, -0.92],
     lamps: { head: [0, 0.95, -2.42], rear: [0, 0.80, 2.62],
       lenses: { head: '^lens_head', tail: '^lens_tail', brake: '^lens_tail' } },
     cockpit: { steeringWheel: 'steering_wheel' },

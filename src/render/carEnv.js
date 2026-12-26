@@ -24,6 +24,7 @@ export class CarEnv {
     this.onFace = null;
     this.onDone = null;
     this.sunDisc = null;
+    this.deep = null;
     this.materials = [];
     this.lastPos = new THREE.Vector3(1e9, 0, 0);
     this.lightKey = '';
@@ -37,7 +38,7 @@ export class CarEnv {
     this.center.copy(center);
     const mats = new Set();
     root.traverse(o => {
-      for (const m of [].concat(o.material || [])) if (m && m.isMeshStandardMaterial && !m.userData.cabin) mats.add(m);
+      for (const m of [].concat(o.material || [])) if (m && m.isMeshStandardMaterial) mats.add(m);
     });
     this.materials = [...mats];
     if (this.enabled) this.apply(true);
@@ -55,8 +56,10 @@ export class CarEnv {
       return [map, d];
     });
     const turn = list => this.materials.forEach((m, i) => { [m.envMap, m.defines] = list[i]; });
-    return { enter: () => turn(next), leave: () => turn(old), passes: P ? [P._cubemapMaterial, P._ggxMaterial, P._blurMaterial].filter(Boolean).map(m => [m, false]) : [] };
+    return { enter: () => turn(next), leave: () => turn(old), passes: this.passes(P) };
   }
+
+  passes(P = this.pmrem) { return P ? [P._cubemapMaterial, P._ggxMaterial, P._blurMaterial].filter(Boolean).map(m => [m, false]) : []; }
 
   makeKit(size) {
     if (this.spare?.size === size) return this.spare;
@@ -152,6 +155,7 @@ export class CarEnv {
     for (const o of this.hide) o.visible = false;
     const disc = this.sunDisc && _disc.copy(this.sunDisc.value);
     if (disc) this.sunDisc.value.set(0, 0, 0);
+    if (this.deep) this.deep.value = 1;
     r.autoClear = true; sm.autoUpdate = false; sm.needsUpdate = false;
     GI_TRACED.giAtlas.value.x = giX > 0.5 ? 2 : 0; REFLECT.reflInfo.value.x = 0;
     const near = LOCAL_ENV.uLocal.value.w;
@@ -160,6 +164,7 @@ export class CarEnv {
       after?.();
       for (let i = 0; i < this.hide.length; i++) this.hide[i].visible = shown[i];
       if (disc) this.sunDisc.value.copy(disc);
+      if (this.deep) this.deep.value = 0;
       this.onDone?.();
       GI_TRACED.giAtlas.value.x = giX; REFLECT.reflInfo.value.x = reflX;
       LOCAL_ENV.tLocal.value = this.cube.texture; LOCAL_ENV.uLocal.value.w = near;

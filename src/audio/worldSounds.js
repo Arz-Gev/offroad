@@ -1,0 +1,264 @@
+import { GONE } from '../vehicle/loose.js';
+import { SWAY, FALL } from '../world/timber.js';
+
+const TAKES = { crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, splat: 4, suck: 4, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
+const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid'];
+const VOICES = 30, G = 9.81;
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const ALIAS = { squeak: ['creak-3', 'creak-4'] };
+const file = (kind, i) => ALIAS[kind]?.[i - 1] ?? (TAKES[kind] > 1 ? `${kind}-${i}` : kind);
+
+export class WorldSounds {
+  constructor(ctx, out, echo) {
+    this.ctx = ctx;
+    this.air = this.bus(out, echo, 0.3);
+    this.shell = this.bus(out, echo, 0.12);
+    this.buffers = {}; this.took = {}; this.loops = {}; this.cool = {};
+    this.eye = { x: 0, y: 0, z: 0 }; this.right = { x: 1, y: 0, z: 0 };
+    this.live = 0; this.time = 0; this.inside = false; this.rolled = []; this.punch = 0; this.shake = 0; this.twist = 0; this.fell = 0;
+  }
+
+  bus(out, echo, wet) {
+    const c = this.ctx, g = c.createGain(), cut = c.createBiquadFilter(), send = c.createGain();
+    cut.type = 'lowpass'; cut.frequency.value = 18000; cut.Q.value = 0.5; send.gain.value = wet;
+    g.connect(cut).connect(out); cut.connect(send).connect(echo);
+    return { g, cut, send, wet };
+  }
+
+  async load(base) {
+    const names = [...LOOPS, ...Object.keys(TAKES).flatMap(k => Array.from({ length: TAKES[k] }, (_, i) => file(k, i + 1)))];
+    await Promise.all(names.map(async n => {
+      try { this.buffers[n] = await this.ctx.decodeAudioData(await (await fetch(`${base}sfx/world/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('sounds: no', n, e); }
+    }));
+    this.loops = { rush: this.loop('rush', this.air), brush: this.loop('leaves', this.shell), twigs: this.loop('twigs', this.shell), steam: this.loop('hiss', this.shell), wade: this.loop('wade', this.shell), drag: this.loop('crunch', this.air) };
+    for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid']) this.loops[k] = this.loop(k, this.shell);
+    this.ready = true;
+  }
+
+  loop(name, bus) {
+    const b = this.buffers[name], c = this.ctx;
+    if (!b) return null;
+    const src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), pan = c.createStereoPanner();
+    src.buffer = b; src.loop = true; src.loopStart = 0.03; src.loopEnd = b.duration - 0.03;
+    lp.type = 'lowpass'; lp.frequency.value = 9000; lp.Q.value = 0.5; g.gain.value = 0;
+    src.connect(lp).connect(g).connect(pan).connect(bus.g); src.start(0, rand(0, b.duration * 0.8));
+    return { src, lp, g, pan };
+  }
+
+  hum(name, level, { rate = 1, cut = 9000, pan = 0, tau = 0.06 } = {}) {
+    const l = this.loops[name], t = this.ctx.currentTime;
+    if (!l) return;
+    l.g.gain.setTargetAtTime(level, t, tau); l.src.playbackRate.setTargetAtTime(rate, t, 0.08); l.lp.frequency.setTargetAtTime(cut, t, 0.08); l.pan.pan.setTargetAtTime(pan, t, 0.05);
+  }
+
+  spot(e, near = 7) {
+    const E = this.eye, R = this.right, x = e.x - E.x, y = e.y - E.y, z = e.z - E.z, d = Math.hypot(x, y, z);
+    return { d, far: Math.min(1.15, Math.pow(near / Math.max(2.5, d), 0.85)), pan: clamp(0.7 * (x * R.x + y * R.y + z * R.z) / Math.max(1.5, d), -0.8, 0.8), delay: Math.min(0.6, d / 343), dull: 18000 / (1 + d / 45) };
+  }
+
+  play(kind, level, { at = null, rate = 1, cut = 18000, delay = 0, bus = this.air, pan = 0, gap = 0, len = 0 } = {}) {
+    if (!this.ready || level < 0.006) return;
+    if (gap) { if (this.time < (this.cool[kind] || 0)) return; this.cool[kind] = this.time + gap; }
+    if (at) { level *= at.far; pan = at.pan; delay += at.delay; cut = Math.min(cut, at.dull); }
+    if (level < 0.006 || this.live >= VOICES && level < 0.25 || this.live > VOICES * 1.6) return;
+    const n = TAKES[kind] ?? ALIAS[kind].length;
+    let k = 1 + Math.floor(Math.random() * n);
+    if (n > 1 && k === this.took[kind]) k = k % n + 1;
+    this.took[kind] = k;
+    const b = this.buffers[file(kind, k)];
+    if (!b) return;
+    const c = this.ctx, src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner(), t = c.currentTime + delay;
+    src.buffer = b; src.playbackRate.value = rate * rand(0.94, 1.06);
+    lp.type = 'lowpass'; lp.Q.value = 0.5; lp.frequency.value = clamp(cut, 120, 18000);
+    g.gain.value = Math.min(1.3, level); p.pan.value = pan;
+    src.connect(lp).connect(g).connect(p).connect(bus.g);
+    src.start(t);
+    if (len) { g.gain.setTargetAtTime(0, t + len * 0.6, len * 0.2); src.stop(t + len * 1.6); }
+    this.live++;
+    src.onended = () => { this.live--; p.disconnect(); };
+  }
+
+  boom(level, at, f = 46, secs = 0.32) {
+    level = Math.min(1, level * (at?.far ?? 1));
+    this.punch = Math.max(this.punch, level);
+    if (level < 0.05 || this.time < (this.cool.boom || 0)) return;
+    this.cool.boom = this.time + 0.09;
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime + (at?.delay ?? 0);
+    o.frequency.setValueAtTime(f * 1.7, t); o.frequency.exponentialRampToValueAtTime(f * 0.72, t + secs);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + 0.006); g.gain.setTargetAtTime(0, t + 0.02, secs * 0.36);
+    o.connect(g).connect(this.shell.g); o.start(t); o.stop(t + secs * 2.4);
+    o.onended = () => g.disconnect();
+  }
+
+  wreck(e) {
+    const at = this.spot(e), bus = this.shell;
+    if (e.type === 'glass') {
+      const big = e.name === 'Windscreen' || /Rear/.test(e.name);
+      this.play('glass', big ? 0.95 : 0.75, { at, bus, rate: big ? 0.88 : 1.04 });
+      this.play('lamp', 0.4, { at, bus, delay: rand(0.12, 0.3), rate: 1.1 });
+    } else if (e.type === 'crack') { this.play('chip', 0.8, { at, bus, rate: 0.8 }); this.play('lamp', 0.35, { at, bus, rate: 1.25, len: 0.16 }); }
+    else if (e.type === 'lamp') this.play('lamp', 0.7, { at, bus });
+    else if (e.type === 'latch') this.play('latch', 0.6, { at, bus });
+    else if (e.type === 'slam') this.play('slam', clamp(0.25 + e.power, 0.2, 1), { at, bus, rate: e.kg > 20 ? 0.9 : 1.1, gap: 0.12 });
+    else if (e.type === 'tear') { this.play('rip', clamp(0.35 + e.kg / 40, 0.35, 0.95), { at, bus, rate: clamp(1.25 - e.kg / 90, 0.8, 1.25) }); this.play('lamp', 0.3, { at, bus, rate: 0.7, delay: 0.03 }); }
+    else if (e.type === 'burst') { this.play('burst', 1.15, { at, bus }); this.boom(0.8, at, 44, 0.3); }
+  }
+
+  trees(T) {
+    for (const e of T.events) {
+      const at = this.spot(e, 9), s = clamp(e.size / 0.22, 0.3, 2.2), low = Math.pow(1 / s, 0.35);
+      if (e.type === 'crack') {
+        this.play('crack', 0.85 * Math.sqrt(s) + 0.25, { at, rate: 0.95 * low });
+        this.play('crack', 0.8 * Math.sqrt(s), { at, rate: 0.7 * low, delay: rand(0.09, 0.2) });
+        this.play('crack', 0.7 * Math.sqrt(s), { at, rate: 0.85 * low, delay: rand(0.3, 0.5) });
+        this.boom(0.35 * s, at, 60, 0.2);
+      } else {
+        const p = e.power;
+        this.play('thud', 0.25 + 0.95 * Math.sqrt(p), { at, rate: clamp(low * rand(0.88, 1), 0.7, 1.3) });
+        this.play('crown', 0.4 + 0.85 * Math.sqrt(p), { at, rate: 0.75 + 0.25 * low, delay: 0.02 });
+        this.boom(1.1 * Math.sqrt(p), at, 40 * low, 0.4);
+        if (p > 0.2) this.play('crack', 0.5 * p, { at, rate: rand(0.9, 1.3), delay: rand(0.05, 0.4) });
+      }
+    }
+    let rush = 0, pan = 0, dull = 9000;
+    for (const S of T.live) {
+      if (!S.body || S.state !== SWAY && S.state !== FALL) continue;
+      const w = S.body.angvel(), sp = Math.hypot(w.x, w.z);
+      if (sp < 0.02) continue;
+      const at = this.spot({ x: S.t.x, y: S.t.y + S.H * 0.4, z: S.t.z }, 10), k = at.far * Math.min(1, Math.pow(sp * S.H / 13, 1.4));
+      if (k > rush) { rush = k; pan = at.pan; dull = at.dull; }
+      S.moan = (S.moan ?? 0) - sp * (S.state === FALL ? 1.6 : 9) / 60;
+      if (S.moan <= 0 && S.age < 3) { S.moan = rand(0.25, 0.7); this.play(Math.random() < 0.55 ? 'creak' : 'crack', clamp(0.35 + sp * 1.1, 0.3, 0.85), { at, rate: clamp(0.95 * Math.pow(0.2 / S.r, 0.3), 0.6, 1.25), gap: 0.16 }); }
+    }
+    this.hum('rush', 1.1 * rush, { rate: 0.8 + 0.35 * rush, cut: dull, pan, tau: 0.09 });
+  }
+
+  stones(M) {
+    let drag = 0, pan = 0, rate = 1;
+    for (const it of M.live) {
+      const v = it.body.linvel(), w = it.body.angvel(), at = this.spot(it.body.translation()), k = at.far * Math.min(1, (Math.hypot(v.x, v.z) + 0.3 * it.size * Math.hypot(w.x, w.y, w.z)) / 3.5) * Math.pow(clamp(it.m, 30, 5000) / 700, 0.25);
+      if (k > drag) { drag = k; pan = at.pan; rate = clamp(Math.pow(500 / it.m, 0.15), 0.6, 1.2); }
+    }
+    this.hum('drag', 0.8 * Math.min(1.2, drag), { rate: 0.6 * rate, cut: 1500 + 2500 * Math.min(1, drag), pan });
+    for (const e of M.events) {
+      const at = this.spot(e), big = Math.pow(clamp(e.m, 20, 6000) / 400, 0.3), rate = clamp(1 / big, 0.45, 1.7);
+      if (e.kind === 'log') { this.play('thud', e.type === 'loose' ? 0.3 : clamp(0.16 * e.dv * big, 0.05, 0.9), { at, rate: 1.15 * rate, len: 0.4 }); continue; }
+      if (e.type === 'loose') { this.play('rock', 1.1, { at, rate: 0.8 * rate }); this.play('stone', 0.8, { at, rate: 0.5 * rate }); this.boom(0.35, at, 50, 0.2); }
+      else { const k = 0.42 * e.dv * big; if (e.m > 250) this.boom(0.3 * e.dv * big, at, 52, 0.2); this.play('rock', clamp(k, 0.05, 1.1), { at, rate }); this.play('stone', clamp(0.7 * k, 0.03, 0.8), { at, rate: 0.62 * rate, cut: 2500 + 2600 * e.dv }); }
+    }
+  }
+
+  parts(L, dt) {
+    for (const p of L.parts) {
+      if (p.state !== GONE || !p.body) { p.heard = null; continue; }
+      const v = p.body.linvel(), h = p.heard || (p.heard = { x: v.x, y: v.y, z: v.z, t: 0.1 }), dv = Math.hypot(v.x - h.x, v.y - h.y + G * dt, v.z - h.z);
+      h.x = v.x; h.y = v.y; h.z = v.z; h.t -= dt;
+      if (dv < 0.7 || h.t > 0) continue;
+      h.t = 0.09;
+      this.play('clang', clamp(0.1 * dv * Math.pow(p.d.kg / 8, 0.3), 0.04, 0.9), { at: this.spot(p.body.translation()), rate: clamp(Math.pow(14 / Math.max(2, p.d.kg), 0.22), 0.7, 1.5), cut: 3000 + 2500 * dv });
+    }
+  }
+
+  plants(B, speed) {
+    for (const e of B.events) {
+      const at = this.spot(e), k = e.power;
+      this.play('bush', (e.type === 'bush' ? 0.5 : 0.35) + 0.7 * k, { at, bus: this.shell, rate: e.type === 'bush' ? rand(0.85, 1.1) : rand(0.75, 0.95), gap: 0.05 });
+      if (k > 0.45 && Math.random() < 0.6) this.play('crack', 0.12 + 0.2 * k, { at, bus: this.shell, rate: rand(1.4, 2), len: 0.2, gap: 0.09 });
+    }
+    const go = Math.min(1, speed / 12);
+    this.hum('brush', 0.6 * Math.min(1, B.soft), { rate: 0.75 + 0.4 * go, cut: 2200 + 5500 * go });
+    this.hum('twigs', 0.85 * Math.min(1.1, B.wood * 0.5), { rate: 0.7 + 0.45 * go, cut: 3000 + 6000 * go });
+  }
+
+  ground(v, D, { plunges, plops }, dt) {
+    const inside = this.inside, bus = this.shell;
+    for (let i = 0; i < D.pings.length; i += 2) {
+      const w = v.wheels[D.pings[i + 1]], k = D.pings[i];
+      if (w) this.play('ping', (inside ? 0.34 : 0.2) * k, { at: this.spot(w.P), bus, rate: rand(0.55, 1.25) * (inside ? 0.8 : 1), cut: inside ? 3800 : 9000, gap: 0.035 });
+    }
+    for (let i = 0; i < plunges.length; i += 2) {
+      const w = v.wheels[plunges[i]], k = plunges[i + 1], at = this.spot(w.P);
+      this.play('splash', 0.3 + 0.8 * k, { at, bus, rate: rand(0.78, 0.95), gap: 0.12 });
+      this.play('slosh', 0.35 + 0.4 * k, { at, bus, rate: rand(0.8, 1), delay: rand(0.05, 0.25) });
+    }
+    for (const p of plops) {
+      const at = this.spot(p);
+      this.play('splash', 0.2 + 1.1 * p.k, { at, rate: rand(0.9, 1.05) * (1.35 - 0.4 * Math.min(1.5, p.r)), gap: 0.07 });
+      if (p.k > 0.25) { this.play('slosh', 0.3 + 0.6 * p.k, { at, rate: rand(0.7, 0.9), delay: rand(0.12, 0.4), gap: 0.2 }); this.boom(0.35 * p.k * p.r, at, 60, 0.22); }
+    }
+    const H = v.hydro;
+    let wet = 0, mud = 0;
+    for (const w of v.wheels) {
+      const deep = H ? H.depth[w.i] : 0, roll = Math.abs(v.drivetrain.w[2 + w.i] * v.R), go = Math.min(1, roll / 5);
+      if (deep > 0.03) wet += Math.min(1, 0.3 + deep * 2);
+      const r = this.rolled[w.i] = (this.rolled[w.i] || 0) + roll * dt;
+      if (w.contact && w.surf.mud && r > 0.55) {
+        this.rolled[w.i] = rand(-0.5, 0.2); mud++;
+        if (mud < 3) this.play(Math.random() < 0.7 ? 'suck' : 'splat', 0.55 * (1.1 - 0.5 * go) + 0.2, { at: this.spot(w.P), bus, rate: rand(0.55, 0.9) + 0.2 * go, cut: 5200 });
+      } else if (w.contact && w.flat && r > 1.15) {
+        this.rolled[w.i] = r - 2 * Math.PI * v.R * 0.5;
+        this.play('rock', 0.16 + 0.4 * go, { at: this.spot(w.P), bus, rate: rand(0.85, 1), cut: 420 + 60 * roll, len: 0.12 });
+      }
+    }
+    const sp = Math.hypot(v.vel.x, v.vel.z);
+    this.hum('wade', 0.75 * Math.min(1, wet / v.wheels.length) * Math.min(1, 0.12 + sp / 7), { rate: 0.78 + 0.3 * Math.min(1.2, sp / 11), cut: 1600 + 900 * sp });
+  }
+
+  cabin(v, dt) {
+    const inside = this.inside, up = v.vel.y, jolt = Math.min(40, Math.abs(up - this.fell) / Math.max(dt, 1e-3));
+    this.fell = up;
+    this.shake += (jolt - this.shake) * (1 - Math.exp(-dt / 0.1));
+    const k = clamp((this.shake - 1) / 10, 0, 1), bent = v.crush.lattice?.bent, bus = this.shell;
+    if (inside && Math.random() < dt * (k > 0 ? 3 + 40 * k : 0)) this.play(Math.random() < 0.72 ? 'tap' : 'ping', (0.06 + 0.24 * k) * rand(0.3, 1), { bus, rate: rand(0.36, 0.85), cut: rand(900, 3400), pan: rand(-0.6, 0.6) });
+    if (bent && Math.random() < dt * 9 * k) this.play('clang', 0.05 + 0.16 * k * Math.random(), { at: this.spot(v.pos), bus, rate: rand(0.8, 1.5), cut: rand(1500, 5000), len: 0.18 });
+    let twist = 0;
+    for (const ax of v.axles) twist += Math.abs(ax.Om || 0);
+    this.twist += (twist - this.twist) * (1 - Math.exp(-dt / 0.12));
+    if (Math.abs(v.speed) < 7 && this.twist > 0.15 && Math.random() < dt * Math.min(2.4, this.twist * 3)) this.play('squeak', clamp(0.06 + 0.22 * this.twist, 0.06, 0.3) * (inside ? 1.1 : 0.8), { at: inside ? null : this.spot(v.pos), bus, rate: rand(0.55, 1), cut: 2600, len: rand(0.2, 0.5), gap: 0.4 });
+  }
+
+  roll(U, v, wet) {
+    const sp = Math.abs(v.speed), go = Math.min(1.5, sp / 14), at = this.spot(v.pos), far = this.inside ? 0.62 : at.far, tau = 0.05, dry = 1 - 0.5 * wet, pan = 0.4 * at.pan;
+    const slow = Math.exp(-sp / 5) * Math.min(1, sp / 0.7), loose = U.gravel + 0.5 * U.sand;
+    this.hum('gravel', 0.85 * far * U.gravel * dry * Math.pow(go, 0.8), { rate: 0.72 + 0.3 * go, cut: (2600 + 6500 * go) * (0.6 + 0.4 * dry), pan, tau });
+    this.hum('crunch', far * (1.1 * U.gravel * slow + 0.35 * U.mud * Math.min(1, go * 2)), { rate: 0.62 + 0.5 * Math.min(1, sp / 6), cut: 1800 + 5200 * dry * Math.min(1, sp / 5), pan, tau });
+    this.hum('sand', 0.62 * far * U.sand * Math.pow(go, 0.7), { rate: 0.55 + 0.35 * go, cut: 1500 + 3600 * go, pan, tau });
+    this.hum('grass', 0.55 * far * U.grass * Math.pow(go, 0.8), { rate: 0.62 + 0.4 * go, cut: 2000 + 5200 * go, pan, tau });
+    this.hum('skid', 1.1 * far * Math.min(1, U.spray * 1.2 + 0.25 * loose * U.skid), { rate: 0.72 + 0.35 * go, cut: 3500 + 5000 * dry, pan, tau });
+  }
+
+  glass(lens, wipers) {
+    const inside = this.inside, pane = inside && lens.glass, bus = pane ? this.shell : this.air;
+    for (const e of lens.events) {
+      const pan = clamp((e.x || rand(-0.5, 0.5)) * 0.6, -0.5, 0.5);
+      if (e.type === 'drop') this.play('tap', (pane ? 0.3 : 0.2) * (0.3 + 0.7 * e.power), { bus, pan, rate: rand(0.6, 1.1), cut: pane ? 4500 : 2600, gap: 0.028 });
+      else if (e.type === 'mud') this.play('splat', 0.18 + 0.35 * e.power, { bus, pan, rate: rand(0.85, 1.25), gap: 0.05 });
+      else if (e.type === 'wash') this.play('slosh', 0.25 + 0.55 * e.power, { bus, rate: rand(0.8, 1), gap: 0.5 });
+      else { this.play('chip', 0.5 + 0.6 * e.power, { bus, pan, rate: rand(0.9, 1.1) }); this.play('stone', 0.4 * e.power, { bus, pan, rate: 1.3 }); }
+    }
+    for (const t of wipers.turns) if (t) this.play('wipe', inside ? 0.26 : 0.035, { bus: this.shell, rate: 0.72 / wipers.half, cut: 6000 });
+  }
+
+  update(dt, v, { eye, right, inside, muted, scene: S, under: U, wet = 0 }) {
+    this.time += dt; this.punch *= Math.exp(-dt / 0.45);
+    if (!this.ready || !eye) return;
+    this.eye = eye; if (right) this.right = right;
+    const t = this.ctx.currentTime, set = (p, x) => p.setTargetAtTime(x, t, 0.04);
+    this.inside = inside;
+    set(this.air.g.gain, muted ? 0 : inside ? 0.75 : 1); set(this.air.cut.frequency, inside ? 1900 : 18000); set(this.air.send.gain, inside ? 0.05 : this.air.wet);
+    set(this.shell.g.gain, muted ? 0 : 1); set(this.shell.cut.frequency, inside ? 5200 : 18000); set(this.shell.send.gain, inside ? 0.02 : this.shell.wet);
+    if (muted || !S) return;
+    for (const e of S.wreck.events) this.wreck(e);
+    this.trees(S.timber);
+    this.stones(S.movers);
+    this.parts(v.loose, dt);
+    this.plants(S.brush, Math.hypot(v.vel.x, v.vel.z));
+    this.ground(v, S.dust, S.splash, dt);
+    if (U) this.roll(U, v, wet);
+    this.cabin(v, dt);
+    this.glass(S.lens, S.wipers);
+    const go = S.wreck.leak && S.wreck.coolant > 0 ? S.wreck.leak * Math.sqrt(S.wreck.coolant) : 0, n = this.spot(v.pos);
+    this.hum('steam', 0.3 * go * n.far * (inside ? 0.7 : 1), { rate: 0.8 + 0.25 * go, cut: 3000 + 5000 * go, pan: n.pan, tau: 0.3 });
+  }
+}

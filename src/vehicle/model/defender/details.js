@@ -85,6 +85,7 @@ export function wiper(add, mats, at, tilt, { turn = 0.055, size = 1, rear = fals
   }
   on(rbox(2 * L, 0.004, 0.0065, 0.001, mats.rubber, mid, 0, 0.005));
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  return { g, arm: a };
 }
 
 export function shackle(add, mats, x, y, z, dir) {

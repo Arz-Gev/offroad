@@ -6,6 +6,7 @@ import { MAP_SIZE, streamSpeed } from './terrain.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import { LOCAL_ENV } from '../render/carEnv.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
+import { ORDER } from '../render/order.js';
 
 const HALF = MAP_SIZE / 2;
 
@@ -61,7 +62,7 @@ ${PAT_GLSL}varying vec4 vEdge;
 varying vec3 vFlow;
 varying vec2 vDir;
 varying vec3 vWPos;
-float wDepth, wFoam, wWhite;
+float wDepth, wFoam, wMilk;
 vec2 rainRings(vec2 xz) {
   vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -148,14 +149,15 @@ float foamN = r1.b * 0.6 + r2.b * 0.4;
 float r3Foam = texture2D(tRipple, vec2(fp.x * 0.5, fp.y - uTime * spd * 0.3) / 31.0).b;
 wFoam = uFoam * (smoothstep(0.1, 0.0, wDepth) * uShore + smoothstep(0.3, 0.05, wDepth) * smoothstep(0.9, 1.9, spd) * 0.8 * smoothstep(0.4, 0.7, r3Foam));
 wFoam = clamp(wFoam * smoothstep(mix(0.42, 0.52, uStream), mix(0.62, 0.74, uStream), foamN) * mix(1.6, 0.85, uStream), 0.0, 1.0) * (1.0 - smoothstep(30.0, 80.0, dist));
-wWhite = 0.0;
+wMilk = 0.0;
 float cover = min(wk.z * 1.25, 1.0);
 if (uStream < 0.5) { cover = max(cover, wFoam * 0.62); wFoam = 0.0; }
 if (cover > 0.012) {
   vec2 lq = fp + vec2(0.0, -uTime * spd) + slW * 0.12;
   float lace = texture2D(tLace, lq / 1.7).r * 0.65 + texture2D(tLace, lq.yx / 0.74 + 0.3).r * 0.45;
-  wWhite = smoothstep(1.02 - cover, 1.35 - cover * 0.95, lace) * smoothstep(0.0, 0.25, cover) * 0.9;
-  wFoam = max(wFoam, wWhite);
+  lace += 0.22 * (foamN - 0.5);
+  wFoam = max(wFoam, smoothstep(1.02 - 0.72 * cover, 1.4 - 0.72 * cover, lace) * smoothstep(0.0, 0.25, cover) * 0.88);
+  wMilk = smoothstep(0.04, 0.9, cover) * 0.5;
 }`)
         .replace('#include <opaque_fragment>', `
 {
@@ -193,6 +195,7 @@ if (cover > 0.012) {
     col += sunLights[0].color * glit * 25.0 * (1.0 - wFoam) * uGlitter;
   }
   #endif
+  col = mix(col, irr * (uScatter * 1.6 + 0.2), wMilk); a = mix(a, 1.0, wMilk);
   col = mix(col, irr * 0.8, wFoam); a = mix(a, 1.0, wFoam);
   if (!gl_FrontFacing) {
     float win = smoothstep(0.6, 0.74, abs(dot(normalize(vWPos - cameraPosition), nW)));
@@ -214,7 +217,7 @@ if (cover > 0.012) {
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v9';
+    m.customProgramCacheKey = () => 'water-v10';
     m.userData.uniforms = uniforms;
     return m;
   };
@@ -261,7 +264,7 @@ if (cover > 0.012) {
     const add = (geo, mat) => {
       const m = new THREE.Mesh(geo, mat);
       m.receiveShadow = true; m.castShadow = false;
-      m.renderOrder = 1;
+      m.renderOrder = ORDER.water;
       meshes.push(m);
       return m;
     };

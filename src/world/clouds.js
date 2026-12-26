@@ -200,6 +200,7 @@ float density(vec3 p, float detail) {
   float tall = 0.3 + 0.55 * uCloudMap.z * uCloudMap.z, y = max(h - 0.01, 0.0) / tall;
   cTop = min(raw, 1.0) * tall;
   float body = (min(raw, 1.5) * 1.3 - y * 0.5 - y * y * 0.9) * smoothstep(0.0, 0.015, h);
+  body = max(body, uOvercast * (1.1 - y * 1.6) * smoothstep(0.0, 0.015, h));
   if (body <= 0.0) return 0.0;
   vec3 q = vec3(p.x + uWind3.x, p.y, p.z + uWind3.y);
   float up = clamp(y * 2.5, 0.0, 1.0);
@@ -264,7 +265,7 @@ void main() {
       float fog = 1.0 - exp(-dist * uHaze);
       vec3 hz = mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(dir.y, 0.0)), smoothstep(0.0, 0.3, dir.y));
       col = mix(col, mix(lut(dir), hz, uOvercast) * (1.0 - T), fog);
-      res = vec4(col, T);
+      res = vec4(col, max(T - 0.02, 0.0) / 0.98);
     }
   }
   vec4 pp = uPrevViewProj * vec4(uCam + dir * 2000.0, 1.0);
@@ -289,7 +290,7 @@ export class Clouds {
     this.rts = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
     this.idx = 0;
     this.frame = 0;
-    this.reset = true;
+    this.reset = true; this.rush = 0;
     this.wind = new THREE.Vector2();
     this.prevViewProj = new THREE.Matrix4();
     this.mat = new THREE.ShaderMaterial({
@@ -358,7 +359,8 @@ export class Clouds {
     this.blow();
     u.uTexel.value.set(1 / this.width, 1 / this.height);
     u.uFrame.value = this.frame++ % 1024;
-    u.uBlend.value = this.reset ? 1 : 0.06;
+    u.uBlend.value = this.reset ? 1 : 0.06 + 0.5 * this.rush;
+    this.rush = Math.max(0, this.rush - 0.08);
     u.uSteps.value = this.steps;
     u.uPixAngle.value = 2 * Math.tan(camera.fov * Math.PI / 360) / this.height;
     u.tDepth.value = depthTexture;

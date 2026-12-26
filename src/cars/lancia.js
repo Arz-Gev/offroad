@@ -1,7 +1,12 @@
+import shell from './shell/lancia.js';
+import { parts, panes } from './parts/lancia.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'lancia',
+  shell,
+  parts,
+  panes,
   label: 'Lancia Delta',
   suspensionV: 3,
 
@@ -40,13 +45,17 @@ export default {
 
   look: {
     url: 'models/lancia-delta.glb',
+    sheet: ['Paint'],
     author: 'TARANTULA',
     credit: 'Lancia Delta HF Integrale Evo 2 by TARANTULA, CC BY 4.0, https://sketchfab.com/3d-models/85614131e0dc4613a948472aaa935fc7',
-    wheel: { R: 0.2965, width: 0.241 },
+    wheel: { R: 0.2965, width: 0.241, tyre: 'gravel', rubber: 'Tire' },
     cabin: [[-0.73, 0.73, 0.2, 0.97, -0.8, 1.45], [-0.62, 0.62, 0.9, 1.28, -0.5, 1.25]],
     chase: { dist: 5.6, target: 0.85 },
     eye: [-0.38, 1.10, 0.15],
+    screen: { lo: [0.856, -0.889], hi: [1.253, -0.34], half: 0.58 },
     hoodEye: [0, 1.02, -1.05],
+    flake: [0.62, 0.6, 0.55],
+    bay: [-0.56, 0.56, 0.28, 0.715, -1.80, -0.97],
     lamps: { head: [0, 0.64, -2.08], aux: [0, 0.68, -2.09], rear: [0, 0.75, 2.0],
       lenses: { head: '^Light_Glass_Bump_LightBump_0$', aux: '^driving_lamps', tail: 'Bump001_LightBump_rear',
         brake: 'Bump001_LightBump_rear', amber: 'Bump002_LightBump_rear' } },

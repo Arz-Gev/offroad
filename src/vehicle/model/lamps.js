@@ -3,47 +3,93 @@ import * as THREE from 'three';
 export const LAMP_KNEE = 2.0;
 const THIN_BACK = 0.6, THIN_GAIN = 0.55;
 const LEAF_MEAN = 0.5;
-function installLampShoulder() {
-  const C = THREE.ShaderChunk;
-  if (C.lights_fragment_begin.includes('tkLampE')) return;
-  const spotRE = /(\t\tgetSpotLightInfo\( spotLight, geometryPosition, directLight \);\n)([\s\S]*?)(\t\tRE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);\n)/;
-  if (!spotRE.test(C.lights_fragment_begin)) { console.warn('lamps: lights_fragment_begin layout changed, lamp shoulder disabled'); return; }
-  const k = (1 / (LAMP_KNEE * LAMP_KNEE)).toFixed(6);
-  const glsl = `#ifdef TK_THIN
-\t\tdirectLight.color *= ${THIN_GAIN.toFixed(2)};\n\t\t{\n\t\t\tfloat tkD = dot( geometryNormal, directLight.direction );\n\t\t\tif ( tkD < 0.0 ) { directLight.direction -= 2.0 * tkD * geometryNormal; directLight.color *= ${THIN_BACK.toFixed(2)}; }\n\t\t}
-#endif
-#ifdef TK_LEAF
-\t\tdirectLight.direction = geometryNormal; directLight.color *= ${LEAF_MEAN.toFixed(2)};
-#endif
-\t\t{\n\t\t\tfloat tkLampE = max( dot( geometryNormal, directLight.direction ), 0.0 ) * max( directLight.color.r, max( directLight.color.g, directLight.color.b ) );\n\t\t\tdirectLight.color *= inversesqrt( 1.0 + tkLampE * tkLampE * ${k} );\n\t\t}\n${PAIR_GLSL}`;
-  C.lights_fragment_begin = C.lights_fragment_begin.replace(spotRE, (m, a, body, re) => `${a}${body}${glsl}${re}`);
-  C.lights_pars_begin = C.lights_pars_begin.replace('uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];',
-    `uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];\n\tuniform vec4 tkLampPair[ ${3 * LAMP_PAIRS} ];`);
+const LAMP_PAIRS = 3, PAIRED = 3;
+const pairData = new Float32Array(LAMP_PAIRS * 8);
+const LIT = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+const SPOTS = `#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
+
+	float tkSeen[ NUM_SPOT_LIGHTS ];
+	vec3 tkAt;
+	#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
+	SpotLightShadow spotLightShadow;
+	#endif
+
+	#pragma unroll_loop_start
+	for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+
+		tkSeen[ i ] = 1.0;
+		#if ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS )
+		#define SPOT_LIGHT_MAP_INDEX UNROLLED_LOOP_INDEX
+		#elif ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
+		#define SPOT_LIGHT_MAP_INDEX NUM_SPOT_LIGHT_MAPS
+		#else
+		#define SPOT_LIGHT_MAP_INDEX ( UNROLLED_LOOP_INDEX - NUM_SPOT_LIGHT_SHADOWS + NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS )
+		#endif
+		#if ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_COORDS )
+		tkAt = vSpotLightCoord[ i ].xyz / vSpotLightCoord[ i ].w;
+		if ( spotLights[ i ].color.r > 0.0 && vSpotLightCoord[ i ].w > 0.0 && all( lessThan( abs( tkAt * 2.0 - 1.0 ), vec3( 1.0 ) ) ) ) {
+			#if ( SPOT_LIGHT_MAP_INDEX < NUM_SPOT_LIGHT_MAPS )
+			tkSeen[ i ] = textureLod( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], tkAt.xy, 0.0 ).r;
+			#endif
+			#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
+			spotLightShadow = spotLightShadows[ i ];
+			if ( receiveShadow ) tkSeen[ i ] *= getShadow( spotShadowMap[ i ], spotLightShadow.shadowMapSize, spotLightShadow.shadowIntensity, spotLightShadow.shadowBias, spotLightShadow.shadowRadius, vSpotLightCoord[ i ] );
+			#endif
+		}
+		#endif
+		#undef SPOT_LIGHT_MAP_INDEX
+
+	}
+	#pragma unroll_loop_end
+
+	for ( int i = 0; i < NUM_SPOT_LIGHTS + int( min( 0.0, tkLampPair[ 0 ].w ) ); i ++ ) {
+
+		getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );
+		if ( directLight.visible ) {
+			directLight.color *= tkSeen[ i ];
+			#ifdef TK_THIN
+			float tkD = dot( geometryNormal, directLight.direction );
+			directLight.color *= tkD < 0.0 ? ${(THIN_GAIN * THIN_BACK).toFixed(3)} : ${THIN_GAIN.toFixed(3)};
+			directLight.direction -= 2.0 * min( tkD, 0.0 ) * geometryNormal;
+			#endif
+			#ifdef TK_LEAF
+			directLight.direction = geometryNormal; directLight.color *= ${LEAF_MEAN.toFixed(2)};
+			#endif
+			float tkE = max( dot( geometryNormal, directLight.direction ), 0.0 ) * max( directLight.color.r, max( directLight.color.g, directLight.color.b ) );
+			directLight.color *= inversesqrt( 1.0 + tkE * tkE * ${(1 / (LAMP_KNEE * LAMP_KNEE)).toFixed(6)} );
+			#ifdef TK_THIN
+			${LIT}
+			#else
+			int tkP = 2 * ( int( spotLights[ i ].decay + 0.5 ) - ${PAIRED} );
+			vec3 tkC = directLight.color;
+			for ( int j = 0; j < ( tkP < 0 ? 1 : 2 ); j ++ ) {
+				if ( tkP >= 0 ) {
+					vec4 tkO = tkLampPair[ tkP + j ];
+					directLight.color = tkC * tkO.w;
+					directLight.direction = normalize( ( viewMatrix * vec4( tkO.xyz, 1.0 ) ).xyz - geometryPosition );
+				}
+				${LIT}
+			}
+			#endif
+		}
+
+	}
+
+#endif`;
+function installLamps() {
+  const C = THREE.ShaderChunk, from = '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', to = /#pragma unroll_loop_end\s+#endif/g;
+  if (C.lights_fragment_begin.includes('tkSeen')) return;
+  const a = to.lastIndex = C.lights_fragment_begin.indexOf(from), end = a < 0 ? null : to.exec(C.lights_fragment_begin), falloff = 'spotLight.distance, spotLight.decay )', list = 'uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];';
+  if (!end || !C.lights_pars_begin.includes(falloff) || !C.lights_pars_begin.includes(list)) { console.warn('lamps: the light chunks changed, lamps are plain spot lights'); return; }
+  C.lights_fragment_begin = C.lights_fragment_begin.slice(0, a) + SPOTS + C.lights_fragment_begin.slice(end.index + end[0].length);
+  C.lights_pars_begin = C.lights_pars_begin.replace(falloff, 'spotLight.distance, 2.0 )').replace(list, `${list}\n\tuniform vec4 tkLampPair[ ${2 * LAMP_PAIRS} ];`);
   for (const id in THREE.ShaderLib) {
     const u = THREE.ShaderLib[id].uniforms;
     if (u && 'spotLights' in u) u.tkLampPair = { value: pairData };
   }
   THREE.UniformsLib.lights = { ...THREE.UniformsLib.lights, tkLampPair: { value: pairData } };
 }
-
-const LAMP_PAIRS = 3;
-const pairData = new Float32Array(LAMP_PAIRS * 12);
-const PAIR_GLSL = `#ifndef TK_THIN
-\t\tfor ( int tkJ = 0; tkJ < ${LAMP_PAIRS}; tkJ ++ ) {
-\t\t\tvec4 tkS = tkLampPair[ 3 * tkJ ];
-\t\t\tvec3 tkO = ( viewMatrix * vec4( tkS.xyz, 1.0 ) ).xyz - spotLight.position;
-\t\t\tif ( tkS.w > 0.5 && dot( tkO, tkO ) < 2.5e-4 ) {
-\t\t\t\tIncidentLight tkL = directLight;
-\t\t\t\ttkL.color *= 0.5;
-\t\t\t\ttkL.direction = normalize( ( viewMatrix * vec4( tkLampPair[ 3 * tkJ + 1 ].xyz, 1.0 ) ).xyz - geometryPosition );
-\t\t\t\tRE_Direct( tkL, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
-\t\t\t\tdirectLight.color *= 0.5;
-\t\t\t\tdirectLight.direction = normalize( ( viewMatrix * vec4( tkLampPair[ 3 * tkJ + 2 ].xyz, 1.0 ) ).xyz - geometryPosition );
-\t\t\t}
-\t\t}
-#endif
-`;
-installLampShoulder();
+installLamps();
 
 const PAIR_ROLES = { head: ['head'], rear: ['tail', 'brake', 'reverse'], aux: ['aux'] };
 export function lampPairs(root, rig, lenses) {
@@ -81,10 +127,10 @@ export function writeLampPairs(rig, root) {
   pairData.fill(0);
   rig.pairs.forEach((p, j) => {
     if (j >= LAMP_PAIRS) return;
-    _w.setFromMatrixPosition(p.light.matrixWorld).toArray(pairData, 12 * j);
-    pairData[12 * j + 3] = 1;
-    _w.copy(p.l).applyMatrix4(root.matrixWorld).toArray(pairData, 12 * j + 4);
-    _w.copy(p.r).applyMatrix4(root.matrixWorld).toArray(pairData, 12 * j + 8);
+    p.light.decay = PAIRED + j;
+    _w.copy(p.l).applyMatrix4(root.matrixWorld).toArray(pairData, 8 * j);
+    _w.copy(p.r).applyMatrix4(root.matrixWorld).toArray(pairData, 8 * j + 4);
+    pairData[8 * j + 3] = 0.5 * (p.wl ?? 1); pairData[8 * j + 7] = 0.5 * (p.wr ?? 1);
   });
 }
 
@@ -198,6 +244,12 @@ export function buildLightRig(root, at) {
 
   rig.rear = spot(0xff2a10, at.rear, [0, -0.12, 1], 1.2, 0.6, 11);
   return rig;
+}
+
+export function lampStandIns({ look }) {
+  const own = look.body === 'defender' ? [0] : look.lamps?.aux || [], cookie = new THREE.Texture();
+  const beams = (typeof own[0] === 'number' ? 1 : own.length) + (look.lightBar ? 1 : 0), lamp = (map = null, castShadow = false) => Object.assign(new THREE.SpotLight(), { map, castShadow });
+  return [lamp(cookie, true), ...Array.from({ length: beams }, () => lamp(cookie)), ...(look.searchlights || []).map(() => lamp()), lamp()];
 }
 
 const LENS_COLOR = { amber: [1, 0.55, 0.1], beacon: [1, 0.55, 0.1], tail: [1, 0.1, 0.05], brake: [1, 0.1, 0.05] };

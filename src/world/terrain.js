@@ -7,8 +7,8 @@ export const MAP_SIZE = 1024;
 export const CELL = 0.5;
 export const LIGHT_N = MAP_SIZE / 4;
 export const N = Math.round(MAP_SIZE / CELL);
-export const SURF = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4 };
-export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand];
+export const SURF = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, gravel: 5 };
+export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand, SURFACES.gravel];
 
 export const FAR_SIZE = 8192, FAR_CELL = 16, FAR_N = FAR_SIZE / FAR_CELL;
 export const WINDOW_STEP = 256;
@@ -531,6 +531,20 @@ export class Terrain {
     const ix = Math.max(0, Math.min(N, Math.round((x + half) / CELL)));
     const iz = Math.max(0, Math.min(N, Math.round((z + half) / CELL)));
     return SURF_LIST[this.surface[ix * this.NN + iz]];
+  }
+
+  surfaceMix(x, z, list, share) {
+    const half = MAP_SIZE / 2, fx = Math.max(0, Math.min(N - 1e-4, (x + half) / CELL)), fz = Math.max(0, Math.min(N - 1e-4, (z + half) / CELL));
+    const ix = fx | 0, iz = fz | 0, u = fx - ix, w = fz - iz, S = this.surface, i = ix * this.NN + iz;
+    let n = 0;
+    for (let k = 0; k < 4; k++) {
+      const s = SURF_LIST[S[i + (k & 1) * this.NN + (k >> 1)]], g = (k & 1 ? u : 1 - u) * (k >> 1 ? w : 1 - w);
+      let q = 0;
+      while (q < n && list[q] !== s) q++;
+      if (q === n) { list[n] = s; share[n++] = 0; }
+      share[q] += g;
+    }
+    return n;
   }
 
   surfaceId(x, z) {

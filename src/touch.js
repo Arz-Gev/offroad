@@ -170,7 +170,8 @@ export class TouchControls {
       t.classList.add('on');
       setTimeout(() => t.classList.remove('on'), 140);
       buzz();
-      this.api.action(t.dataset.act);
+      try { t.setPointerCapture(e.pointerId); } catch {}
+      this.api.action(t.dataset.act, e.pointerId);
       return;
     }
     try { t.setPointerCapture(e.pointerId); } catch {}
@@ -200,6 +201,7 @@ export class TouchControls {
 
   onUp(e) {
     const t = this.input.touch;
+    this.input.letGo(e.pointerId);
     if (e.pointerId === this.hbId) { this.hbId = null; this.hb.classList.remove('on'); t.handbrake = 0; }
     if (e.pointerId === this.fireId) { this.fireId = null; this.fireBtn.classList.remove('on'); t.fire = 0; }
     if (e.pointerId === this.stick.id) {

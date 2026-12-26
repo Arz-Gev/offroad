@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const LAYER = { vinyl: 0, leather: 1, cloth: 2, felt: 3, cast: 4, scratch: 5, tread: 6, lens: 7, dust: 8, splat: 9, spray: 10, cake: 11 };
-const LAYERS = 12, N = 512, TW = 2048, TH = 256;
+const LAYERS = 12, N = 512, TW = 2048, TH = 512;
 
 function arrayTexture(data, w, h, d) {
   const t = new THREE.DataArrayTexture(data, w, h, d);
@@ -16,8 +16,8 @@ function arrayTexture(data, w, h, d) {
 
 export const surfaces = {
   tTk: { value: arrayTexture(new Uint8Array(4 * LAYERS).fill(128), 1, 1, LAYERS) },
-  tTyre: { value: arrayTexture(new Uint8Array(8).fill(128), 1, 1, 2) },
 };
+export const tyreSkins = Object.fromEntries(['mud', 'road', 'gravel', 'chevron'].map(k => [k, { value: arrayTexture(new Uint8Array(8).fill(128), 1, 1, 2) }]));
 
 async function pixels(url) {
   const r = await fetch(url);
@@ -29,16 +29,27 @@ async function pixels(url) {
   return new Uint32Array(g.getImageData(0, 0, c.width, c.height).data.buffer);
 }
 
+const pack = (s, w, h) => {
+  const out = new Uint32Array(w * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0, a = y * w * 2, b = a + w; x < w; x++, a++, b++) out[i++] = (s[a] & 0xffffff) | (s[b] << 24);
+  return new Uint8Array(out.buffer);
+};
+
+const tyres = new Map();
+export function loadTyre(base, kind) {
+  if (typeof OffscreenCanvas === 'undefined') return Promise.resolve();
+  if (!tyres.has(kind)) tyres.set(kind, pixels(`${base}cars/tyre-${kind}.avif`).then(p => {
+    const t = arrayTexture(pack(p, TW, TH * 2), TW, TH, 2);
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    tyreSkins[kind].value = t;
+  }).catch(e => console.warn('tyre textures unavailable', e)));
+  return tyres.get(kind);
+}
+
 let loading = null;
 export function loadSurfaces(base) {
   if (typeof OffscreenCanvas === 'undefined') return Promise.resolve();
-  loading ||= Promise.all([pixels(`${base}cars/surface.avif`), pixels(`${base}cars/tyre.avif`)]).then(([s, t]) => {
-    const out = new Uint32Array(N * N * LAYERS);
-    for (let y = 0, i = 0; y < N * LAYERS; y++) for (let x = 0, a = y * N * 2, b = a + N; x < N; x++, a++, b++) out[i++] = (s[a] & 0xffffff) | (s[b] << 24);
-    surfaces.tTk.value = arrayTexture(new Uint8Array(out.buffer), N, N, LAYERS);
-    surfaces.tTyre.value = arrayTexture(new Uint8Array(t.buffer), TW, TH, 2);
-    surfaces.tTyre.value.wrapT = THREE.ClampToEdgeWrapping;
-  }).catch(e => console.warn('surface textures unavailable', e));
+  loading ||= pixels(`${base}cars/surface.avif`).then(s => { surfaces.tTk.value = arrayTexture(pack(s, N, N * LAYERS), N, N, LAYERS); }).catch(e => console.warn('surface textures unavailable', e));
   return loading;
 }
 

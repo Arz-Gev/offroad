@@ -7,6 +7,7 @@ import { ScreenReflect, REFLECT } from './reflect.js';
 import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
 import { SWAY_READ_GLSL, windUniforms, setSwayOn } from '../world/wind.js';
 import { MotionBlur } from './motionBlur.js';
+import { Lens, LENS_PARS } from './lens.js';
 
 const VERT = `
 varying vec2 vUv;
@@ -78,13 +79,14 @@ void main() {
 const LUM_FRAG = `
 uniform sampler2D tSrc;
 uniform vec2 uTexel;
+uniform float uOwn;
 varying vec2 vUv;
+vec4 tap(float x, float y) { vec4 s = texture2D(tSrc, vUv + uTexel * vec2(x, y)); return vec4(s.rgb, 1.0) * (s.a < 0.0 ? uOwn : 1.0); }
 void main() {
-  vec3 c = texture2D(tSrc, vUv + uTexel * vec2(-0.25, -0.25)).rgb + texture2D(tSrc, vUv + uTexel * vec2(0.25, -0.25)).rgb
-         + texture2D(tSrc, vUv + uTexel * vec2(-0.25, 0.25)).rgb + texture2D(tSrc, vUv + uTexel * vec2(0.25, 0.25)).rgb;
-  float l = dot(c * 0.25, vec3(0.2126, 0.7152, 0.0722));
+  vec4 c = tap(-0.25, -0.25) + tap(0.25, -0.25) + tap(-0.25, 0.25) + tap(0.25, 0.25);
+  float l = dot(c.rgb / max(c.a, 1e-4), vec3(0.2126, 0.7152, 0.0722));
   vec2 d = (vUv - 0.5) * vec2(1.6, 2.0);
-  float w = exp(-dot(d, d) * 2.0) + 0.15;
+  float w = (exp(-dot(d, d) * 2.0) + 0.15) * c.a * 0.25;
   gl_FragColor = vec4(log2(max(l, 1e-5)) * w, w, min(l, 3.0) * w, 1.0);
 }`;
 
@@ -316,6 +318,7 @@ vec4 dofAt(float coc) {
   }
   return s / ws;
 }
+${LENS_PARS}
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 vec3 film(vec3 c) {
   c = max(c, 0.0);
@@ -380,6 +383,7 @@ void main() {
     vec3 Tw = exp(-min(fogLinZ(texture2D(tDepth, vUv).r), 300.0) * uWater.w * vec3(1.7, 0.8, 0.65));
     c = c * Tw + uWater.rgb * (1.0 - Tw);
   }
+  if (uLens > 0.5) c = throughLens(c);
   c *= ex;
   if (uNight > 0.0) {
     float rods = dot(c, vec3(0.03, 0.57, 0.40));
@@ -485,7 +489,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     const up = () => ({ tSrc: { value: null }, tSrc2: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } });
     const add = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true };
     this.upMat = mat(UP_FRAG, up(), add); this.upPairMat = mat('#define PAIR\n' + UP_FRAG, up(), add);
-    this.lumMat = mat(LUM_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
+    this.lumMat = mat(LUM_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uOwn: { value: 1 } });
     this.adaptMat = mat(ADAPT_FRAG, { tLum: { value: this.lum.texture }, tPrev: { value: null }, uKey: { value: 0.18 }, uMin: { value: 1 }, uMax: { value: 1 }, uRate: { value: 0.05 }, uLevel: { value: 7 }, uReset: { value: 1 }, uBias: { value: 0 }, uExp: { value: 1 }, uAuto: { value: 0 }, uMean: { value: 0 } });
     this.compMat = mat(COMPOSITE_FRAG, {
       tScene: { value: this.hdr.texture }, tBloom: { value: this.mips[0].texture }, tExposure: { value: null }, tMist: { value: this.mips[1].textures[1] }, uMist: { value: 0 }, uMistRef: { value: 1e6 },
@@ -531,6 +535,8 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.reflect = new ScreenReflect(renderer);
     this.taa = new TAA(renderer);
     this.motionBlur = new MotionBlur(renderer);
+    this.lens = new Lens(renderer);
+    Object.assign(this.compMat.uniforms, { uLens: { value: 0 }, tLens: { value: this.lens.rt.textures[0] }, tLensMud: { value: this.lens.rt.textures[1] }, tLensScene: { value: this.lens.small.texture } });
   }
 
   configure({ msaa, fxaa, taa, upscale, ssao, dofTaps }) {
@@ -564,6 +570,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.reflect.setSize(w, h);
     this.taa.setSize(w, h, outW, outH);
     this.motionBlur.setSize(outW, outH);
+    this.lens.setSize(outW, outH);
     this.fxaaMat.uniforms.resolution.value.set(1 / outW, 1 / outH);
     this.compMat.uniforms.uRes.value.set(outW, outH);
   }
@@ -578,7 +585,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     const now = [[fxaa ? this.fxaaMat : this.compMat, true]], later = [[fxaa ? this.compMat : this.fxaaMat, true]];
     (fxaa ? now : later).push([this.compMat, false]);
     for (const m of all(this)) if (!skip.has(m)) (off.has(m) ? later : now).push([m, false]);
-    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur]]) if (o) (on ? now : later).push(...all(o).map(m => [m, false]));
+    for (const [on, o] of [[giOn, gi?.screen], [giOn, gi?.world], [cloudsOn, clouds], [fog?.active, fog], [reflect.enabled, reflect], [taaOn, taa], [this.params.motionBlur > 0, motionBlur], [true, this.lens]]) if (o) (on ? now : later).push(...all(o).map(m => [m, false]));
     return { now, later };
   }
 
@@ -725,7 +732,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     const am = this.adaptMat.uniforms;
     if (P.autoExposure) {
       this.lumMat.uniforms.tSrc.value = this.hdr.texture;
-      this.lumMat.uniforms.uTexel.value.set(1 / 128, 1 / 128);
+      this.lumMat.uniforms.uTexel.value.set(1 / 128, 1 / 128); this.lumMat.uniforms.uOwn.value = this.seated ? 0.02 : 1;
       this.pass(this.lumMat, this.lum);
       am.uMin.value = P.minExposure; am.uMax.value = P.maxExposure; am.uKey.value = P.key; am.uBias.value = P.exposureBias;
       am.uAuto.value = P.auto; am.uMean.value = P.meterMean;
@@ -779,6 +786,14 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       gu.uRmax.value = P.dofMini ? cu.uDof.value.x * 0.5 * cu.uDofScale.value : 0;
       this.pass(this.dofGatherMat, this.dofRT[1]);
       cu.uDofTexel.value.copy(gu.uTexel.value);
+    }
+
+    const lens = this.lens, lensOn = lens.active;
+    cu.uLens.value = lensOn ? 1 : 0;
+    if (lensOn) {
+      lens.smallMat.uniforms.tSrc.value = scene; lens.smallMat.uniforms.uTexel.value.set(1 / this.width, 1 / this.height);
+      this.pass(lens.smallMat, lens.small);
+      lens.render(this.camera, this.hdr.depthTexture);
     }
 
     cu.tExposure.value = exposureTex;

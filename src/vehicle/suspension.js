@@ -6,6 +6,12 @@ export function axleShares(P) {
   return A.map(a => 1 / n + (P.com[2] - zm) * (a.z - zm) / Szz);
 }
 
+export function wholeMass(P) {
+  let m = P.bodyMass, y = m * P.com[1], z = m * P.com[2];
+  for (const a of P.axles) { m += a.mass; y += a.mass * P.tire.radius; z += a.mass * a.z; }
+  return [m, m > 0 ? P.com[0] * P.bodyMass / m : 0, y / m, z / m];
+}
+
 export const wheelName = (i, nA) => nA === 2 ? ['FL', 'FR', 'RL', 'RR'][i] : `${(i >> 1) + 1}${i % 2 ? 'R' : 'L'}`;
 export const cornerName = (a, side, nA) => wheelName(2 * a + (side > 0 ? 1 : 0), nA);
 

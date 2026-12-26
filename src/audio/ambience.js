@@ -23,7 +23,10 @@ export class Ambience {
     this.timers = KINDS.map(k => ({ kind: k, t: rand(2, k.gap[1]) }));
     this.wasRaining = false;
     this.crickets = null;
+    this.quiet = 0;
   }
+
+  hush(secs) { this.quiet = Math.max(this.quiet, secs); }
 
   async load(base) {
     const names = new Set(['crickets', 'crickets-2', ...KINDS.flatMap(k => k.files)]);
@@ -78,10 +81,11 @@ export class Ambience {
   update(dt, a) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
+    this.quiet = Math.max(0, this.quiet - dt);
     const day = 1 - sstep(a.dark, 0.2, 0.55), night = sstep(a.dark, 0.35, 0.75), dry = 1 - sstep(a.rain, 0.05, 0.3);
     this.bus.gain.setTargetAtTime(a.inside ? 0.5 : 0.85, t, 0.2);
     this.cab.frequency.setTargetAtTime(a.inside ? 2400 : 20000, t, 0.1);
-    if (this.crickets) this.crickets.gain.setTargetAtTime(0.17 * night * dry, t, 1.5);
+    if (this.crickets) this.crickets.gain.setTargetAtTime(0.17 * night * dry * (this.quiet > 0 ? 0.1 : 1), t, this.quiet > 0 ? 0.15 : 1.5);
     const gust = 0.5 + 0.5 * Math.sin(t * 0.13) * Math.sin(t * 0.071 + 1.3);
     this.breeze.gain.setTargetAtTime(0.03 + 0.08 * gust * gust, t, 0.8);
     this.breezeLp.frequency.setTargetAtTime(800 + 1600 * gust, t, 0.8);
@@ -92,6 +96,7 @@ export class Ambience {
     } else if (raining) this.wasRaining = true;
     const h = a.hour ?? 12;
     const chorus = 1 + 1.6 * sstep(h, 4.5, 6) * (1 - sstep(h, 8, 10)) + 0.5 * sstep(h, 17, 18.5) * (1 - sstep(h, 19.5, 21));
+    if (this.quiet > 0) return;
     for (const tm of this.timers) {
       const k = tm.kind, on = (k.when === 'day' ? day : night) * dry;
       tm.t -= dt * (k.when === 'day' ? chorus : 1);

@@ -14,6 +14,10 @@ import { SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { CLOUD } from './clouds.js';
 import { LEAF_PARS, LEAF_PATH_GLSL, leafLightsBegin, crownOf, LEAF_SKY } from './leafLight.js';
 import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from './wind.js';
+import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
+import { BEND, BEND_GLSL } from './bend.js';
+import { Timber, tagOf } from './timber.js';
+import { instancePart } from './movers.js';
 
 const HALF = MAP_SIZE / 2;
 const VIEWS = 8, CELL_W = 256, CELL_H = 512;
@@ -27,7 +31,8 @@ const WIND_GLSL = `
 #define TREE_LEAN ${TREE_LEAN.toFixed(3)}
 uniform vec4 uWind;
 ${WIND_FIELD_GLSL}
-${PAT_GLSL}attribute float aWind;
+${PAT_GLSL}${SOIL_GLSL}${BEND_GLSL}attribute float aWind;
+attribute vec4 aFlex;
 vec3 windBlow(vec3 objPos, float w, float t) {
   vec3 ip = instanceMatrix[3].xyz;
   vec2 pq = ip.xz + uPat;
@@ -43,6 +48,27 @@ vec3 windBlow(vec3 objPos, float w, float t) {
 vec3 windOffset(vec3 ww) {
   float s2 = dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
   return (transpose(mat3(instanceMatrix)) * ww) / s2;
+}
+vec2 treeSpot() {
+  vec2 at = instanceMatrix[3].xz + uPat;
+  if (aFlex.w < 0.0) { float q = -aFlex.w - 1.0, b = floor(q / 2048.0); at -= vec2(q - b * 2048.0, b) / 64.0 - 16.0; }
+  return at;
+}
+vec3 treeFlex(vec3 p, float t) {
+  vec3 o = vec3(0.0);
+  float sc = length(instanceMatrix[0].xyz), h = p.y * sc;
+  if (dot(aFlex.xyz, aFlex.xyz) > 1e-7) {
+    float ph = dot(p, vec3(2.3, 1.1, 1.7));
+    o.xz += aFlex.xy * h * h * 0.01;
+    o += vec3(sin(t * 27.0 + ph), 0.6 * sin(t * 31.0 + ph * 1.3), cos(t * 24.0 + ph * 0.8)) * (aFlex.z * aWind * aWind * 0.22);
+  }
+  if (uBend.z > 0.0 && h < 4.8 && aFlex.w > 0.5) {
+    vec4 b = bendAt((instanceMatrix * vec4(p, 1.0)).xz, uPat);
+    float k = smoothstep(4.8, 1.8, h) * smoothstep(0.35, 1.3, length(p.xz) * sc);
+    vec2 q = bendShake(b, t, h) * k;
+    o += vec3(q.x, -0.22 * dot(q, q), q.y) * 0.75;
+  }
+  return o;
 }
 `;
 
@@ -97,23 +123,36 @@ function patchTreeMaterial(mat, kind, uniforms, opts = {}) {
       .replace('#include <common>', '#include <common>\n' + WIND_GLSL + FADE_GLSL + WIDE_GLSL + (opts.lod ? CARD_LOD_GLSL : '') + (lift ? 'uniform float uTreeH;\nvarying float vTreeLift;\n' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vTreeDist = distance(instanceMatrix[3].xyz, uViewPos);${opts.lod ? '\ntransformed += cardLod(vTreeDist);' : ''}
-transformed.xz *= treeWide(instanceMatrix[3].xz + uPat);
-vec3 blown = windBlow(position, aWind, uWind.w);
-transformed += windOffset(blown);${lift ? '\nvTreeLift = smoothstep(0.25, 0.9, position.y / uTreeH);' : ''}`)
+if (aFlex.w < 0.5) vTreeDist = 0.0;
+transformed.xz *= treeWide(treeSpot());
+vec3 blown = aFlex.w > 0.5 ? windBlow(position, aWind, uWind.w) : vec3(0.0);
+transformed += windOffset(blown + treeFlex(position, uWind.w));${lift ? '\nvTreeLift = smoothstep(0.25, 0.9, position.y / uTreeH);' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 #ifdef SWAY
-setSway(uSway.x > 0.0 ? blown - windBlow(position, aWind, uWind.w - uSway.x) : vec3(0.0), mvPosition.xyz);
+setSway(uSway.x > 0.0 && aFlex.w > 0.5 ? blown - windBlow(position, aWind, uWind.w - uSway.x) : vec3(0.0), mvPosition.xyz);
 #endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FADE_GLSL + SWAY_PARS + (lift ? 'varying float vTreeLift;\n' : ''))
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>' + SWAY_OUT)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) discard;${lift ? '\ngiLift = vTreeLift;' : ''}`);
+    const own = opts.lod && !opts.translucent ? 'varying vec3 vViewPosition;\n' : '';
+    if (own) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + own).replace('#include <project_vertex>', '#include <project_vertex>\nvViewPosition = -mvPosition.xyz;');
     if (opts.lod) sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + GRAIN_GLSL)
-      .replace('#include <alphatest_fragment>', `{
+      .replace('#include <common>', '#include <common>\nuniform vec4 uSee;\nuniform float uCore;\n' + own + GRAIN_GLSL)
+      .replace('#include <alphatest_fragment>', `if (uSee.w > 0.0) {
+  float along = -dot(vViewPosition, uSee.xyz), off = length(vViewPosition + along * uSee.xyz) / (0.45 + 0.2 * along);
+  if (along < uSee.w && ditherHash(gl_FragCoord.xy) > smoothstep(0.75, 1.15, off) + smoothstep(uSee.w - 1.0, uSee.w, along)) discard;
+}
+{
   vec2 gr = leafGrain(vMapUv, vec2(textureSize(map, 0)));
-  if (diffuseColor.a < alphaTest + (gr.x + 0.1) * 1.35 * gr.y) discard;
+  float edge = alphaTest + (gr.x + 0.1) * 1.35 * gr.y, soft = 0.5 * fwidth(diffuseColor.a) + 1e-4;
+#ifdef ALPHA_TO_COVERAGE
+  diffuseColor.a = smoothstep(edge - soft, edge + soft, diffuseColor.a);
+  if (diffuseColor.a < 0.02) discard;
+#else
+  if (diffuseColor.a < edge + uCore * (1.3 * soft + 0.01)) discard;
+#endif
   diffuseColor.rgb *= 1.0 + gr.x * gr.y;
 }`);
     if (opts.translucent) {
@@ -135,7 +174,7 @@ ${LEAF_PATH_GLSL}`)
   vec3 lc = vec3(0.0, uCrown.x, 0.0), lr = uCrown.yzy;
   float lp = leafPath(position, lo, lc, lr) * lsc;
   vLeaf = vec2(lp, min(length((position - lc) / lr), 1.0));
-  vTint = treeTint(instanceMatrix[3].xz + uPat);
+  vTint = treeTint(treeSpot());
 #ifdef USE_SHADOWMAP
   vSunPush = lp + 1.2 * lsc;
 #endif
@@ -147,7 +186,7 @@ ${LEAF_PATH_GLSL}`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= ${LEAF_SKY.toFixed(2)} * (0.68 + 0.32 * vLeaf.y * vLeaf.y); reflectedLight.indirectSpecular *= 0.6;`);
     }
   };
-  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + '-v14';
+  mat.customProgramCacheKey = () => 'tree-' + kind + (opts.wood ? '-w' + opts.wood.key : '') + '-flex';
 }
 
 function shadowCrown(geo, every = 4, scale = 1.9) {
@@ -324,13 +363,13 @@ export function makeTreeModels(renderer, leafPhoto, bark) {
   return { atlas, variants, bark, imp: bakeImpostors(renderer, variants) };
 }
 
-export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, win, { atlas, variants, imp, bark }) {
+export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, win, { atlas, variants, imp, bark }, earth, movers = null) {
   const group = new THREE.Group(); group.name = 'trees';
 
-  const fade = { value: new THREE.Vector2(43, 50) };
+  const fade = { value: new THREE.Vector2(43, 50) }, see = { value: new THREE.Vector4() }, core = { value: 0 };
   const viewPos = { value: new THREE.Vector3() };
   const leafLod = { value: new THREE.Vector4(18, 44, 1, 0.5) };
-  const uniformsT = { uLeafLod: leafLod, uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, ...windUniforms() };
+  const uniformsT = { ...SOIL, ...BEND, uLeafLod: leafLod, uWind: windUniform, uFade: fade, uViewPos: viewPos, uPat: PAT, uSee: see, uCore: core, ...windUniforms() };
   const nearGroup = new THREE.Group();
   group.add(nearGroup);
   const near = variants.map((v, i) => {
@@ -347,13 +386,15 @@ export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, wi
     const firstC = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 4 });
     patchTreeMaterial(firstC, 'crownFirst', uniformsT, { lod: true });
     const MAXN = 1600;
-    const part = (geo, index) => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a); g.setIndex(index || geo.index); return g; };
+    const flex = new THREE.InstancedBufferAttribute(new Float32Array(MAXN * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    for (let k = 3; k < MAXN * 4; k += 4) flex.array[k] = 1;
+    const part = (geo, index) => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a); g.setAttribute('aFlex', flex); g.setIndex(index || geo.index); return g; };
     const trunk = new THREE.InstancedMesh(part(v.geo.trunk), trunkMat, MAXN), twigs = new THREE.InstancedMesh(part(v.geo.trunk), trunkMat, 1), thick = v.geo.trunk.userData.thick;
     trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     trunk.geometry.setDrawRange(0, thick); twigs.geometry.setDrawRange(thick, v.geo.trunk.index.count - thick);
     const crowns = Array.from({ length: CROWN_PARTS }, () => new THREE.InstancedMesh(part(v.geo.crown), crownMat, 1));
     const firsts = crowns.map(c => new THREE.InstancedMesh(c.geometry, firstC, 1));
-    const crownShadow = new THREE.InstancedMesh(shadowCrown(v.geo.crown), crownMat, 1), trunkShadow = new THREE.InstancedMesh(part(v.geo.trunk, v.geo.trunk.userData.shadow), trunkMat, 1);
+    const crownShadow = new THREE.InstancedMesh(part(shadowCrown(v.geo.crown)), crownMat, 1), trunkShadow = new THREE.InstancedMesh(part(v.geo.trunk, v.geo.trunk.userData.shadow), trunkMat, 1);
     crownShadow.layers.set(SHADOW_LAYER); trunkShadow.layers.set(SHADOW_LAYER);
     for (const m of [trunk, twigs, ...firsts, ...crowns, crownShadow, trunkShadow]) {
       m.instanceMatrix = trunk.instanceMatrix;
@@ -366,7 +407,7 @@ export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, wi
     nearGroup.add(trunk, twigs, ...firsts, ...crowns); group.add(crownShadow, trunkShadow);
     trunkShadow.customDepthMaterial = depthT;
     crownShadow.customDepthMaterial = depthC;
-    return { trunk, twigs, crowns, firsts, crownShadow, trunkShadow, crownMat, MAXN, reach: Math.max(v.geo.height, v.geo.crownR * 2) * 0.6, all: 0, seen: 0, empty: [] };
+    return { trunk, twigs, crowns, firsts, crownShadow, trunkShadow, crownMat, MAXN, flex, odd: [], reach: Math.max(v.geo.height, v.geo.crownR * 2) * 0.6, all: 0, seen: 0, empty: [] };
   });
 
   const impGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
@@ -526,6 +567,7 @@ vec3 nonPerturbedNormal = normal;`)
   const logMats = [plainWoodMaterial('log', bark), endGrainMaterial(), endGrainMaterial()];
   const logGeos = LOG_LEN.map((L) => woodLength(new THREE.CylinderGeometry(1, 1.06, L, 16, 1, false).rotateX(Math.PI / 2), BARK.spruce, new THREE.Vector3(0, 1, 0)));
   const logStream = new ColliderStream(RAPIER, world, colliderSurface);
+  logStream.movers = movers;
   const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
   const cur = { trees: [], matrices: new Float32Array(0), impMesh: null, chunks: [], logMeshes: [], logItems: [] };
@@ -616,8 +658,10 @@ vec3 nonPerturbedNormal = normal;`)
         mtx.compose(P.set(x, y, z), qq, S.set(r, r, 1));
         const m = logMeshes[k];
         m.setMatrixAt(m.count++, mtx);
-        const q = qq.clone().multiply(qX);
-        logItems.push({ x, z, make: () => RAPIER.ColliderDesc.cylinder(LOG_LEN[k] / 2, r).setTranslation(x, y, z).setRotation(q).setFriction(0.7) });
+        const q = qq.clone().multiply(qX), len = LOG_LEN[k];
+        const mover = movers && movers.make({ movers, key: `l${Math.round((x + (w.ox || 0)) * 4)}_${Math.round((z + (w.oz || 0)) * 4)}`, kind: 'log', shape: () => RAPIER.ColliderDesc.cylinder(len / 2, r), turn: qX, x, y, z, m: 620 * Math.PI * r * r * len, rho: 620, mu: 0.7, size: r * 1.6, grip: 700 * len, write: instancePart(m, m.count - 1, r) });
+        if (mover) mover.q.copy(qq);
+        logItems.push({ mover, x, z, make: () => RAPIER.ColliderDesc.cylinder(LOG_LEN[k] / 2, r).setTranslation(x, y, z).setRotation(q).setFriction(0.7) });
       }
       for (const m of logMeshes) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); }
       Object.assign(next, { logMeshes, logItems });
@@ -631,27 +675,58 @@ vec3 nonPerturbedNormal = normal;`)
     for (const m of cur.logMeshes) group.add(m);
     for (const k of [...activeChunks.keys()]) removeChunk(k);
     logStream.clear();
-    for (const it of next.logItems) logStream.add(it.x, it.z, it.make, SURFACES.wood);
+    for (const it of next.logItems) { if (it.mover) movers.restore(it.mover); logStream.add(it.mover ? it.mover.x : it.x, it.mover ? it.mover.z : it.z, it.make, SURFACES.wood, it.mover); }
     physChunk = -1; lastX = 1e9; seen = -1;
     version++;
+    timber.rebind((x, z) => { if (Math.max(Math.abs(x), Math.abs(z)) > HALF) return -1; for (const i of cur.chunks[chunkAt(x, z)]) { const t = cur.trees[i]; if (Math.abs(t.x - x) < 0.05 && Math.abs(t.z - z) < 0.05) return i; } return -1; });
     return [() => { for (const m of old) { m.geometry.dispose(); m.dispose(); } for (const m of logs) m.dispose(); }];
   };
 
-  const addChunk = (ci) => {
-    const list = [];
-    for (const i of cur.chunks[ci]) {
-      const t = cur.trees[i], v = variants[t.v];
-      const r = Math.max(0.12, v.geo.trunkR * t.s * 0.95);
-      const c = world.createCollider(RAPIER.ColliderDesc.cylinder(1.6, r).setTranslation(t.x, t.y + 1.4, t.z).setFriction(0.6));
-      colliderSurface.set(c.handle, SURFACES.wood);
-      list.push(c);
-    }
-    activeChunks.set(ci, list);
+  const standing = new Map(), lifted = new THREE.Vector3(), turned = new THREE.Quaternion();
+  const trunk = (i) => {
+    const t = cur.trees[i], v = variants[t.v], r = Math.max(0.12, v.geo.trunkR * t.s * 0.95), d = RAPIER.ColliderDesc.cylinder(1.6, r).setFriction(0.6);
+    if (t.lean) { turned.copy(t.lean); lifted.set(0, 1.55, 0).applyQuaternion(turned); d.setTranslation(t.x + lifted.x, t.y - 0.15 + lifted.y, t.z + lifted.z).setRotation(turned); } else d.setTranslation(t.x, t.y + 1.4, t.z);
+    const c = world.createCollider(d);
+    colliderSurface.set(c.handle, SURFACES.wood); standing.set(c.handle, i);
+    return c;
   };
+  const cutDown = (c) => { colliderSurface.delete(c.handle); standing.delete(c.handle); world.removeCollider(c, false); };
+  const addChunk = (ci) => { activeChunks.set(ci, cur.chunks[ci].filter(i => !cur.trees[i].down).map(trunk)); };
   function removeChunk(ci) {
-    for (const c of activeChunks.get(ci)) { colliderSurface.delete(c.handle); world.removeCollider(c, false); }
+    for (const c of activeChunks.get(ci)) cutDown(c);
     activeChunks.delete(ci);
   }
+  const chunkAt = (x, z) => Math.min(CN - 1, Math.max(0, Math.floor((z + HALF) / CHUNK))) * CN + Math.min(CN - 1, Math.max(0, Math.floor((x + HALF) / CHUNK)));
+  const imprint = (i, M) => {
+    const t = cur.trees[i], e = M ? M.elements : null, put = (a, o) => { if (e) a.set(e, o); else a.fill(0, o, o + 16); };
+    put(cur.matrices, i * 16);
+    const A = cur.impMesh.instanceMatrix;
+    put(A.array, i * 16); A.addUpdateRange(i * 16, 16); A.needsUpdate = true;
+    const { cells, m } = cur.far;
+    if (t.far === undefined) { t.far = -1; for (const c of cells) if (t.x >= c.x0 && t.x <= c.x1 && t.z >= c.z0 && t.z <= c.z1) for (let k = c.at; k < c.at + c.n; k++) if (Math.abs(m[k * 16 + 12] - t.x) < 2e-3 && Math.abs(m[k * 16 + 14] - t.z) < 2e-3) t.far = k; }
+    if (t.far >= 0) put(m, t.far * 16);
+    seen = -1; lastX = 1e9;
+  };
+  const timber = new Timber({ RAPIER, world, variants, earth, host: {
+    tree: i => cur.trees[i], index: h => standing.get(h),
+    surface(c, off) { if (off) colliderSurface.delete(c.handle); else colliderSurface.set(c.handle, SURFACES.wood); },
+    hide(i) {
+      if (i < 0 || cur.trees[i].down) return;
+      const t = cur.trees[i], list = activeChunks.get(chunkAt(t.x, t.z)), k = list ? list.findIndex(c => standing.get(c.handle) === i) : -1;
+      if (k >= 0) cutDown(list.splice(k, 1)[0]);
+      imprint(i, null);
+      t.down = true;
+    },
+    show(i, M, S) {
+      if (i < 0) return;
+      const t = cur.trees[i];
+      t.down = false; t.lean = S.q.clone();
+      imprint(i, M);
+      const list = activeChunks.get(chunkAt(t.x, t.z));
+      if (list) { const k = list.findIndex(c => standing.get(c.handle) === i); if (k >= 0) cutDown(list.splice(k, 1)[0]); list.push(trunk(i)); }
+    },
+  } });
+  group.add(timber.plates);
   { const first = prepare(win); runAll(first.steps); apply(first.next); }
 
   const updatePhysics = (x, z) => {
@@ -669,7 +744,7 @@ vec3 nonPerturbedNormal = normal;`)
     for (const k of want) if (!activeChunks.has(k)) addChunk(k);
   };
 
-  const found = variants.map(() => []);
+  const found = variants.map(() => []), odd = [];
   const seenCells = [];
   function farTrees() {
     const { far: { cells, m: M, v: V, s: S }, impSeen: B } = cur, m = B.instanceMatrix, v = B.geometry.attributes.aVar, s = B.geometry.attributes.aSub, hide = fade.value.x - cull.margin;
@@ -689,9 +764,21 @@ vec3 nonPerturbedNormal = normal;`)
     B.count = k;
     for (const a of [m, v, s]) { a.clearUpdateRanges(); a.addUpdateRange(0, k * a.itemSize); a.needsUpdate = true; }
   }
+  const pin = (n, S, k) => { const F = n.flex.array, o = k * 4; F[o] = S.bx; F[o + 1] = S.bz; F[o + 2] = S.sh; F[o + 3] = tagOf(S); n.odd.push(k); };
+  const stir = () => {
+    for (const S of timber.moving) {
+      const n = near[S.t.v], k = S.slot, F = n.flex, im = n.trunk.instanceMatrix;
+      if (k < 0) continue;
+      const o = k * 4;
+      F.array[o] = S.bx; F.array[o + 1] = S.bz; F.array[o + 2] = S.sh; F.array[o + 3] = tagOf(S);
+      if (!n.odd.includes(k)) n.odd.push(k);
+      F.addUpdateRange(o, 4); F.needsUpdate = true;
+      if (S.body) { im.array.set(S.M.elements, k * 16); im.addUpdateRange(k * 16, 16); im.needsUpdate = true; }
+    }
+  };
   const api = {
     kinds: variants.map(v => ({ kind: v.kind, height: v.geo.height, crownR: v.geo.crownR, crownBase: v.geo.crownBase ?? v.geo.height * 0.3 })),
-    group, variants, near, atlas, fade, updatePhysics,
+    group, variants, near, atlas, fade, updatePhysics, timber,
     get trees() { return cur.trees; },
     get impMesh() { return cur.impMesh; },
     get impSeen() { return cur.impSeen; },
@@ -719,6 +806,19 @@ vec3 nonPerturbedNormal = normal;`)
       if (cur.impMesh) cur.impMesh.castShadow = impShadow;
       lastX = 1e9; seen = -1;
       for (const n of near) n.crownMat.alphaToCoverage = q.msaa > 0;
+      core.value = q.msaa > 0 ? 1 : 0;
+    },
+    around(x, z, r, cb) {
+      const a0 = Math.max(0, Math.floor((x - r + HALF) / CHUNK)), a1 = Math.min(CN - 1, Math.floor((x + r + HALF) / CHUNK)), b0 = Math.max(0, Math.floor((z - r + HALF) / CHUNK)), b1 = Math.min(CN - 1, Math.floor((z + r + HALF) / CHUNK));
+      for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) for (const i of cur.chunks[b * CN + a]) {
+        const t = cur.trees[i];
+        if (!t.down && Math.abs(t.x - x) < r && Math.abs(t.z - z) < r) cb(i, t, variants[t.v].kind, variants[t.v].geo);
+      }
+    },
+    seeThrough(camera, target, on) {
+      if (!on) { see.value.w = 0; return; }
+      const v = lifted.copy(target).setY(target.y + 1).applyMatrix4(camera.matrixWorldInverse), l = v.length();
+      see.value.set(v.x / l, v.y / l, v.z / l, l - 1.2);
     },
     asPictures(on) {
       nearGroup.visible = !on; fade.value.set(on ? -1 : nearR * FADE_FROM, on ? 0 : nearR);
@@ -727,7 +827,9 @@ vec3 nonPerturbedNormal = normal;`)
     update(dt, camera) {
       viewPos.value.copy(camera.position);
       const cx = camera.position.x, cz = camera.position.z;
-      if (Math.hypot(cx - lastX, cz - lastZ) < 0.75 && cull.epoch === seen) return;
+      timber.update(dt, camera.position);
+      if (Math.hypot(cx - lastX, cz - lastZ) < 0.75 && cull.epoch === seen && !timber.stale) { stir(); return; }
+      timber.stale = false;
       lastX = cx; lastZ = cz;
       if (cull.epoch !== seen) farTrees();
       seen = cull.epoch;
@@ -738,15 +840,30 @@ vec3 nonPerturbedNormal = normal;`)
       for (let a = c0x; a <= c1x; a++) for (let b = c0z; b <= c1z; b++) {
         for (const i of chunks[b * CN + a]) {
           const t = trees[i], dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz;
-          if (d2 > R2) continue;
+          if (d2 > R2 || t.down) continue;
           const r = near[t.v].reach * t.s;
           found[t.v].push([cull.sees(t.x, t.y + near[t.v].reach * 0.8 * t.s, t.z, r, t.y + 2 * r) ? d2 : d2 + 1e6, i]);
         }
       }
+      timber.list(odd).forEach((S, k) => {
+        const e = S.M.elements, r = S.H * 0.62, x = e[12] + e[4] / S.t.s * S.H * 0.5, y = e[13] + e[5] / S.t.s * S.H * 0.5, z = e[14] + e[6] / S.t.s * S.H * 0.5, d2 = (x - cx) ** 2 + (z - cz) ** 2;
+        S.slot = -1;
+        found[S.t.v].push([cull.ball(x, y, z, r) ? d2 : d2 + 1e6, -1 - k]);
+      });
+      for (const S of timber.moving) S.slot = -1;
       near.forEach((n, vi) => {
-        const l = found[vi].sort((a, b) => a[0] - b[0]), im = n.trunk.instanceMatrix;
+        const l = found[vi].sort((a, b) => a[0] - b[0]), im = n.trunk.instanceMatrix, F = n.flex.array;
+        for (const k of n.odd) { F.fill(0, k * 4, k * 4 + 3); F[k * 4 + 3] = 1; }
+        const touched = n.odd.length > 0;
+        n.odd.length = 0;
         n.all = Math.min(l.length, n.MAXN); n.seen = 0;
-        for (let k = 0; k < n.all; k++) { const i = l[k][1] * 16; im.array.set(matrices.subarray(i, i + 16), k * 16); if (l[k][0] < 1e6) n.seen++; }
+        for (let k = 0; k < n.all; k++) {
+          const i = l[k][1], S = i < 0 ? odd[-1 - i] : timber.byIndex.size ? timber.byIndex.get(i) : undefined;
+          if (i < 0) im.array.set(S.M.elements, k * 16); else im.array.set(matrices.subarray(i * 16, i * 16 + 16), k * 16);
+          if (S) { S.slot = k; pin(n, S, k); }
+          if (l[k][0] < 1e6) n.seen++;
+        }
+        if (touched || n.odd.length) { n.flex.clearUpdateRanges(); n.flex.needsUpdate = true; }
         const within = d => { let m = n.seen; while (m > 0 && l[m - 1][0] > d * d) m--; return m; };
         n.trunk.count = n.seen; n.trunk.visible = n.seen > 0;
         n.twigs.count = within(twigsTo); n.twigs.visible = n.twigs.count > 0;

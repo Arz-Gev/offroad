@@ -39,7 +39,7 @@ const DOME_FRAG = `
 uniform sampler2D tLUT, tNoise;
 uniform vec3 uSunDir, uMoonDir, uSunDisc, uMoonDisc, uGround, uBounce;
 uniform vec3 uCloudLit, uCloudAmb, uOvercastCol, uHazeCol;
-uniform float uTime, uCover, uStars, uSunSize, uCloudAlpha, uMoonPhase, uOvercast, uLowFill;
+uniform float uTime, uCover, uStars, uSunSize, uCloudAlpha, uMoonPhase, uOvercast, uLowFill, uDeep;
 uniform vec2 uWind;
 uniform vec3 uCamPos;
 #ifdef NO_SUN
@@ -88,7 +88,7 @@ void main() {
   float up = d.y;
 
   #ifndef NO_SUN
-  col = mix(col, lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, smoothstep(0.0, -0.08, up));
+  col = mix(col, mix(lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, uBounce, uDeep), smoothstep(0.0, -0.08, up));
   #endif
   if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
   #ifdef NO_SUN
@@ -212,7 +212,7 @@ export class Sky {
       uSunDisc: { value: new THREE.Vector3() }, uMoonDisc: { value: new THREE.Vector3() }, uGround: { value: new THREE.Vector3(0.02, 0.02, 0.018) }, uBounce: { value: new THREE.Vector3(0.05, 0.05, 0.03) },
       uCloudLit: { value: new THREE.Vector3(1, 1, 1) }, uCloudAmb: { value: new THREE.Vector3(0.3, 0.33, 0.4) },
       uOvercast: { value: 0 }, uOvercastCol: { value: new THREE.Vector3(0.3, 0.3, 0.32) }, uHazeCol: { value: new THREE.Vector3(0.3, 0.3, 0.32) },
-      uTime: { value: 0 }, uCover: { value: 0.45 }, uStars: { value: 0 }, uSunSize: { value: 0.0125 }, uCloudAlpha: { value: 1 }, uMoonPhase: { value: 0.6 }, uLowFill: { value: 0 }, uHoriz: { value: new Float32Array(32) },
+      uTime: { value: 0 }, uCover: { value: 0.45 }, uStars: { value: 0 }, uSunSize: { value: 0.0125 }, uCloudAlpha: { value: 1 }, uMoonPhase: { value: 0.6 }, uDeep: { value: 0 }, uLowFill: { value: 0 }, uHoriz: { value: new Float32Array(32) },
       uWind: { value: new THREE.Vector2(0.0011, 0.0004) }, uCamPos: { value: new THREE.Vector3() },
     };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({

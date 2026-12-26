@@ -3,6 +3,7 @@ import { MAP_SIZE, CELL, N } from './terrain.js';
 import { LAYER } from './textures.js';
 import { mulberry32 } from './noise.js';
 import { PAT, pp, ORIGIN } from './origin.js';
+import { SOIL as RUTS, SOIL_GLSL } from '../render/soilMap.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1;
 const CHUNK = 16;
@@ -101,10 +102,12 @@ const stone = kind => kind === 'blob' || kind === 'near' || kind === 'pebble';
 
 const VERT_PARS = `
 attribute vec4 aA, aB, aC;
+${SOIL_GLSL}uniform vec2 uPat;
 uniform vec3 uCam;
 uniform float uRad, uSizeFade;
 varying vec3 vDCol;
 varying vec2 vDK;
+varying vec3 vDAt;
 vec3 dUnpack(float c) { float r = mod(c, 256.0), g = mod(floor(c / 256.0), 256.0), b = floor(c / 65536.0); return vec3(r, g, b) / 255.0; }
 `;
 const VERT_BASIS = `
@@ -129,7 +132,10 @@ vec3 dPosL = position;${stone(kind) ? `
 float dq = aC.z * 6.2832, dq2 = fract(aC.z * 7.31) * 6.2832;
 dPosL *= 1.0 + 0.13 * sin(position.x * 2.3 + dq) * cos(position.z * 1.9 + dq2) + 0.1 * sin(position.y * 2.7 + dq2 * 1.7);
 dPosL.xz += vec2(sin(dq * 3.0), cos(dq2 * 2.0)) * 0.22 * position.y;` : ''}
-vec3 transformed = aA.xyz + dT * (dPosL.x * dS.x) + dUp * (dPosL.y * dS.y - aC.w * aB.y) + dB * (dPosL.z * dS.z);
+vec4 so = soilShape(aA.xz, uPat);
+vec3 transformed = aA.xyz + dT * (dPosL.x * dS.x) + dUp * (dPosL.y * dS.y - (aC.w + 0.5 * so.a) * aB.y) + dB * (dPosL.z * dS.z);
+transformed.y += min(so.r, 0.0) + 0.3 * max(so.r, 0.0);
+vDAt = aA.xyz + dT * (dPosL.x * aB.x) + dUp * ((dPosL.y - aC.w) * aB.y) + dB * (dPosL.z * aB.z) + vec3(uPat.x, 0.0, uPat.y);
 vDCol = dUnpack(aB.w);
 vDK = vec2(position.y - aC.w, ${kind === 'flat' || kind === 'stick' ? '0.8' : 'mix(0.3, 0.7, smoothstep(-0.3, 0.6, position.y))'});`);
     sh.fragmentShader = sh.fragmentShader
@@ -142,14 +148,14 @@ uniform vec3 uRockAvg;
 uniform vec2 uPat;
 varying vec3 vDCol;
 varying vec2 vDK;
+varying vec3 vDAt;
 vec3 gDN = vec3(0.0); float gDC = 1.0;`)
       .replace('#include <map_fragment>', stone(kind) ? `
 {
-  vec3 dPos = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
-  vec4 nz = texture2D(tNoise, (dPos.xz + uPat) * ${(1 / pp(1 / 1.7)).toFixed(6)} + dPos.y * 0.9);
+  vec4 nz = texture2D(tNoise, vDAt.xz * ${(1 / pp(1 / 1.7)).toFixed(6)} + vDAt.y * 0.9);
   vec3 fn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
   vec3 tw = pow(abs(fn), vec3(4.0)); tw /= tw.x + tw.y + tw.z;
-  vec3 tp = (dPos + vec3(uPat.x, 0.0, uPat.y)) / ${pp(0.8).toFixed(6)};
+  vec3 tp = vDAt / ${pp(0.8).toFixed(6)};
   vec4 ta = texture(tAlb, vec3(tp.zy, ${LAYER.rock}.0), giLod) * tw.x + texture(tAlb, vec3(tp.xz, ${LAYER.rock}.0), giLod) * tw.y + texture(tAlb, vec3(tp.xy, ${LAYER.rock}.0), giLod) * tw.z;
   vec4 n0 = texture(tLNrm, vec3(tp.zy, ${LAYER.rock}.0), giLod), n1 = texture(tLNrm, vec3(tp.xz, ${LAYER.rock}.0), giLod), n2 = texture(tLNrm, vec3(tp.xy, ${LAYER.rock}.0), giLod);
   gDN = vec3(0.0, n0.y * 2.0 - 1.0, n0.x * 2.0 - 1.0) * tw.x + vec3(n1.x * 2.0 - 1.0, 0.0, n1.y * 2.0 - 1.0) * tw.y + vec3(n2.xy * 2.0 - 1.0, 0.0) * tw.z;
@@ -161,8 +167,7 @@ vec3 gDN = vec3(0.0); float gDC = 1.0;`)
   diffuseColor.rgb *= col * (1.0 - 0.35 * uWet);
 }` : `
 {
-  vec3 dPos = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
-  vec4 nz = texture2D(tNoise, (dPos.xz + uPat) * ${(1 / pp(1 / 1.7)).toFixed(6)} + dPos.y * 0.9);
+  vec4 nz = texture2D(tNoise, vDAt.xz * ${(1 / pp(1 / 1.7)).toFixed(6)} + vDAt.y * 0.9);
   diffuseColor.rgb *= vDCol * (0.78 + 0.44 * nz.a) * (1.0 - 0.35 * uWet);
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.9, 0.3, uWet);')
@@ -180,14 +185,14 @@ if (normal.z < 0.0) normal = -normal;
 vec3 nonPerturbedNormal = normal;`);
     }
   };
-  mat.customProgramCacheKey = () => `debris-${stone(kind) ? 'stone' : kind}-v5`;
+  mat.customProgramCacheKey = () => `debris-${stone(kind) ? 'stone' : kind}-rut2`;
   return mat;
 }
 
 export function buildDebris(terrain, terrainView, cull) {
   const U = terrainView.uniforms;
   const ra = terrainView.layers.avg[LAYER.rock];
-  const shared = { uCam: { value: new THREE.Vector3() }, tNoise: U.tNoise, uWet: U.uWet, uSizeFade: { value: 1 }, tAlb: U.tAlb, tLNrm: U.tLNrm, uPat: PAT, uRockAvg: { value: ra } };
+  const shared = { uCam: { value: new THREE.Vector3() }, tNoise: U.tNoise, uWet: U.uWet, uSizeFade: { value: 1 }, tAlb: U.tAlb, tLNrm: U.tLNrm, uPat: PAT, ...RUTS, uRockAvg: { value: ra } };
   let L = LEVELS.normal;
   const group = new THREE.Group();
   group.name = 'debris';

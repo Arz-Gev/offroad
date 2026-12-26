@@ -1,7 +1,10 @@
+import shell from './shell/defender.js';
+import { parts, panes } from './parts/defender.js';
 import { ROAD_ENGINES } from '../vehicle/engines.js';
 
 export default {
   id: 'defender',
+  shell, parts, panes,
   label: 'Defender 110',
   saveKey: 'offroad.tuning.v1',
 
@@ -187,6 +190,8 @@ export default {
 
   look: {
     body: 'defender',
+    sheet: ['paint', 'chequer'],
+    cabin: [[-0.87, 0.87, 0.77, 1.96, -0.71, 2.33]],
   },
 
   tests: {

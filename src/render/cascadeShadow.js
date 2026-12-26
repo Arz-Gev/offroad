@@ -99,7 +99,7 @@ export class CascadedSunShadow extends THREE.LightShadow {
   attach(renderer) {
     const sm = renderer.shadowMap, render = sm.render;
     sm.render = (lights, scene, camera) => {
-      if (!lights.length) return render.call(sm, lights, scene, camera);
+      if (!lights.length || !(sm.autoUpdate || sm.needsUpdate)) return;
       _sun.length = _rest.length = 0;
       for (const l of lights) (l.shadow === this ? _sun : _rest).push(l);
       const mask = camera.layers.mask, clear = renderer.clear;

@@ -1,4 +1,4 @@
-import { carBindings, hasControl, capsHTML, padCapHTML, touchCapHTML } from './input.js';
+import { HOLD_MS, carBindings, hasControl, capsHTML, padCapHTML, touchCapHTML } from './input.js';
 import { escapeHTML } from './hud.js';
 import { CAR_LIST } from './cars/index.js';
 import { MAPS } from './world/maps/index.js';
@@ -47,6 +47,8 @@ export const SECTIONS = [
     seg('drive', 'Drive', [['4wd', '4WD'], ['2wd', '2WD']], { hot: ['rwd'], find: '4wd 2wd awd rwd four wheel drive', show: () => hasControl('rwd'), info: '2WD drives the rear wheels only: lighter on the road, much less grip off it. High range only, below 30 km/h.' }),
     { type: 'locks', key: 'locks', label: 'Diff locks', hot: ['centreLock', 'lockers'], find: 'differential lockers centre center axle', show: () => hasControl('centreLock') || hasControl('lockers'), info: 'Click a diff in the drawing to lock it. Centre: front and rear turn together, so one slipping axle can\'t take all the power. Front or rear: both wheels of that axle turn together, so a lifted or spinning wheel doesn\'t stop the truck. Locked diffs fight you in turns: unlock them on grippy ground. Half-filled ones lock by themselves.' },
     { type: 'stepper', key: 'pressure', label: 'Tyre pressure', hot: ['pressureDown', 'pressureUp'], find: 'tire tires air down', info: 'Lower pressure makes a bigger footprint: more grip on loose ground and rocks, a softer ride, slower on the road. The two keys change both axles.' },
+    group('Damage'),
+    seg('damage', 'Damage', [['full', 'Full'], ['body', 'Looks only'], ['off', 'Off']], { find: 'crash dents broken glass tyres burst repair', info: 'Full: a crash bends the body and also what it drives on. Hit wheels stand crooked and pull to one side, tyres burst, a hard hit stops the engine (the gas pedal starts it again). Looks only: the body still bends and breaks, the truck drives as before. Hold R (Recover) to repair everything.' }),
     group('Assists'),
     seg('steerAssist', 'Steering assist', [['strong', 'Strong'], ['light', 'Light'], ['off', 'Off']], { find: 'keyboard steering gamepad stick countersteer', info: 'Hands between your keys or stick and the wheels. Strong: at speed the wheels turn as far as the tyres can use and no further, a held key builds the turn up over half a second, and in a slide they steer into it for you. Light: only the lock is limited to the grip; tap to dose it, slides are yours. Off: full lock at any speed.' }),
     sw('stability', 'Stability control', { find: 'esc esp dsc slide spin skid rollover', info: 'When the truck starts to slide or to tip it cuts the power and brakes one front wheel, so a held throttle cannot push it into a spin. Works from about 25 km/h. Off: power slides, and the spins that come with them.' }),
@@ -99,6 +101,7 @@ export const SECTIONS = [
     seg('gClouds', 'Clouds', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'sky volumetric cloud shadows', info: 'Clouds with real depth that drift, catch the sun and shade the ground. Each step draws them finer. Off: a flat painted sky, and no cloud shadows on the land.' }),
     seg('gFog', 'Fog and light shafts', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'volumetric mist haze headlamp headlight beams', info: 'Haze with real depth: shafts of light under the trees, morning mist, the beams of the headlamps at night. Each step draws it finer. How much of it there is: Weather > Fog.' }),
     seg('gRain', 'Raindrops', [['low', 'Fewer'], ['high', 'All']], { find: 'rain splashes', info: 'How many drops and splashes are drawn when it rains. Whether it rains: Weather > Weather.' }),
+    seg('gSpray', 'Spray from the wheels', [['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'splash splashes water mud drops earth crumbs particles', enable: api => api.get('dust'), info: 'How many separate drops of water, mud and crumbs of earth fly off the wheels. Fewer means bigger ones.' }),
     group('Lens'),
     sw('gBloom', 'Bloom', { find: 'glow', info: 'A glow around the sun and bright lights.' }),
     sw('gGlow', 'Soft light', { find: 'bloom glow mist diffusion dreamy', info: 'Bright areas spill a little light into the shade beside them, as through a soft lens.' }),
@@ -110,7 +113,7 @@ export const SECTIONS = [
     seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { find: 'terrain textures relief parallax', info: 'Low: plain ground photos. Med: close-up detail and small stones painted in. High: relief, so stones and ruts stand out of the ground near the camera. Ultra: deeper relief and photographed rock faces.' }),
     range('gViewDist', 'Hill detail distance', pct(60, 150, 5, { find: 'view draw terrain ground lod', info: 'How far out the land keeps its full shape before it gets simpler.' })),
     range('gTreeDist', 'Tree detail distance', { find: 'view draw trees detail lod', min: 30, max: 80, step: 5, scale: 1, unit: ' m', info: 'Trees nearer than this are full models with leaves that move; farther ones are pictures of them.' }),
-    sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
+    sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets. How many drops: Spray from the wheels.' }),
     fold('ground', 'Ground textures', [
       range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
       range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 410%.' })),
@@ -128,6 +131,7 @@ export const SECTIONS = [
     seg('camera', 'Camera', [['chase', 'Chase'], ['cockpit', 'Cockpit'], ['hood', 'Hood'], ['wheel', 'Wheel'], ['orbit', 'Orbit']], { hot: ['camera'], find: 'view chase cockpit hood wheel orbit' }),
     range('fov', 'Field of view', { find: 'fov angle', min: 45, max: 110, step: 1, scale: 1, unit: '°', info: 'The camera\'s vertical angle. Wider shows more and feels faster; narrower looks flatter and closer. Default 62°.' }),
     range('camMotion', 'Camera motion', { find: 'speed effect zoom follow surge', min: 0, max: 200, step: 10, scale: 100, unit: '%', info: 'How much the camera moves with the driving: the view widens with speed, the truck pulls away as it accelerates and comes closer under braking, and the chase camera looks where the truck is going in a slide. 0% is a fixed camera. Default 100%.' }),
+    seg('lens', 'Splashes on the camera', [['full', 'Full'], ['light', 'Light'], ['off', 'Off']], { find: 'lens water drops mud rain stones dirt splatter screen', info: 'Water, mud and stones that reach the camera land on it: drops run down and are blown off, mud dries and falls off, rain and water wash it, a stone leaves a chip for a while. Light: less of everything. Off: the camera stays clean.' }),
     seg('dof', 'Depth of field', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong'], ['miniature', 'Miniature']], { find: 'dof blur lens miniature tilt shift', info: 'Softens the distance like a camera lens. Miniature focuses on the truck and blurs everything nearer and farther: from high up with a narrow view the world looks like a toy. Needs Graphics > Depth of field quality, which is off on Low and Mobile.', enable: api => api.get('gDof') !== 'off' }),
     seg('miniBlur', 'Miniature blur', [[1, 'Light'], [2, 'Medium'], [3, 'Strong'], [4, 'Extreme']], { find: 'depth of field tilt shift', enable: api => api.get('dof') === 'miniature' && api.get('gDof') !== 'off', info: 'How strongly Miniature blurs everything nearer and farther than the truck. Pick Miniature in Depth of field to use it.' }),
     seg('motionBlur', 'Motion blur', [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], { find: 'motion blur shutter speed smear', info: 'Smears what moves fast across the view, as a camera shutter does: the ground rushing past, the scenery when the view turns. The truck you follow stays sharp.' }),
@@ -271,7 +275,7 @@ export class Menu {
           <div class="pn-acts">
             <button type="button" class="pn-ib pn-fb" data-act="find" data-tip="Search" aria-label="Search">${icon('search')}</button>
             <button type="button" class="pn-ib" data-act="pause" data-tip="Pause" aria-label="Pause"></button>
-            <button type="button" class="pn-ib" data-act="recover" data-tip="Recover: back on the wheels" aria-label="Recover">${icon('recover')}</button>
+            <button type="button" class="pn-ib" data-act="recover" data-tip="Recover: back on the wheels. Hold: repair too" aria-label="Recover, hold to repair too">${icon('recover')}</button>
             <button type="button" class="pn-ib" data-act="close" data-tip="Close" aria-label="Close">${icon('close')}</button>
           </div>
         </header>
@@ -298,6 +302,11 @@ export class Menu {
     narrow.addEventListener('change', railTips);
     railTips();
 
+    el.addEventListener('pointerdown', e => {
+      clearTimeout(this.fix); this.fixed = false;
+      if (e.target.closest('[data-act="recover"]')) this.fix = setTimeout(() => { this.fixed = true; this.api.recover(); this.api.repair(); }, HOLD_MS);
+    });
+    for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => clearTimeout(this.fix));
     el.addEventListener('click', e => this.onClick(e));
     this.findIn.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); this.find(false); }
@@ -360,7 +369,7 @@ export class Menu {
     const groups = [...new Set(bindings.map(b => b.group))];
     const third = touch ? touchCapHTML : padCapHTML;
     this.panes.controls.querySelector('.binds').innerHTML = `
-      <div class="tip-box">${icon('recover')}<span>Stuck? ${stuckSteps(id => capsHTML(id, touch ? 'touch' : 'kb'))} · ${capsHTML('recover', touch ? 'touch' : 'kb')} puts you back on the wheels</span></div>
+      <div class="tip-box">${icon('recover')}<span>Stuck? ${stuckSteps(id => capsHTML(id, touch ? 'touch' : 'kb'))} · ${capsHTML('recover', touch ? 'touch' : 'kb')} puts you back on the wheels, held it also repairs</span></div>
       ${groups.map(g => `<h3 class="pr-g">${g}<span>${touch ? 'Touch' : 'Pad'}</span></h3>
       <div class="bind-t">${bindings.filter(b => b.group === g).map(b => `<div class="bind"><span class="bind-a">${escapeHTML(b.label)}</span><span class="bind-k">${capsHTML(b.id, 'kb', { all: true })}</span><span class="bind-p">${third(b.id)}</span></div>`).join('')}</div>`).join('')}`;
   }
@@ -559,7 +568,7 @@ export class Menu {
       return;
     }
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
-    if (d.act === 'recover') return this.api.recover();
+    if (d.act === 'recover') { if (!this.fixed || !e.detail) this.api.recover(); this.fixed = false; return; }
     if (d.info !== undefined) return;
     if (d.loc !== undefined) { this.api.teleport(+d.loc); this.refresh(); return; }
     if (d.seg !== undefined) return this.setValue(t.closest('[data-key]').dataset.key, d.seg);

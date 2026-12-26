@@ -1,37 +1,44 @@
 import * as THREE from 'three';
 import { mergeStatic } from '../geom.js';
+import { tagMeshes } from '../flex.js';
 import { steelWheel } from '../wheels.js';
 import { buildExterior } from './body.js';
 import { buildInterior } from './interior.js';
 import { defenderAxle } from './axles.js';
 import { buildLoad } from './load.js';
 
-export function defenderBody(mats) {
+export function defenderBody(mats, { parts = [], panes = [] }, skin) {
   const body = new THREE.Group();
   const ext = buildExterior(mats, body);
   const cab = buildInterior(mats, body);
   const load = buildLoad(mats, body);
 
-  const spare = steelWheel(mats, 1, false);
+  const spare = steelWheel(mats, 1, skin, skin.count);
   spare.steer.position.set(0, 1.17, 2.33 + 0.245);
   spare.steer.rotation.y = -Math.PI / 2;
   body.add(spare.steer);
 
-  const dynamic = new Set([...cab.dynamic, spare.steer]);
+  const L = mats, lenses = { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens, L.driveLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],
+    reverse: [L.reverse], amber: [L.amber], beacon: [L.beacon] };
+  for (const w of ext.wipers) { mergeStatic(w.arm); mergeStatic(w.g, o => o === w.arm); }
+  const dynamic = new Set([...cab.dynamic, spare.steer, ...ext.wipers.map(w => w.g)]);
+  for (const o of dynamic) o.userData.rigid = true;
+  ext.rack.userData.part = 'Rack';
+  tagMeshes(body, parts, panes, new Set(Object.values(lenses).flat()));
   mergeStatic(body, o => dynamic.has(o) || o.userData.keep);
-  mergeStatic(spare.steer);
+  mergeStatic(spare.steer, o => o.userData.keep);
   for (const o of [cab.steeringWheel, cab.gearLever, cab.transferLever, cab.tilt.pitch, cab.tilt.roll]) mergeStatic(o);
 
-  const L = mats;
   return {
     body,
     lamps: ext.anchors,
     eye: cab.driverEye,
     mirrors: [cab.mirror, ...ext.mirrors],
+    wipers: ext.wipers.map(w => w.arm), screen: ext.screen,
     cockpit: { steeringWheel: cab.steeringWheel, gearLever: cab.gearLever, transferLever: cab.transferLever, needles: cab.needles, tilt: cab.tilt,
       gaugeMat: cab.gaugeMat, needleMat: cab.needleMat, warnMat: cab.warnMat },
-    lenses: { head: [L.headLens], side: [L.sideLens], aux: [L.auxLens, L.driveLens], work: [L.workLens], tail: [L.tail], brake: [L.brake],
-      reverse: [L.reverse], amber: [L.amber], beacon: [L.beacon] },
+    lenses,
+    riders: [...cab.dynamic.map(o => [o]), ...ext.wipers.map(w => [w.g]), [spare.steer, 'Tailgate'], [cab.mirror], [ext.mirrors[0], 'Mirror L'], [ext.mirrors[1], 'Mirror R']],
     axle: defenderAxle,
     kits: [{
       update(view, v) {

@@ -141,10 +141,9 @@ export function installShaderPatches() {
 
   let lf = C.lights_fragment_begin;
   const pointRE = /(\t\tgetPointLightInfo\( pointLight, geometryPosition, directLight \);\n)([\s\S]*?)(\t\tRE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);\n)/;
-  const spotRE = /(\t\tgetSpotLightInfo\( spotLight, geometryPosition, directLight \);\n)([\s\S]*?)(\t\tRE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);\n)/;
   const wrap = (m, a, body, re) => `${a}\t\tif ( directLight.visible ) {\n${body}${re}\t\t}\n`;
-  if (pointRE.test(lf) && spotRE.test(lf)) {
-    lf = lf.replace(pointRE, wrap).replace(spotRE, wrap);
+  if (pointRE.test(lf)) {
+    lf = lf.replace(pointRE, wrap);
     C.lights_fragment_begin = lf;
   } else {
     console.warn('shaderPatches: lights_fragment_begin layout changed, light skipping disabled');

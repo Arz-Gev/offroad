@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { ORIGIN } from './world/origin.js';
 import { buildCarModel } from './vehicle/model/index.js';
 import { batchByMaterial } from './vehicle/model/batched.js';
+import { releaseModel } from './vehicle/model/release.js';
 import { makeCarParams } from './vehicle/carParams.js';
 import { isCar, DEFAULT_CAR } from './cars/index.js';
-import { cornerKin } from './vehicle/suspension.js';
+import { cornerKin, wholeMass } from './vehicle/suspension.js';
 import { VehicleView } from './vehicle/vehicleView.js';
 import { escapeHTML } from './hud.js';
 
@@ -182,30 +183,29 @@ export class Multiplayer {
       if (+h.tw) P.tire.width = +h.tw;
       if (+h.sr) P.steer.ratio = +h.sr;
       if (+h.tr) P.tire.radius = +h.tr;
-      const model = await buildCarModel(car);
+      const model = await buildCarModel(car, false);
       for (const L of [model.lights.head, ...model.lights.aux, model.lights.rear]) { L.parent?.remove(L); L.target.parent?.remove(L.target); }
       if (!this.peers.has(p.id)) return;
       this.removeModel(p);
-      p.proxy = makeProxy(P);
-      p.model = model;
-      p.view = new VehicleView(model, p.proxy);
+      const proxy = makeProxy(P), view = new VehicleView(model, proxy);
       model.batch = batchByMaterial(model.root);
-      model.root.visible = false;
+      Object.assign(p, { proxy, model, view });
+      model.root.visible = p.ready = false;
       this.api.scene.add(model.root);
+      this.api.prepare(() => { if (p.model === model) { p.ready = true; this.syncBody(p); } });
       if (!p.tag) {
         p.tag = document.createElement('div');
         p.tag.className = 'mp-tag';
         this.tags.appendChild(p.tag);
       }
       p.tag.textContent = p.name;
-      this.syncBody(p);
     } catch (e) { console.warn('multiplayer: could not build the friend\'s truck', e); }
     finally { p.building = false; }
     if (this.peers.has(p.id) && p.car !== car) this.build(p, p.lastHello);
   }
 
   removeModel(p) {
-    if (p.model) { this.api.scene.remove(p.model.root); p.model.batch?.dispose(); p.model = null; p.view = null; }
+    if (p.model) { releaseModel(this.api.renderer, this.api.scene, p.model); p.model = p.view = null; p.ready = false; }
     if (p.body) { this.api.world.removeRigidBody(p.body); p.body = null; }
   }
 
@@ -264,7 +264,7 @@ export class Multiplayer {
 
   syncBody(p) {
     const solid = !!this.api.settings.get('solidTrucks');
-    if (!solid || !p.proxy) {
+    if (!solid || !p.proxy || !p.ready) {
       if (p.body) { this.api.world.removeRigidBody(p.body); p.body = null; }
       return;
     }
@@ -273,7 +273,7 @@ export class Multiplayer {
     const mass = P.axles.reduce((m, a) => m + a.mass, P.bodyMass);
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(0, -500, 0).setGravityScale(0).setCanSleep(false).setCcdEnabled(true)
-      .setAdditionalMassProperties(mass, { x: P.com[0], y: P.com[1], z: P.com[2] },
+      .setAdditionalMassProperties(mass, (([, x, y, z]) => ({ x, y, z }))(wholeMass(P)),
         { x: P.bodyInertia[0], y: P.bodyInertia[1], z: P.bodyInertia[2] }, { x: 0, y: 0, z: 0, w: 1 }));
     for (const [cx, cy, cz, hx, hy, hz, r0] of P.colliders) {
       const r = Math.max(0, Math.min(r0, hx - 0.002, hy - 0.002, hz - 0.002));
@@ -401,7 +401,7 @@ export class Multiplayer {
     p.view.lights.head = f & 3; p.view.lights.aux = !!(f & 4); p.view.lights.hazard = !!(f & 8);
     _v.set(s[S.pos], s[S.pos + 1], s[S.pos + 2]);
     _q.set(s[S.quat], s[S.quat + 1], s[S.quat + 2], s[S.quat + 3]).normalize();
-    p.model.root.visible = true;
+    p.model.root.visible = p.ready;
     p.view.update(_v, _q, dt, env);
   }
 

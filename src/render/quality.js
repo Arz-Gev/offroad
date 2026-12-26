@@ -27,30 +27,30 @@ const grass = c => JSON.parse(JSON.stringify(c));
 export const QUALITY = {
   mobile: {
     label: 'Mobile', dpr: 1.5, upscale: 'off', dynamicDpr: true, msaa: 0, fxaa: false, taa: false, shadows: 'off', impostorShadows: false, contact: false, gi: 'off',
-    water: false, carReflect: 'off', clouds: 'off', fog: 'off', rain: 'low', bloom: true, glow: true, rays: true, dof: 'off',
+    water: false, carReflect: 'off', clouds: 'off', fog: 'off', rain: 'low', spray: 'low', bloom: true, glow: true, rays: true, dof: 'off',
     terrainDetail: 1, lodScale: 0.7, treeNear: 40, veg: 'off', stones: 'off',
   },
   low: {
     label: 'Low', dpr: 1, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'low', impostorShadows: false, contact: false, gi: 'off',
-    water: false, carReflect: 'off', clouds: 'low', fog: 'off', rain: 'low', bloom: true, glow: true, rays: true, dof: 'off',
+    water: false, carReflect: 'off', clouds: 'low', fog: 'off', rain: 'low', spray: 'low', bloom: true, glow: true, rays: true, dof: 'off',
     terrainDetail: 0, lodScale: 0.7, treeNear: 40, veg: 'low', stones: 'normal',
     grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,
   },
   medium: {
     label: 'Medium', dpr: 1.25, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'medium', impostorShadows: false, contact: false, gi: 'low',
-    water: true, carReflect: 'low', clouds: 'medium', fog: 'low', rain: 'high', bloom: true, glow: true, rays: true, dof: 'low',
+    water: true, carReflect: 'low', clouds: 'medium', fog: 'low', rain: 'high', spray: 'medium', bloom: true, glow: true, rays: true, dof: 'low',
     terrainDetail: 1, lodScale: 0.85, treeNear: 40, veg: 'medium', stones: 'normal',
     grassCurve: grass(GRASS_MEDIUM), bushes: 0.45, bushHeight: 1.6, bushDist: 2.0,
   },
   high: {
     label: 'High', dpr: 1.5, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'high', impostorShadows: true, contact: false, gi: 'medium',
-    water: true, carReflect: 'high', clouds: 'high', fog: 'medium', rain: 'high', bloom: true, glow: true, rays: true, dof: 'medium',
+    water: true, carReflect: 'high', clouds: 'high', fog: 'medium', rain: 'high', spray: 'high', bloom: true, glow: true, rays: true, dof: 'medium',
     terrainDetail: 2, lodScale: 0.85, treeNear: 40, veg: 'high', stones: 'normal',
     grassCurve: grass(GRASS_HIGH), bushes: 2, bushHeight: 1.5, bushDist: 2.2,
   },
   ultra: {
     label: 'Ultra', dpr: 1.5, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'ultra', impostorShadows: true, contact: false, gi: 'high',
-    water: true, carReflect: 'high', clouds: 'ultra', fog: 'high', rain: 'high', bloom: true, glow: true, rays: true, dof: 'high',
+    water: true, carReflect: 'high', clouds: 'ultra', fog: 'high', rain: 'high', spray: 'ultra', bloom: true, glow: true, rays: true, dof: 'high',
     terrainDetail: 3, lodScale: 1.3, treeNear: 50, veg: 'ultra', stones: 'dense',
     grassCurve: grass(GRASS_ULTRA), bushes: 0.92, bushHeight: 1.4, bushDist: 4,
   },
@@ -94,6 +94,7 @@ export const CAR_REFLECT = {
 };
 
 export const RAIN = { low: 0.5, high: 1 };
+export const SPRAY = { low: 0.16, medium: 0.3, high: 0.55, ultra: 1 };
 
 export const UPSCALE = { off: [1, 1], quality: [0.87, 0.67], balanced: [0.77, 0.58], performance: [0.7, 0.5] };
 export const upscaleFactor = (level, dpr) => (UPSCALE[level] || UPSCALE.off)[dpr > 1.3 ? 1 : 0];
@@ -109,7 +110,7 @@ export function presetToGfx(q) {
     gRes: densityOf(q) / screenDpr(), gDynRes: !!q.dynamicDpr, gAA: q.taa ? 'taa' : q.msaa ? 'msaa' + q.msaa : q.fxaa ? 'fxaa' : 'off', gUpscale: q.upscale,
     gShadows: q.shadows, gTreeShadows: q.impostorShadows, gContact: q.contact, gGI: q.gi,
     gWater: q.water, gCarReflect: q.carReflect,
-    gClouds: q.clouds, gFog: q.fog, gRain: q.rain,
+    gClouds: q.clouds, gFog: q.fog, gRain: q.rain, gSpray: q.spray,
     gBloom: q.bloom, gGlow: q.glow, gRays: q.rays, gDof: q.dof,
     gVeg: q.veg, gStones: q.stones, gTerrain: q.terrainDetail, gViewDist: q.lodScale, gTreeDist: q.treeNear,
   };
@@ -119,7 +120,7 @@ export function gfxToQuality(g) {
     label: 'Custom', res: g.gRes, dynamicDpr: g.gDynRes, msaa: g.gAA === 'msaa4' ? 4 : g.gAA === 'msaa2' ? 2 : 0, fxaa: g.gAA === 'fxaa', taa: g.gAA === 'taa', upscale: g.gUpscale,
     shadows: g.gShadows, impostorShadows: g.gTreeShadows, contact: g.gContact, gi: g.gGI,
     water: g.gWater, carReflect: g.gCarReflect,
-    clouds: g.gClouds, fog: g.gFog, rain: g.gRain,
+    clouds: g.gClouds, fog: g.gFog, rain: g.gRain, spray: g.gSpray,
     bloom: g.gBloom, glow: g.gGlow, rays: g.gRays, dof: g.gDof,
     veg: g.gVeg, stones: g.gStones, terrainDetail: g.gTerrain, lodScale: g.gViewDist, treeNear: g.gTreeDist, ...vegOf(g.gVeg),
   };

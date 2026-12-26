@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { Reach } from './reach.js';
 
 const V3 = THREE.Vector3;
 const SPACING = 0.08;
 const MARGIN = 0.03;
 const K = 1.5e6, K2 = 6e7, CN = 9000;
 const FK = 6e6, FK2 = 2e8, FC = 25000;
+const D_MAX = 0.05, OUT = 25, OUT_MAX = 1.2;
 const KT = 2e5, CT = 3000, MU = 0.45;
 const GROUND = 0, FRAME = 1;
 
@@ -178,7 +180,7 @@ export class Gear {
 
   detect(h) {
     const v = this.v;
-    this.n = 0; this.stepNo++;
+    this.n = 0; this.stepNo++; this.far?.clear();
     this.F.set(0, 0, 0); this.T.set(0, 0, 0);
     for (const ax of v.axles) { ax.gFu = 0; ax.gM = 0; }
     if (!this.parts.length) return;
@@ -292,7 +294,7 @@ export class Gear {
     c.rA.subVectors(c.Ea, ax.A);
     c.rot.crossVectors(v.back, c.rA);
     v.pointVel(P, c.vB);
-    c.F.set(0, 0, 0); c.fn = 0; c.other = null;
+    c.F.set(0, 0, 0); c.fn = 0; c.other = null; c.col = col;
     if (kind === FRAME) {
       c.vG.copy(c.vB); c.mu = 0; c.u = null; c.k = FK; c.k2 = FK2; c.c = FC;
       return;
@@ -302,8 +304,10 @@ export class Gear {
     const b = col.parent();
     if (b && b.isDynamic()) {
       c.other = b;
+      const far = (this.far ||= new Reach()).of(b);
       const lv = b.linvel(), av = b.angvel(), wc = b.worldCom();
       c.vG.set(P.x - wc.x, P.y - wc.y, P.z - wc.z);
+      c.imO = far.along(c.vG.x, c.vG.y, c.vG.z, n);
       c.vG.set(av.y * c.vG.z - av.z * c.vG.y + lv.x, av.z * c.vG.x - av.x * c.vG.z + lv.y, av.x * c.vG.y - av.y * c.vG.x + lv.z);
     }
     const surf = v.surfaceAt(col, P);
@@ -316,20 +320,25 @@ export class Gear {
     c.u = br.u;
   }
 
-  relVel(c, up) {
+  relVel(c, up, dv = 0, dw = 0) {
     const ax = c.ax;
-    return _v.copy(c.vB).sub(c.vG).addScaledVector(up, (ax.vz - ax.vMountU) * c.aw).addScaledVector(c.rot, (ax.Om - ax.rollRateBody) * c.aw);
+    return _v.copy(c.vB).sub(c.vG).addScaledVector(up, (ax.vz - ax.vMountU + dv) * c.aw).addScaledVector(c.rot, (ax.Om - ax.rollRateBody + dw) * c.aw);
   }
 
   forces(hs) {
     const v = this.v;
-    for (const ax of v.axles) { ax.gFu = 0; ax.gM = 0; }
+    for (const ax of v.axles) { ax.gFu = 0; ax.gM = 0; ax.dv = 0; ax.dw = 0; }
     if (!this.n) return;
-    const up = v.up, back = v.back, com = v.com, F = this.F, T = this.T;
+    const up = v.up, back = v.back, com = v.com, F = this.F, T = this.T, imB = 2.5 / v.totalMass, top = v.rimMax;
     for (let i = 0; i < this.n; i++) {
       const c = this.pool[i], ax = c.ax, n = c.n;
-      const vr = this.relVel(c, up), vn = vr.dot(n);
-      const fn = c.d > 0 ? Math.max(0, c.d * (c.k + c.k2 * c.d) - c.c * vn) : 0;
+      const vr = this.relVel(c, up, ax.dv, ax.dw), vn = vr.dot(n);
+      let fn = 0;
+      if (c.d > 0) {
+        const d = Math.min(c.d, D_MAX), lu = c.aw * up.dot(n), lr = c.aw * c.rot.dot(n);
+        const im = lu * lu / ax.p.mass + lr * lr / ax.p.rollInertia + imB + (c.other ? c.imO : 0);
+        fn = Math.max(0, Math.min(d * (c.k + c.k2 * d) - c.c * vn, (Math.min(OUT_MAX, OUT * c.d) - vn) / (im * hs), c.kind === FRAME ? 3 * top : top));
+      }
       _w.copy(n).multiplyScalar(fn);
       if (c.u) {
         if (fn > 0) {
@@ -345,12 +354,14 @@ export class Gear {
         } else c.u.set(0, 0, 0);
       }
       c.F.add(_w); c.fn += fn;
+      if (c.other) c.vG.addScaledVector(_w, -hs * c.imO);
       if (c.aw > 0) {
         _a.copy(_w).multiplyScalar(c.aw);
         const fu = _a.dot(up);
         _r.crossVectors(c.rA, _a);
         const m = _r.dot(back);
         ax.gFu += fu; ax.gM += m;
+        ax.dv += hs * fu / ax.p.mass; ax.dw += hs * m / ax.p.rollInertia;
         _a.addScaledVector(up, -fu);
         F.add(_a);
         T.add(_b.subVectors(ax.A, com).cross(_a)).add(_r).addScaledVector(back, -m);
@@ -381,6 +392,7 @@ export class Gear {
     for (let i = 0; i < this.n; i++) {
       const c = this.pool[i];
       c.part.load += c.fn * inv;
+      if (c.col && !c.other) this.v.crush.onStill?.(c.col, -c.F.x * inv, -c.F.y * inv, -c.F.z * inv, c.P);
       if (c.other) c.other.applyImpulseAtPoint({ x: -c.F.x * inv * h, y: -c.F.y * inv * h, z: -c.F.z * inv * h }, c.P, true);
     }
     const b = this.v.body;

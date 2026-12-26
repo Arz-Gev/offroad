@@ -109,7 +109,7 @@ const v = {
   drivetrain: { rpm: 800, running: true, mode: 'auto', selector: 'D', manualGear: 1, range: 'high' },
   axles, turret: { yaw: 0, pitch: 0, recoil: 0 },
   wheels: Array.from({ length: 2 * nA }, (_, i) => ({ i, axle: axles[i >> 1], side: i % 2 ? 1 : -1, steer: 0, spin: 0, contact: true, pen: 0.03,
-    c: 0.1, out: 0, camber: 0, nLocal: new THREE.Vector3(0, 1, 0), rayPen: null })),
+    c: 0.1, out: 0, camber: 0, nLocal: new THREE.Vector3(0, 1, 0), ring: null })),
 };
 const vview = new VehicleView(model, v);
 const env = { night: false, darkness: 0, shadows: false };

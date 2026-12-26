@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { shared } from './model/materials.js';
-import { setTireContact } from './model/tireMaterial.js';
+import { tireRadialStiffness } from './tire.js';
 import { writeLampPairs } from './model/lamps.js';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -22,6 +22,7 @@ export class VehicleView {
     const m = this.m, v = this.v, P = this.P;
     m.root.position.copy(pos);
     m.root.quaternion.copy(quat);
+    if (v.crush) m.flex?.update(v.crush, v.loose, pos, quat, env.alpha ?? 1);
 
     for (let i = 0; i < m.wheels.length; i++) {
       const w = v.wheels[i], mw = m.wheels[i];
@@ -29,18 +30,21 @@ export class VehicleView {
         mw.steer.position.set(w.side * (P.track / 2 + (w.out || 0)), w.axle.droopY + w.c, w.axle.p.z);
         _q.setFromAxisAngle(Z, -w.side * (w.camber || 0));
         mw.steer.quaternion.copy(_q).multiply(_q2.setFromAxisAngle(Y, -w.steer));
-      } else mw.steer.rotation.y = -w.steer;
+      } else { mw.steer.rotation.y = -w.steer; mw.steer.rotation.z = -w.side * (w.bend || 0); }
       mw.spin.rotation.x = -w.spin;
       const sr = v.R / mw.nativeR, sx = P.tire.width / mw.nativeW;
       if (mw.spin.scale.y !== sr || mw.spin.scale.x !== sx) mw.spin.scale.set(sx, sr, sr);
     }
     for (const k of m.kits) k.update(this, v, dt);
     m.root.updateMatrixWorld(true);
+    m.cabin.place(m.root);
 
     for (let i = 0; i < m.wheels.length; i++) {
       const w = v.wheels[i], mw = m.wheels[i];
-      for (const mat of mw.tireMats) setTireContact(mat, w, v.R, mw.nativeR / v.R, w.spin);
+      m.skin.bend(i, mw.tyre.material, w, v.R, mw.nativeR / v.R, w.spin, dt, tireRadialStiffness(v.psiOf ? v.psiOf(w) : P.tire.pressure, P.tire.kScale));
+      if (v.coat) m.skin.coat(i, v.coat);
     }
+    m.skin.flush();
 
     if (m.cockpit) m.cockpit.update(this, v, dt);
     this.updateLights(dt, env, quat);
@@ -77,19 +81,26 @@ export class VehicleView {
     const tailOn = head > 0;
     const want = env.night || head > 0 || ls.aux, live = this.lampGate ? this.lampGate(want) : want;
     for (const l of [L.head, ...L.aux, L.rear]) l.visible = live;
+    const T = v.loose, dead = n => (T?.panes.length && T.lampDead(n) ? 0 : 1);
+    let hl = 1, hr = 1, auxOn = 1, rearOn = 1;
+    if (T?.stamp) {
+      hl = dead('Headlight L'); hr = dead('Headlight R'); auxOn = T.lampsLeft(/Driving|Roof/); rearOn = (dead('Tail lamps L') + dead('Tail lamps R')) / 2;
+      const p = L.pairs?.[0], on = (hl + hr) / 2 || 1;
+      if (p) { p.wl = hl / on; p.wr = hr / on; }
+    }
     if (live) writeLampPairs(L, m.root);
     const amb = this.ambientLevel(env.darkness ?? 0);
     const k = Math.min(1, Math.max(0.12, 0.42 / Math.max(amb, 1e-3)));
 
     const hp = L.head.userData.peak;
     L.head.map = head === 2 ? L.cookies.high : L.cookies.low;
-    L.head.intensity = head === 0 ? 0 : (head === 1 ? hp.low : hp.high) * k;
+    L.head.intensity = head === 0 ? 0 : (head === 1 ? hp.low : hp.high) * k * (hl + hr) / 2;
     L.head.distance = head === 2 ? 260 : 150;
     L.head.shadow.autoUpdate = live && head > 0 && env.shadows !== false;
     L.head.shadow.camera.up.set(0, 1, 0).applyQuaternion(quat);
     for (const l of L.aux) {
       l.shadow.camera.up.copy(L.head.shadow.camera.up);
-      l.intensity = ls.aux ? l.userData.peak * k : 0;
+      l.intensity = ls.aux ? l.userData.peak * k * auxOn : 0;
     }
 
     this.blink += dt;
@@ -109,7 +120,7 @@ export class VehicleView {
 
     const red = (braking ? 0.5 : 0) + (tailOn ? 0.08 : 0);
     const white = reversing ? 9 : 0;
-    L.rear.intensity = (red + white) * k;
+    L.rear.intensity = (red + white) * k * rearOn;
     if (red + white > 0) L.rear.color.setRGB(1, 0.16, 0.06).multiplyScalar(red / (red + white)).add(_c.setRGB(1, 0.97, 0.92).multiplyScalar(white / (red + white)));
 
     const dark = env.darkness ?? (env.night ? 1 : 0);

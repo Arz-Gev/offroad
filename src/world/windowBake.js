@@ -605,7 +605,13 @@ export function makeLightMap(splat, gd, ld) {
   return out;
 }
 
+function looseStone(t, ld) {
+  const S = t.surface;
+  for (let x = 0; x <= N; x++) for (let z = 0; z <= N; z++) if (S[x * NN + z] === SURF.grass && ld[((z >> 1) * DN + (x >> 1)) * 4 + 1] > 128) S[x * NN + z] = SURF.gravel;
+}
+
 export function windowData(t, b) {
+  looseStone(t, b.landData);
   const trailByte = new Uint8Array(t.trailDist.length);
   for (let i = 0; i < trailByte.length; i++) trailByte[i] = Math.round(255 * Math.min(1, t.trailDist[i] / 6));
   return {

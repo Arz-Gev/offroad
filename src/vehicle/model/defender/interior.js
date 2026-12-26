@@ -479,7 +479,7 @@ export function buildInterior(mats, body) {
     for (const s of sides) add(span(s * (xw - 0.07), s * xw, hy - 0.05, hy + 0.01, D.HEADER + 0.03, REAR - 0.06, mats.headliner, 0.02));
     for (const z of [0.25, 1.05, 1.75]) add(span(-xw + 0.07, xw - 0.07, hy - 0.007, hy - 0.004, z - 0.004, z + 0.004, mats.dashSoft));
     add(rbox(0.16, 0.02, 0.08, 0.008, mats.seatTrim, 0, hy - 0.01, 0.42));
-    add(rbox(0.12, 0.012, 0.05, 0.006, mats.sideLens, 0, hy - 0.019, 0.42)).castShadow = false;
+    add(rbox(0.12, 0.012, 0.05, 0.006, mats.roofLens, 0, hy - 0.019, 0.42)).castShadow = false;
     const zH = D.HEADER;
     add(span(-xw, xw, hy - 0.06, hy + 0.005, zH - 0.02, zH + 0.06, mats.dashSoft, 0.015));
     for (const x of [DX, -DX]) {

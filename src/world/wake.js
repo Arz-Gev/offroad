@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
-const SIZE = 256, SPAN = 24, TEXEL = SPAN / SIZE, HZ = 60, SPEED = 1.5, MAX_SRC = 32, REST = 9;
+const SIZE = 256, SPAN = 24, TEXEL = SPAN / SIZE, HZ = 60, SPEED = 1.5, MAX_SRC = 32, REST = 9, between = (a, b) => a + (b - a) * Math.random();
 
 const SIM = `
 precision highp float;
@@ -28,7 +28,8 @@ void main() {
     vec2 a = (p - uNew[i].xy) / uNew[i].z, b = (p - uOld[i].xy) / uNew[i].z;
     float ga = exp(-dot(a, a)), gb = exp(-dot(b, b));
     h += uNew[i].w * (ga - gb);
-    foam += uOld[i].w * exp(-dot(a, a) * 1.8) * uOld[i].z;
+    vec2 q = (p - uNew[i].xy) / uOld[i].z;
+    foam += uOld[i].w * exp(-dot(q, q));
   }
   foam = min(foam + smoothstep(0.006, 0.03, abs(v)) * 0.02, 1.0);
   float edge = smoothstep(0.0, 0.08, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
@@ -61,7 +62,7 @@ export class Wake {
     });
     this.quad = new FullScreenQuad(this.mat);
     this.c = { x: 0, z: 0 };
-    this.last = new Map();
+    this.last = new Map(); this.hits = [];
     this.acc = 0; this.idle = REST + 1;
     const lace = new THREE.TextureLoader().load(`${base}fx/foam.webp`);
     lace.wrapS = lace.wrapT = THREE.RepeatWrapping; lace.anisotropy = 4;
@@ -76,23 +77,28 @@ export class Wake {
     this.last.clear();
   }
 
+  hit(x, z, r, high, foam) { if (this.hits.length < 24) this.hits.push([x, z, r, high, foam]); }
+
   sources(v, flow, dt) {
     const H = v.hydro, x0 = this.c.x - SPAN / 2, z0 = this.c.z - SPAN / 2;
     let n = 0;
-    const put = (key, x, z, r, vol, foam) => {
+    const put = (key, x, z, r, vol, foam, wide) => {
       if (n >= MAX_SRC) return;
       const o = this.last.get(key), ox = o ? o.x + flow.x * dt : x, oz = o ? o.z + flow.z * dt : z;
       if (o) { o.x = x; o.z = z; } else this.last.set(key, { x, z });
-      this.news[n].set(x - x0, z - z0, r, vol / (Math.PI * r * r)); this.olds[n].set(ox - x0, oz - z0, 1, foam);
+      this.news[n].set(x - x0, z - z0, r, vol / (Math.PI * r * r)); this.olds[n].set(ox - x0, oz - z0, wide, foam);
       n++;
     };
+    const drip = (x, z, r, high, foam) => { if (n < MAX_SRC) { this.news[n].set(x - x0, z - z0, r, high); this.olds[n++].set(-1e3, -1e3, r * 1.3, foam); } };
+    for (const [x, z, r, high, foam] of this.hits) if (Math.abs(x - this.c.x) < SPAN / 2 && Math.abs(z - this.c.z) < SPAN / 2) drip(x, z, r, high, foam);
+    this.hits.length = 0;
     const W = v.P.tire.width, R = v.R;
     for (const w of v.wheels) {
       const d = H.depth[w.i];
       if (d < 0.02) { this.last.delete(w.i); continue; }
       const spin = Math.abs(v.drivetrain.w[2 + w.i] * v.R), move = Math.hypot(w.vcx || 0, w.vcy || 0);
       const near = Math.min(1, d / 0.12) * Math.max(0, 1 - Math.max(0, d - 1.4 * R) / 0.6);
-      put(w.i, w.hub.x, w.hub.z, 0.3, 0.55 * W * Math.min(d, 1.5 * R) * 2 * Math.sqrt(Math.max(0.02, d * (2 * R - Math.min(d, 1.9 * R)))), near * Math.min(0.22, 0.012 * move + 0.02 * Math.abs(spin - move)));
+      put(w.i, w.hub.x, w.hub.z, 0.3, 0.55 * W * Math.min(d, 1.5 * R) * 2 * Math.sqrt(Math.max(0.02, d * (2 * R - Math.min(d, 1.9 * R)))), near * Math.min(0.16, 0.009 * move + 0.02 * Math.abs(spin - move)) * between(0.3, 1.5), between(0.28, 0.5));
     }
     if (H.wading > 0.3) H.cols.forEach((c, i) => {
       if (c.hy < 0.1) return;
@@ -101,15 +107,25 @@ export class Wake {
       const under = H.level[c.wheel] - p.y;
       if (!(under > 0.02) || under > 2 * c.hy + 0.5) { this.last.delete('c' + i); return; }
       const f = Math.min(under, 2 * c.hy);
-      put('c' + i, p.x, p.z, Math.max(0.45, (c.hx + c.hz) * 0.6), 4 * c.hx * c.hz * f * 0.35, Math.min(0.05, Math.abs(v.speed) * 0.006));
+      const r = Math.max(0.45, (c.hx + c.hz) * 0.6);
+      put('c' + i, p.x, p.z, r, 4 * c.hx * c.hz * f * 0.35, Math.min(0.05, Math.abs(v.speed) * 0.006), r * 0.75);
     });
+    for (const w of v.wheels) {
+      const d = H.depth[w.i], move = Math.hypot(w.vcx || 0, w.vcy || 0);
+      if (d < 0.03 || move < 2.5) continue;
+      const wet = Math.min(1, d / 0.14) * Math.min(1, (move - 2) / 9);
+      for (let i = 0; i < 2; i++) if (Math.random() < wet) {
+        const t = between(0.2, 0.85), out = (Math.random() < 0.7 ? w.side : -w.side) * (0.25 + move * t * between(0.05, 0.55)), back = (w.vcx < 0 ? -1 : 1) * move * t * between(0.35, 0.8), r = between(0.1, 0.24);
+        drip(w.hub.x - w.fc.x * back + w.sc.x * out, w.hub.z - w.fc.z * back + w.sc.z * out, r, between(0.004, 0.02) * wet, between(0.1, 0.42) * wet);
+      }
+    }
     return n;
   }
 
   update(dt, v) {
     const H = v.hydro;
     if (!H) return;
-    if (H.wading > 0.02) {
+    if (H.wading > 0.02 || this.hits.length) {
       if (this.idle > REST) { this.c.x = Math.round(v.pos.x / TEXEL) * TEXEL; this.c.z = Math.round(v.pos.z / TEXEL) * TEXEL; this.clear(); }
       this.idle = 0;
     } else this.idle += dt;
@@ -140,6 +156,7 @@ export class Wake {
   shift(dx, dz) {
     this.c.x -= dx; this.c.z -= dz;
     for (const o of this.last.values()) { o.x -= dx; o.z -= dz; }
+    for (const h of this.hits) { h[0] -= dx; h[1] -= dz; }
     WAKE.uWake.value.x -= dx; WAKE.uWake.value.y -= dz;
   }
 }

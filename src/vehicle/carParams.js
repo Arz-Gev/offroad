@@ -54,6 +54,10 @@ export function paramsFromDef(def) {
   const hubY = P.tire.radius - squash.reduce((s, x) => s + x, 0) / nA;
   P.colliders = colliders.map(([, box]) => { const b = [...box]; if (P.colliderFrame === 'hub') b[1] += hubY; return b; });
   P.colliderNames = colliders.map(([name]) => name);
+  P.stockColliders = P.colliders.map(b => [...b]);
+  P.shell = def.shell || null;
+  P.parts = def.parts || [];
+  P.panes = def.panes || [];
   P.frame = frame.map(([, box]) => { const b = [...box]; if (P.colliderFrame === 'hub') b[1] += hubY; return b; });
   P.frameNames = frame.map(([name]) => name);
   P.room = room.map(([, s]) => s);

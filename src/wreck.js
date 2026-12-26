@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+import { TINT, EARTH } from './particles.js';
+import { MUD, CRUMB } from './spray.js';
+import { colOf } from './splash.js';
+import { GLASS, SHARD, FLAKE, CHIP, SPLINTER, CLOD } from './bits.js';
+
+const rnd = Math.random, between = (a, b) => a + (b - a) * rnd(), times = x => Math.floor(x) + (rnd() < x % 1 ? 1 : 0);
+const CLEAR = [0.5, 0.62, 0.6], LENS = [0.42, 0.45, 0.45], RED = [0.45, 0.03, 0.02], AMBER = [0.6, 0.22, 0.02], TRIM = [0.03, 0.03, 0.032], WOOD = [0.5, 0.36, 0.2], BARK = [0.12, 0.085, 0.06], STONE = [0.34, 0.33, 0.3], STEAM = [0.86, 0.88, 0.9];
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _v = new THREE.Vector3();
+const WHEEL = i => `${['Front', 'Rear'][i >> 1] || 'Middle'} ${i & 1 ? 'right' : 'left'}`;
+
+export class Wreck {
+  constructor({ vehicle, dust, splash, bits, paint = [0.3, 0.02, 0.02], say }) {
+    Object.assign(this, { v: vehicle, dust, splash, bits, paint, say });
+    this.coolant = 1; this.leak = 0; this.told = 0; this.events = [];
+    const bonnet = (vehicle.P.parts || []).find(p => p.name === 'Bonnet');
+    this.nose = bonnet ? [0, bonnet.latch[1] - 0.24, bonnet.latch[2] + 0.12] : null;
+  }
+
+  spray(kind, box, n, size, col, out, v0, vel, life) {
+    for (; n > 0; n--) {
+      this.v.loose.world(null, _a.set(between(box[0], box[1]), between(box[2], box[3]), between(box[4], box[5])));
+      const s = between(0.2, 1) * v0;
+      this.bits.add(kind, _a.x, _a.y, _a.z, vel.x + out.x * s + between(-1, 1), vel.y + out.y * s + between(-0.2, 1.4), vel.z + out.z * s + between(-1, 1), between(size[0], size[1]), col, life);
+    }
+  }
+
+  event(e) {
+    const v = this.v, T = v.loose, near = _b.set(e.x, e.y, e.z), vel = v.pointVel(near, _v).clone(), out = near.clone().sub(v.pos).setY(0).normalize();
+    this.events.push(e);
+    if (e.type === 'glass' || e.type === 'lamp' || e.type === 'crack') {
+      const g = T.panes.find(p => p.d.name === e.name), box = g?.d.in[0];
+      if (!box) return;
+      const area = Math.max((box[1] - box[0]) * (box[3] - box[2]), (box[5] - box[4]) * (box[3] - box[2]));
+      if (e.type === 'glass') { this.spray(GLASS, box, Math.min(240, 60 + area * 420), [0.005, 0.011], CLEAR, out, 1.6, vel, 70); this.spray(GLASS, box, Math.min(40, area * 90), [0.012, 0.03], CLEAR, out, 1.1, vel, 70); }
+      else if (e.type === 'crack') this.spray(GLASS, box, 10, [0.004, 0.009], CLEAR, out, 1.2, vel, 30);
+      else {
+        const col = /Tail|Bumper lamps/.test(e.name) ? RED : /Side/.test(e.name) ? AMBER : LENS;
+        this.spray(SHARD, box, 9, [0.018, 0.045], col, out, 2.4, vel, 60); this.spray(GLASS, box, 16, [0.005, 0.012], CLEAR, out, 2.4, vel, 45);
+      }
+    } else if (e.type === 'tear') {
+      const box = [-0.1, 0.1, -0.1, 0.1, -0.1, 0.1];
+      _a.copy(near).sub(v.pos).applyQuaternion(v.quat.clone().invert());
+      for (let k = 0; k < 6; k++) box[k] += _a.getComponent(k >> 1);
+      if (e.name === 'Windscreen') this.spray(GLASS, box.map((x, i) => x + (i & 1 ? 1 : -1) * [0.6, 0.2, 0.1][i >> 1]), 60, [0.004, 0.01], CLEAR, out, 1, vel, 60);
+      else if (e.stuff === 'plastic') { this.spray(SHARD, box, 9 + e.kg * 2, [0.02, 0.05], TRIM, out, 2.5, vel, 90); this.spray(SHARD, box, 3 + e.kg * 0.6, [0.06, 0.13], TRIM, out, 1.6, vel, 120); }
+      else { this.spray(SHARD, box, 5 + e.kg * 0.12, [0.02, 0.06], TRIM, out, 2.5, vel, 80); this.spray(FLAKE, box, 12, [0.008, 0.02], this.paint, out, 2, vel, 40); }
+      if (e.kg > 4) this.say('part', `${e.name} came off`, 'warn');
+    } else if (e.type === 'burst') {
+      for (let k = 0; k < 16; k++) this.dust.emit(e.x, e.y + 0.15, e.z, vel.x * 0.4 + between(-2.5, 2.5), between(0.3, 1.8), vel.z * 0.4 + between(-2.5, 2.5), between(0.3, 0.6), between(0.9, 1.8), TINT.dirt, 0.3, 1.4, 1.6, -0.004, e.y - 0.1);
+      this.say('tyre', `${WHEEL(e.power)} tyre burst`, 'warn');
+    } else if (e.type === 'stall') this.say('engine', 'The crash stopped the engine', 'warn');
+  }
+
+  update(dt) {
+    const v = this.v, T = v.loose, C = v.crush, D = this.dust, B = this.bits;
+    for (const e of T.take()) this.event(e);
+    for (const e of v.hits.news.splice(0)) this.thump(e);
+    if (C.n) {
+      const share = 1 / C.n, wet = Math.max(v.wet || 0, this.splash.wetAt(C.hits[0].P));
+      for (let i = 0; i < C.n; i++) {
+        const c = C.hits[i];
+        if (!(c.fn > 300)) continue;
+        const kn = c.fn / 1000, vt = c.vt, P = c.P, n = c.n;
+        v.pointVel(P, _v);
+        if ((c.mat === 'hard' || c.mat === 'metal') && !c.box.zone.wheel) {
+          if (vt > 2.2) for (let k = times(Math.min(150, kn * vt * 1.6) * (share * 0.6 + 0.12) * dt); k > 0; k--) {
+            const s = between(0.45, 1.05);
+            B.spark(P.x, P.y + 0.01, P.z, _v.x * s + n.x * between(0.3, 2.6) + between(-1, 1), _v.y * s + n.y * between(0.3, 2.6) + between(0, 1.6), _v.z * s + n.z * between(0.3, 2.6) + between(-1, 1), between(0.15, 0.6));
+          }
+          if (vt > 0.8) for (let k = times(Math.min(30, kn * vt * 0.25) * share * dt); k > 0; k--) B.add(rnd() < 0.7 ? FLAKE : CHIP, P.x, P.y, P.z, _v.x * 0.4 + n.x + between(-0.8, 0.8), between(0.2, 1.6), _v.z * 0.4 + n.z + between(-0.8, 0.8), between(0.006, 0.02), rnd() < 0.6 ? this.paint : STONE, 30);
+        } else if (c.mat === 'soft' && vt > 1) {
+          const s = v.surfaceAt(null, P)?.name.toLowerCase() || 'dirt', go = Math.min(8, kn) * Math.min(vt, 14) * share;
+          this.splash.burst(s === 'mud' || rnd() < wet ? MUD : CRUMB, P.x, P.y + 0.03, P.z, go * 9 * dt, { speed: 0.8 + 0.12 * vt, up: 0.8 + 0.24 * vt, r: 0.013, col: colOf(s), vx: _v.x * between(0.3, 0.9), vz: _v.z * between(0.3, 0.9), wide: 0.25 });
+          if (wet < 0.6) for (let k = times(go * 1.2 * (1 - wet) * dt); k > 0; k--) D.emit(P.x, P.y + 0.1, P.z, _v.x * between(0.1, 0.4) + between(-0.8, 0.8), between(0.3, 1.4), _v.z * between(0.1, 0.4) + between(-0.8, 0.8), between(0.35, 0.8), between(1.2, 2.6), TINT[s] || TINT.dirt, 0.3, 1.2, 1.4, -0.006, P.y - 0.05);
+        } else if (c.mat === 'wood' && vt > 1) for (let k = times(Math.min(20, kn * vt * 0.3) * share * dt); k > 0; k--) B.add(SPLINTER, P.x, P.y, P.z, _v.x * 0.3 + n.x * 1.5 + between(-1, 1), between(0.3, 2), _v.z * 0.3 + n.z * 1.5 + between(-1, 1), between(0.03, 0.1), rnd() < 0.7 ? BARK : WOOD, 40);
+      }
+    }
+    this.steam(dt);
+  }
+
+  thump(e) {
+    const s = e.s, B = this.bits, D = this.dust;
+    if (s < 1.6) return;
+    const big = Math.min(1, (s - 1.4) / 8);
+    if (e.mat === 'wood') {
+      for (let k = 6 + 40 * big; k > 0; k--) B.add(SPLINTER, e.x, e.y + between(-0.3, 0.5), e.z, between(-2, 2) * (1 + big), between(0.5, 3.5), between(-2, 2) * (1 + big), between(0.03, 0.15), rnd() < 0.65 ? BARK : WOOD, 60);
+    } else if (e.mat === 'hard') {
+      if (e.kind !== 'tyre' && e.kind !== 'side') for (let k = 8 + 30 * big; k > 0; k--) B.spark(e.x, e.y, e.z, between(-4, 4), between(0.5, 4), between(-4, 4), between(0.15, 0.5));
+      for (let k = 4 + 18 * big; k > 0; k--) B.add(CHIP, e.x, e.y, e.z, between(-2, 2), between(0.5, 3), between(-2, 2), between(0.008, 0.035), STONE, 40);
+    } else if (e.mat === 'soft') {
+      const name = this.v.surfaceAt(null, e)?.name.toLowerCase() || 'dirt', wet = Math.max(this.v.wet || 0, this.splash.wetAt(e)), k0 = e.kind === 'tyre' ? Math.max(0, big - 0.12) : big;
+      this.splash.burst(name === 'mud' || rnd() < wet ? MUD : CRUMB, e.x, e.y + 0.03, e.z, 520 * k0, { speed: 1.6 + 2.4 * big, up: 1.6 + 2.6 * big, r: 0.016, col: colOf(name), wide: 0.4 });
+      for (let k = 9 * k0; k > 0; k--) { const a = rnd() * 6.283, r = between(0.8, 2.6); B.add(CLOD, e.x, e.y + 0.05, e.z, Math.cos(a) * r, between(1, 3.2), Math.sin(a) * r, between(0.02, 0.06), EARTH[name] || EARTH.dirt, 25); }
+      if (wet < 0.7) for (let k = 26 * k0 * (1 - wet); k > 0; k--) { const a = rnd() * 6.283, r = between(1.5, 4); D.emit(e.x + Math.cos(a) * 0.3, e.y + 0.12, e.z + Math.sin(a) * 0.3, Math.cos(a) * r, between(0.2, 1), Math.sin(a) * r, between(0.4, 0.8), between(1.4, 2.8), TINT[name] || TINT.dirt, 0.34, 1.6, 2.4, -0.006, e.y - 0.05); }
+    }
+  }
+
+  steam(dt) {
+    const v = this.v, L = v.crush.lattice;
+    if (!this.nose) return;
+    if (!L?.bent) { this.coolant = 1; this.leak = 0; return; }
+    const s = v.crush.soft ? L.strain(...this.nose) : 0;
+    if (s > 0.17 && s > this.leak * 0.5 + 0.12) { if (!this.leak) this.say('steam', 'The radiator is leaking', 'warn'); this.leak = Math.min(1, (s - 0.17) / 0.5 + 0.3); }
+    if (!this.leak || this.coolant <= 0) return;
+    this.coolant = Math.max(0, this.coolant - this.leak * dt / 75);
+    const go = this.leak * Math.sqrt(this.coolant) * (v.drivetrain.running ? 1 : 0.55);
+    for (let k = times(26 * go * dt); k > 0; k--) {
+      const [x, y, z] = this.nose, q = _a.set(x + between(-0.35, 0.35), y + between(-0.15, 0.2), z + between(-0.05, 0.25));
+      q.add(L.moved(x, y, z, _b));
+      v.loose.world(null, q);
+      this.dust.emit(q.x, q.y, q.z, v.vel.x * 0.55 + between(-0.4, 0.4), between(0.9, 2.3) + v.vel.y * 0.3, v.vel.z * 0.55 + between(-0.4, 0.4), between(0.14, 0.3), between(1.2, 2.6), STEAM, 0.34 * go + 0.06, 0.9, 0.9, -0.03, -1e4, 1);
+    }
+  }
+}

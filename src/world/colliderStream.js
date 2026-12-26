@@ -16,14 +16,40 @@ export class ColliderStream {
     return Math.min(n - 1, Math.max(0, Math.floor((z + h) / this.chunk))) * n + Math.min(n - 1, Math.max(0, Math.floor((x + h) / this.chunk)));
   }
 
-  add(x, z, desc, surface) {
-    this.items[this.chunkOf(x, z)].push({ desc, surface });
+  add(x, z, desc, surface, mover = null) {
+    this.items[this.chunkOf(x, z)].push(mover || { desc, surface });
+    if (mover) { mover.stream = this; mover.surface = surface; }
     this.total++;
     this.cur = -1;
   }
 
+  build(it, list) {
+    if (it.body) return;
+    const desc = it.movers ? it.movers.desc(it) : it.desc = typeof it.desc === 'function' ? it.desc() : it.desc;
+    if (!desc) return;
+    const c = this.world.createCollider(desc);
+    if (it.surface) this.surfaces.set(c.handle, it.surface);
+    if (it.movers) { it.c = c; it.movers.by.set(c.handle, it); }
+    list.push(c);
+  }
+
+  drop(c) { this.surfaces.delete(c.handle); this.movers?.by.delete(c.handle); this.world.removeCollider(c, false); }
+
+  pull(it) {
+    const k = this.chunkOf(it.x, it.z), list = this.active.get(k), i = list ? list.indexOf(it.c) : -1, all = this.items[k], j = all.indexOf(it);
+    if (i >= 0) { list.splice(i, 1); this.drop(it.c); }
+    if (j >= 0) all.splice(j, 1);
+    it.c = null;
+  }
+
+  place(it) {
+    const k = this.chunkOf(it.x, it.z), list = this.active.get(k);
+    this.items[k].push(it);
+    if (list) this.build(it, list);
+  }
+
   clear() {
-    for (const list of this.active.values()) for (const c of list) { this.surfaces.delete(c.handle); this.world.removeCollider(c, false); }
+    for (const list of this.active.values()) for (const c of list) this.drop(c);
     this.active.clear();
     for (const l of this.items) l.length = 0;
     this.total = 0;
@@ -44,19 +70,13 @@ export class ColliderStream {
     }
     for (const k of [...this.active.keys()]) {
       if (want.has(k)) continue;
-      for (const c of this.active.get(k)) { this.surfaces.delete(c.handle); this.world.removeCollider(c, false); }
+      for (const c of this.active.get(k)) this.drop(c);
       this.active.delete(k);
     }
     for (const k of want) {
       if (this.active.has(k)) continue;
       const list = [];
-      for (const it of this.items[k]) {
-        if (typeof it.desc === 'function') it.desc = it.desc();
-        if (!it.desc) continue;
-        const c = this.world.createCollider(it.desc);
-        if (it.surface) this.surfaces.set(c.handle, it.surface);
-        list.push(c);
-      }
+      for (const it of this.items[k]) this.build(it, list);
       this.active.set(k, list);
     }
   }

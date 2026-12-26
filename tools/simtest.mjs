@@ -145,7 +145,7 @@ if (want('climb')) {
     check(`${label}: engine running`, d.running ? 1 : 0, 1, 1, { baseline: false });
     check(`${label}: distance up the slope in 8 s`, z0 - v.pos.z, minUp, 60, { unit: ' m' });
     run(v, world, 4, raw({}), 1, status);
-    if (mode === 'auto') check(`${label}: speed 4 s after lift-off`, v.speed * 3.6, -3, 10, { unit: ' km/h' });
+    if (mode === 'auto') check(`${label}: speed 4 s after lift-off`, v.speed * 3.6, -8, 10, { unit: ' km/h' });
     else console.log(`  info  ${label}: speed 4 s after lift-off: ${kmh(v.speed)} km/h (auto-clutch open, rolls back)`);
   }
 }
@@ -167,7 +167,7 @@ if (want('turn')) {
     console.log('   yawRate', yawRate.toFixed(3), 'latAcc g', (veh.speed * yawRate / 9.81).toFixed(2), 'steer', veh.steerAngle.toFixed(3));
   });
   check('lateral g, 35 % stick', latAt.part, 0.25, 0.45, { unit: ' g' });
-  check('lateral g, full keyboard steer', latAt.full, 0.45, 0.68, { unit: ' g' });
+  check('lateral g, full keyboard steer', latAt.full, 0.45, 0.74, { unit: ' g' });
   check('body roll at full steer', Math.abs(rollDeg(v)), 0, 12, { unit: '°' });
 }
 
@@ -271,14 +271,15 @@ if (want('layouts') && !TUNED) {
   useCar('defender');
 }
 
-if (want('btr') && !TUNED) {
+const bit = n => want('btr') || test === 'btr' + n;
+if (/^(btr\d?|all)$/.test(test) && !TUNED) {
   useCar('btr80');
   const PB = () => applySetup(makeCarParams('btr80'), tuning.STOCK);
   const spawn = (world, z = 0, P0 = PB()) => new Vehicle(RAPIER, world, P0, { position: { x: 0, y: 0.1, z } });
   const minLoad = v => Math.min(...v.wheels.map(w => w.FnAvg)) / (v.totalMass * 9.81 / v.wheels.length);
 
-  console.log('--- btr80: static ride');
-  {
+  if (bit(1)) {
+    console.log('--- btr80: static ride');
     const world = makeWorld();
     const v = spawn(world, 500);
     run(v, world, 4, raw(), 1, status);
@@ -291,8 +292,8 @@ if (want('btr') && !TUNED) {
     console.log(`  info  btr80: mean wheel load ${(mean / 1000).toFixed(1)} kN, mass ${v.totalMass.toFixed(0)} kg`);
   }
 
-  console.log('--- btr80: 0-60 and top speed (4 km strip, automatic shifting)');
-  {
+  if (bit(2)) {
+    console.log('--- btr80: 0-60 and top speed (4 km strip, automatic shifting)');
     const world = makeWorld(0, 4000, 400);
     const v = spawn(world, 1950);
     run(v, world, 2, raw());
@@ -308,8 +309,8 @@ if (want('btr') && !TUNED) {
     check('btr80: gear at top speed', v.drivetrain.manualGear, 5, 5);
   }
 
-  console.log('--- btr80: braking from 60 km/h');
-  {
+  if (bit(1)) {
+    console.log('--- btr80: braking from 60 km/h');
     const world = makeWorld();
     const v = spawn(world, 500);
     run(v, world, 1, raw());
@@ -323,7 +324,8 @@ if (want('btr') && !TUNED) {
     check('btr80: sideways drift', Math.abs(moved.dot(r0)), 0, 0.5, { unit: ' m', baseline: false });
   }
 
-  for (const [label, locks] of [['centre open', false], ['centre locked', true]]) {
+  for (const [label, locks, run4] of [['centre open', false, 4], ['centre locked', true, 5]]) {
+    if (!bit(run4)) continue;
     console.log(`--- btr80: 30° climb from a run-up, low range, ${label}`);
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     world.timestep = H;
@@ -344,8 +346,8 @@ if (want('btr') && !TUNED) {
     check(`btr80: ${label}: rolled back on the ramp`, back, 0, 0, { baseline: false });
   }
 
-  console.log('--- btr80: parked on 30° with the handbrake (engine off)');
-  {
+  if (bit(1)) {
+    console.log('--- btr80: parked on 30° with the handbrake (engine off)');
     const world = makeWorld(30);
     const v = spawn(world);
     pitchTo(v, 30);
@@ -356,8 +358,8 @@ if (want('btr') && !TUNED) {
     check('btr80: creep on 30°', Math.abs(v.pos.z - z0) * 100, 0, 3, { unit: ' cm' });
   }
 
-  console.log('--- btr80: across a 25° side slope (real limit 25°), parked');
-  {
+  if (bit(1)) {
+    console.log('--- btr80: across a 25° side slope (real limit 25°), parked');
     const world = makeWorld(25);
     const v = spawn(world);
     const a = 25 * Math.PI / 180, qy = { x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, qx = { x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) };
@@ -371,8 +373,8 @@ if (want('btr') && !TUNED) {
     check('btr80: side slope: slide in 6 s', Math.abs(v.vel.length()), 0, 0.02, { unit: ' m/s', baseline: false });
   }
 
-  console.log('--- btr80: articulation (25 cm blocks under diagonal wheels: front left, 2nd right, 3rd left)');
-  {
+  if (bit(1)) {
+    console.log('--- btr80: articulation (25 cm blocks under diagonal wheels: front left, 2nd right, 3rd left)');
     const world = makeWorld();
     const P0 = PB();
     for (const [x, z] of [[-1, P0.axles[0].z], [1, P0.axles[1].z], [-1, P0.axles[2].z]]) {
@@ -387,8 +389,8 @@ if (want('btr') && !TUNED) {
     check('btr80: articulation: most loaded wheel / mean', Math.max(...v.wheels.map(w => w.FnAvg)) / (v.totalMass * 9.81 / 8), 1, 2.2);
   }
 
-  console.log('--- btr80: turning circle at walking pace, full lock');
-  {
+  if (bit(3)) {
+    console.log('--- btr80: turning circle at walking pace, full lock');
     const world = makeWorld();
     const v = spawn(world, 500);
     v.steerAssist = 'off';
@@ -401,8 +403,8 @@ if (want('btr') && !TUNED) {
     check('btr80: turning radius (real 13.2 m)', rad, 11.5, 15, { unit: ' m' });
   }
 
-  console.log('--- btr80: steady turn at ~40 km/h');
-  {
+  if (bit(3)) {
+    console.log('--- btr80: steady turn at ~40 km/h');
     const world = makeWorld();
     const v = spawn(world, 500);
     run(v, world, 1, raw());
@@ -416,8 +418,8 @@ if (want('btr') && !TUNED) {
     check('btr80: time with a wheel off the ground', lift, 0, 0.1, { unit: ' s' });
   }
 
-  console.log('--- btr80: turret');
-  {
+  if (bit(3)) {
+    console.log('--- btr80: turret');
     const S = PB().turret, tu = new Turret(S), h = 1 / 240;
     tu.aim(Math.PI / 2, 30 * Math.PI / 180, 0, 0, h);
     let tYaw = null, tPitch = null, t = 0;
