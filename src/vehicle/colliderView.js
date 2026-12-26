@@ -100,6 +100,12 @@ export class ColliderView {
     this.contacts = 0;
   }
 
+  follow(model, vehicle) {
+    if (this.built) { this.body.removeFromParent(); this.world.removeFromParent(); this.built = false; }
+    this.m = model; this.v = vehicle; this.selected = -1; this.touching.clear();
+    this.setEnabled(this.physics);
+  }
+
   setEnabled(on) {
     this.physics = on;
     this.sync();

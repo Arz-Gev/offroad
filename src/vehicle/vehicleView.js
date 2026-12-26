@@ -21,7 +21,7 @@ export class VehicleView {
     const m = this.m, v = this.v, P = this.P;
     m.root.position.copy(pos);
     m.root.quaternion.copy(quat);
-    if (v.crush) m.flex?.update(v.crush, v.loose, pos, quat, env.alpha ?? 1);
+    if (v.crush) { m.flex?.update(v.crush, v.loose, pos, quat, env.alpha ?? 1); m.marks?.sync(v.shots); }
 
     for (let i = 0; i < m.wheels.length; i++) {
       const w = v.wheels[i], mw = m.wheels[i];

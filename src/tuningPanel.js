@@ -55,10 +55,16 @@ function tyreFit(P) {
   return fit;
 }
 
+export const savedSetup = () => { try { const s = JSON.parse(storage.get(carKey()) || 'null'); return s ? sanitize(s.setup) : clone(STOCK); } catch { return clone(STOCK); } };
+
 export class TuningPanel {
   constructor(api) {
     this.api = api;
     this.open = false;
+    this.load();
+  }
+
+  load() {
     this.state = { setup: clone(STOCK), setups: {}, ui: { sections: { engine: true }, overlay: false, suspView: false, sel: -1 } };
     try {
       const s = JSON.parse(storage.get(carKey()) || 'null');
@@ -74,6 +80,13 @@ export class TuningPanel {
     this.liveT = 0;
     this.launch = null;
     this.lastLaunch = null;
+  }
+
+  follow() {
+    const ui = this.state.ui;
+    this.load();
+    Object.assign(this.state.ui, { overlay: ui.overlay, suspView: ui.suspView });
+    if (this.el) this.rebuild();
   }
 
   get v() { return this.api.vehicle; }

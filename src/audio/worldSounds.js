@@ -98,6 +98,7 @@ export class WorldSounds {
       this.play('glass', big ? 0.95 : 0.75, { at, bus, rate: big ? 0.88 : 1.04 });
       this.play('lamp', 0.4, { at, bus, delay: rand(0.12, 0.3), rate: 1.1 });
     } else if (e.type === 'crack') { this.play('chip', 0.8, { at, bus, rate: 0.8 }); this.play('lamp', 0.35, { at, bus, rate: 1.25, len: 0.16 }); }
+    else if (e.type === 'shot') this.struck(e, at);
     else if (e.type === 'lamp') this.play('lamp', 0.7, { at, bus });
     else if (e.type === 'latch') this.play('latch', 0.6, { at, bus });
     else if (e.type === 'slam') this.play('slam', clamp(0.25 + e.power, 0.2, 1), { at, bus, rate: e.kg > 20 ? 0.9 : 1.1, gap: 0.12 });
@@ -105,6 +106,19 @@ export class WorldSounds {
     else if (e.type === 'burst') { this.play('burst', 1.15, { at, bus }); this.boom(0.8, at, 44, 0.3); }
     else if (e.type === 'bead') { this.play('burst', 0.8, { at, bus, rate: 0.8, cut: 5200 }); this.boom(0.45, at, 40, 0.3); }
     else if (e.type === 'shred') { this.play('rip', 0.8, { at, bus, rate: 0.75, cut: 3800 }); this.play('thud', 0.5, { at, bus, rate: 1.1, delay: 0.08 }); this.play('clang', 0.4, { at, bus, rate: 0.9, delay: 0.14 }); }
+  }
+
+  struck(e, at) {
+    const k = 0.45 + 0.55 * Math.sqrt(e.big), hard = [1, 4, 5, 7].includes(e.kind);
+    if (!e.first && !e.out && Math.random() < 0.5) return;
+    if (hard) {
+      const heavy = e.kind !== 1;
+      this.play('clang', (heavy ? 1 : 0.7) * k, { at, rate: heavy ? 1.25 : 1.6, len: heavy ? 0.5 : 0.22, cut: heavy ? 12000 : 8000, gap: 0.02 });
+      this.play('chip', 0.8 * k, { at, rate: 0.7, gap: 0.02 });
+      if (e.first) this.boom(0.5 * k, at, heavy ? 90 : 120, 0.09);
+    } else if (e.kind === 6) this.play('thud', 0.8 * k, { at, rate: 1.4, cut: 3000 });
+    else if (e.kind === 2) this.play('thud', 0.4 * k, { at, rate: 1.8, cut: 2600, gap: 0.05 });
+    else this.play('chip', 0.8 * k, { at, rate: 1.2 });
   }
 
   trees(T) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TINT, EARTH } from './particles.js';
+import { METAL, SOFT, BEAM, ARMOUR, TYRE, RIM, GLASS as PANE } from './vehicle/shots.js';
 import { MUD, CRUMB } from './spray.js';
 import { colOf } from './splash.js';
 import { GLASS, SHARD, FLAKE, CHIP, SPLINTER, CLOD } from './bits.js';
@@ -58,7 +59,30 @@ export class Wreck {
     } else if (e.type === 'shred') {
       this.rubber(v.wheels[e.power], 46, 0.02, 0.11);
       this.say('tyre', `${WHEEL(e.power)} tyre is gone, you are on the bare rim`, 'warn');
-    } else if (e.type === 'stall') this.say('engine', 'The crash stopped the engine', 'warn');
+    } else if (e.type === 'engine') this.say('engine', 'The engine is shot through', 'warn');
+    else if (e.type === 'stall') this.say('engine', 'The crash stopped the engine', 'warn');
+  }
+
+  shot(e) {
+    const { bits: B, dust: D } = this, k = Math.sqrt(e.big), hard = e.kind === METAL || e.kind === BEAM || e.kind === ARMOUR || e.kind === RIM, way = e.out ? 1 : -1, { x, y, z } = e;
+    this.events.push(e);
+    const throwOff = (kind, n, size, col, v0, life) => {
+      for (n = times(n * k); n > 0; n--) { const s = between(0.25, 1) * v0; B.add(kind, x + e.nx * 0.01, y + e.ny * 0.01, z + e.nz * 0.01, (e.nx * -way * 0.6 + e.dx * way * 0.4 + between(-0.5, 0.5)) * s, (e.ny * -way * 0.6 + e.dy * way * 0.4 + between(-0.2, 0.7)) * s, (e.nz * -way * 0.6 + e.dz * way * 0.4 + between(-0.5, 0.5)) * s, between(size[0], size[1]) * k, col, life); }
+    };
+    const o = e.out ? -1 : 1, nx = e.nx * o, ny = e.ny * o, nz = e.nz * o;
+    if (hard) {
+      const dn = e.dx * nx + e.dy * ny + e.dz * nz, n = (e.kind === METAL ? e.first || e.out ? 16 : 7 : 34) * k;
+      for (let i = times(n); i > 0; i--) {
+        const s = between(3, e.kind === METAL ? 11 : 17), g = e.out ? 0 : 1.7 * dn;
+        B.spark(x + nx * 0.01, y + ny * 0.01, z + nz * 0.01, (e.dx - g * nx) * s * 0.5 + (nx * 0.5 + between(-0.7, 0.7)) * s, (e.dy - g * ny) * s * 0.5 + (ny * 0.5 + between(-0.5, 0.8)) * s, (e.dz - g * nz) * s * 0.5 + (nz * 0.5 + between(-0.7, 0.7)) * s, between(0.12, 0.5));
+      }
+      if (e.first || e.out) {
+        throwOff(FLAKE, 9, [0.005, 0.014], this.paint, 4, 40);
+        for (let i = times(2.4 * k); i > 0; i--) D.emit(x + nx * 0.05, y + ny * 0.05, z + nz * 0.05, nx * between(0.6, 2.4) + between(-0.4, 0.4), ny * 1.5 + between(0, 0.7), nz * between(0.6, 2.4) + between(-0.4, 0.4), between(0.08, 0.16) * k, between(0.35, 0.9), REEK, 0.3, 0.8, 3, -0.02, -1e4);
+      }
+    } else if (e.kind === SOFT) { throwOff(SHARD, 3, [0.006, 0.02], TRIM, 3, 40); if (rnd() < 0.6 * k) D.emit(x, y, z, between(-0.5, 0.5), between(0.1, 0.6), between(-0.5, 0.5), 0.1 * k, between(0.6, 1.3), TINT.dirt, 0.2, 0.5, 2, -0.01, -1e4); }
+    else if (e.kind === PANE) throwOff(GLASS, 14, [0.003, 0.008], CLEAR, 4.5, 50);
+    else if (e.kind === TYRE) { throwOff(SHARD, 10, [0.008, 0.03], RUBBER, 5, 80); for (let i = times(4 * k); i > 0; i--) D.emit(x, y, z, nx + between(-0.8, 0.8), between(0.1, 0.9), nz + between(-0.8, 0.8), 0.16 * k, between(0.6, 1.2), TINT.dirt, 0.3, 0.9, 2, -0.01, -1e4); }
   }
 
   rubber(w, n, lo, hi) {
@@ -96,6 +120,7 @@ export class Wreck {
     const v = this.v, T = v.loose, C = v.crush, D = this.dust, B = this.bits;
     this.tyres(dt);
     for (const e of T.take()) this.event(e);
+    for (const e of v.shots.take()) this.shot(e);
     for (const e of v.hits.news.splice(0)) this.thump(e);
     if (C.n) {
       const share = 1 / C.n, wet = Math.max(v.wet || 0, this.splash.wetAt(C.hits[0].P));
@@ -140,7 +165,8 @@ export class Wreck {
   steam(dt) {
     const v = this.v, L = v.crush.lattice;
     if (!this.nose) return;
-    if (!L?.bent) { this.coolant = 1; this.leak = 0; return; }
+    if (!L?.bent && !v.shots.leak) { this.coolant = 1; this.leak = 0; return; }
+    if (v.shots.leak > this.leak) { if (!this.leak) this.say('steam', 'The radiator is leaking', 'warn'); this.leak = v.shots.leak; }
     const s = v.crush.soft ? L.strain(...this.nose) : 0;
     if (s > 0.17 && s > this.leak * 0.5 + 0.12) { if (!this.leak) this.say('steam', 'The radiator is leaking', 'warn'); this.leak = Math.min(1, (s - 0.17) / 0.5 + 0.3); }
     if (!this.leak || this.coolant <= 0) return;

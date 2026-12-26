@@ -36,15 +36,20 @@ export class CarEnv {
   setCar(root, center) {
     this.focus = root;
     this.center.copy(center);
+  }
+
+  also(root, on = true) {
     const mats = new Set();
     root.traverse(o => {
       for (const m of [].concat(o.material || [])) if (m && m.isMeshStandardMaterial) mats.add(m);
     });
-    this.materials = [...mats];
-    if (this.enabled) this.apply(true);
+    this.materials = this.materials.filter(m => !mats.has(m));
+    if (!on) return;
+    this.materials.push(...mats);
+    if (this.enabled) this.apply(true, [...mats]);
   }
 
-  setMirrors(m) { this.mirrors = m; m.configure(this.mirrorPx || 0); }
+  setMirrors(m) { this.mirrors?.configure(0); this.mirrors = m; m?.configure(this.mirrorPx || 0); }
 
   look(level) {
     const on = !!level;
@@ -91,8 +96,8 @@ export class CarEnv {
     if (on !== this.enabled) { this.enabled = on; this.apply(on); this.ready = false; }
   }
 
-  apply(on) {
-    for (const m of this.materials) {
+  apply(on, list = this.materials) {
+    for (const m of list) {
       const was = 'ENV_LOCAL' in m.defines;
       m.envMap = on ? this.envRT.texture : null;
       m.envMapIntensity = 1;

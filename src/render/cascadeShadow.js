@@ -84,14 +84,13 @@ export class CascadedSunShadow extends THREE.LightShadow {
 
   invalidate() { for (const f of this._fits) f.ok = false; }
 
-  setCar(root, camera) {
+  setCar(root, camera, box) {
     camera.layers.enable(CAR_LAYER);
-    root.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) o.layers.set(CAR_LAYER); });
-    root.updateMatrixWorld(true);
-    const sphere = new THREE.Box3().setFromObject(root).getBoundingSphere(new THREE.Sphere());
+    const turn = (r, from, to) => r?.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints) && o.layers.mask === 1 << from) o.layers.set(to); });
+    turn(this.car.focus, CAR_LAYER, 0); turn(root, 0, CAR_LAYER);
     this.car.focus = root;
-    this.car.center.copy(root.worldToLocal(sphere.center.clone()));
-    this.car.half = sphere.radius + 0.3;
+    this.car.center.copy(box.c);
+    this.car.half = box.half.length() + 0.3;
   }
 
   getViewportCount() { return MAX_CASCADES; }

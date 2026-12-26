@@ -11,7 +11,7 @@ const NAMES = {
 };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
-export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn, onPlaced, say }) {
+export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn, onPlaced, say, cars = () => [] }) {
   const FOUND_KEY = `offroad.found.${map.id}.v1`;
   function trailSpot(x, z, back = 0, maxD = Infinity) {
     let best = null, bd = maxD * maxD;
@@ -113,8 +113,8 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
   const visit = (s) => teleportTo(describe(s));
 
   const _sR = new THREE.Vector3(), _sB = new THREE.Vector3(), _sU = new THREE.Vector3(), _sM = new THREE.Matrix4();
-  const standAt = (x, z, yaw) => {
-    const P = vehicle.P, s = Math.sin(yaw), c = Math.cos(yaw), t2 = P.track / 2;
+  const standAt = (x, z, yaw, P = vehicle.P) => {
+    const s = Math.sin(yaw), c = Math.cos(yaw), t2 = P.track / 2;
     const h = (lx, lz) => terrain.heightAt(x + lx * c + lz * s, z - lx * s + lz * c);
     const ax = P.axles.map(a => ({ z: a.z, l: h(-t2, a.z), r: h(t2, a.z) }));
     const n = ax.length, mz = ax.reduce((m, a) => m + a.z, 0) / n, mh = ax.reduce((m, a) => m + (a.l + a.r) / 2, 0) / n;
@@ -136,26 +136,40 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     _sR.addScaledVector(_sU, -_sR.dot(_sU)).normalize();
     _sB.crossVectors(_sR, _sU);
     const quat = new THREE.Quaternion().setFromRotationMatrix(_sM.makeBasis(_sR, _sU, _sB));
-    const up = 0.12 + rideRaise(P) + 0.1 + lift;
+    const up = 0.22 + (P === vehicle.P ? rideRaise(P) : 0) + lift;
     const pos = { x: x + _sU.x * up, y: a0 + _sU.y * up, z: z + _sU.z * up };
     return { pos, quat, ground: a0, slope: Math.acos(Math.min(1, _sU.y)) * 180 / Math.PI, rough, hang: lift - wheelLift };
   };
 
-  const bodyBox = () => {
+  const bodyBox = (P = vehicle.P) => {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (const [cx, cy, cz, hx, hy, hz] of vehicle.P.colliders) {
+    for (const [cx, cy, cz, hx, hy, hz] of P.colliders) {
       x0 = Math.min(x0, cx - hx); x1 = Math.max(x1, cx + hx);
       y0 = Math.min(y0, cy - hy); y1 = Math.max(y1, cy + hy);
       z0 = Math.min(z0, cz - hz); z1 = Math.max(z1, cz + hz);
     }
     return { x0, x1, y0, y1, z0, z1 };
   };
-  const blocked = (st, pad = 0) => {
-    const bb = bodyBox(), { x0, x1, y1, z0, z1 } = bb, y0 = bb.y0 + 0.3;
+  const _ax = new THREE.Vector3(), foot = (bb, pos, quat, pad) => {
+    const x = new THREE.Vector3(1, 0, 0).applyQuaternion(quat).setY(0).normalize(), z = new THREE.Vector3(-x.z, 0, x.x), at = new THREE.Vector3((bb.x0 + bb.x1) / 2, 0, (bb.z0 + bb.z1) / 2).applyQuaternion(quat).add(pos);
+    return { at, x, z, hx: (bb.x1 - bb.x0) / 2 + pad, hz: (bb.z1 - bb.z0) / 2 + pad };
+  };
+  const onCar = (st, pad, P) => {
+    const a = foot(bodyBox(P), st.pos, st.quat, pad);
+    for (const v of cars()) {
+      if (v === vehicle && P === vehicle.P || Math.abs(v.pos.y - st.pos.y) > 4) continue;
+      const b = foot(bodyBox(v.P), v.pos, v.quat, 0), d = _ax.subVectors(b.at, a.at);
+      if ([a.x, a.z, b.x, b.z].every(n => Math.abs(d.dot(n)) < [a, b].reduce((s, f) => s + f.hx * Math.abs(f.x.dot(n)) + f.hz * Math.abs(f.z.dot(n)), 0))) return true;
+    }
+    return false;
+  };
+  const blocked = (st, pad = 0, P = vehicle.P) => {
+    if (onCar(st, pad, P)) return true;
+    const bb = bodyBox(P), { x0, x1, y1, z0, z1 } = bb, y0 = bb.y0 + 0.3;
     const ctr = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).applyQuaternion(st.quat);
     const box = new RAPIER.Cuboid((x1 - x0) / 2 + pad, Math.max(0.1, (y1 - y0) / 2), (z1 - z0) / 2 + pad);
     return !!world.intersectionWithShape({ x: st.pos.x + ctr.x, y: st.pos.y + ctr.y, z: st.pos.z + ctr.z }, st.quat, box,
-      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, vehicle.body);
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, P === vehicle.P ? vehicle.body : undefined);
   };
   const _uRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), _uP = new THREE.Vector3();
   const obstacleUnder = st => {
@@ -201,5 +215,5 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     } else placeVehicle(vehicle.pos.x, vehicle.pos.z, vehicle.yaw(), 1.0, true);
   };
 
-  return { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover };
+  return { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover, standAt, blocked, drive: v => { vehicle = v; } };
 }

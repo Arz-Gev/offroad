@@ -8,7 +8,7 @@ export const FAN0 = -80 * Math.PI / 180, DTH = -2 * FAN0 / NS;
 const SHARE = [0.1625, 0.225, 0.225, 0.225, 0.1625];
 const NF = 13, SUB = NS / (NF - 1), NP = 29, BINS = 96;
 const UPRIGHT = 0.3;
-const MARGIN = 0.06, NOT_GROUND = (0xffff << 16) | 0xfffe;
+const MARGIN = 0.06, NO_CARS = (0xffff << 16) | 0xffdd, NOT_GROUND = (0xffff << 16) | 0xffdc;
 const BLEND = ['z0', 'n', 'deep', 'cut', 'sod', 'top', 'berm', 'ease', 'print'];
 
 const SIN = new Float64Array(NS), COS = new Float64Array(NS), FAN = [], FS = [], FC = [];
@@ -36,7 +36,7 @@ export class Contact {
     this.soilMix = { z0: 0, n: 1, deep: 0.1, cut: 0, sod: 1, top: 0, berm: 0, ease: 0.5, print: 0, hard: false, id: 0 };
     this.list = [null, null, null, null]; this.share = [0, 0, 0, 0];
     this.look = c => {
-      if (c.parent() === this.v.body || c.isSensor()) return true;
+      if (c.parent() === this.v.body || c.isSensor() || this.v.crush.kin(c)) return true;
       if (c.shape.type === this.HF) this.land = this.v.gear.hfData(c); else this.rocks = true;
       return true;
     };
@@ -164,7 +164,7 @@ export class Contact {
       for (let k = 0; k < NF; k++) {
         const i = q * NF + k, cs = FC[k], sn = FS[k];
         ray.dir.x = -up.x * cs + fw.x * sn; ray.dir.y = -up.y * cs + fw.y * sn; ray.dir.z = -up.z * cs + fw.z * sn;
-        const hit = v.world.castRayAndGetNormal(ray, far, true, undefined, skip ? NOT_GROUND : undefined, undefined, v.body);
+        const hit = v.world.castRayAndGetNormal(ray, far, true, undefined, skip ? NOT_GROUND : NO_CARS, undefined, v.body);
         if (!hit) { rt[i] = far; rc[i] = null; continue; }
         const n = hit.normal, col = hit.collider;
         rt[i] = hit.timeOfImpact; rc[i] = col;

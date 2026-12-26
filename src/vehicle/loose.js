@@ -71,7 +71,7 @@ export class Loose {
 
   reset() {
     this.clear();
-    for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.load = p.hung = p.age = 0; p.known = p.hidden = false; p.with = undefined; p.col = null; p.M.identity(); }
+    for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.load = p.hung = p.age = p.shot = 0; p.known = p.hidden = false; p.with = undefined; p.col = null; p.M.identity(); }
     for (const g of this.panes) { g.level = g.knock = g.took = 0; g.hit.copy(g.at); }
     this.felt = null;
     this.shock = 0; this.busy = false; this.wild = 0;
@@ -93,6 +93,26 @@ export class Loose {
     let s = 0;
     for (const q of points) s = Math.max(s, L.strain(q[0], q[1], q[2]));
     return s;
+  }
+
+  wound(i, big, q) {
+    const p = this.parts[i], d = p?.d;
+    if (!p || p.state === GONE || d.tear === Infinity || !this.enabled) return;
+    p.shot = (p.shot || 0) + 5200 * big * (0.7 + 0.6 * Math.random()) / (d.snap || 90000);
+    if (p.shot > 1) { this.tear(p, 0.5); return; }
+    if (p.state !== FIXED || !d.hinge || p.shot < 0.12 || _a.set(...d.latch).distanceTo(q) > 0.3) return;
+    p.state = OPEN; p.a = 0.01; p.w = 0.6; p.known = false; this.busy = true; this.say('latch', p, this.world(p, _b.set(...d.latch))); this.stamp++;
+  }
+
+  shot(i, q) {
+    const g = this.panes[i];
+    if (!g || !this.enabled || g.level >= 2) return;
+    if (g.d.lamp) { g.level = 2; this.say('lamp', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; return; }
+    if (!g.d.layered) { this.crack(g.d.name, q, 2); return; }
+    if (g.level < 0.01) g.hit.copy(q);
+    g.level = Math.min(1, Math.max(0.16, g.level + 0.05));
+    this.say('crack', null, this.world(null, _b.copy(q)), 0.6, g.d.name);
+    this.stamp++;
   }
 
   pound(i, fn) { const p = this.parts[i]; if (fn > p.load) p.load = fn; }

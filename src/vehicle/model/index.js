@@ -16,17 +16,17 @@ import { turretRig } from './turretRig.js';
 import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
-import { Flex, tagMeshes, tagShell } from './flex.js';
+import { Flex, plate, tagMeshes, tagShell } from './flex.js';
 import { ORDER } from '../../render/order.js';
 import { twinOf } from './batched.js';
 import { bayFor } from './defender/bay.js';
 
-export async function buildCarModel(id, soft = true) {
-  return buildModel(carDef(id), soft);
+export async function buildCarModel(id, soft = true, calm = !soft) {
+  return buildModel(carDef(id), soft, calm);
 }
 
-export async function buildModel(car, soft = true) {
-  const look = car.look, rest = () => (soft ? null : new Promise(r => setTimeout(r)));
+export async function buildModel(car, soft = true, calm = !soft) {
+  const look = car.look, rest = () => (calm ? new Promise(r => setTimeout(r)) : null);
   const P = paramsFromDef(car);
   const ride = staticRide(P);
   const nA = P.axles.length;
@@ -136,7 +136,7 @@ export async function buildModel(car, soft = true) {
     await rest();
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
     cabin.build(root, model.driverEye);
-  }
+  } else model.marks = plate(root, wheels);
   await rest();
   model.glazing = [];
   root.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.transparent)) { o.renderOrder = ORDER.glass; model.glazing.push(o); } });
