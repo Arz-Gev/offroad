@@ -27,13 +27,13 @@ export const GROUP_GROUND = (GROUND_BIT << 16) | 0xffff;
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
 export const STEER_ASSIST = {
-  strong: { k: 1.2, c: 0.75, up: 3.0, back: 4.2, shape: 1.35, slip: 0.95, follow: [0.75, 1.5], damp: 0.6, drift: [1.5, 2.8], hold: 0.45, roll: 0.76 },
-  light: { k: 1.6, c: 0.8, up: 2.8, back: 4.0, shape: 1, slip: 0, follow: null, roll: 0 },
+  strong: { k: 1.2, c: 0.5, up: 2.5, back: 3.8, shape: 1.8, slip: 0.75, follow: [0.5, 1.0], damp: 0.7, drift: [1.0, 2.0], hold: 0.3, roll: 0.72 },
+  light: { k: 1.6, c: 0.6, up: 2.4, back: 3.8, shape: 1, slip: 0, follow: null, roll: 0 },
 };
-const HANDS_OFF = { up: 2.6, back: 3.8 };
+const HANDS_OFF = { up: 2.4, back: 3.8 };
 
 const TIPPING = [0.24, 0.42];
-export const STABILITY = { cut: [1.6, 2.6], brake: 1.7, gain: 1.4, cap: 0.6, roll: [0.86, 0.97], from: [6, 12] };
+export const STABILITY = { cut: [0.8, 1.35], brake: 1.0, gain: 1.4, cap: 0.6, roll: [0.84, 0.97], from: [5, 10] };
 
 export class Vehicle {
   constructor(RAPIER, world, P, opts = {}) {

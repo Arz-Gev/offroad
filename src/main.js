@@ -221,7 +221,7 @@ async function main() {
   dust.bits = bits;
   const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
   const plume = new Plume(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value });
-  const splash = new Splash({ spray, plume, dust, bits, soil, waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const splash = new Splash({ spray, plume, dust, bits, soil, movers, waterAt: (x, z) => terrain.waterLevelAt(x, z) });
   scenery.parts.push({ configure: q => { const k = SPRAY[q.spray] ?? 1; spray.setAmount(k); plume.setAmount(k); } });
   Object.assign(trees.timber, { soil, bits, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
@@ -236,7 +236,7 @@ async function main() {
   const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume }) : null;
   const camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
-  const wake = new Wake(renderer, import.meta.env.BASE_URL);
+  const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
 
 
   const prevPos = new THREE.Vector3().copy(vehicle.pos), curPos = new THREE.Vector3().copy(vehicle.pos);
@@ -642,7 +642,7 @@ async function main() {
     let tm = performance.now();
     const mark = key => { const n = performance.now(); T[key] = (T[key] || 0) * 0.9 + (n - tm) * 0.1; tm = n; };
     for (const s of heard) s.events.length = 0;
-    dust.pings.length = splash.plunges.length = 0;
+    dust.pings.length = splash.plunges.length = splash.plops.length = 0;
     touch.update(dt, vehicle, view);
     input.update(dt);
     const gunnerView = rig.mode === 'gunner' && !!vehicle.turret;
@@ -733,7 +733,7 @@ async function main() {
       wreck.update(dt);
       brush.update(dt);
       for (const e of trees.timber.events) if (e.type === 'thud') {
-        dust.fall(e.bx, e.bz, e.dx, e.dz, e.len, e.power, TINT.grass);
+        dust.fall(e.bx, e.bz, e.dx, e.dz, e.len, e.power, TINT.grass); splash.felled(e);
         rig.trauma = Math.min(1, rig.trauma + 0.95 * Math.sqrt(e.power) * Math.max(0, 1 - camera.position.distanceTo(e) / 40));
       }
       if (brush.bump) rig.trauma = Math.min(1, rig.trauma + 0.06 * brush.bump * Math.min(1, Math.abs(vehicle.speed) / 10));

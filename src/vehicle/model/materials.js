@@ -306,6 +306,7 @@ export function createMaterials(room = { uniforms: {} }) {
     driveLens: std({ color: 0x8a9096, roughness: 0.1, metalness: 0.55, emissive: 0xf2f6ff, emissiveIntensity: 0 }, { env: 1.2, tex: ['lens', 0.09], amp: 0.5, tone: 0.35, rough: 0 }),
     workLens: std({ color: 0xb8bec4, roughness: 0.1, metalness: 0.2, emissive: 0xffffff, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.09], amp: 0.5, tone: 0.3, rough: 0 }),
     sideLens: std({ color: 0xd6d9dc, roughness: 0.1, metalness: 0.1, emissive: 0xfff4e0, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.5, tone: 0.4, rough: 0 }),
+    roofLens: std({ color: 0x9a9d99, roughness: 0.36, metalness: 0.0 }, { ao: 0.6 }),
     tail: std({ color: 0x4a0604, roughness: 0.16, emissive: 0xff1a08, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.55, tone: 0.6, rough: 0 }),
     brake: std({ color: 0x4a0604, roughness: 0.16, emissive: 0xff1a08, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.55, tone: 0.6, rough: 0 }),
     amber: std({ color: 0x8a4600, roughness: 0.16, emissive: 0xff8a10, emissiveIntensity: 0 }, { env: 1.0, tex: ['lens', 0.05], amp: 0.55, tone: 0.6, rough: 0 }),

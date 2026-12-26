@@ -62,7 +62,7 @@ export class Wake {
     });
     this.quad = new FullScreenQuad(this.mat);
     this.c = { x: 0, z: 0 };
-    this.last = new Map();
+    this.last = new Map(); this.hits = [];
     this.acc = 0; this.idle = REST + 1;
     const lace = new THREE.TextureLoader().load(`${base}fx/foam.webp`);
     lace.wrapS = lace.wrapT = THREE.RepeatWrapping; lace.anisotropy = 4;
@@ -77,6 +77,8 @@ export class Wake {
     this.last.clear();
   }
 
+  hit(x, z, r, high, foam) { if (this.hits.length < 24) this.hits.push([x, z, r, high, foam]); }
+
   sources(v, flow, dt) {
     const H = v.hydro, x0 = this.c.x - SPAN / 2, z0 = this.c.z - SPAN / 2;
     let n = 0;
@@ -88,6 +90,8 @@ export class Wake {
       n++;
     };
     const drip = (x, z, r, high, foam) => { if (n < MAX_SRC) { this.news[n].set(x - x0, z - z0, r, high); this.olds[n++].set(-1e3, -1e3, r * 1.3, foam); } };
+    for (const [x, z, r, high, foam] of this.hits) if (Math.abs(x - this.c.x) < SPAN / 2 && Math.abs(z - this.c.z) < SPAN / 2) drip(x, z, r, high, foam);
+    this.hits.length = 0;
     const W = v.P.tire.width, R = v.R;
     for (const w of v.wheels) {
       const d = H.depth[w.i];
@@ -121,7 +125,7 @@ export class Wake {
   update(dt, v) {
     const H = v.hydro;
     if (!H) return;
-    if (H.wading > 0.02) {
+    if (H.wading > 0.02 || this.hits.length) {
       if (this.idle > REST) { this.c.x = Math.round(v.pos.x / TEXEL) * TEXEL; this.c.z = Math.round(v.pos.z / TEXEL) * TEXEL; this.clear(); }
       this.idle = 0;
     } else this.idle += dt;
@@ -152,6 +156,7 @@ export class Wake {
   shift(dx, dz) {
     this.c.x -= dx; this.c.z -= dz;
     for (const o of this.last.values()) { o.x -= dx; o.z -= dz; }
+    for (const h of this.hits) { h[0] -= dx; h[1] -= dz; }
     WAKE.uWake.value.x -= dx; WAKE.uWake.value.y -= dz;
   }
 }

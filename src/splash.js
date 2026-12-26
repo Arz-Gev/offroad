@@ -11,10 +11,10 @@ const SOILS = ['dirt', 'grass', 'mud', 'sand', 'gravel'], COLS = SOILS.map(k => 
 export const colOf = name => COLS[Math.max(0, SOILS.indexOf(name))];
 
 export class Splash {
-  constructor({ spray, plume, dust, bits, soil, waterAt }) {
-    Object.assign(this, { spray, plume, dust, bits, soil, waterAt });
+  constructor({ spray, plume, dust, bits, soil, movers, waterAt }) {
+    Object.assign(this, { spray, plume, dust, bits, soil, movers, waterAt, wake: null });
     this.f = { x: 0, y: 0, z: 0 }; this.a = { x: 0, y: 0, z: 0 };
-    this.time = 0; this.soaked = []; this.tread = []; this.damp = dust.damp = []; this.drip = this.splashed = 0; this.plunges = [];
+    this.time = 0; this.soaked = []; this.tread = []; this.damp = dust.damp = []; this.drip = this.splashed = 0; this.plunges = []; this.plops = []; this.dipped = new WeakMap(); this.wading = 0;
   }
 
   throwOff(kind, v, w, T, n, lo, hi, r0, r1, col, { len = 1, k0 = 0.55, k1 = 1, pull = 0.35, loose = 0.05, dt = 0.016 } = {}) {
@@ -135,6 +135,45 @@ export class Splash {
     }
   }
 
+  plop(x, z, v, r, vx = 0, vz = 0) {
+    const S = this.spray, P = this.plume, y = this.waterAt(x, z), k = clamp(v / 8, 0, 1), wide = clamp(r, 0.06, 1.8), full = clamp(k * (0.5 + wide), 0, 1);
+    const up = (1.2 + 1.05 * Math.min(v, 14)) * (0.75 + 0.35 * Math.min(1, wide)), size = 0.7 + 0.75 * wide;
+    for (let i = Math.round(1 + 5 * full * Math.min(1, wide * 1.6)); i > 0; i--) P.burst(WATER, x, y, z, up * between(0.65, 1), wide * between(0.55, 0.95), between(0.45, 1), full, CLEAR, size);
+    if (wide > 0.2) P.burst(WATER, x, y, z, up * 1.2, wide * 0.3, 0.24, full, CLEAR, size * 0.9, 0.14 + 0.12 * wide);
+    for (let n = S.many((60 + 1500 * wide * wide) * (0.15 + k)); n > 0; n--) {
+      const a = rnd() * 6.2832, out = up * between(0.12, 0.6) * Math.sqrt(rnd()), c = Math.cos(a), s = Math.sin(a), q = wide * between(0.5, 1);
+      S.put(WATER, x + c * q, y + 0.02, z + s * q, c * out + vx * 0.25, up * (0.25 + 0.85 * rnd()), s * out + vz * 0.25, 0.0014 + 0.0062 * Math.pow(rnd(), 2.6) * (0.6 + 0.5 * wide), CLEAR, { own: false });
+    }
+    this.wake?.hit(x, z, 0.16 + 0.8 * wide, 0.03 + 0.13 * k * Math.min(1, wide), 0.3 + 0.6 * full);
+    if (this.plops.length < 12) this.plops.push({ x, y, z, k: Math.min(1, k * (0.3 + 0.9 * wide)), r: wide });
+  }
+
+  dip(it, p, r, vx, vy, vz) {
+    const level = this.waterAt(p.x, p.z), under = p.y - 0.5 * r < level, was = this.dipped.get(it), v = Math.hypot(vx, 1.3 * vy, vz);
+    if (under !== was) this.dipped.set(it, under);
+    if (under && was === false && v > 0.8) this.plop(p.x, p.z, v, r, vx, vz);
+    else if (under && p.y + r > level && v > 1.6 && rnd() < 0.12) this.burst(WATER, p.x, level, p.z, 40 * r * v, { speed: 0.4 * v, up: 0.6 * v, r: 0.005, col: CLEAR, vx: 0.3 * vx, vz: 0.3 * vz, wide: r });
+  }
+
+  falls(v, movers) {
+    for (const it of movers?.live || []) if (it.body) this.dip(it, it.body.translation(), it.kind === 'log' ? Math.min(1, it.size + 0.35) : it.size * 0.8, it.vx, it.vy, it.vz);
+    if (v.loose?.wild) for (const p of v.loose.parts) if (p.body) { const l = p.body.linvel(); this.dip(p, p.body.translation(), clamp(Math.cbrt((p.d.kg || 4) / 180), 0.12, 0.5), l.x, l.y, l.z); }
+    const wading = v.hydro?.wading || 0;
+    if (wading > 0.3 && this.wading <= 0.3 && v.vel.y < -2.2) for (let i = 0; i < 8; i++) {
+      const a = this.face.half + 0.2, side = i < 6 ? (i & 1 ? a : -a) : 0, l = i < 6 ? ((i >> 1) - 1) * 0.8 * this.front : i < 7 ? this.front : -this.tail;
+      this.plop(v.pos.x + v.right.x * side + v.fwd.x * l, v.pos.z + v.right.z * side + v.fwd.z * l, -v.vel.y * between(0.9, 1.4), between(0.45, 0.75), v.right.x * side * 3 + v.fwd.x * l, v.right.z * side * 3 + v.fwd.z * l);
+    }
+    this.wading = wading;
+  }
+
+  felled(e) {
+    if (!this.waterAt) return;
+    for (let i = 1; i < 7; i++) {
+      const l = e.len * i / 6, x = e.bx + e.dx * l, z = e.bz + e.dz * l;
+      if (this.waterAt(x, z) > e.y - 0.5) this.plop(x, z, 3 + 8 * e.power * i / 6, 0.35 + 0.5 * i / 6, e.dx, e.dz);
+    }
+  }
+
   update(v, dt, on = true) {
     this.time += dt; this.plunges.length = 0;
     const S = this.spray, wet = this.dust.wet || 0;
@@ -153,6 +192,7 @@ export class Splash {
         this.sheet(v, w, depth, dt);
         const dive = depth > 0.1 && was <= 0.1 && speed > 3.5;
         if (dive) { const go = Math.min(1, (speed - 2.5) / 10); this.sheet(v, w, depth, dt, 80 + 260 * go); this.plunges.push(i, go); }
+        if (was <= 0.1 && depth > 0.1 && v.vel.y < -1.6) this.plop(w.P.x, w.P.z, -v.vel.y * 1.1, 0.32, v.vel.x, v.vel.z);
         if ((due || dive) && speed > 0.6) this.plough(v, w, depth, k * (1 - 0.5 * deep), speed, dive ? 4 : 1);
         if (spin > 1.5) {
           if (due) this.off(WATER, v, w, T, Math.min(1, spin / 13) * 0.7 * k * (1 - deep), w.surf.mud ? MURKY : CLEAR, 1, w.P.y + depth);
@@ -186,7 +226,7 @@ export class Splash {
         this.throwOff(WATER, v, w, T || 0.5, S.many((roll - 2.5) * 4 * wet * hard * dt), 0.05, 1.15, 0.0009, 0.0028, col, { len: 2, dt });
       }
     }
-    if (this.waterAt) { this.nose(v, dt); this.drips(v, dt); }
+    if (this.waterAt) { this.nose(v, dt); this.drips(v, dt); this.falls(v, this.movers); }
     this.dug(wet);
   }
 }

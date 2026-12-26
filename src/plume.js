@@ -148,8 +148,8 @@ export class Plume {
     this.end[this.n++] = this.start + this.span + LIFE[mode];
   }
 
-  burst(kind, x, y, z, U, W, thin, strength, col, size = 1) {
-    this.start = this.t; this.span = D;
+  burst(kind, x, y, z, U, W, thin, strength, col, size = 1, later = 0) {
+    this.start = this.t + later; this.span = D;
     this.add(CROWN, kind, x, y, z, STILL, { x: thin, y: 0, z: 0 }, { x: 0, y: 0, z: thin }, U, W / thin, { strength, size, col });
   }
 

@@ -169,7 +169,7 @@ export class Spray {
     this.cap = MAX; this.head = 0; this.high = 0; this.t = 0; this.last = 0; this.fresh = 0; this.cut = [];
     this.amount = this.grow = 1; this.enabled = true; this.gx = this.gz = 0; this.pane = null; this.struck = [];
     this.ground = ground; this.waterAt = waterAt; this.wind = wind;
-    this.eye = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fresh: true };
+    this.eye = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, fresh: true };
     this.body = null; this.m = new Float64Array(12); this.boxes = []; this.at = new Float64Array(3);
     this.watch = new Int32Array(WATCH); this.nw = 0; this.close = new Float32Array(WATCH * C); this.nc = 0;
     const g = new THREE.InstancedBufferGeometry();
@@ -271,8 +271,12 @@ export class Spray {
 
   update(dt, camera, half) {
     const E = this.eye, e = camera.matrixWorld.elements, U = this.mat.uniforms, A = this.a, G = this.wind, w = 1.6 * G.z;
-    const jump = Math.hypot(e[12] - E.x, e[13] - E.y, e[14] - E.z);
-    if (E.fresh || jump > 1.5 + 60 * dt || !(dt > 0)) { E.vx = E.vy = E.vz = 0; E.fresh = false; } else { E.vx = (e[12] - E.x) / dt; E.vy = (e[13] - E.y) / dt; E.vz = (e[14] - E.z) / dt; }
+    if (dt > 0) {
+      const x = (e[12] - E.x) / dt, y = (e[13] - E.y) / dt, z = (e[14] - E.z) / dt;
+      if (E.fresh) { E.vx = E.vy = E.vz = 0; E.fresh = false; }
+      else if (Math.hypot(x - E.vx, y - E.vy, z - E.vz) < 14 || Math.hypot(x - E.rx, y - E.ry, z - E.rz) < 14) { E.vx = x; E.vy = y; E.vz = z; }
+      E.rx = x; E.ry = y; E.rz = z;
+    }
     E.x = e[12]; E.y = e[13]; E.z = e[14];
     if (this.t >= this.last && this.high) this.clear();
     this.t += dt;

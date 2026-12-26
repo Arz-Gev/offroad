@@ -427,8 +427,8 @@ export class Lens {
     _r.set(e[0], e[1], e[2]); _u.set(e[4], e[5], e[6]); _f.set(-e[8], -e[9], -e[10]);
     _v.set(e[12], e[13], e[14]);
     this.hit = 0;
-    if (this.fresh || _v.distanceTo(this.at) > 1.5 + 60 * dt) { this.vel.set(0, 0, 0); this.wind = 0; this.fresh = false; this.wasUnder = under; }
-    else this.vel.subVectors(_v, this.at).multiplyScalar(1 / dt);
+    if (this.fresh || _v.distanceTo(this.at) > 1.5 + 60 * dt) { this.wind = 0; this.fresh = false; this.wasUnder = under; }
+    this.vel.set(spray.eye.vx, spray.eye.vy, spray.eye.vz);
     this.at.copy(_v);
     if (!(this.amount > 0)) return;
     this.time += dt;
