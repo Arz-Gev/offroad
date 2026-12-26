@@ -127,10 +127,10 @@ export function flood(t, { earth = null } = {}) {
     const i = z * DN + x, o = x * 2 * NN + z * 2, X = x - HALF + ox, Z = z - HALF + oz, k = i * 4;
     out[k] = Math.round(255 * Math.max(0, Math.min(1, (L[i] + POOL_LOW) / POOL_SPAN)));
     out[k + 1] = Math.round(255 * Math.max(0, Math.min(1, 0.3 + 0.2 * near(X * 0.058, Z * 0.058) + 0.7 * raw[o] - (S[o] === SURF.sand ? 0.3 : 0))));
-    out[k + 2] = earth ? Math.round(255 * earth(x - HALF, z - HALF)) : 0;
+    out[k + 2] = Math.max(t.bank ? t.bank[o] : 0, earth ? Math.round(255 * earth(x - HALF, z - HALF)) : 0);
     out[k + 3] = Math.round(255 * smoothstep(-0.7, 0.7, 0.75 * fbm(vein, X * 0.031 + 5, Z * 0.031, 3) + 0.35 * wide(X * 0.011, Z * 0.011 + 40)));
   }
-  t.mireRaw = null;
+  t.mireRaw = t.bank = null;
 }
 
 export class Mire {

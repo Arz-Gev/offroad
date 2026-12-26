@@ -690,7 +690,7 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
     nn.xy = mix(nn.xy, vec2(0.5), rut * 0.45);
     c *= 1.0 - 0.1 * rut;
     nn.b = mix(nn.b, 0.6, rut * 0.6);
-    float dryMud = (wMud * (1.0 - smoothstep(0.3, 0.6, gd.b)) * (1.0 - smoothstep(-0.2, -0.04, soLevel)) + wTrail * smoothstep(0.6, 0.72, nzP.a) * 0.6) * (1.0 - uWet) * (1.0 - smoothstep(25.0, 45.0, dist));
+    float dryMud = (wMud * (1.0 - smoothstep(0.3, 0.6, gd.b)) * (1.0 - smoothstep(0.4, 0.62, soMud.g + (nz0.g - 0.5) * 0.3)) * (1.0 - smoothstep(-0.2, -0.04, soLevel)) + wTrail * smoothstep(0.6, 0.72, nzP.a) * 0.6) * (1.0 - uWet) * (1.0 - smoothstep(25.0, 45.0, dist));
     if (dryMud > 0.02) {
       vec2 cuv = p.xz / ${ppf(1.4)};
       vec4 ca = textureGrad(tAlb, vec3(cuv, ${LAYER.slabs}.0), gDx / ${ppf(1.4)}, gDy / ${ppf(1.4)}), cn = textureGrad(tLNrm, vec3(cuv, ${LAYER.slabs}.0), gDx / ${ppf(1.4)}, gDy / ${ppf(1.4)});
@@ -797,7 +797,7 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
   }
 ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 * wMud + 0.25 * gd.g - 0.45 * kRock - 0.8 * slope + (nz0.g - 0.5) * 0.6, 0.0, 1.0);
   float rainWet = smoothstep(0.0, 0.3, uWet - (1.0 - hold) * 0.6);
-  gWet = clamp(max(gd.b * 0.9, rainWet) + wMud * 0.4 + track * (0.4 * wMud + 0.18 * soTurn * (1.0 - 0.5 * wSand)), 0.0, 1.0);
+  gWet = clamp(max(gd.b * 0.9, rainWet) + wMud * (0.35 + 0.55 * smoothstep(0.42, 0.75, soMud.g)) + 0.5 * soMire * (1.0 - uWet) + track * (0.4 * wMud + 0.18 * soTurn * (1.0 - 0.5 * wSand)), 0.0, 1.0);
   float soak = gWet * (1.0 - 0.55 * kRock * (1.0 - rMoss));
   c *= 1.0 - 0.42 * soak;
   c = max(mix(vec3(lum(c)), c, 1.0 + 0.3 * soak), 0.0);

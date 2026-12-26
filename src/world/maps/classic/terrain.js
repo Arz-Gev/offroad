@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp, hyp } from '../../noise.js';
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
-import { roughen, slump } from '../../relief.js';
+import { roughen, slump, banks } from '../../relief.js';
 import { wallow, flood, Mire } from '../../mire.js';
 
 export const SPAWN = { x: 0, z: 46, yaw: 0 };
@@ -228,7 +228,7 @@ export class ClassicTerrain extends Terrain {
         const gx = (H[i + NN] - H[i - NN]) / (2 * CELL), gz = (H[i + 1] - H[i - 1]) / (2 * CELL);
         if (qx >= 1.05 && gx * gx + gz * gz < 0.12) continue;
         const slope = hyp(gx, gz);
-        if (slope > 0.72) { this.surface[i] = SURF.rock; continue; }
+        if (slope > 0.72 && this.bank[i] < 90) { this.surface[i] = SURF.rock; continue; }
         const eq = hyp(qx, (-half + iz * CELL - q.z) / q.rz);
         if (eq < 1.05) { this.surface[i] = slope > 0.45 ? SURF.rock : SURF.sand; continue; }
         if (H[i] > 70 && slope > 0.35) this.surface[i] = SURF.rock;
@@ -403,59 +403,7 @@ export class ClassicTerrain extends Terrain {
       if (dmin < 2.7) this.surface[i] = SURF.dirt;
     });
     this.trailBand = { list: Int32Array.from(touchedAll), detail, weight };
-    this.easeBanks();
-  }
-
-  easeBanks() {
-    const { NN, heights: H, trailDist: D, n3, n5 } = this, half = MAP_SIZE / 2, R = 15, S2 = Math.SQRT2 * CELL;
-    const dist = new Float32Array(NN * NN).fill(99), was = Float32Array.from(H);
-    const B = 32, BN = N / B, block = new Uint8Array(BN * BN), at = [];
-    for (let ix = 0; ix < NN; ix++) for (let iz = 0; iz < NN; iz++) {
-      const i = ix * NN + iz;
-      if (D[i] >= 2.8) continue;
-      dist[i] = 0;
-      const a = Math.min(BN - 1, Math.floor(ix / B)), b = Math.min(BN - 1, Math.floor(iz / B));
-      for (let p = Math.max(0, a - 1); p <= Math.min(BN - 1, a + 1); p++) for (let q = Math.max(0, b - 1); q <= Math.min(BN - 1, b + 1); q++) block[p * BN + q] = 1;
-    }
-    for (let ix = 1; ix < N; ix++) for (let q = 0, a = Math.floor(ix / B) * BN; q < BN; q++) if (block[a + q]) {
-      for (let iz = Math.max(1, q * B); iz < (q + 1) * B; iz++) if (dist[ix * NN + iz] > 0) at.push(ix * NN + iz);
-    }
-    const sweep = (A, step) => {
-      for (const way of [1, -1]) {
-        const a = -NN * way, b = -way, c = (-NN - 1) * way, e = (-NN + 1) * way, n = at.length;
-        for (let k = 0; k < n; k++) {
-          const i = at[way > 0 ? k : n - 1 - k], s = step ? step[i] : 1;
-          if (s === 0) continue;
-          let m = A[i], v = A[i + a] + CELL * s;
-          if (v < m) m = v;
-          if ((v = A[i + b] + CELL * s) < m) m = v;
-          if ((v = A[i + c] + S2 * s) < m) m = v;
-          if ((v = A[i + e] + S2 * s) < m) m = v;
-          A[i] = m;
-        }
-      }
-    };
-    sweep(dist);
-    const list = [], steep = new Float32Array(NN * NN);
-    for (const i of at) {
-      const d = dist[i];
-      if (d > R) continue;
-      const ix = Math.floor(i / NN), x = -half + ix * CELL, z = -half + (i - ix * NN) * CELL;
-      steep[i] = 0.95 + 0.4 * n5(x * 0.045, z * 0.045) + 0.25 * n3(x * 0.16, z * 0.16) + Math.max(0, d - 6) * 0.22;
-      list.push(i);
-    }
-    for (let round = 0; round < 2; round++) sweep(H, steep);
-    const out = new Float32Array(list.length);
-    for (let pass = 0; pass < 3; pass++) {
-      list.forEach((i, k) => { out[k] = H[i] * 0.4 + (H[i - 1] + H[i + 1] + H[i - NN] + H[i + NN]) * 0.15; });
-      list.forEach((i, k) => { const cut = Math.min(1, (was[i] - H[i]) * 1.5); if (cut > 0) H[i] = lerp(H[i], out[k], cut); });
-    }
-    for (const i of list) {
-      const cut = Math.min(1, (was[i] - H[i]) * 0.8);
-      if (cut <= 0.02) continue;
-      const ix = Math.floor(i / NN), x = -half + ix * CELL, z = -half + (i - ix * NN) * CELL;
-      H[i] += cut * Math.min(1, dist[i] / 1.5) * (fbm(n3, x * 0.32, z * 0.32, 3) * 0.2 + n5(x * 0.11, z * 0.11) * 0.18);
-    }
+    banks(this);
   }
 
   buildLanes() {

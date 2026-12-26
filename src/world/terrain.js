@@ -1,7 +1,7 @@
 import { smoothstep, lerp, fbm, hyp } from './noise.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { lakeShape, lakeE } from './worldgen.js';
-import { roughen } from './relief.js';
+import { roughen, banks } from './relief.js';
 import { wallow, flood, Mire } from './mire.js';
 import { MAP_SIZE, CELL, N, SURF } from './grid.js';
 
@@ -172,6 +172,7 @@ export class Terrain {
 
     for (const s of streams) W.streamFords(s);
     this.buildTrails(roads.map(e => ({ ...e, hs: fordProfile(e, streams) })));
+    banks(this);
     lap('trails');
 
     this.seals = [];
@@ -198,7 +199,7 @@ export class Terrain {
         if (this.surface[i] !== SURF.grass) continue;
         const gx = (H[i + NN] - H[i - NN]) / (2 * CELL), gz = (H[i + 1] - H[i - 1]) / (2 * CELL);
         const slope = Math.hypot(gx, gz);
-        if (slope > 0.72 || (H[i] > 150 && slope > 0.4)) this.surface[i] = SURF.rock;
+        if ((slope > 0.72 || (H[i] > 150 && slope > 0.4)) && this.bank[i] < 90) this.surface[i] = SURF.rock;
       }
     }
     lap('surfaces');

@@ -33,7 +33,7 @@ vec2 rainRings(vec2 xz, float time) {
 export const SOIL_FRAG_PARS = `
 ${WAKE_LAND}${RAIN_RINGS}uniform vec2 uRainT;
 vec2 soWave = vec2(0.0);
-float soScum = 0.0, soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0;
+float soScum = 0.0, soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0, soBog = 0.0;
 vec4 soSkin = vec4(0.0);
 vec3 soHue = vec3(1.0), soTone = vec3(1.0);
 const vec2 LUG[4] = vec2[4](vec2(0.12, 0.133), vec2(0.045, 0.14), vec2(0.0565, 0.12), vec2(0.163, 0.195));
@@ -92,6 +92,11 @@ export const SOIL_WEIGHTS = `
     wDirt *= 1.0 - soClod; wMud *= 1.0 - soClod; wForest *= 1.0 - soClod; wSoil *= 1.0 - soClod;
     nG = normalize(vec3(nG.x - so.y * nG.y, nG.y, nG.z - so.z * nG.y));
   }
+  soBog = smoothstep(0.44, 0.7, soMud.g + (nz0.g - 0.5) * 0.24) * clamp(wMud * (0.8 + 0.2 * uWet) + 0.85 * uWet * (wDirt + wSoil), 0.0, 1.0) * (1.0 - wSand);
+  if (soBog > soMire) {
+    float k = (soBog - soMire) / max(1.0 - soMire, 1e-3);
+    wDirt *= 1.0 - k; wSoil *= 1.0 - k; wForest *= 1.0 - k; wMud = mix(wMud, 1.0, k); soMire = soBog;
+  }
 `;
 
 export const SOIL_SURFACE = `
@@ -101,6 +106,14 @@ export const SOIL_SURFACE = `
     float away = smoothstep(34.0, 54.0, dist);
     track = mix(so.a, min(wide.a * 1.6, 1.0), away);
     c *= 1.0 - 0.2 * away * track;
+    if (soMire > 0.02 && away < 1.0) {
+      vec2 q = p.xz / ${ppf(0.55)}, gx = gDx / ${ppf(0.55)}, gy = gDy / ${ppf(0.55)};
+      vec4 l0 = textureGrad(tNoise, q, gx, gy), l1 = textureGrad(tNoise, q * 3.0 + 0.23, gx * 3.0, gy * 3.0);
+      float k = soMire * (1.0 - away), fat = l0.b * 0.6 + l1.g * 0.4, rough = smoothstep(0.35, 0.65, l0.a * 0.6 + l1.b * 0.4);
+      nW = normalize(mix(nW, nG, 0.35 * k) + vec3(l0.r - 0.5 + (l1.g - 0.5) * 0.45, 0.0, l0.g - 0.5 + (l1.r - 0.5) * 0.45) * mix(0.35 - 0.13 * soBog, 0.8, soTurn) * k);
+      c *= mix(1.0, 0.7 + 0.5 * fat, k); gPomAO *= mix(1.0, 0.62 + 0.6 * fat, k * 0.8);
+      soSheen = mix(0.26, 0.42, rough) + 0.17 * soBog * (1.0 - soTurn) * (1.0 - 0.6 * uWet) + 0.2 * soTurn * smoothstep(-0.02, 0.02, so.r) + 0.2 * (1.0 - uWet) * (1.0 - max(soBog, smoothstep(0.3, 0.6, gd.b)));
+    }
     if (soAny > 0.002) {
       float dig = so.r - wide.r, near = 1.0 - away;
       c *= 1.0 - near * (0.09 * soPress + 0.17 * soTurn * (1.0 - 0.35 * wSand));
@@ -118,14 +131,6 @@ export const SOIL_SURFACE = `
         float pit = l0.b * 0.55 + l1.r * 0.45;
         gPomAO *= mix(1.0, 0.5 + 0.9 * pit, crumb); c *= mix(1.0, 0.74 + 0.4 * pit, crumb);
         nn.b = mix(nn.b, 0.95, crumb);
-      }
-      if (soMire > 0.02 && near > 0.0) {
-        vec2 q = p.xz / ${ppf(0.55)}, gx = gDx / ${ppf(0.55)}, gy = gDy / ${ppf(0.55)};
-        vec4 l0 = textureGrad(tNoise, q, gx, gy), l1 = textureGrad(tNoise, q * 3.0 + 0.23, gx * 3.0, gy * 3.0);
-        float k = soMire * near, fat = l0.b * 0.6 + l1.g * 0.4, rough = smoothstep(0.35, 0.65, l0.a * 0.6 + l1.b * 0.4);
-        nW = normalize(mix(nW, nG, 0.35 * k) + vec3(l0.r - 0.5 + (l1.g - 0.5) * 0.45, 0.0, l0.g - 0.5 + (l1.r - 0.5) * 0.45) * mix(0.35, 0.8, soTurn) * k);
-        c *= mix(1.0, 0.7 + 0.5 * fat, k); gPomAO *= mix(1.0, 0.62 + 0.6 * fat, k * 0.8);
-        soSheen = mix(0.26, 0.42, rough) + 0.2 * soTurn * smoothstep(-0.02, 0.02, so.r) + 0.2 * (1.0 - uWet) * (1.0 - smoothstep(0.3, 0.6, gd.b));
       }
       if (det > 0.0) {
         float seen;
