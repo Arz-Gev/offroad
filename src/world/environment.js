@@ -263,7 +263,7 @@ export class Environment {
     const nb = new THREE.Vector3(...c.nightBase);
     sky.updateLUT(this.sunDir, sunE, this.moonDir, moonE, nb);
     const su = sky.uniforms;
-    su.uMoonDisc.value.set(0.9, 0.93, 1.0).multiplyScalar(c.moonE * 1.2 * sstep(c.moonElev, -1, 2));
+    su.uMoonDisc.value.set(0.9, 0.93, 1.0).multiplyScalar(c.moonE * 1.2 * sstep(c.moonElev, -1, 2) * (1 - c.storm) ** 2);
     su.uStars.value = c.stars;
     su.uCover.value = c.cover;
     su.uCloudAlpha.value = this.clouds.enabled ? 0 : c.cloudAlpha;
@@ -409,7 +409,7 @@ export class Environment {
 
     const su = this.sky.uniforms;
     su.uSunDir.value.copy(this.sunDir); su.uMoonDir.value.copy(this.moonDir);
-    su.uSunDisc.value.set(sunRGB[0], sunRGB[1], sunRGB[2]).multiplyScalar(5000 * sunUp);
+    su.uSunDisc.value.set(sunRGB[0], sunRGB[1], sunRGB[2]).multiplyScalar(5000 * sunUp * (1 - this.cur.storm) ** 2);
     const Lc = this.sunDir.y > -0.05 ? this.sunDir : this.moonDir;
     CLOUD.sun.x = Lc.x; CLOUD.sun.y = Lc.y; CLOUD.sun.z = Lc.z;
     this.clouds.mat.uniforms.uLight.value.copy(Lc);
