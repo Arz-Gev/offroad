@@ -87,20 +87,30 @@ export function batchByMaterial(root) {
   const cut = new Set();
   for (const { parts } of batches) for (const o of parts) if (!o.children.length) { cut.add(o); o.parent.children.splice(o.parent.children.indexOf(o), 1); }
 
-  const m = new THREE.Matrix4();
-  const visible = o => { for (let c = o; c && c !== root; c = c.parent) if (!c.visible) return false; return true; };
+  const m = new THREE.Matrix4(), stems = [], stemOf = new Map([[root, null]]);
+  const stem = o => {
+    if (stemOf.has(o)) return stemOf.get(o);
+    const up = stem(o.parent), s = { o, up, seen: true, at: new THREE.Matrix4() };
+    stemOf.set(o, s); stems.push(s);
+    return s;
+  };
+  for (const B of batches) B.up = B.parts.map(o => stem(o.parent));
   return {
     batches, fused,
     sync() {
       for (const L of looks) L.sync();
       root.updateMatrixWorld(true);
-      for (const { b, parts, inst, last, shown } of batches) for (let i = 0; i < parts.length; i++) {
-        const o = parts[i], v = visible(o) ? 1 : 0;
+      for (const s of stems) {
+        const { o, up } = s;
+        s.seen = o.visible && (!up || up.seen);
+        if (s.seen) { if (up) s.at.multiplyMatrices(up.at, o.matrix); else s.at.copy(o.matrix); }
+      }
+      for (const { b, parts, inst, last, shown, up } of batches) for (let i = 0; i < parts.length; i++) {
+        const o = parts[i], s = up[i], v = o.visible && (!s || s.seen) ? 1 : 0;
         if (shown[i] !== v) { shown[i] = v; b.setVisibleAt(inst[i], v === 1); }
         if (!v) continue;
         if (o.matrixAutoUpdate && cut.has(o)) o.updateMatrix();
-        m.copy(o.matrix);
-        for (let c = o.parent; c && c !== root; c = c.parent) m.premultiply(c.matrix);
+        if (s) m.multiplyMatrices(s.at, o.matrix); else m.copy(o.matrix);
         const e = m.elements, k0 = i * 16;
         let moved = false;
         for (let k = 0; k < 16; k++) if (!(Math.abs(last[k0 + k] - e[k]) < 2e-5)) { moved = true; break; }

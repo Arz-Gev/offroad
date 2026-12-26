@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SURFACES } from '../../../vehicle/tire.js';
 import { makeBarkTexture } from '../../textures.js';
 import { plainWoodMaterial, endGrainMaterial, woodLength } from '../../bark.js';
@@ -48,6 +49,12 @@ export function buildProvingGround(RAPIER, world, terrain, colliderSurface, bark
     const st = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.2, 8), stripeMat);
     st.position.set(x, y + 1.0, z);
     group.add(st);
+  }
+  for (const mat of [concrete, postMat, stripeMat]) {
+    const all = group.children.filter(o => o.material === mat), one = all[0];
+    const m = new THREE.Mesh(mergeGeometries(all.map(o => { o.updateMatrix(); return o.geometry.applyMatrix4(o.matrix); })), mat);
+    m.castShadow = one.castShadow; m.receiveShadow = one.receiveShadow;
+    group.remove(...all); group.add(m);
   }
   return group;
 }

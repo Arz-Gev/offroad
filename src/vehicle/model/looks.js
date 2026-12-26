@@ -48,6 +48,7 @@ export class Looks {
     this.now = new Float64Array(mats.length * ROW * 4); this.was = new Float64Array(this.now.length).fill(NaN);
     const first = mats[0], value = this.value;
     this.material = twinOf(first, {
+      id: new THREE.Material().id,
       onBeforeCompile(sh, r) { first.onBeforeCompile.call(this, sh, r); weave(sh, value); },
       customProgramCacheKey: () => `${first.customProgramCacheKey()}|look1`,
     });
