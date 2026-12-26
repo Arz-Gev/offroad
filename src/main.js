@@ -265,8 +265,9 @@ async function main() {
 
   const mp = new Multiplayer({
     map: map.id,
-    RAPIER, world, scene, vehicle, view, settings,
+    RAPIER, world, scene, renderer, vehicle, view, settings,
     say: (key, html, kind) => hud.toast(html, { kind, key }),
+    prepare: ready => warm.join(ready),
     placeNear: (x, z, yaw) => placeWorld(x, z, yaw),
     friendShots: (p, n) => gunnery?.friendShots(p.model, p.proxy, n),
     changed: () => { if (menu.isOpen) menu.refresh(); },
@@ -731,8 +732,8 @@ async function main() {
       spray.update(dt, camera, pipeline.height / 2); plume.update(dt, spray.eye, pipeline.height / 2);
       if (dust.enabled) dust.spawnFromVehicle(vehicle, dt);
       splash.update(vehicle, dt, dust.enabled);
-      airLight(rPos.x, rPos.z, 0, dustAmb);
-      const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, sc = env.sun.color;
+      const clear = cloudShadowAt(rPos.x, rPos.y, rPos.z), beam = env.sun.intensity * clear * env.sunVis * 0.2, sc = env.sun.color;
+      airLight(rPos.x, rPos.z, clear, dustAmb);
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
       dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, 1.3 * vehicle.R, model.lights);
       wreck.update(dt);

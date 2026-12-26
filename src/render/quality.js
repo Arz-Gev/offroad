@@ -94,7 +94,7 @@ export const CAR_REFLECT = {
 };
 
 export const RAIN = { low: 0.5, high: 1 };
-export const SPRAY = { low: 0.08, medium: 0.25, high: 0.55, ultra: 1 };
+export const SPRAY = { low: 0.16, medium: 0.3, high: 0.55, ultra: 1 };
 
 export const UPSCALE = { off: [1, 1], quality: [0.87, 0.67], balanced: [0.77, 0.58], performance: [0.7, 0.5] };
 export const upscaleFactor = (level, dpr) => (UPSCALE[level] || UPSCALE.off)[dpr > 1.3 ? 1 : 0];

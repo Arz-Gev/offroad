@@ -17,10 +17,11 @@ export class Warmup {
     this.job = null;
     this.has = [false, false];
     this.later = null;
+    this.guests = [];
   }
 
   get lit() { return this.lamps[0].visible; }
-  get part() { const J = this.job; return J?.commit ? Math.min(1, (J.all - J.todo.length - J.fresh.length * 0.6) / J.all) : 1; }
+  get part() { const J = this.job; return J?.commit && !J.quiet ? Math.min(1, (J.all - J.todo.length - J.fresh.length * 0.6) / J.all) : 1; }
 
   within(J, f) {
     const { renderer: r, lamps } = this, was = lamps.map(l => l.visible), unlit = lamps.filter(l => l.castShadow && !l.shadow.map), prev = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
@@ -74,8 +75,10 @@ export class Warmup {
     return list;
   }
 
-  plan(lamps, look = NONE, commit = null) {
-    const J = { lamps, look, commit, todo: [], prime: [], fresh: this.job?.fresh || [], known: new Set(this.renderer.info.programs), all: 0, t0: performance.now(), hurry: false };
+  plan(lamps, look = NONE, commit = null, quiet = false) {
+    const old = this.job, guests = commit ? [...(old?.guests || []), ...this.guests.splice(0)] : [];
+    if (old?.later) this.later = old.later;
+    const J = { lamps, look, commit, quiet, guests, todo: [], prime: [], fresh: old?.fresh || [], known: new Set(this.renderer.info.programs), all: 0, t0: performance.now(), hurry: false };
     this.within(J, () => {
       const bare = this.stage(false), full = this.stage(true), objects = this.objects(), casters = this.casters();
       for (const [mat, last] of look.passes) J.todo.push(() => this.pass(mat, last));
@@ -159,24 +162,31 @@ export class Warmup {
 
   change(look, commit) { this.job = this.plan(this.lit, look, commit); }
 
+  join(ready) {
+    if (ready) this.guests.push(ready);
+    if (!this.job?.commit) this.job = this.plan(this.lit, NONE, () => {}, true);
+  }
+
   next() {
     this.job = null;
     const i = this.has.indexOf(false);
     if (i >= 0) this.job = this.plan(!!i);
     else if (this.later?.length) {
       const J = this.plan(this.lit, { parts: [], passes: this.later });
-      J.todo = J.todo.slice(-this.later.length); J.prime = [];
+      J.todo = J.todo.slice(-this.later.length); J.prime = []; J.later = this.later;
       this.later = null; this.job = J;
     }
   }
 
   finish(J) {
     if (!J.commit) { this.has[+J.lamps] = true; this.next(); return; }
-    if (J.lamps !== this.lit) { this.job = this.plan(this.lit, J.look, J.commit); return; }
+    if (J.lamps !== this.lit) { this.job = this.plan(this.lit, J.look, J.commit, J.quiet); return; }
     this.has = [false, false];
     this.has[+J.lamps] = true;
     this.job = null;
     J.commit();
+    for (const ready of J.guests) ready();
+    if (this.guests.length) this.join();
     if (!this.job) this.next();
   }
 

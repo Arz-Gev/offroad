@@ -64,6 +64,7 @@ vec3 cabSee(vec3 seen, vec3 viewR, float rough) { return mix(seen, seen * cabOut
 const DARK = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
 DARK.needsUpdate = true;
 
+const numbers = a => { if (!a.normalized && !a.isInterleavedBufferAttribute) return a.array; const s = a.itemSize; return Float32Array.from({ length: a.count * s }, (_, i) => a.getComponent(Math.floor(i / s), i % s)); };
 const fit = (rows, y) => {
   const n = rows.length, k = rows[0].length, m = Array.from({ length: k }, () => new Float64Array(k + 1));
   for (let i = 0; i < n; i++) for (let a = 0; a < k; a++) { for (let b = 0; b < k; b++) m[a][b] += rows[i][a] * rows[i][b]; m[a][k] += rows[i][a] * y[i]; }
@@ -89,21 +90,24 @@ export class Cabin {
     const U = this.uniforms, B = this.boxes, lo = [0, 2, 4].map(k => Math.min(...B.map(b => b[k])) - 0.06), hi = [1, 3, 5].map(k => Math.max(...B.map(b => b[k])) + 0.06);
     const n = lo.map((a, k) => Math.ceil((hi[k] - a) / VOX)), solid = new Uint8Array(n[0] * n[1] * n[2]), glass = new Map();
     const at = (x, y, z) => { const i = Math.floor((x - lo[0]) / VOX), j = Math.floor((y - lo[1]) / VOX), k = Math.floor((z - lo[2]) / VOX); return i < 0 || j < 0 || k < 0 || i >= n[0] || j >= n[1] || k >= n[2] ? -1 : i + n[0] * (j + n[1] * k); };
-    const inv = root.matrixWorld.clone().invert(), M = new THREE.Matrix4(), step = VOX * 0.7;
+    const inv = root.matrixWorld.clone().invert(), M = new THREE.Matrix4(), step = VOX * 0.7, ball = new THREE.Sphere();
+    const far = g => { if (!g.boundingSphere) g.computeBoundingSphere(); const { center: c, radius: r } = ball.copy(g.boundingSphere).applyMatrix4(M); return lo.some((a, k) => c.getComponent(k) + r < a || c.getComponent(k) - r > hi[k]); };
     root.traverse(o => {
       const g = o.geometry, m = [].concat(o.material)[0];
       if (!o.isMesh || !g?.attributes?.position || o.userData.mirror) return;
-      const P = g.attributes.position, I = g.index, T = g.attributes.aPart, c = P.count, e = M.multiplyMatrices(inv, o.matrixWorld).elements, q = new Float32Array(c * 3);
-      for (let i = 0; i < c; i++) {
-        const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
-        for (let k = 0; k < 3; k++) q[i * 3 + k] = e[k] * x + e[k + 4] * y + e[k + 8] * z + e[k + 12];
+      const { position: P, aPart: T } = g.attributes, I = g.index?.array, c = P.count, e = M.multiplyMatrices(inv, o.matrixWorld).elements;
+      if (!m.transparent && far(g)) return;
+      const p = numbers(P), q = new Float32Array(c * 3);
+      for (let i = 0, j = 0; i < c * 3; i += 3, j += P.itemSize) {
+        const x = p[j], y = p[j + 1], z = p[j + 2];
+        q[i] = e[0] * x + e[4] * y + e[8] * z + e[12]; q[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; q[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       }
       if (m.transparent) {
         if (T) for (let i = 0; i < c; i++) { const id = Math.floor(T.getX(i) / STRIDE); if (this.panes.has(id)) { if (!glass.has(id)) glass.set(id, []); glass.get(id).push([q[i * 3], q[i * 3 + 1], q[i * 3 + 2]]); } }
         return;
       }
-      for (let t = 0, end = I ? I.count : c; t < end; t += 3) {
-        const a = (I ? I.getX(t) : t) * 3, b = (I ? I.getX(t + 1) : t + 1) * 3, d = (I ? I.getX(t + 2) : t + 2) * 3;
+      for (let t = 0, end = I ? I.length : c; t < end; t += 3) {
+        const a = (I ? I[t] : t) * 3, b = (I ? I[t + 1] : t + 1) * 3, d = (I ? I[t + 2] : t + 2) * 3;
         let out = false, long = 0;
         for (let k = 0; k < 3; k++) {
           if (Math.max(q[a + k], q[b + k], q[d + k]) < lo[k] || Math.min(q[a + k], q[b + k], q[d + k]) > hi[k]) { out = true; break; }

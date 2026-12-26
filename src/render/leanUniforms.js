@@ -1,3 +1,5 @@
+import { NO_SHADOW_MAP } from './cascadeShadow.js';
+
 const OFTEN = { sunShadowMap: 1, envMap: 1, tSkyline: 1, tGI: 1, giMap: 1, dfgLUT: 1, tCloudNoise: 1, tFx: 1, tSkP: 1, tSkD: 1, tSkR: 1, tSkW: 1, tCab: 1, tTk: 1, tSoil: 1, spotShadowMap: 2, spotLightMap: 2 };
 const SAMPLERS = new Set([0x8b5e, 0x8b5f, 0x8b60, 0x8b62, 0x8d66, 0x8dc1, 0x8dc4, 0x8dc5, 0x8dca, 0x8dcb, 0x8dcc, 0x8dcf, 0x8dd2, 0x8dd3, 0x8dd4, 0x8dd7]);
 const WIDTH = { 0x1406: 1, 0x8b50: 2, 0x8b51: 3, 0x8b52: 4, 0x8b5c: 16 };
@@ -20,13 +22,14 @@ function steady(u) {
   };
 }
 
+const SHADOW = 0x8b62, filled = v => (Array.isArray(v) ? (v.every(Boolean) ? v : v.map(t => t || NO_SHADOW_MAP)) : v || NO_SHADOW_MAP);
 let at = 0, real = null, stand = null;
 function pin(u, unit) {
-  const set = u.setValue;
+  const set = u.setValue, shadow = u.type === SHADOW;
   u.setValue = (gl, v, textures) => {
     if (textures !== real) { real = textures; stand = Object.create(textures, { allocateTextureUnit: { value: () => at++ } }); }
     at = unit;
-    set.call(u, gl, v, stand);
+    set.call(u, gl, shadow ? filled(v) : v, stand);
   };
 }
 

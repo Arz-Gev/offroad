@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export function mesh(geo, mat, x = 0, y = 0, z = 0) {
@@ -10,8 +9,42 @@ export function mesh(geo, mat, x = 0, y = 0, z = 0) {
   return o;
 }
 
+const FACES = [
+  [[1, 0, 0], [2, 1, 0], [1, 2, 1]], [[-1, 0, 0], [2, 1, 1], [1, 2, 1]],
+  [[0, 1, 0], [0, 2, 1], [2, 0, 0]], [[0, -1, 0], [0, 2, 1], [2, 0, 1]],
+  [[0, 0, 1], [0, 1, 1], [1, 0, 1]], [[0, 0, -1], [0, 1, 0], [1, 0, 1]],
+];
+const rounds = new Map();
+function rounding(seg) {
+  if (rounds.has(seg)) return rounds.get(seg);
+  const cuts = seg * 2 + 1, p = new THREE.BoxGeometry(1, 1, 1, cuts, cuts, cuts).toNonIndexed().attributes.position.array, n = p.length / 3;
+  const R = { n, sign: Float64Array.from(p, Math.sign), dir: new Float64Array(n * 3), turn: new Float64Array(n * 2), plus: new Uint8Array(n * 2) }, v = new THREE.Vector3(), q = new THREE.Vector3(), out = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    v.set(...[0, 1, 2].map(k => p[i * 3 + k] - R.sign[i * 3 + k] * 0.5 / cuts)).normalize().toArray(R.dir, i * 3);
+    const [face, ...uv] = FACES[Math.floor(i * 6 / n)];
+    uv.forEach(([axis, drop], k) => { q.copy(v).setComponent(drop, 0).normalize(); R.turn[i * 2 + k] = 1 - q.angleTo(out.fromArray(face)) / (Math.PI / 4); R.plus[i * 2 + k] = q.getComponent(axis) > 0 ? 1 : 0; });
+  }
+  rounds.set(seg, R);
+  return R;
+}
+
+export function roundedBox(w, h, d, seg, radius) {
+  const { n, sign, dir, turn, plus } = rounding(seg), size = [w, h, d], r = Math.min(w / 2, h / 2, d / 2, radius), arc = Math.PI * r / 2, core = size.map(s => s / 2 - r), flat = size.map(s => Math.max(s - 2 * r, 0));
+  const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), bend = flat.map(m => 0.5 * arc / (arc + m)), run = flat.map(m => m / (arc + m));
+  for (let i = 0; i < n * 3; i += 3) for (let k = 0; k < 3; k++) pos[i + k] = core[k] * sign[i + k] + dir[i + k] * r;
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 2; k++) {
+    const [axis, , flip] = FACES[f][k + 1], b = bend[axis], m = run[axis];
+    for (let i = f * n / 6 * 2 + k, end = (f + 1) * n / 6 * 2; i < end; i += 2) { const u = plus[i] ? turn[i] * b : m + b + b * (1 - turn[i]); uv[i] = flip ? 1 - u : u; }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(dir), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 export const rbox = (w, h, d, r, mat, x = 0, y = 0, z = 0, seg = 2) =>
-  mesh(new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)), mat, x, y, z);
+  mesh(roundedBox(w, h, d, seg, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)), mat, x, y, z);
 export const box = (w, h, d, mat, x = 0, y = 0, z = 0) => mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
 
 export function span(x0, x1, y0, y1, z0, z1, mat, r = 0) {

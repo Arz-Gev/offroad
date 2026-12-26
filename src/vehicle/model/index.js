@@ -26,7 +26,7 @@ export async function buildCarModel(id, soft = true) {
 }
 
 export async function buildModel(car, soft = true) {
-  const look = car.look;
+  const look = car.look, rest = () => (soft ? null : new Promise(r => setTimeout(r)));
   const P = paramsFromDef(car);
   const ride = staticRide(P);
   const nA = P.axles.length;
@@ -47,6 +47,7 @@ export async function buildModel(car, soft = true) {
     shell = await loadShell(look, cabin);
     model.shell = shell;
   }
+  await rest();
 
   const wheels = shell ? modelWheels(shell, P, look, skin) : P.axles.flatMap((a, ai) => [-1, 1].map((s, k) => ({ ...steelWheel(mats, s, skin, ai * 2 + k), axle: ai })));
   model.wheels = wheels;
@@ -83,6 +84,7 @@ export async function buildModel(car, soft = true) {
     aux.push(lb.beam);
     addLenses(lb.lenses);
   }
+  await rest();
   root.updateMatrixWorld(true);
   for (const s of look.searchlights || []) {
     const sl = searchlight(mats, s), parent = s.turret ? model.turret.pitch : root;
@@ -122,14 +124,18 @@ export async function buildModel(car, soft = true) {
       }
     }
     const names = new Map(Object.entries(mats).map(([k, m]) => [m, k]));
+    await rest();
     model.flex = new Flex(model, parts, panes, look.sheet);
     await model.flex.mesh(names, soft);
+    await rest();
     if (src) for (const [o, part] of src.riders) model.flex.ride(o, part);
     else if (model.cockpit) for (const k of ['steeringWheel', 'gearLever', 'transferLever']) if (model.cockpit[k]) model.flex.ride(model.cockpit[k].parent);
     model.flex.dress(names);
+    await rest();
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
     cabin.build(root, model.driverEye);
   }
+  await rest();
   model.glazing = [];
   root.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.transparent)) { o.renderOrder = ORDER.glass; model.glazing.push(o); } });
   for (const o of [...model.glazing]) {

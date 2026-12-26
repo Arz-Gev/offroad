@@ -52,11 +52,9 @@ export function setLightMap(renderer, data) {
 
 export function airLight(x, z, cloud, out) {
   const u = Math.min(LIGHT_N - 1, Math.max(0, Math.floor((x / MAP_SIZE + 0.5) * LIGHT_N))), v = Math.min(LIGHT_N - 1, Math.max(0, Math.floor((z / MAP_SIZE + 0.5) * LIGHT_N)));
-  const open = GI.map.image.data[(v * LIGHT_N + u) * 4 + 3] / 255, cover = Math.min(1, Math.max(0, (1 - open) * 1.64));
-  const sun = cloud * (1 - 0.85 * cover) / Math.PI, sky = open / Math.PI, leaf = cloud * cover / Math.PI;
-  out[0] = GI.sun.x * (sun + GI.leaf.x * leaf) + GI.sky.x * sky;
-  out[1] = GI.sun.y * (sun + GI.leaf.y * leaf) + GI.sky.y * sky;
-  out[2] = GI.sun.z * (sun + GI.leaf.z * leaf) + GI.sky.z * sky;
+  const { data } = GI.map.image, k = (v * LIGHT_N + u) * 4, open = data[k + 3] / 255, beam = cloud * (0.15 + 0.85 * open);
+  const mix = (i, sun, sky) => { const s = sky * open * open; out[i] = (s + (data[k + i] / 255) ** 2 * (sun * beam + s)) / (2 * Math.PI); };
+  mix(0, GI.sun.x, GI.sky.x); mix(1, GI.sun.y, GI.sky.y); mix(2, GI.sun.z, GI.sky.z);
   return out;
 }
 
