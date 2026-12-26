@@ -16,7 +16,7 @@ import { buildWater } from './world/water.js';
 import { buildUndergrowth } from './world/undergrowth.js';
 import { buildDebris } from './world/debris.js';
 import { buildLife } from './world/life.js';
-import { Weather } from './world/weather.js';
+import { Weather, LEVELS } from './world/weather.js';
 import { makeRockMaterial, makeEarthMaterial } from './world/materials.js';
 import { buildProps } from './world/props.js';
 import { Environment, QUICK_HOURS, QUICK_ORDER, PROBE } from './world/environment.js';
@@ -252,6 +252,9 @@ async function main() {
   carEnv.onFace = (cam, lod) => { trees.asPictures(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.asPictures(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
+  pipeline.over = weather.lightning.over;
+  weather.leaves = grass.shared.uWind.value; grass.gale = dt => dt * (0.8 + 0.2 * weather.wind);
+  weather.lightning.ground = (x, z) => Math.max(terrain.heightAt(x, z), 0);
   let guns = null;
   const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
   let camModes = camModesFor(model);
@@ -413,6 +416,7 @@ async function main() {
     if (night && view.lights.head === 0) setHeadlights(1, true);
     else if (!night && view.lights.head > 0) setHeadlights(0, true);
   };
+  const WEATHER_NAMES = { fair: 'Fair weather', cloudy: 'Cloudy', drizzle: 'Drizzle', rain: 'Rain', downpour: 'Downpour', storm: 'Thunderstorm' };
   const TIME_NAMES = { day: 'Day', dusk: 'Dusk', night: 'Night' };
   const quickTime = h => QUICK_ORDER.find(q => Math.abs(QUICK_HOURS[q] - h) < 0.01);
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
@@ -469,7 +473,8 @@ async function main() {
     motionBlur(v, o) { applyMotionBlur(); if (!o.silent) say('motionBlur', { off: 'Motion blur off', light: 'Motion blur: light', strong: 'Motion blur: strong' }[v]); },
     dof(v, o) { applyDof(); if (!o.silent) say('dof', { off: 'Depth of field off', soft: 'Depth of field: soft', strong: 'Depth of field: strong', miniature: 'Depth of field: miniature (focus on the truck)' }[v]); },
     fog(v, o) { env.setFogAmount(v); game.redraw = 3; if (!o.silent) say('fog', { off: 'No fog', light: 'Light fog', normal: 'Fog: normal', thick: 'Thick fog' }[v]); },
-    weather(v, o) { weather.setMode(v); if (!o.silent) say('weather', { fair: 'Fair weather', changing: 'Changing weather: a summer shower now and then', rain: 'Rain' }[v]); },
+    weather(v, o) { weather.pick(v, { now: !!o.startup }); if (!o.silent) say('weather', WEATHER_NAMES[v]); },
+    weatherShifts(v) { weather.shifts = v; },
     muted(v, o) { audio.setMuted(v); refreshSound(); if (!o.silent) say('sound', v ? `Sound off · ${k('mute')} turns it on` : 'Sound on'); },
     volume(v) { audio.setVolume(v); },
     quality(v, o) {
@@ -557,6 +562,7 @@ async function main() {
       const q = QUICK_ORDER.find(n => QUICK_HOURS[n] > h + 0.01) || QUICK_ORDER[0];
       settings.set('time', QUICK_HOURS[q], { animate: true });
     },
+    weather: () => settings.set('weather', next(Object.keys(LEVELS), weather.now), { force: true }),
     menu: () => menu.toggle(),
     locations: () => menu.toggle('map'),
     controls: () => menu.toggle('controls'),
@@ -595,6 +601,8 @@ async function main() {
         case 'arcadeAuto': return !!settings.get('arcadeAuto');
         case 'camera': return rig.mode;
         case 'map': return map.id;
+        case 'weather': return weather.now;
+        case 'weatherNow': return WEATHER_NAMES[weather.now];
         case 'timeQuick': return quickTime(settings.get('time')) || '';
         case 'sound': return !settings.get('muted');
         case 'pressureText': return fmtPressure(vehicle.pressure, settings.get('pressureUnit'));
@@ -630,6 +638,7 @@ async function main() {
       else if (key === 'lock') { if (v === 'c') d.toggleCenterLock(); else d.locks[+v] = !d.locks[+v]; }
       else if (key === 'traction') vehicle.tc = !!v;
       else if (key === 'abs') vehicle.abs = !!v;
+      else if (key === 'weather') { settings.set('weather', v, { ...silent, force: true }); }
       else if (key === 'timeQuick') settings.set('time', QUICK_HOURS[v], silent);
       else if (key === 'resetSettings') { settings.reset(); memory.forget(vehicle); applyGraphics(); }
     else if (key === 'menuPause') {
@@ -817,6 +826,8 @@ async function main() {
     }
     mark('view');
     vehicle.wet = trees.timber.wet = movers.wet = weather.wet;
+    for (const c of weather.lightning.claps) if (!c.sheet) rig.trauma = Math.min(1, rig.trauma + 0.4 * Math.max(0, 1 - c.d / 900));
+    vehicle.wind = weather.wind > 1.4 ? weather.air : null;
     if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused) {
       wake.update(dt, vehicle);
@@ -849,7 +860,7 @@ async function main() {
     if (guns && draw) guns.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
-    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, scene: ears, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, sky: weather, scene: ears, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,
@@ -880,7 +891,7 @@ async function main() {
   settings.applyAll({ startup: true });
   refreshSound();
 
-  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
+  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat, weather.lightning.mesh.material], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
     tick(1 / 60, false);

@@ -1,8 +1,8 @@
 import { GONE } from '../vehicle/loose.js';
 import { SWAY, FALL } from '../world/timber.js';
 
-const TAKES = { crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, clod: 6, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
-const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling'];
+const TAKES = { crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, clod: 6, bolt: 4, roll: 5, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
+const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling', 'pour', 'drum', 'gale'];
 const VOICES = 30, G = 9.81;
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -33,6 +33,8 @@ export class WorldSounds {
       try { this.buffers[n] = await this.ctx.decodeAudioData(await (await fetch(`${base}sfx/world/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('sounds: no', n, e); }
     }));
     this.loops = { rush: this.loop('rush', this.air), brush: this.loop('leaves', this.shell), twigs: this.loop('twigs', this.shell), steam: this.loop('hiss', this.shell), leak: this.loop('hiss', this.shell), wade: this.loop('wade', this.shell), drag: this.loop('crunch', this.air) };
+    for (const k of ['pour', 'gale']) this.loops[k] = this.loop(k, this.air);
+    this.loops.drum = this.loop('drum', this.shell);
     for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling']) this.loops[k] = this.loop(k, this.shell);
     this.ready = true;
   }
@@ -90,6 +92,19 @@ export class WorldSounds {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + 0.006); g.gain.setTargetAtTime(0, t + 0.02, secs * 0.36);
     o.connect(g).connect(this.shell.g); o.start(t); o.stop(t + secs * 2.4);
     o.onended = () => g.disconnect();
+  }
+
+  storm(W, inside, muted) {
+    const hard = W.rain * (0.12 + 0.3 * W.rain + 0.75 * W.pour), blow = Math.max(0, W.wind - 1.2) / 2.2, g = clamp(W.gust, 0, 1.3);
+    this.hum('pour', 0.32 * hard, { rate: 1.05 - 0.12 * W.pour, cut: 4500 + 7000 * W.pour, tau: 0.5 });
+    this.hum('drum', inside ? 0.45 * hard : 0.1 * hard, { rate: 1 + 0.08 * W.pour, cut: inside ? 5200 : 2500, pan: 0.05, tau: 0.3 });
+    this.hum('gale', blow * (0.13 + 0.5 * g * g), { rate: 0.82 + 0.26 * g, cut: 1100 + 3600 * g, pan: 0.35 * Math.sin(this.time * 0.19), tau: 0.5 });
+    if (muted) return;
+    for (const c of W.lightning.claps) {
+      const near = clamp(1 - c.d / 2200, 0, 1), x = c.x - this.eye.x, z = c.z - this.eye.z, pan = clamp(0.6 * (x * this.right.x + z * this.right.z) / Math.max(1, Math.hypot(x, z)), -0.6, 0.6);
+      if (!c.sheet && near > 0) { this.play('bolt', 0.5 + 0.8 * near, { pan, cut: 1200 + 16000 * near * near, rate: rand(0.86, 1.02) }); this.boom(0.95 * near, null, 34, 0.9); }
+      if (c.sheet || near < 0.55) this.play('roll', clamp(1.05 - c.d / 9000, 0.25, 1) * (c.sheet ? 0.6 : 1), { pan, cut: clamp(3800 - c.d * 0.5, 420, 3800), rate: rand(0.78, 0.98), delay: near * 0.4 });
+    }
   }
 
   wreck(e) {
@@ -277,7 +292,7 @@ export class WorldSounds {
     for (const t of wipers.turns) if (t) this.play('wipe', inside ? 0.26 : 0.035, { bus: this.shell, rate: 0.72 / wipers.half, cut: 6000 });
   }
 
-  update(dt, v, { eye, right, inside, muted, scene: S, under: U, wet = 0 }) {
+  update(dt, v, { eye, right, inside, muted, scene: S, under: U, wet = 0, sky = null }) {
     this.time += dt; this.punch *= Math.exp(-dt / 0.45);
     if (!this.ready || !eye) return;
     this.eye = eye; if (right) this.right = right;
@@ -285,6 +300,7 @@ export class WorldSounds {
     this.inside = inside;
     set(this.air.g.gain, muted ? 0 : inside ? 0.75 : 1); set(this.air.cut.frequency, inside ? 1900 : 18000); set(this.air.send.gain, inside ? 0.05 : this.air.wet);
     set(this.shell.g.gain, muted ? 0 : 1); set(this.shell.cut.frequency, inside ? 5200 : 18000); set(this.shell.send.gain, inside ? 0.02 : this.shell.wet);
+    if (sky) this.storm(sky, inside, muted);
     if (muted || !S) return;
     for (const e of S.wreck.events) this.wreck(e);
     this.trees(S.timber);

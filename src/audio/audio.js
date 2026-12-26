@@ -177,7 +177,7 @@ export class GameAudio {
       if (kind !== 'mud') U[kind] += dry * (1 - mud) / nW;
       if (s.soft > 0.3) U.spray += dry * sv * (1 - Math.min(1, 1.3 * mud)) / nW; else U.skid += dry * sv / nW;
     }
-    this.world.update(dt, v, { eye: L, right: opts.right, inside, muted: this.muted, scene: opts.scene, under: U, wet: opts.wet || 0 });
+    this.world.update(dt, v, { eye: L, right: opts.right, inside, muted: this.muted, scene: opts.scene, under: U, wet: opts.wet || 0, sky: opts.sky });
     const m = this.muted ? 0 : 1;
     const amb = inside ? 0.7 : 1;
     const g = this.ground.parameters, rain = opts.rain || 0;

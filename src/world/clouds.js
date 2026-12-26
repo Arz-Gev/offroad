@@ -177,7 +177,8 @@ uniform sampler3D tShape;
 uniform sampler2D tLUT, tPrev, tDepth;
 uniform mat4 uInvViewProj, uPrevViewProj;
 uniform vec3 uCam, uLight, uLightCol, uAmbTop, uAmbBot, uOvercastCol, uHazeCol;
-uniform float uOvercast;
+uniform float uOvercast, uFury;
+uniform vec4 uBolt;
 uniform vec2 uWind3, uTexel;
 uniform float uFrame, uDensity, uBlend, uHaze, uSteps, uSunGain, uPixAngle;
 varying vec2 vUv;
@@ -188,6 +189,10 @@ vec3 lut(vec3 d) {
   return texture2D(tLUT, vec2(fract(atan(d.x, d.z) / 6.2831853), t * 0.5 + 0.5)).rgb;
 }
 float cTop = 0.3;
+float cMass = 0.5, cHeavy = 0.5, cLump = 0.5;
+bool cKeep = false;
+vec2 rolled(vec2 xz) { return vec2(dot(xz, vec2(0.8, 0.6)) * 0.55, dot(xz, vec2(-0.6, 0.8))); }
+float massAt(vec2 xz) { return smoothstep(0.34, 0.66, textureLod(tCloudCover, (xz + uCloudMap.xy) / ${(CELL * NOISE_CELLS * 4.5).toFixed(1)} + 0.31, 0.0).r); }
 float cRaw = 1.0;
 float cLod = 0.0;
 float bump(float v) { return clamp((v - 0.3) * 1.8, 0.0, 1.0); }
@@ -200,7 +205,18 @@ float density(vec3 p, float detail) {
   float tall = 0.3 + 0.55 * uCloudMap.z * uCloudMap.z, y = max(h - 0.01, 0.0) / tall;
   cTop = min(raw, 1.0) * tall;
   float body = (min(raw, 1.5) * 1.3 - y * 0.5 - y * y * 0.9) * smoothstep(0.0, 0.015, h);
-  body = max(body, uOvercast * (1.1 - y * 1.6) * smoothstep(0.0, 0.015, h));
+  if (uOvercast > 0.0) {
+    if (!cKeep) {
+      vec2 r = rolled(p.xz + uWind3);
+      vec4 l0 = textureLod(tShape, vec3(r / 7400.0, 0.2), 0.0), l1 = textureLod(tShape, vec3((r.yx + l0.ba * 420.0) / 3100.0, 0.7), 0.0);
+      cMass = massAt(p.xz);
+      cLump = smoothstep(0.26, 0.7, l0.g * 0.62 + l1.g * 0.38);
+      cHeavy = clamp(cMass * 0.62 + cLump * 0.38 + (l1.b - 0.45) * 0.26 + (l1.a - 0.45) * 0.2, 0.0, 1.0);
+    }
+    float full = smoothstep(0.55, 1.0, uOvercast), hang = 0.005 + (1.0 - cLump) * (0.06 + 0.06 * uFury) + (1.0 - cMass) * 0.03;
+    float slab = mix(-0.75 + 1.9 * cMass, 0.55 + 0.95 * cMass, full) - y * mix(1.6, 1.25 - 0.4 * cMass, full);
+    body = max(body, uOvercast * slab * smoothstep(hang, hang + 0.03, h));
+  }
   if (body <= 0.0) return 0.0;
   vec3 q = vec3(p.x + uWind3.x, p.y, p.z + uWind3.y);
   float up = clamp(y * 2.5, 0.0, 1.0);
@@ -244,16 +260,19 @@ void main() {
         if (float(i) >= n || T < 0.02) break;
         vec3 p = uCam + dir * t;
         cLod = log2(max(t * uPixAngle / 3.75, 1.0));
-        float d = density(p, detail) * uDensity, top = cTop, deep = mix(1.0, mix(1.35, 0.6, smoothstep(0.9, 2.2, cRaw)), uOvercast);
+        float d = density(p, detail) * uDensity, top = cTop, deep = mix(1.0, mix(1.9, 0.36 - 0.17 * uFury, smoothstep(0.2 - 0.1 * uFury, 0.74 - 0.1 * uFury, cHeavy)), uOvercast);
         if (d > 0.002) {
           float od = 0.0, ls = 22.0, at = 0.0;
+          cKeep = true;
           for (int j = 0; j < 6; j++) { od += density(p + uLight * (at + ls * jit), j < 3 ? detail : 0.0) * uDensity * ls; at += ls; ls *= 1.75; }
+          cKeep = false;
           float sigma = 0.026;
           float tau = od * sigma;
           float sun = exp(-tau) * ph0 + 0.5 * exp(-tau * 0.4) * ph1 + 0.25 * exp(-tau * 0.16) * ph2;
           float powder = 1.0 - exp(-tau * 2.0);
           float hr = clamp((p.y - BASE) / max(top * (TOP - BASE), 60.0), 0.0, 1.0);
           vec3 S = uLightCol * sun * mix(1.0, powder, 0.5) * uSunGain + mix(uAmbBot, uAmbTop, hr) * (0.25 + 0.75 * hr * hr) * deep;
+          if (uBolt.w > 0.001) { vec3 bd = p - uBolt.xyz; float r2 = dot(bd, bd); S += vec3(0.6, 0.72, 1.0) * uBolt.w * (2.2 * exp(-r2 / 1.1e6) + 0.5 * exp(-r2 / 1.2e7)); }
           float ext = exp(-d * sigma * dt);
           col += T * S * (1.0 - ext);
           T *= ext;
@@ -266,6 +285,18 @@ void main() {
       vec3 hz = mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(dir.y, 0.0)), smoothstep(0.0, 0.3, dir.y));
       col = mix(col, mix(lut(dir), hz, uOvercast) * (1.0 - T), fog);
       res = vec4(col, max(T - 0.02, 0.0) / 0.98);
+    }
+  }
+  if (uFury > 0.01 && sky > 0.0 && dir.y > -0.03 && dir.y < 0.4) {
+    vec2 flat2 = dir.xz / max(length(dir.xz), 1e-3);
+    for (int i = 0; i < 3; i++) {
+      float D = i == 0 ? 3200.0 : i == 1 ? 5600.0 : 9500.0;
+      vec2 at = uCam.xz + flat2 * D;
+      float y = uCam.y + D * dir.y / max(length(dir.xz), 1e-3), k = massAt(at + vec2(1700.0, 900.0));
+      float lean = (BASE - y) * 0.22, n = textureLod(tCloudCover, vec2(dot(at, vec2(-flat2.y, flat2.x)) + lean, float(i) * 777.0) / 21000.0, 0.0).r;
+      float veil = smoothstep(0.42, 0.8, k) * smoothstep(0.3, 0.62, n) * (1.0 - smoothstep(BASE * 0.7, BASE * 1.05, y)) * uFury * 0.62;
+      vec3 grey = uOvercastCol * 0.5 + uHazeCol * 0.12 * float(i);
+      res.rgb = mix(res.rgb, grey, veil); res.a *= 1.0 - veil;
     }
   }
   vec4 pp = uPrevViewProj * vec4(uCam + dir * 2000.0, 1.0);
@@ -301,7 +332,7 @@ export class Clouds {
         tShape: { value: this.noise.texture }, tLUT: { value: sky.lut.texture }, tPrev: { value: null }, tDepth: { value: null },
         uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() },
         uCam: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3(0, 1, 0) }, uLightCol: { value: new THREE.Vector3(1, 1, 1) },
-        uAmbTop: { value: new THREE.Vector3(0.3, 0.35, 0.45) }, uAmbBot: { value: new THREE.Vector3(0.2, 0.2, 0.25) }, uOvercast: { value: 0 }, uOvercastCol: { value: new THREE.Vector3() }, uHazeCol: { value: new THREE.Vector3() },
+        uAmbTop: { value: new THREE.Vector3(0.3, 0.35, 0.45) }, uAmbBot: { value: new THREE.Vector3(0.2, 0.2, 0.25) }, uOvercast: { value: 0 }, uFury: { value: 0 }, uBolt: { value: new THREE.Vector4(0, 0, 0, 0) }, uOvercastCol: { value: new THREE.Vector3() }, uHazeCol: { value: new THREE.Vector3() },
         uWind3: { value: new THREE.Vector2() }, uTexel: { value: new THREE.Vector2() },
         uFrame: { value: 0 }, uDensity: { value: 1 }, uBlend: { value: 1 }, uHaze: { value: 0.00004 }, uSteps: { value: 48 }, uSunGain: { value: 10 }, uPixAngle: { value: 0.003 },
       },

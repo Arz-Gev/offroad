@@ -236,7 +236,8 @@ export class Environment {
 
   weatherLook(c) {
     const s = this.weather?.s ?? 0;
-    c.storm = s;
+    c.storm = s; c.fury = this.weather?.fury ?? 0;
+    const pour = this.weather?.pour ?? 0, f = c.fury;
     c.sunDim = 0.8 * s * s * (3 - 2 * s);
     if (s <= 0) return;
     const k = s * s * (3 - 2 * s);
@@ -248,12 +249,17 @@ export class Environment {
     c.sat += (0.9 - c.sat) * k; c.contrast += (1.24 - c.contrast) * k;
     c.mist += 0.15 * k; c.vfog *= 1 + 1.5 * k; c.glow *= 1 - 0.85 * k; c.shafts *= 1 - k; c.stars *= 1 - k;
     c.fill += 0.1 * k;
+    c.sunDim += (0.97 - c.sunDim) * f * 0.8;
+    c.fogD *= 1 + 2.4 * pour; c.vfog *= 1 + 2.6 * pour; c.haze *= 1 + 0.9 * pour; c.vista *= 1 + 2.2 * pour;
+    if (c.meter > 0.5) { c.key *= 1 - 0.24 * f; c.maxEx *= 1 - 0.18 * f; c.minEx *= 1 - 0.18 * f; }
+    c.sat -= 0.08 * f; c.contrast += 0.05 * f;
+    for (let i = 0; i < 3; i++) c.tint[i] *= 1 + ([-0.045, 0.012, 0.018][i]) * f;
   }
 
   apply() {
     const c = this.evalLook(this.hour);
     this.appliedHour = this.hour;
-    this.appliedWeather.s = c.storm; this.appliedWeather.bow = this.weather?.bow ?? 0;
+    this.appliedWeather.s = c.storm; this.appliedWeather.fury = c.fury; this.appliedWeather.pour = this.weather?.pour ?? 0; this.appliedWeather.bow = this.weather?.bow ?? 0;
     this.darkness = 1 - sstep(c.sunElev, -10, 4.5);
     const night = this.night ? this.darkness > NIGHT_OFF : this.darkness > NIGHT_ON;
     const flipped = night !== this.night;
@@ -294,6 +300,8 @@ export class Environment {
       }
       for (const v of [away, toward]) for (let i = 0; i < 3; i++) v[i] += (side[i] - v[i]) * 0.9 * c.storm;
     }
+    const gloom = 1 - 0.6 * c.fury;
+    if (c.fury > 0) for (const v of [side, away, toward, zen]) for (let i = 0; i < 3; i++) v[i] *= gloom * [0.96, 1, 1.02][i];
     const skyE = [0, 0, 0];
     for (const { L, lE, tint, w } of parts) {
       const az = Math.atan2(L[0], L[2]);
@@ -338,6 +346,7 @@ export class Environment {
     su.uOvercastCol.value.set(zen[0] * 0.8 + side[0] * 0.9, zen[1] * 0.8 + side[1] * 0.9, zen[2] * 0.8 + side[2] * 0.9).multiplyScalar(1.3);
     const cwu = this.clouds.mat.uniforms;
     su.uHazeCol.value.set(side[0] * k, side[1] * k, side[2] * k);
+    cwu.uFury.value = c.fury; su.uFury.value = c.fury;
     cwu.uOvercast.value = c.storm; cwu.uOvercastCol.value.copy(su.uOvercastCol.value); cwu.uHazeCol.value.copy(su.uHazeCol.value);
     su.uGround.value.set(side[0] * 0.25 + 0.002, side[1] * 0.25 + 0.002, side[2] * 0.25 + 0.0015);
     su.uSunSize.value = 0.0125 * (1 + (1 - sstep(c.sunElev, 0, 15)) * 0.4);
@@ -346,7 +355,7 @@ export class Environment {
     CLOUD.map.z = c.cover;
     CLOUD.map.w = this.clouds.enabled ? (0.68 + 0.24 * c.storm) * sstep(c.sunElev, -4, 6) : 0;
     cu.uDensity.value = 1 + 0.6 * c.storm;
-    cu.uHaze.value = 0.00004 * (1 + 6 * c.storm);
+    cu.uHaze.value = 0.00004 * (1 + 0.5 * (this.weather?.pour ?? 0));
     cu.uLightCol.value.copy(su.uCloudLit.value);
     cu.uAmbTop.value.copy(su.uCloudAmb.value);
     cu.uAmbBot.value.copy(su.uCloudAmb.value).multiplyScalar(0.42).lerp(su.uOvercastCol.value.clone().multiplyScalar(3.4), c.storm);
@@ -357,6 +366,7 @@ export class Environment {
     const fill = this.traced ? 0 : c.fill;
     if (this.traced) this.hemi.groundColor.setRGB(0, 0, 0);
     this.hemi.color.setRGB(c.fillCol[0] * fill, c.fillCol[1] * fill, c.fillCol[2] * fill);
+    this.calm = null;
 
     if (this.pipeline) {
       const P = this.pipeline.params;
@@ -398,6 +408,7 @@ export class Environment {
     const I = Math.max(rgb[0], rgb[1], rgb[2], 1e-6);
     this.sun.color.setRGB(rgb[0] / I, rgb[1] / I, rgb[2] / I);
     this.sun.intensity = I;
+    this.calmSun = null;
     const sy = Math.max(sd[1], 0) * sunUp * (1 - c.sunDim), my = Math.max(md[1], 0) * moonUp * (1 - c.sunDim);
     GI.sun.x = sunRGB[0] * sy + moonRGB[0] * my; GI.sun.y = sunRGB[1] * sy + moonRGB[1] * my; GI.sun.z = sunRGB[2] * sy + moonRGB[2] * my;
     const sideK = 0.2 * (1 - c.sunDim), ss = Math.hypot(sd[0], sd[2]) * sunUp * sideK, ms = Math.hypot(md[0], md[2]) * moonUp * sideK;
@@ -470,10 +481,26 @@ export class Environment {
       if (Math.abs(this.sunArea - this.appliedArea) > 0.04) { this.soften(); this.dirty = true; }
     }
     if (this.dirty) this.flush();
+    this.flashNow();
     if (camera) this.sky.update(dt, camera);
-    this.clouds.update(dt, 5.5, 3.2);
-    this.fog.update(dt, 1.2, 0.7);
+    const w = this.weather?.wind ?? 1;
+    this.clouds.update(dt, 5.5 * (0.4 + 0.6 * w), 3.2 * (0.4 + 0.6 * w));
+    this.fog.update(dt, 1.2 * w, 0.7 * w);
     this.updateProbe(dt);
+  }
+
+  flashNow() {
+    const L = this.weather?.lightning, f = L ? L.flash : 0, cu = this.clouds.mat.uniforms, su = this.sky.uniforms;
+    if (f <= 0 && !this.flashing) return;
+    this.flashing = f > 0;
+    this.calmSun ||= { c: this.sun.color.clone(), i: this.sun.intensity };
+    this.calm ||= this.hemi.color.clone();
+    const { c, i } = this.calmSun, dark = 0.14 + 0.86 * (1 - this.darkness), k = 6 * f * dark, r = c.r * i + 0.72 * k, g = c.g * i + 0.84 * k, b = c.b * i + k, m = Math.max(r, g, b, 1e-6);
+    this.sun.color.setRGB(r / m, g / m, b / m); this.sun.intensity = m;
+    this.hemi.color.copy(this.calm); this.hemi.color.r += 0.5 * k; this.hemi.color.g += 0.6 * k; this.hemi.color.b += 0.78 * k;
+    const glow = L.glow * dark;
+    cu.uBolt.value.set(L.at.x, L.at.y, L.at.z, glow); su.uFlash.value = 0.55 * glow;
+    this.clouds.rush = Math.max(this.clouds.rush, f > 0 ? 0.75 : 0.5);
   }
 
   updateProbe(dt) {

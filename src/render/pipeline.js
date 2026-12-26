@@ -653,6 +653,12 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       this.pass(this.cloudCompMat, this.hdr);
       r.autoClear = true;
     }
+    if (this.over?.visible) {
+      r.autoClear = false;
+      r.setRenderTarget(this.hdr);
+      r.render(this.over, this.camera);
+      r.autoClear = true;
+    }
     this.shaftMaskMat.uniforms.uCloudsOn.value = cloudsOn ? 1 : 0;
     this.reflect.capture(this.hdr.texture, this.hdr.depthTexture, this.camera);
     this.taa.track(this.camera);

@@ -776,9 +776,11 @@ export class Vehicle {
     this.gear.apply(h, inv);
     this.stops.apply(inv);
     this.crush.apply(h);
-    const v2 = this.vel.lengthSq();
+    _v.copy(this.vel);
+    if (this.wind) { _v.sub(this.wind); const side = _v.dot(this.right); _v.addScaledVector(this.right, side * 0.9); }
+    const v2 = _v.lengthSq();
     if (v2 > 0.01) {
-      _v.copy(this.vel).multiplyScalar(-0.5 * P.aero.rho * P.aero.cdA * Math.sqrt(v2));
+      _v.multiplyScalar(-0.5 * P.aero.rho * P.aero.cdA * Math.sqrt(v2));
       b.addForce(_v, true);
     }
     this.bound();
