@@ -210,7 +210,7 @@ async function main() {
   env.sun.shadow.setCar?.(model.root, camera, carBox);
   giSticky(model.root, model.own = { value: 1 });
   model.batch = batchByMaterial(model.root);
-  model.flex?.ease();
+  model.flex?.ease(model.batch.fused);
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   let view = new VehicleView(model, vehicle);
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);

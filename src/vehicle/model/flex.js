@@ -512,9 +512,9 @@ export class Flex {
     this.riders.push({ holder, at, P, I: P.clone().invert(), part: part ? this.parts.findIndex(p => p.name === part) + 1 : 0 });
   }
 
-  ease() {
+  ease(fused = []) {
     this.eased = [];
-    for (const o of this.flexible) {
+    for (const o of [...this.flexible, ...fused]) {
       const g = o.geometry, { coarse } = g.userData;
       if (!coarse || !o.layers.mask) continue;
       const fine = g.index.array, both = new Uint32Array(coarse.length + fine.length);

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { Looks, fuse, lookKey, marked, needs, split, twinOf } from './looks.js';
 
-const sigOf = geo => Object.keys(geo.attributes).sort().map(k => {
+const sigOf = (geo, need) => Object.keys(geo.attributes).filter(need).sort().map(k => {
   const a = geo.attributes[k];
   return k + a.itemSize + (a.normalized ? 'n' : '') + a.array.constructor.name;
-}).join(',') + (geo.index ? '|i' : '');
+}).join(',');
 
 const _i = new THREE.Matrix4(), _w = new THREE.Matrix4(), ONE = new THREE.Matrix4().elements;
 function fixed(o, root) {
@@ -11,36 +12,62 @@ function fixed(o, root) {
   return !o.userData.moves && _w.elements.every((x, i) => Math.abs(x - ONE[i]) < 1e-6);
 }
 
-export function twinOf(m, own = {}) {
-  const t = Object.create(m, { _listeners: { value: undefined, writable: true } });
-  for (const k in own) Object.defineProperty(t, k, { value: own[k], writable: true, enumerable: true });
-  m.addEventListener('dispose', () => t.dispatchEvent({ type: 'dispose' }));
-  return t;
-}
+export { twinOf };
+
+const steadyIn = (o, root) => { for (let q = o; q && q !== root; q = q.parent) if (!q.visible || q.userData.keep) return false; return true; };
 
 export function batchByMaterial(root) {
   root.updateMatrixWorld(true);
-  const groups = new Map();
+  const groups = new Map(), solid = new Map(), looks = [], fused = [], keys = new Map();
+  const wants = [new Map(), new Map()], needOf = o => { const m = o.material, W = wants[+!!o.userData.flex]; if (!W.has(m)) W.set(m, needs(m, !!o.userData.flex)); return W.get(m); };
+  const kindOf = m => { if (!keys.has(m)) keys.set(m, lookKey(m) || m.uuid); return keys.get(m); };
   root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.dynamic) return;
     const m = o.material, geo = o.geometry;
     if (Array.isArray(m) || m.transparent || (o.customDepthMaterial && !o.userData.flex) || o.customDistanceMaterial) return;
     if (Object.keys(geo.morphAttributes).length || geo.drawRange.start !== 0 || geo.drawRange.count !== Infinity) return;
     if (Object.values(geo.attributes).some(a => a.isInterleavedBufferAttribute)) return;
-    const key = `${m.uuid}|${o.castShadow}${o.receiveShadow}|${o.layers.mask}|${sigOf(geo)}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(o);
+    const flex = !!o.userData.flex, still = flex && geo.index && !o.children.length && !o.renderOrder && fixed(o, root) && steadyIn(o, root);
+    const key = `${kindOf(m)}|${flex}${o.castShadow}${o.receiveShadow}${!!o.customDepthMaterial}|${o.layers.mask}|${sigOf(geo, needOf(o))}${lookKey(m) || !geo.index ? '' : '|i'}`, into = still ? solid : groups;
+    if (!into.has(key)) into.set(key, []);
+    into.get(key).push(o);
   });
 
+  const dress = parts => {
+    const mats = [...new Set(parts.map(o => o.material))];
+    if (!lookKey(mats[0])) return { material: mats[0], at: null };
+    const L = new Looks(mats);
+    looks.push(L);
+    return { material: L.material, at: parts.map(o => mats.indexOf(o.material)) };
+  };
+
+  for (const [key, all] of solid) {
+    if (all.length < 2 && !lookKey(all[0].material)) { groups.set('solid' + key, all); continue; }
+    for (const { parts } of split(all)) {
+      const { material, at } = dress(parts), one = parts[0], o = new THREE.Mesh(fuse(parts.map(p => p.geometry), at, needOf(one)), material);
+      Object.assign(o, { castShadow: one.castShadow, receiveShadow: one.receiveShadow, frustumCulled: one.frustumCulled, matrixAutoUpdate: false });
+      if (one.customDepthMaterial) o.customDepthMaterial = one.customDepthMaterial;
+      o.layers.mask = one.layers.mask;
+      Object.assign(o.userData, { flex: true, dynamic: true });
+      root.add(o); fused.push(o);
+      for (const p of parts) { p.layers.mask = 0; p.parent.children.splice(p.parent.children.indexOf(p), 1); }
+    }
+  }
+
   const batches = [];
-  for (const parts of groups.values()) {
+  for (const { parts } of [...groups.values()].flatMap(split)) {
     if (parts.length < 2 && !parts[0].material.userData.bodyDirt && !(parts[0].userData.flex && !fixed(parts[0], root))) continue;
-    const geos = [...new Set(parts.map(o => o.geometry))];
+    const { material, at } = dress(parts), copies = new Map(), shape = at ? parts.map((o, i) => {
+      const id = `${o.geometry.uuid}|${at[i]}`;
+      if (!copies.has(id)) copies.set(id, marked(o.geometry, at[i], needOf(o)));
+      return copies.get(id);
+    }) : parts.map(o => o.geometry);
+    const geos = [...new Set(shape)];
     let vertices = 0, indices = 0;
     for (const g of geos) { vertices += g.attributes.position.count; indices += g.index ? g.index.count : 0; }
-    const b = new THREE.BatchedMesh(parts.length, vertices, indices, parts[0].material);
+    const b = new THREE.BatchedMesh(parts.length, vertices, indices, material);
     const ids = new Map(geos.map(g => [g, b.addGeometry(g)]));
-    const inst = parts.map(o => b.addInstance(ids.get(o.geometry)));
+    const inst = shape.map(g => b.addInstance(ids.get(g)));
     b.castShadow = parts[0].castShadow; b.receiveShadow = parts[0].receiveShadow;
     if (parts[0].customDepthMaterial) b.customDepthMaterial = parts[0].customDepthMaterial.userData.twin;
     b.layers.mask = parts[0].layers.mask;
@@ -63,8 +90,9 @@ export function batchByMaterial(root) {
   const m = new THREE.Matrix4();
   const visible = o => { for (let c = o; c && c !== root; c = c.parent) if (!c.visible) return false; return true; };
   return {
-    batches,
+    batches, fused,
     sync() {
+      for (const L of looks) L.sync();
       root.updateMatrixWorld(true);
       for (const { b, parts, inst, last, shown } of batches) for (let i = 0; i < parts.length; i++) {
         const o = parts[i], v = visible(o) ? 1 : 0;
@@ -79,6 +107,6 @@ export function batchByMaterial(root) {
         if (moved) { last.set(e, k0); b.setMatrixAt(inst[i], m); }
       }
     },
-    dispose() { for (const { b } of batches) { b.removeFromParent(); b.dispose(); } },
+    dispose() { for (const o of fused) { o.removeFromParent(); o.geometry.dispose(); } for (const { b } of batches) { b.removeFromParent(); b.dispose(); } },
   };
 }

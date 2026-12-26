@@ -61,7 +61,7 @@ export class CarPark {
       giSticky(model.root, model.own = { value: 0 });
       this.carEnv.also(model.root);
       model.batch = batchByMaterial(model.root);
-      model.flex?.ease();
+      model.flex?.ease(model.batch.fused);
       v.shots.target = target;
       u.mirrors = model.mirrors?.length ? new Mirrors(model.mirrors, model.own) : null;
       this.enter(u);

@@ -138,6 +138,7 @@ function patch(mat, opts, room) {
     uTkG: { value: new THREE.Vector4(LAYER[layer] ?? 0, 1 / (size || 1), amp, tone) },
     uTkH: { value: new THREE.Vector3(rough, chip, panel) },
   };
+  mat.userData.look = own;
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uEnvSpec = shared.uEnvSpec;
