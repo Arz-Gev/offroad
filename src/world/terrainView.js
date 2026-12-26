@@ -166,51 +166,7 @@ function windowTextureSteps(renderer, terrain, win, floatLinear, next) {
   ];
 }
 
-export function buildTerrainView(terrain, renderer, win, opts = {}) {
-  const layers = opts.layers;
-  const floatLinear = !!renderer.extensions.has('OES_texture_float_linear');
-  const tex = {};
-  for (const step of windowTextureSteps(renderer, terrain, win, floatLinear, tex)) step();
-  setLightMap(renderer, win.light);
-  setSkylineLand(win.farLand);
-  const DN = win.groundN;
-
-  const gridOf = (P) => {
-    const V = P + 1, pos = new Float32Array(V * V * 3), idx = [];
-    for (let i = 0; i < V; i++) for (let j = 0; j < V; j++) { const o = (i * V + j) * 3; pos[o] = i; pos[o + 1] = 0; pos[o + 2] = j; }
-    for (let a = 0; a < P; a++) for (let b = 0; b < P; b++) {
-      const v00 = a * V + b, v10 = (a + 1) * V + b, v01 = a * V + b + 1, v11 = (a + 1) * V + b + 1;
-      idx.push(v00, v01, v10, v10, v01, v11);
-    }
-    return { pos: new THREE.BufferAttribute(pos, 3), idx: new THREE.BufferAttribute(new Uint16Array(idx), 1) };
-  };
-  const MAX_INST = 2048;
-  const patchGrid = gridOf(P), posAttr = patchGrid.pos, idx = patchGrid.idx, lists = [], rutGrids = RUT_CELLS.map(gridOf);
-  for (let l = 0; l < 2 + 2 * RUT_CELLS.length; l++) {
-    const geo = new THREE.InstancedBufferGeometry(), grid = l < 2 ? patchGrid : rutGrids[(l - 2) % RUT_CELLS.length];
-    geo.setAttribute('position', grid.pos);
-    geo.setIndex(grid.idx);
-    const data = new Float32Array(MAX_INST * 4), sent = new Float32Array(MAX_INST * 4);
-    const attr = new THREE.InstancedBufferAttribute(data, 4).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('aPatch', attr);
-    geo.instanceCount = 0;
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-    lists.push({ geo, data, sent, attr, count: 0 });
-  }
-
-  const morph = Array.from({ length: LEVELS }, () => new THREE.Vector2());
-  const uniforms = {
-    tHeight: { value: tex.hTex }, tFarHeight: { value: SKYLINE.tex }, tNrm: { value: tex.nTex }, tGround: { value: tex.groundTex },
-    tSplat: { value: tex.splat }, tAlb: { value: layers.albedo }, tLNrm: { value: layers.normal },
-    tNoise: { value: opts.noise || null },
-    uMorph: { value: morph }, uCamXZ: { value: new THREE.Vector2() },
-    uMap: { value: new THREE.Vector4(HALF, CELL, NN, MAP_SIZE) }, uFar: { value: new THREE.Vector4(FAR_HALF, FAR_CELL, FN, 0) },
-    uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
-    uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, ...WHEEL_SHADE, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
-    uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
-    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
-    tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
-  };
+function groundMaterials(uniforms, now) {
   const onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, REFLECT);
     sh.vertexShader = sh.vertexShader
@@ -874,17 +830,72 @@ reflectedLight.indirectSpecular *= gAO;
 }
 #endif`);
   };
-  let ultra = false, ssr = true;
-  const defines = (lite) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
+  const defines = (lite, [ultra, ssr] = now()) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
   const makeMaterial = (lite) => {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => 'terrain-cdlod-ruts2' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : '');
+    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts3' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
     return m;
   };
-  const material = makeMaterial(false), materialLite = makeMaterial(true);
+  return { defines, material: makeMaterial(false), materialLite: makeMaterial(true) };
+}
+
+const lookOf = q => [(q.terrainDetail ?? 2) >= 3, q.water];
+
+export function draftGround(q) {
+  const look = lookOf(q), geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), { material, materialLite } = groundMaterials({}, () => look);
+  return [material, materialLite].map(m => new THREE.Mesh(geo, m));
+}
+
+export function buildTerrainView(terrain, renderer, win, opts = {}) {
+  const layers = opts.layers;
+  const floatLinear = !!renderer.extensions.has('OES_texture_float_linear');
+  const tex = {};
+  for (const step of windowTextureSteps(renderer, terrain, win, floatLinear, tex)) step();
+  setLightMap(renderer, win.light);
+  setSkylineLand(win.farLand);
+  const DN = win.groundN;
+
+  const gridOf = (P) => {
+    const V = P + 1, pos = new Float32Array(V * V * 3), idx = [];
+    for (let i = 0; i < V; i++) for (let j = 0; j < V; j++) { const o = (i * V + j) * 3; pos[o] = i; pos[o + 1] = 0; pos[o + 2] = j; }
+    for (let a = 0; a < P; a++) for (let b = 0; b < P; b++) {
+      const v00 = a * V + b, v10 = (a + 1) * V + b, v01 = a * V + b + 1, v11 = (a + 1) * V + b + 1;
+      idx.push(v00, v01, v10, v10, v01, v11);
+    }
+    return { pos: new THREE.BufferAttribute(pos, 3), idx: new THREE.BufferAttribute(new Uint16Array(idx), 1) };
+  };
+  const MAX_INST = 2048;
+  const patchGrid = gridOf(P), posAttr = patchGrid.pos, idx = patchGrid.idx, lists = [], rutGrids = RUT_CELLS.map(gridOf);
+  for (let l = 0; l < 2 + 2 * RUT_CELLS.length; l++) {
+    const geo = new THREE.InstancedBufferGeometry(), grid = l < 2 ? patchGrid : rutGrids[(l - 2) % RUT_CELLS.length];
+    geo.setAttribute('position', grid.pos);
+    geo.setIndex(grid.idx);
+    const data = new Float32Array(MAX_INST * 4), sent = new Float32Array(MAX_INST * 4);
+    const attr = new THREE.InstancedBufferAttribute(data, 4).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aPatch', attr);
+    geo.instanceCount = 0;
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    lists.push({ geo, data, sent, attr, count: 0 });
+  }
+
+  const morph = Array.from({ length: LEVELS }, () => new THREE.Vector2());
+  const uniforms = {
+    tHeight: { value: tex.hTex }, tFarHeight: { value: SKYLINE.tex }, tNrm: { value: tex.nTex }, tGround: { value: tex.groundTex },
+    tSplat: { value: tex.splat }, tAlb: { value: layers.albedo }, tLNrm: { value: layers.normal },
+    tNoise: { value: opts.noise || null },
+    uMorph: { value: morph }, uCamXZ: { value: new THREE.Vector2() },
+    uMap: { value: new THREE.Vector4(HALF, CELL, NN, MAP_SIZE) }, uFar: { value: new THREE.Vector4(FAR_HALF, FAR_CELL, FN, 0) },
+    uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
+    uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, ...WHEEL_SHADE, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
+    uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
+    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
+    tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
+  };
+  let ultra = false, ssr = true;
+  const { defines, material, materialLite } = groundMaterials(uniforms, () => [ultra, ssr]);
   const mesh = new THREE.Group();
   for (let l = 0; l < lists.length; l++) {
     const m = new THREE.Mesh(lists[l].geo, l === 1 || l >= 2 + RUT_CELLS.length ? materialLite : material);
@@ -1028,7 +1039,7 @@ reflectedLight.indirectSpecular *= gAO;
       return old.map(t => () => (t.userData.rt || t).dispose());
     },
     look(q) {
-      const u = (q.terrainDetail ?? 2) >= 3, s = q.water, was = [ultra, ssr], old = [material.defines, materialLite.defines];
+      const [u, s] = lookOf(q), was = [ultra, ssr], old = [material.defines, materialLite.defines];
       if (u === ultra && s === ssr) return null;
       [ultra, ssr] = [u, s];
       const next = [defines(false), defines(true)];
@@ -1040,7 +1051,7 @@ reflectedLight.indirectSpecular *= gAO;
       lodScale = q.lodScale || 1; farScale = Math.max(1, Math.min(2.6 / lodScale, 3 * lodScale)); setRanges(); setRuts();
       const S = SHADOWS[q.shadows]; cast.reach = S ? S.far + 40 : 0; cast.x = NaN; caster.visible = !!S;
       uniforms.uDetail.value = q.terrainDetail ?? 2;
-      const u = (q.terrainDetail ?? 2) >= 3, s = q.water;
+      const [u, s] = lookOf(q);
       if (u !== ultra || s !== ssr) {
         ultra = u; ssr = s;
         material.defines = defines(false); materialLite.defines = defines(true);

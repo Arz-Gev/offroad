@@ -5,7 +5,7 @@ import { RenderPipeline } from './render/pipeline.js';
 
 import { MAPS, mapById } from './world/maps/index.js';
 import { ORIGIN, setOrigin } from './world/origin.js';
-import { buildTerrainView } from './world/terrainView.js';
+import { buildTerrainView, draftGround } from './world/terrainView.js';
 import { bakeGroundLayers } from './world/textures.js';
 import { loadGroundPhotos } from './world/textures.js';
 import { buildGrass } from './world/grass.js';
@@ -19,7 +19,7 @@ import { buildLife } from './world/life.js';
 import { Weather } from './world/weather.js';
 import { makeRockMaterial, makeEarthMaterial } from './world/materials.js';
 import { buildProps } from './world/props.js';
-import { Environment, QUICK_HOURS, QUICK_ORDER } from './world/environment.js';
+import { Environment, QUICK_HOURS, QUICK_ORDER, PROBE } from './world/environment.js';
 import { applySetup, rideRaise, useCar } from './vehicle/tuning.js';
 import { ColliderView } from './vehicle/colliderView.js';
 import { TuningPanel } from './tuningPanel.js';
@@ -37,15 +37,16 @@ import { Input, setCarControls, hasControl, capsHTML } from './input.js';
 import { TouchControls } from './touch.js';
 import { HUD, fmtPressure, escapeHTML } from './hud.js';
 import { loadLog, setLoading, setProgress, frame, hideLoading, showError } from './loading.js';
-import { createGraphics, GFX_KEYS } from './graphics.js';
-import { SPRAY } from './render/quality.js';
+import { createGraphics, startQuality, GFX_KEYS } from './graphics.js';
+import { SPRAY, SHADOWS } from './render/quality.js';
 import { ORDER } from './render/order.js';
 import { GI, airLight, giSticky } from './render/gi.js';
 import { Movers } from './world/movers.js';
 import { Brush } from './world/brush.js';
 import { Wipers } from './vehicle/wipers.js';
 import { Uploader } from './render/uploader.js';
-import { Warmup, BLANK } from './render/warmup.js';
+import { Warmup, BLANK, draft } from './render/warmup.js';
+import { lampStandIns } from './vehicle/model/lamps.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
@@ -114,6 +115,9 @@ async function main() {
   const pipeline = new RenderPipeline(renderer, scene, camera);
 
   const env = new Environment(renderer, scene, pipeline);
+  const firstLook = startQuality(renderer, settings), guns = makeCarParams().turret ? [new THREE.SpotLight(), new THREE.PointLight()] : [];
+  env.sun.castShadow = !!SHADOWS[firstLook.shadows];
+  const dropDrafts = draft({ renderer, scene, camera, target: pipeline.hdr, probe: PROBE }, draftGround(firstLook), env.nightAt(settings.get('time')) ? [...guns, ...lampStandIns(carDef(car))] : guns);
   setLoading('Growing the forest…', 0.2); await frame();
   const bark = makeBarkMaps(await barkPhotos);
   const treeModels = makeTreeModels(renderer, await leafPhoto, bark);
@@ -794,7 +798,8 @@ async function main() {
   try {
     tick(1 / 60, false);
     const lit = warm.lit;
-    await warm.load(pipeline.passes(), (n, all) => setProgress(`Compiling shaders… ${n} of ${all}`, 0.74 + 0.25 * n / all));
+    const { now, later } = pipeline.passes();
+    await warm.load({ now: [...now, ...carEnv.passes()], later }, (n, all) => setProgress(`Compiling shaders… ${n} of ${all}`, 0.74 + 0.25 * n / all));
     for (const c of Object.values(model.lights.cookies)) renderer.initTexture(c);
     const culled = [];
     scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
@@ -814,7 +819,8 @@ async function main() {
     view.lampGate = want => warm.lampGate(!!want);
   } catch (e) { console.warn('shader warm-up', e); }
   tick(1 / 60);
-  await warm.other(4000);
+  await warm.other(1500);
+  dropDrafts();
 
   setLoading('Ready', 1); await frame();
   hideLoading();

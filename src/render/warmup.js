@@ -7,6 +7,18 @@ const one = o => ({ traverse: f => f(o), traverseVisible() {} });
 const NONE = { parts: [], passes: [] };
 export const BLANK = { texture: NO_SHADOW_MAP, depthTexture: NO_SHADOW_MAP };
 
+export function draft({ renderer, scene, camera, target, probe }, meshes, lamps) {
+  const prev = renderer.getRenderTarget(), stage = new THREE.Scene();
+  scene.traverseVisible(o => { if (o.isLight) stage.children.push(o); });
+  stage.children.push(...lamps);
+  stage.matrixWorldAutoUpdate = false; stage.fog = scene.fog;
+  stage.environment = scene.environment || { isTexture: true, mapping: THREE.CubeUVReflectionMapping, image: { height: 4 * probe } };
+  renderer.setRenderTarget(target);
+  for (const o of meshes) renderer.compile(one(o), camera, stage);
+  renderer.setRenderTarget(prev);
+  return () => { for (const o of meshes) { o.material.dispose(); o.geometry.dispose(); } };
+}
+
 export class Warmup {
   constructor({ renderer, scene, camera, pipeline, lamps, extra = [], spares = () => [] }) {
     Object.assign(this, { renderer, scene, camera, pipeline, lamps, extra, spares });
@@ -82,9 +94,11 @@ export class Warmup {
     this.within(J, () => {
       const bare = this.stage(false), full = this.stage(true), objects = this.objects(), casters = this.casters();
       for (const [mat, last] of look.passes) J.todo.push(() => this.pass(mat, last));
-      for (const o of objects) J.todo.push(() => this.build(() => o, full));
-      for (const c of casters) J.todo.push(() => this.build(c, bare));
-      J.prime = [...objects.map(o => () => this.draw(o, full)), ...casters.map(c => () => this.draw(c(), bare))];
+      for (const [get, stage] of [...objects.map(o => [() => o, full]), ...casters.map(c => [c, bare])]) {
+        const e = { p: null, draw: () => this.draw(get(), stage) };
+        J.prime.push(e);
+        J.todo.push(() => e.p = this.build(get, stage));
+      }
     });
     J.all = J.todo.length;
     J.todo.reverse(); J.prime.reverse();
@@ -95,20 +109,21 @@ export class Warmup {
     const r = this.renderer;
     r.setRenderTarget(last ? null : this.pipeline.hdr);
     this.quad.material = material;
-    this.keep(material, () => r.compile(this.quad, this.flat));
+    return this.keep(material, () => r.compile(this.quad, this.flat));
   }
 
   build(get, stage) {
     const r = this.renderer, o = get();
     r.setRenderTarget(this.pipeline.hdr);
-    this.keep(o.material, () => r.compile(one(o), this.camera, stage));
+    return this.keep(o.material, () => r.compile(one(o), this.camera, stage));
   }
 
   keep(material, compile) {
     const P = this.renderer.properties, had = P.has(material) ? P.get(material).currentProgram : null;
     compile();
-    const now = P.get(material);
-    if (had && now.currentProgram !== had && !now.needsLights) { now.currentProgram = had; now.uniformsList = null; }
+    const now = P.get(material), made = now.currentProgram;
+    if (had && made !== had && !now.needsLights) { now.currentProgram = had; now.uniformsList = null; }
+    return made;
   }
 
   draw(o, stage) {
@@ -128,20 +143,17 @@ export class Warmup {
     }
   }
 
-  submit(lamps, passes) {
-    const J = this.plan(lamps, { parts: [], passes }), r = this.renderer;
-    this.within(J, () => { while (J.todo.length) J.todo.pop()(); });
-    J.fresh = r.info.programs.filter(p => !J.known.has(p));
-    J.known = new Set(r.info.programs);
-    return J;
-  }
-
-  async load({ now, later }, step) {
-    const J = this.submit(this.lit, [...now, ...this.extra.map(m => [m, false])]), all = J.fresh.length, t0 = performance.now();
-    for (let left = all; left && performance.now() - t0 < 90000;) {
-      await wait(30);
-      left = J.fresh.filter(p => !p.isReady()).length;
-      step?.(all - left, all);
+  async load({ now, later }, tell) {
+    const J = this.plan(this.lit, { parts: [], passes: [...now, ...this.extra.map(m => [m, false])] }), room = Math.max(4, (navigator.hardwareConcurrency || 8) - 2), busy = new Set(), t0 = performance.now();
+    while ((J.todo.length || busy.size) && performance.now() - t0 < 90000) {
+      const t1 = performance.now();
+      for (const p of busy) if (p.isReady()) busy.delete(p);
+      this.within(J, () => {
+        while (J.todo.length && busy.size < room) { const p = J.todo.pop()(); if (p) busy.add(p); }
+        for (let i = J.prime.length - 1; i >= 0 && performance.now() - t1 < 40; i--) if (J.prime[i].p && !busy.has(J.prime[i].p)) J.prime.splice(i, 1)[0].draw();
+      });
+      tell?.(J.all - J.todo.length - busy.size, J.all);
+      await wait(4);
     }
     this.has[+this.lit] = true;
     this.later = later;
@@ -149,8 +161,7 @@ export class Warmup {
 
   async other(ms) {
     const t0 = performance.now();
-    this.job = this.submit(!this.lit, []);
-    this.job.hurry = true;
+    this.next();
     while (this.job && performance.now() - t0 < ms) { this.step(true); await wait(4); }
   }
 
@@ -203,7 +214,7 @@ export class Warmup {
     }
     for (let i = J.fresh.length - 1; i >= 0 && inTime(); i--) if (J.fresh[i].isReady()) { const [p] = J.fresh.splice(i, 1); p.getUniforms(); p.getAttributes(); }
     if (J.todo.length || J.fresh.length) return;
-    if (J.prime.length) { this.within(J, () => { do J.prime.pop()(); while (J.prime.length && inTime()); }); return; }
+    if (J.prime.length) { this.within(J, () => { do J.prime.pop().draw(); while (J.prime.length && inTime()); }); return; }
     this.finish(J);
   }
 }

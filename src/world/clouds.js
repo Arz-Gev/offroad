@@ -289,7 +289,7 @@ export class Clouds {
     this.rts = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
     this.idx = 0;
     this.frame = 0;
-    this.reset = true;
+    this.reset = true; this.rush = 0;
     this.wind = new THREE.Vector2();
     this.prevViewProj = new THREE.Matrix4();
     this.mat = new THREE.ShaderMaterial({
@@ -358,7 +358,8 @@ export class Clouds {
     this.blow();
     u.uTexel.value.set(1 / this.width, 1 / this.height);
     u.uFrame.value = this.frame++ % 1024;
-    u.uBlend.value = this.reset ? 1 : 0.06;
+    u.uBlend.value = this.reset ? 1 : 0.06 + 0.5 * this.rush;
+    this.rush = Math.max(0, this.rush - 0.08);
     u.uSteps.value = this.steps;
     u.uPixAngle.value = 2 * Math.tan(camera.fov * Math.PI / 360) / this.height;
     u.tDepth.value = depthTexture;

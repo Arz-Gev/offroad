@@ -7,27 +7,12 @@ export const SOIL_FRAG_PARS = `
 float soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0;
 vec4 soSkin = vec4(0.0);
 vec3 soHue = vec3(1.0);
-float lugBar(vec2 p, vec2 h, float s) { vec2 d = abs(p) - h; return 1.0 - smoothstep(-s, s, max(d.x, d.y)); }
-float lugRep(float x, float p) { return mod(x, p) - 0.5 * p; }
 const vec2 LUG[4] = vec2[4](vec2(0.12, 0.133), vec2(0.045, 0.14), vec2(0.0565, 0.12), vec2(0.163, 0.195));
-float lugs(int style, vec2 m, float s) {
-  float w = LUG[style].y, a = abs(m.x), side = m.x < 0.0 ? 0.0 : 1.0;
-  if (style == 0) {
-    float y = m.y + side * 0.06, k = a;
-    float g = max(lugBar(vec2(k - 0.088, lugRep(y + k * 0.12, 0.12)), vec2(0.0425, 0.037), s), lugBar(vec2(k - 0.129, lugRep(y, 0.12)), vec2(0.012, 0.028), s));
-    vec2 c = vec2(k - 0.022, lugRep(y + 0.055, 0.12));
-    return max(g, lugBar(vec2(c.x * 0.92 - c.y * 0.39, c.x * 0.39 + c.y * 0.92), vec2(0.024, 0.022), s));
-  }
-  if (style == 1) {
-    float y = m.y + side * 0.0225;
-    return max(lugBar(vec2(m.x, lugRep(m.y + 0.0225 + m.x * 0.2, 0.045)), vec2(0.019, 0.0155), s), max(lugBar(vec2(a - 0.0505, lugRep(y - (a - 0.0505) * 0.15 + 0.0112, 0.045)), vec2(0.0225, 0.0155), s), lugBar(vec2(a - 0.1065, lugRep(y + 0.018, 0.045)), vec2(0.0275, 0.0162), s)));
-  }
-  if (style == 2) {
-    float y = m.y + side * 0.02825;
-    return max(lugBar(vec2(a - 0.0285, lugRep(y + (a - 0.0285) * 0.08 + 0.02825, 0.0565)), vec2(0.0225, 0.019), s), lugBar(vec2(a - 0.0845, lugRep(y + 0.0045, 0.0565)), vec2(0.0265, 0.0188), s));
-  }
-  return lugBar(vec2(a - w * 0.56, lugRep(m.y - a * 0.95 + side * 0.08, 0.16)), vec2(w * 0.46, 0.03), s);
-}
+const vec4 BAR[24] = vec4[24](
+  vec4(0.088, 0.12, 0.01056, 0.06), vec4(0.0425, 0.037, 0.0, 0.0), vec4(0.129, 0.0, 0.0, 0.06), vec4(0.012, 0.028, 0.0, 0.0), vec4(0.022, 0.0, 0.055, 0.06), vec4(0.024, 0.022, 0.39, 0.0),
+  vec4(0.0, 0.2, 0.0225, 0.0), vec4(0.019, 0.0155, 0.0, 1.0), vec4(0.0505, -0.15, 0.0112, 0.0225), vec4(0.0225, 0.0155, 0.0, 0.0), vec4(0.1065, 0.0, 0.018, 0.0225), vec4(0.0275, 0.0162, 0.0, 0.0),
+  vec4(0.0285, 0.08, 0.02825, 0.02825), vec4(0.0225, 0.019, 0.0, 0.0), vec4(0.0845, 0.0, 0.0045, 0.02825), vec4(0.0265, 0.0188, 0.0, 0.0), vec4(0.0), vec4(-1.0, -1.0, 0.0, 0.0),
+  vec4(0.1092, -0.95, -0.10374, 0.08), vec4(0.0897, 0.03, 0.0, 0.0), vec4(0.0), vec4(-1.0, -1.0, 0.0, 0.0), vec4(0.0), vec4(-1.0, -1.0, 0.0, 0.0));
 vec3 treadAt(vec2 xz, float px, out float seen) {
   vec2 g = xz * 32.0, ci = floor(g + 0.5), dl = (g - ci) / 32.0;
   vec4 t = texelFetch(tSoil, ivec3(ivec2(ci) & 1023, 1), 0);
@@ -35,9 +20,15 @@ vec3 treadAt(vec2 xz, float px, out float seen) {
   if (seen < 0.02) return vec3(0.0);
   int style = int(t.w + 1e-4);
   vec2 d = vec2(cos(t.z), sin(t.z)), r = vec2(-d.y, d.x), m = vec2(t.y + dot(dl, r), t.x * LUG[style].x + dot(dl, d));
-  float s = max(0.003, 0.8 * px), e = max(0.004, px), h = lugs(style, m, s);
-  vec2 q = vec2(lugs(style, m + vec2(e, 0.0), s) - h, lugs(style, m + vec2(0.0, e), s) - h) / e;
-  return vec3(r * q.x + d * q.y, h);
+  float s = max(0.003, 0.8 * px), e = max(0.004, px), pitch = LUG[style].x;
+  vec3 x = m.x + vec3(0.0, e, 0.0), y = m.y + vec3(0.0, 0.0, e), side = step(0.0, x), h = vec3(0.0);
+  for (int i = 6 * style; i < 6 * style + 6; i += 2) {
+    vec4 a = BAR[i], b = BAR[i + 1];
+    vec3 u = mix(abs(x), x, b.w) - a.x, v = mod(y + side * a.w + a.z + u * a.y, pitch) - 0.5 * pitch;
+    float c = sqrt(1.0 - b.z * b.z);
+    h = max(h, 1.0 - smoothstep(-s, s, max(abs(u * c - v * b.z) - b.x, abs(u * b.z + v * c) - b.y)));
+  }
+  return vec3((r * (h.y - h.x) + d * (h.z - h.x)) / e, h.x);
 }
 `;
 

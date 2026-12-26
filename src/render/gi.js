@@ -93,6 +93,8 @@ const GI_DIFFUSE = `
 			#if defined( STANDARD ) && ! defined( GI_OFF )
 			#ifdef GI_CABIN
 			cabStart( cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );
+			float giAll = 0.0; vec4 giW = vec4( 0.0 );
+			if ( cabK > 0.0 ) giW = cabOpen( giAll );
 			#endif
 			if ( giAtlas.x > 0.5 ) {
 				vec3 giE = vec3( 0.0 );
@@ -148,7 +150,6 @@ const GI_DIFFUSE = `
 					int giAt = 3 * int( giRes.x );
 					vec3 giCA = texelFetch( tGI, ivec2( giAt, 0 ), 0 ).rgb, giCY = texelFetch( tGI, ivec2( giAt + 1, 0 ), 0 ).rgb;
 					vec2 giCX = texelFetch( tGI, ivec2( giAt + 2, 0 ), 0 ).xy;
-					float giAll; vec4 giW = cabOpen( giAll );
 					giW *= CAB_GAIN;
 					vec3 giIn = max( giCA * giW.w + giCY * giW.y + giCA * ( dot( giCX, giW.xz ) / max( dot( giCA, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ), 0.1 * giCA * giW.w );
 					giIn += giCA * ( CAB_BOUNCE * giAll + CAB_FLOOR );
@@ -160,7 +161,6 @@ const GI_DIFFUSE = `
 				iblIrradiance += giE;
 			} else {
 				#ifdef GI_CABIN
-				float giAll = 0.0; vec4 giW = cabK > 0.0 ? cabOpen( giAll ) : vec4( 0.0 );
 				vec3 giNv = cabK > 0.5 ? normalize( ( viewMatrix * vec4( giW.xyz + vec3( 0.0, 1e-4, 0.0 ), 0.0 ) ).xyz ) : geometryNormal;
 				#else
 				vec3 giNv = geometryNormal;

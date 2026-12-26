@@ -112,6 +112,7 @@ const LOW_FILL = [0.15, 0.6], CLOUD_AT = 2600, CLOUD_FILL = 0.14, SHADE_AIR = 0.
 const SKY_AZ = [[0, 1], [60, 2], [120, 2], [180, 1]].map(([a, w]) => [a * RAD, w * Math.PI / 3]);
 
 const NIGHT_ON = 0.7, NIGHT_OFF = 0.45;
+export const PROBE = 256;
 
 export class Environment {
   constructor(renderer, scene, pipeline) {
@@ -189,7 +190,7 @@ export class Environment {
     this.targetHour = h;
     this.soft = false;
     this.lightJump = true;
-    if (instant || h === this.hour) { this.hour = h; this.anim = null; }
+    if (instant || h === this.hour) { if (Math.abs(wrapHour(h - this.hour + 12) - 12) > 0.2) this.clouds.rush = 1; this.hour = h; this.anim = null; }
     else this.anim = { from: this.hour, dist: wrapHour(h - this.hour), t: 0 };
     this.dirty = true;
   }
@@ -215,6 +216,8 @@ export class Environment {
   soften() { if (!this.dirty) this.soft = true; }
 
   flush() { this.dirty = false; this.apply(); }
+
+  nightAt(hour) { const [i, t] = keySegment(hour); return 1 - sstep(arcPos(SUN_ARC, hour)[0] + hermite(CURVES.sunDE, i, t), -10, 4.5) > NIGHT_ON; }
 
   evalLook(hour, c = this.cur) {
     const [i, t] = keySegment(hour);
@@ -487,7 +490,7 @@ export class Environment {
 
   probeSync() {
     this.seeClouds();
-    this.setProbe(this.pmrem.fromScene(this.sky.envScene, 0, 0.1, 1000));
+    this.setProbe(this.pmrem.fromScene(this.sky.envScene, 0, 0.1, 1000, { size: PROBE }));
     this.envDirty = false;
   }
 
@@ -502,7 +505,7 @@ export class Environment {
   probeStart() {
     const p = this.pmrem;
     if (this.slicedProbe === false || !p._setSize || !p._allocateTargets || !p._sceneToCubeUV || !p._applyGGXFilter) return false;
-    p._setSize(256);
+    p._setSize(PROBE);
     const rt = p._allocateTargets();
     rt.depthBuffer = true;
     this.envJob = { rt, step: 0 };

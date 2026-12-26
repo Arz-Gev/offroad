@@ -6,6 +6,16 @@ import { swayLook } from './world/wind.js';
 
 export const GFX_KEYS = Object.keys(presetToGfx(QUALITY.high));
 
+const AUTO_LADDER = ['low', 'medium', 'high', 'ultra'], AUTO_KEY = 'offroad.autoQuality.v3';
+const autoSig = gpu => `${gpu}|${Math.round(screen.width * screen.height * (window.devicePixelRatio || 1) ** 2 / 1e5)}`;
+const autoSaved = () => { try { return JSON.parse(storage.get(AUTO_KEY) || '{}'); } catch { return {}; } };
+const autoStart = ({ preset, gpu }) => { const was = autoSaved()[autoSig(gpu)]; return AUTO_LADDER.includes(preset) && AUTO_LADDER.includes(was) ? was : preset; };
+
+export function startQuality(renderer, settings) {
+  const sel = settings.get('quality');
+  return sel === 'custom' ? gfxToQuality(settings.all) : QUALITY[sel === 'auto' ? autoStart(autoQuality(renderer)) : sel] || QUALITY.high;
+}
+
 export function createGraphics(ctx) {
   const { renderer, pipeline, env, scenery, settings, dust, life, weather, gunnery, game, say } = ctx;
   const gfx = { auto: autoQuality(renderer), preset: null, q: null, dyn: 1 };
@@ -107,13 +117,10 @@ export function createGraphics(ctx) {
     if (next !== gfx.dyn) { gfx.dyn = next; R.skip = 1; applyResolution(); }
   }
 
-  const AUTO_LADDER = ['low', 'medium', 'high', 'ultra'], AUTO_KEY = 'offroad.autoQuality.v3';
-  const autoSig = `${gfx.auto.gpu}|${Math.round(screen.width * screen.height * (window.devicePixelRatio || 1) ** 2 / 1e5)}`;
-  const autoSaved = () => { try { return JSON.parse(storage.get(AUTO_KEY) || '{}'); } catch { return {}; } };
   gfx.auto.guess = gfx.auto.preset;
   const tune = { on: false, t: 0, dts: [], ceil: AUTO_LADDER.length - 1, raised: false, measured: false };
   function startAutoTune(fresh) {
-    const saved = autoSaved()[autoSig];
+    const saved = autoSaved()[autoSig(gfx.auto.gpu)];
     tune.on = AUTO_LADDER.includes(gfx.auto.guess);
     tune.t = 0; tune.dts.length = 0; tune.raised = false; tune.measured = false;
     tune.ceil = AUTO_LADDER.length - 1;
@@ -125,7 +132,7 @@ export function createGraphics(ctx) {
   }
   function saveAutoTune() {
     const all = autoSaved();
-    all[autoSig] = gfx.auto.preset;
+    all[autoSig(gfx.auto.gpu)] = gfx.auto.preset;
     storage.set(AUTO_KEY, JSON.stringify(all));
     tune.measured = true;
   }

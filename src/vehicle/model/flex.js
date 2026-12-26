@@ -33,9 +33,9 @@ void fxBend(vec3 p, vec3 n) {
   fxPos = p; fxNrm = n;
   vec3 hurt = vec3(0.0), worn = vec3(0.0);
   if (uFx > 0.5) {
-    vec4 d = fxAt(p);
-    vec3 hi = floor(aSkin.xyz / ${CAP}.0);
-    float f = aSkin.w > 0.5 ? dot(hi, vec3(1.0, 4.0, 16.0)) / 63.0 : 0.0;
+    vec4 d = fxAt(p), skin = floor(aSkin * 65535.0 + 0.5);
+    vec3 hi = floor(skin.xyz / ${CAP}.0);
+    float f = skin.w > 0.5 ? dot(hi, vec3(1.0, 4.0, 16.0)) / 63.0 : 0.0;
     hurt.x = d.a;
     if (f < 0.99) {
       fxPos = p + d.xyz;
@@ -50,8 +50,8 @@ void fxBend(vec3 p, vec3 n) {
       #endif
     }
     if (f > 0.0) {
-      vec3 at = aSkin.xyz - hi * ${CAP}.0, w, P = vec3(0.0), N = vec3(0.0);
-      w.y = floor(aSkin.w / 256.0); w.x = aSkin.w - w.y * 256.0; w.z = 255.0 - w.x - w.y; w /= 255.0;
+      vec3 at = skin.xyz - hi * ${CAP}.0, w, P = vec3(0.0), N = vec3(0.0);
+      w.y = floor(skin.w / 256.0); w.x = skin.w - w.y * 256.0; w.z = 255.0 - w.x - w.y; w /= 255.0;
       for (int k = 0; k < 3; k++) {
         if (w[k] <= 0.0) continue;
         ivec2 c = ivec2(int(at[k]) % ${WIDE}, int(at[k]) / ${WIDE});
@@ -409,7 +409,7 @@ export class Flex {
       const { attrs, index, coarse, skin: s } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
       g.userData.coarse = coarse;
       for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, was[k]?.itemSize || 1));
-      g.setAttribute('aSkin', new THREE.BufferAttribute(s || new Uint16Array(attrs.position.length / 3 * 4), 4));
+      g.setAttribute('aSkin', new THREE.BufferAttribute(s || new Uint16Array(attrs.position.length / 3 * 4), 4, true));
       g.setIndex(new THREE.BufferAttribute(index, 1));
       g.computeBoundingSphere();
       o.geometry = g;

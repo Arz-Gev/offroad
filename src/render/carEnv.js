@@ -56,8 +56,10 @@ export class CarEnv {
       return [map, d];
     });
     const turn = list => this.materials.forEach((m, i) => { [m.envMap, m.defines] = list[i]; });
-    return { enter: () => turn(next), leave: () => turn(old), passes: P ? [P._cubemapMaterial, P._ggxMaterial, P._blurMaterial].filter(Boolean).map(m => [m, false]) : [] };
+    return { enter: () => turn(next), leave: () => turn(old), passes: this.passes(P) };
   }
+
+  passes(P = this.pmrem) { return P ? [P._cubemapMaterial, P._ggxMaterial, P._blurMaterial].filter(Boolean).map(m => [m, false]) : []; }
 
   makeKit(size) {
     if (this.spare?.size === size) return this.spare;
