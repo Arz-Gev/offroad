@@ -88,7 +88,7 @@ export class Bend {
                 let run = 9;
                 if (T.lx > 1e-3) run = Math.min(run, (T.w - lx) / T.lx); else if (T.lx < -1e-3) run = Math.min(run, (-T.w - lx) / T.lx);
                 if (T.lz > 1e-3) run = Math.min(run, (T.z1 - lz) / T.lz); else if (T.lz < -1e-3) run = Math.min(run, (T.z0 - lz) / T.lz);
-                const had = Math.hypot(a[o], a[o + 1]);
+                const had = Math.sqrt(a[o] * a[o] + a[o + 1] * a[o + 1]);
                 if (T.s > 0.4) { const s = Math.max(Math.atan(run / BUMPER), Math.min(had, 1.35)) * k; tx = T.vx * s; tz = T.vz * s; }
                 else if (had > 0.5) { tx = a[o]; tz = a[o + 1]; }
                 else { const q = Math.sign(lx) * 1.1 * k; tx = T.rx * q; tz = T.rz * q; }
@@ -102,16 +102,18 @@ export class Bend {
           }
         }
         for (const p of push) {
-          const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+          const dx = x - p.x, dz = z - p.z, d = Math.sqrt(dx * dx + dz * dz);
           if (d < p.r) { const s = p.power * (1 - d / p.r) / Math.max(d, 0.1); a[o + 2] += dx * s; a[o + 3] += dz * s; a[o + 4] = Math.max(a[o + 4], Math.min(1, p.power * 0.12 * (1 - d / p.r))); }
         }
+        if (!held && a[o] === 0 && a[o + 1] === 0 && a[o + 2] === 0 && a[o + 3] === 0 && a[o + 4] === 0) continue;
         if (!held) for (let k = 0; k < steps; k++) {
-          const wide = 2 * DAMP * SPRING + 0.35 * Math.hypot(a[o + 2], a[o + 3]);
+          const wide = 2 * DAMP * SPRING + 0.35 * Math.sqrt(a[o + 2] * a[o + 2] + a[o + 3] * a[o + 3]);
           a[o + 2] += (-SPRING * SPRING * a[o] - wide * a[o + 2]) * h; a[o + 3] += (-SPRING * SPRING * a[o + 1] - wide * a[o + 3]) * h;
           a[o] += a[o + 2] * h; a[o + 1] += a[o + 3] * h;
         }
         a[o + 4] *= calm;
         const m = Math.abs(a[o]) + Math.abs(a[o + 1]) + a[o + 4] + (Math.abs(a[o + 2]) + Math.abs(a[o + 3])) * 0.1;
+        if (m < 1e-4 && !held) a[o] = a[o + 1] = a[o + 2] = a[o + 3] = a[o + 4] = 0;
         if (m > most) most = m;
       }
       if (most < 0.006 && !b.touched) this.end(b, out); else out.push(b);

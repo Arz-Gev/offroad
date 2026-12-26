@@ -14,6 +14,7 @@ const UPRIGHT = 0.3, WEAR = 0.06;
 const MARGIN = 0.06, NO_CARS = (0xffff << 16) | 0xffdd, NOT_GROUND = (0xffff << 16) | 0xffdc;
 const BLEND = ['z0', 'n', 'deep', 'cut', 'sod', 'top', 'berm', 'bow', 'thick', 'print'];
 
+const PEAK = new Int16Array(NS + 1), EDGE = new Float64Array(NS + 2);
 const SIN = new Float64Array(NS), COS = new Float64Array(NS), FAN = [], FS = [], FC = [];
 for (let j = 0; j < NS; j++) { SIN[j] = Math.sin(FAN0 + (j + 0.5) * DTH); COS[j] = Math.cos(FAN0 + (j + 0.5) * DTH); }
 for (let k = 0; k < NF; k++) { const t = FAN0 + k * SUB * DTH; FAN.push(t); FS.push(Math.sin(t)); FC.push(Math.cos(t)); }
@@ -280,16 +281,19 @@ export class Contact {
       for (let j = 0; j < NS; j++) w.land[at + j] = ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
       if (hi < 0) continue;
       const reach = Math.ceil(Math.sqrt(top / a) / DTH), j0 = Math.max(0, lo - reach), j1 = Math.min(NS - 1, hi + reach);
-      for (let j = j0; j <= j1; j++) {
-        let best = raw[j];
-        for (let q = 1; ; q++) {
-          const pen = a * q * DTH * q * DTH;
-          if (pen >= top - best) break;
-          if (j - q >= 0 && raw[j - q] - pen > best) best = raw[j - q] - pen;
-          if (j + q < NS && raw[j + q] - pen > best) best = raw[j + q] - pen;
-          if (j - q < 0 && j + q >= NS) break;
-        }
-        env[j] = best;
+      const A = a * DTH * DTH, from = Math.max(0, j0 - reach - 2), to = Math.min(NS - 1, j1 + reach + 2);
+      let k = 0;
+      PEAK[0] = from; EDGE[0] = -1e9;
+      for (let j = from + 1; j <= to; j++) {
+        let p = PEAK[k], s = ((A * j * j - raw[j]) - (A * p * p - raw[p])) / (2 * A * (j - p));
+        while (s <= EDGE[k]) { p = PEAK[--k]; s = ((A * j * j - raw[j]) - (A * p * p - raw[p])) / (2 * A * (j - p)); }
+        PEAK[++k] = j; EDGE[k] = s;
+      }
+      EDGE[k + 1] = 1e9;
+      for (let j = j0, q = 0; j <= j1; j++) {
+        while (EDGE[q + 1] < j) q++;
+        const p = PEAK[q], d = j - p;
+        env[j] = raw[p] - A * d * d;
       }
       for (let j = j0; j <= j1; j++) ring[at + j] = env[j];
       if (j0 < this.dLo) this.dLo = j0; if (j1 > this.dHi) this.dHi = j1;

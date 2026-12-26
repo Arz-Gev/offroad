@@ -413,10 +413,10 @@ export class Soil {
   settle(ni, nj, g, rounds) {
     const { B, S, Q, W, K } = this, w = this.wet, limL = (g.loose[0] + (g.loose[1] - g.loose[0]) * w) * CELL, limF = (g.firm[0] + (g.firm[1] - g.firm[0]) * w) * CELL;
     for (let t = 0; t < rounds; t++) {
-      const back = t & 1, last = (ni - 1) * nj - 2;
-      for (let k = 0; k <= last; k++) {
-        const c = back ? last - k : k;
-        if (c % nj === nj - 1) continue;
+      const back = t & 1;
+      for (let i = 0; i < ni - 1; i++) for (let j = 0, dir = back ? -1 : 1, c = back ? (ni - 1 - i) * nj - 2 : i * nj; j < nj - 1; j++, c += dir) {
+        const v = B[c], r = v - B[c + nj], f = v - B[c + 1];
+        if (r <= limL && r >= -limL && f <= limL && f >= -limL) continue;
         for (let q = 0; q < 2; q++) {
           const e = q ? c + 1 : c + nj, d = B[c] - B[e], dd = d < 0 ? -d : d;
           if (dd <= limL || (K[c] | K[e]) & 2) continue;
@@ -440,7 +440,8 @@ export class Soil {
     let most = 0, a0 = n, b0 = n, a1 = -1, b1 = -1, propped = false;
     for (let t = 0, was = 1; t < 5 && was > 1.5e-4; t++) {
       was = 0;
-      for (let i = 0; i < SIDE; i++) for (let j = 0, c = i * n; j < SIDE; j++, c++) for (let q = 0; q < 2; q++) {
+      const all = t === 0;
+      for (let i = all ? 0 : Math.max(0, a0 - 1); i < SIDE && (all || i <= a1 + 1); i++) for (let j = all ? 0 : Math.max(0, b0 - 1), c = i * n + j; j < SIDE && (all || j <= b1 + 1); j++, c++) for (let q = 0; q < 2; q++) {
         const e = q ? c + 1 : c + n, d = B[c] - B[e], dd = d < 0 ? -d : d;
         if (dd <= lim) continue;
         const hi = d > 0 ? c : e, lo = d > 0 ? e : c;
