@@ -192,6 +192,7 @@ export default {
     tyres: { size: 40, width: 14.5 },
     suspension: { lift: 0.11 },
     gearbox: { final: 4.27 },
+    mass: { roof: 118 },
   },
 
   look: {
