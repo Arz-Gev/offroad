@@ -69,7 +69,7 @@ export class Contact {
     }
     if (flat) any = this.landFan(w, R, far, tyre.width);
     if (!flat && this.land || this.rocks) any = this.rayFan(w, far, tyre.width, flat) || any;
-    if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; w.ring.fill(-MARGIN); return; }
+    if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; w.ring.fill(-MARGIN); w.land.fill(-MARGIN); return; }
     this.under(w, flat ? this.land.c : null);
     const kt = tireRadialStiffness(v.psiOf(w), tyre.kScale ?? 1) * (w.flat ? 0.5 : 1);
     const K = kt * Math.sqrt(R / (2 * (1 + TIRE_BELT))) * (2 / Math.PI);
@@ -107,7 +107,7 @@ export class Contact {
     w.pen = w.pen0 = 0.6 * R; w.latOff = 0; w.kEff = 0; w.F0 = this.v.rimMax;
     w.muRatio = w.crrRatio = 1; w.sink = 0;
     w.collider = this.land.c; w.surf = this.g.surf; w.contact = w.ground = true;
-    w.ring.fill(0.2 * R);
+    w.ring.fill(0.2 * R); w.land.fill(0.2 * R);
   }
 
   landFan(w, R, far, width) {
@@ -246,7 +246,7 @@ export class Contact {
         raw[j] = d;
         if (d > 0) { if (j < lo) lo = j; hi = j; if (d > top) top = d; }
       }
-      for (let j = 0; j < NS; j++) ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
+      for (let j = 0; j < NS; j++) w.land[at + j] = ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
       if (hi < 0) continue;
       const reach = Math.ceil(Math.sqrt(top / a) / DTH), j0 = Math.max(0, lo - reach), j1 = Math.min(NS - 1, hi + reach);
       for (let j = j0; j <= j1; j++) {

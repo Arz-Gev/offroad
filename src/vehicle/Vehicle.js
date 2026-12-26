@@ -99,7 +99,7 @@ export class Vehicle {
         latOff: 0, surf: SURFACES.dirt, fc: new V3(), sc: new V3(), vcx: 0, vcy: 0, vHubPerp: new V3(),
         ux: 0, uy: 0, Fx: 0, Fy: 0, Fn: 0, Re: P.tire.radius, slipNorm: 0, slipSteady: 0,
         co: {}, accF: new V3(), FnAvg: 0, slipVel: 0, collider: null,
-        ring: new Float32Array(NR * NS).fill(-0.06), roll: 0, slipX: 0, calm: 0, loose: 0,
+        ring: new Float32Array(NR * NS).fill(-0.06), land: new Float32Array(NR * NS).fill(-0.06), roll: 0, slipX: 0, calm: 0, loose: 0,
         F0: 0, kEff: 0, pen0: 0, muRatio: 1, crrRatio: 1, ct: 0,
         sink: 0, ground: false,
         c: ax.c, vz: 0, vMountU: 0, accS: 0, accD: 0, Qc: 0, camber: 0, out: 0, tank: 0, flat: 0, toe: 0, bend: 0, strike: 0,
