@@ -32,7 +32,7 @@ export class Wreck {
       const g = T.panes.find(p => p.d.name === e.name), box = g?.d.in[0];
       if (!box) return;
       const area = Math.max((box[1] - box[0]) * (box[3] - box[2]), (box[5] - box[4]) * (box[3] - box[2]));
-      if (e.type === 'glass') this.spray(GLASS, box, Math.min(130, 40 + area * 220), [0.007, 0.016], CLEAR, out, 2.2, vel, 60);
+      if (e.type === 'glass') { this.spray(GLASS, box, Math.min(240, 60 + area * 420), [0.005, 0.011], CLEAR, out, 1.6, vel, 70); this.spray(GLASS, box, Math.min(40, area * 90), [0.012, 0.03], CLEAR, out, 1.1, vel, 70); }
       else if (e.type === 'crack') this.spray(GLASS, box, 10, [0.004, 0.009], CLEAR, out, 1.2, vel, 30);
       else {
         const col = /Tail|Bumper lamps/.test(e.name) ? RED : /Side/.test(e.name) ? AMBER : LENS;
@@ -42,8 +42,9 @@ export class Wreck {
       const box = [-0.1, 0.1, -0.1, 0.1, -0.1, 0.1];
       _a.copy(near).sub(v.pos).applyQuaternion(v.quat.clone().invert());
       for (let k = 0; k < 6; k++) box[k] += _a.getComponent(k >> 1);
-      this.spray(SHARD, box, 5 + e.kg * 0.12, [0.02, 0.06], TRIM, out, 2.5, vel, 80);
-      this.spray(FLAKE, box, 12, [0.008, 0.02], this.paint, out, 2, vel, 40);
+      if (e.name === 'Windscreen') this.spray(GLASS, box.map((x, i) => x + (i & 1 ? 1 : -1) * [0.6, 0.2, 0.1][i >> 1]), 60, [0.004, 0.01], CLEAR, out, 1, vel, 60);
+      else if (e.stuff === 'plastic') { this.spray(SHARD, box, 9 + e.kg * 2, [0.02, 0.05], TRIM, out, 2.5, vel, 90); this.spray(SHARD, box, 3 + e.kg * 0.6, [0.06, 0.13], TRIM, out, 1.6, vel, 120); }
+      else { this.spray(SHARD, box, 5 + e.kg * 0.12, [0.02, 0.06], TRIM, out, 2.5, vel, 80); this.spray(FLAKE, box, 12, [0.008, 0.02], this.paint, out, 2, vel, 40); }
       if (e.kg > 4) this.say('part', `${e.name} came off`, 'warn');
     } else if (e.type === 'burst') {
       for (let k = 0; k < 16; k++) this.dust.emit(e.x, e.y + 0.15, e.z, vel.x * 0.4 + between(-2.5, 2.5), between(0.3, 1.8), vel.z * 0.4 + between(-2.5, 2.5), between(0.3, 0.6), between(0.9, 1.8), TINT.dirt, 0.3, 1.4, 1.6, -0.004, e.y - 0.1);

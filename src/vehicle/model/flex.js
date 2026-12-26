@@ -25,6 +25,10 @@ flat varying float vPane;
 varying vec3 vFxRest;
 varying vec3 vFxN;
 #endif
+#ifdef FX_EDGE
+attribute float aRim;
+varying float vFxEdge;
+#endif
 vec3 fxPos = vec3(0.0), fxNrm = vec3(0.0, 1.0, 0.0);
 vec4 fxAt(vec3 p) { return textureLod(tFx, (p - uFxLo) * uFxK, 0.0); }
 vec3 fxTurn(vec3 q, vec3 v) { vec3 t = 2.0 * cross(q, v); return v + sqrt(max(0.0, 1.0 - dot(q, q))) * t + cross(q, t); }
@@ -76,6 +80,9 @@ void fxBend(vec3 p, vec3 n) {
   #endif
   #ifdef FX_REST
   vFxRest = p; vFxN = n;
+  #endif
+  #ifdef FX_EDGE
+  vFxEdge = aRim * 0.16;
   #endif
 }
 `;
@@ -187,6 +194,7 @@ const SCUFF = `
   }
 }`;
 const PANE_PARS = `flat varying float vPane;
+varying float vFxEdge;
 uniform vec4 uPane[${MAX_PANES}];
 float fxCrack = 0.0;
 float fxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -196,7 +204,12 @@ void fxShatter(vec3 rest, vec3 n) {
   vec4 S = uPane[int(vPane + 0.5)];
   vec3 q = rest - S.xyz, a = abs(n);
   vec2 c = a.x > max(a.y, a.z) ? q.zy : a.y > a.z ? q.xz : q.xy, cx = dFdx(c), cy = dFdy(c);
-  if (S.w > 1.5) discard;
+  if (S.w > 1.5) {
+    float s = c.x * 0.8 + c.y * 1.3, bite = fxHash(vec2(floor(s * 23.0), S.x * 9.0)), tooth = abs(fract(s * 23.0) - 0.5) * 2.0;
+    if (vFxEdge > 0.003 + 0.01 * fxHash(floor(c / 0.006)) + 0.045 * bite * bite * bite * (1.0 - tooth)) discard;
+    fxCrack = 0.16 + 0.34 * fxHash(floor(c / 0.005));
+    return;
+  }
   if (S.w < 0.01) return;
   const float N = 19.0, W = 6.2831853 / N;
   float r = length(c), px = max(length(cx), length(cy)), reach = 0.25 + S.w * 1.45, t = (atan(c.y, c.x) / 6.2831853 + 0.5) * N + 3.0 * S.x, u = 1.6 * log2(1.0 + r / 0.05), k = floor(u);
@@ -226,7 +239,7 @@ function weave(sh, u, kind) {
   Object.assign(sh.uniforms, u);
   const metal = kind === 'metal';
   if (metal) kind = 'sheet';
-  sh.vertexShader = (kind === 'pane' ? '#define FX_REST\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
+  sh.vertexShader = (kind === 'pane' ? '#define FX_REST\n' : '') + (kind === 'pane' || kind === 'glass' ? '#define FX_EDGE\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
     .replace('#include <defaultnormal_vertex>', NORMAL).replace('#include <project_vertex>', PROJECT).replace('#include <worldpos_vertex>', WORLD);
   let f = sh.fragmentShader;
   const at = (a, b) => { f = f.replace(a, b); };
@@ -350,24 +363,24 @@ export function tagShell(shell, root, parts, panes, lenses) {
 class Skinner {
   constructor() {
     this.w = new Worker(new URL('./skin.worker.js', import.meta.url), { type: 'module' });
-    this.ready = false; this.busy = false; this.live = 0; this.turn = 0; this.due = false; this.got = null;
+    this.ready = false; this.busy = false; this.state = []; this.live = 0; this.turn = 0; this.due = false; this.got = null;
     this.hits = new Float32Array(MOST * HIT);
     this.w.onmessage = ({ data: m }) => {
       if (m.type === 'built') { this.ready = m.n > 0; this.built(m); return; }
-      this.busy = false; this.live = m.live;
+      this.busy = false; this.live = m.live; if (m.turn === this.turn) { this.state = m.state; this.cost = m.cost; }
       if (m.did && m.turn === this.turn) { if (this.got) this.w.postMessage({ type: 'spare', pack: this.got }, [this.got.buffer]); this.got = m.pack; } else this.w.postMessage({ type: 'spare', pack: m.pack }, [m.pack.buffer]);
     };
   }
 
-  build(meshes, soft, tents, boxes) {
-    return new Promise((done, fail) => { this.built = done; this.w.onerror = fail; this.w.postMessage({ type: 'build', meshes, soft, tents, boxes }, meshes.flatMap(m => [...Object.values(m.attrs).map(a => a.buffer), ...(m.index ? [m.index.buffer] : [])])); });
+  build(meshes, soft, tents, boxes, stuff, panes) {
+    return new Promise((done, fail) => { this.built = done; this.w.onerror = fail; this.w.postMessage({ type: 'build', meshes, soft, tents, boxes, stuff, panes }, meshes.flatMap(m => [...Object.values(m.attrs).map(a => a.buffer), ...(m.index ? [m.index.buffer] : [])])); });
   }
 
   seat({ lo, s, n, X, Y }) { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'seat', lo, s, n, X, Y }); }
 
   step(d, n) { this.busy = true; this.w.postMessage({ type: 'step', d, hits: this.hits.slice(0, n * HIT), n, turn: this.turn }); }
 
-  reset() { this.turn++; this.got = null; this.live = 0; this.w.postMessage({ type: 'reset' }); }
+  reset() { this.turn++; this.got = null; this.live = 0; this.state = []; this.w.postMessage({ type: 'reset' }); }
 }
 
 const SHEET = new Set(['paint', 'black', 'galv', 'chequer', 'chassis', 'olive', 'oliveCab', 'blackMetal', 'orange']);
@@ -420,13 +433,14 @@ export class Flex {
       if (!q.attrs.aPart) { q.attrs.aPart = new Float32Array(q.attrs.position.length / 3).fill(o.userData.tag || 0); q.sizes.aPart = 1; }
       return { ...q, at: [..._m.multiplyMatrices(_inv, o.matrixWorld).elements], sheet, clear: !!o.material.transparent, limit: !soft ? 0 : sheet ? SHEET_EDGE : EDGE };
     });
-    const skin = this.skin = new Skinner(), { meshes: done, rest, n } = await skin.build(meshes, soft, this.parts.flatMap((p, i) => (p.fold ? [{ part: i + 1, y0: p.hinge.at[1], z0: p.hinge.at[2], y1: p.latch[1], z1: p.latch[2], zf: p.fold }] : [])), this.boxes);
+    const skin = this.skin = new Skinner(), { meshes: done, rest, n } = await skin.build(meshes, soft, this.parts.flatMap((p, i) => (p.fold ? [{ part: i + 1, y0: p.hinge.at[1], z0: p.hinge.at[2], y1: p.latch[1], z1: p.latch[2], zf: p.fold }] : [])), this.boxes, Object.fromEntries(this.parts.flatMap((p, i) => (p.stuff ? [[i + 1, p.stuff]] : []))), Object.fromEntries(this.panes.flatMap((p, i) => (p.lamp ? [] : [[i + 1, p.layered ? 'laminate' : 'glass']]))));
     if (!soft || !n) { skin.w.terminate(); this.skin = null; }
     list.forEach((o, i) => {
-      const { attrs, index, coarse, skin: s } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
+      const { attrs, index, coarse, skin: s, rim } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
       g.userData.coarse = coarse;
       for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, was[k]?.itemSize || 1));
       g.setAttribute('aSkin', new THREE.BufferAttribute(s || new Uint16Array(attrs.position.length / 3 * 4), 4, true));
+      if (o.material.transparent) g.setAttribute('aRim', new THREE.BufferAttribute(rim || new Uint8Array(attrs.position.length / 3).fill(255), 1, true));
       g.setIndex(new THREE.BufferAttribute(index, 1));
       g.computeBoundingSphere();
       o.geometry = g;
@@ -440,7 +454,7 @@ export class Flex {
     const weaveIn = (m, u, kind) => {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx7-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx9-${kind}`;
       return m;
     };
     for (const o of flexible) {
@@ -516,10 +530,11 @@ export class Flex {
     if (L !== this.lattice) this.attach(L);
     if (L && this.shown !== L.version) { const was = this.shown; this.shown = L.version; this.stamp++; if (!L.bent && was >= 0) { this.scuffed = false; S?.reset(); this.blank(); } this.fill(L); this.due = L.bent; }
     if (L && S) {
+      if (loose) loose.felt = S.state;
       if (S.got) { this.show(S.got); S.w.postMessage({ type: 'spare', pack: S.got }, [S.got.buffer]); S.got = null; }
       if (!S.busy) { const n = crush.marks(S.hits, MOST); if (this.due || S.live > 0 || n && crush.rub > 60) { this.due = false; S.step(this.full, n); } }
     }
-    if (loose && (loose.wild || loose.stamp !== this.held)) { this.held = loose.stamp; this.stamp++; loose.write(this.u.uPart.value, this.u.uPane.value, pos, quat, k); this.u.uPart.value.rev++; this.u.uPane.value.rev++; }
+    if (loose && (loose.wild || loose.stamp !== this.held)) { this.held = loose.stamp; this.stamp++; loose.write(this.u.uPart.value, this.u.uPane.value, pos, quat, k); if (S) for (const g of loose.panes) if (g.level >= 2 !== !!g.told) { g.told = g.level >= 2; if (g.told && !g.d.lamp) S.w.postMessage({ type: 'broke', k: g.i + 101 }); } this.u.uPart.value.rev++; this.u.uPane.value.rev++; }
     if (this.stamp === this.sent) return;
     this.sent = this.stamp; this.detail(this.u.uFx.value > 0);
     for (const r of this.riders) {

@@ -8,6 +8,14 @@ const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _g = new V3(),
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), ONE = new V3(1, 1, 1);
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
+const PAIRS = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]];
+const corners = ([x0, x1, y0, y1, z0, z1]) => {
+  const w = x1 - x0, h = y1 - y0, l = z1 - z0, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+  if (w < Math.min(h, l)) return [[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]];
+  if (h < Math.min(w, l)) return [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]];
+  const lean = l > 0.2, low = !lean ? z : z < 0 ? z0 : z1, top = !lean ? z : z < 0 ? z1 : z0;
+  return [[x0, y0, low], [x1, y0, low], [x1, y1, top], [x0, y1, top]];
+};
 const inBox = (b, x, y, z, m) => x >= b[0] - m && x <= b[1] + m && y >= b[2] - m && y <= b[3] + m && z >= b[4] - m && z <= b[5] + m;
 const turn = (out, at, axis, angle) => {
   out.makeRotationAxis(axis, angle);
@@ -33,11 +41,26 @@ export class Loose {
     this.parts = parts.map((d, i) => ({ d, i, up: d.up ? find(d.up) : -1, state: FIXED, a: 0, w: 0, load: 0, hung: 0, age: 0,
       M: new THREE.Matrix4(), rest: new THREE.Matrix4(), body: null, pos: new V3(), quat: new THREE.Quaternion(), was: new V3(), wasQ: new THREE.Quaternion(), hingeV: new V3(), known: false,
       c: new V3(d.box?.[0], d.box?.[1], d.box?.[2]), at: d.hinge ? new V3(...d.hinge.at) : null, axis: new V3(...(d.hinge?.axis || d.hang?.axis || [0, 1, 0])).normalize() }));
-    this.panes = panes.map((d, i) => ({ d, i, at: new V3(...d.at), hit: new V3(...d.at), level: 0, on: d.on ? find(d.on) : -1 }));
+    this.panes = panes.map((d, i) => ({ d, i, at: new V3(...d.at), hit: new V3(...d.at), level: 0, on: d.on ? find(d.on) : -1, quad: corners(d.in[0]), knock: 0, took: 0, tough: 0.75 + 0.5 * Math.abs(Math.sin(i * 12.9898 + 4.1)) }));
+    this.felt = null;
     this.stamp++;
   }
 
   partAt(x, y, z) { return this.parts.findIndex(p => p.d.in.some(b => inBox(b, x, y, z, 0.025))); }
+
+  paneAt(x, y, z) { return this.panes.findIndex(g => !g.d.lamp && g.d.in.some(b => inBox(b, x, y, z, 0.04))); }
+
+  warp(quad) {
+    const L = this.v.crush.lattice, P = this.quad ||= [new V3(), new V3(), new V3(), new V3()];
+    let most = 0;
+    for (let k = 0; k < 4; k++) { const [x, y, z] = quad[k]; L.moved(x, y, z, P[k]); P[k].x += x; P[k].y += y; P[k].z += z; }
+    for (const [i, j] of PAIRS) most = Math.max(most, Math.abs(P[i].distanceTo(P[j]) - Math.hypot(quad[i][0] - quad[j][0], quad[i][1] - quad[j][1], quad[i][2] - quad[j][2])));
+    return Math.max(most, 0.75 * _a.copy(P[0]).add(P[2]).sub(P[1]).sub(P[3]).length());
+  }
+
+  out(name) { const g = this.panes.find(x => x.d.name === name); return !!g && (g.level >= 2 || g.on >= 0 && this.parts[g.on].state === GONE); }
+
+  bang(i, fn, P) { const g = this.panes[i]; g.took += fn; if (fn > g.knock) { g.knock = fn; g.from ||= new V3(); g.from.copy(P); } }
 
   gone(i) { return this.parts[i].state === GONE; }
 
@@ -49,12 +72,13 @@ export class Loose {
   reset() {
     this.clear();
     for (const p of this.parts) { p.state = FIXED; p.a = p.w = p.load = p.hung = p.age = 0; p.known = p.hidden = false; p.with = undefined; p.col = null; p.M.identity(); }
-    for (const g of this.panes) { g.level = 0; g.hit.copy(g.at); }
+    for (const g of this.panes) { g.level = g.knock = g.took = 0; g.hit.copy(g.at); }
+    this.felt = null;
     this.shock = 0; this.busy = false; this.wild = 0;
     this.stamp++;
   }
 
-  say(type, p, at, power = 1, name = '') { if (this.events.length < 24) this.events.push({ type, name: p?.d.name || name, kg: p?.d.kg || 0, x: at.x, y: at.y, z: at.z, power }); }
+  say(type, p, at, power = 1, name = '') { if (this.events.length < 24) this.events.push({ type, name: p?.d.name || name, kg: p?.d.kg || 0, stuff: p?.d.stuff, x: at.x, y: at.y, z: at.z, power }); }
   take() { const e = this.events; this.events = []; return e; }
 
   world(p, out) { return out.applyQuaternion(this.v.quat).add(this.v.pos); }
@@ -75,14 +99,15 @@ export class Loose {
     this.vel.copy(v.vel);
     this.shock = Math.max(this.shock * Math.exp(-dt / 0.15), jolt < 400 ? jolt : 0);
     const hurt = this.enabled && L?.bent && C.soft;
+    if (this.enabled && C.soft) this.struck();
     if (!hurt && !this.busy && !this.parts.some(p => p.load > (p.d.snap || 1e9))) { for (const p of this.parts) p.load = 0; return; }
     for (const p of this.parts) {
       if (p.state === GONE) continue;
       const d = p.d, up = p.up >= 0 ? this.parts[p.up] : null;
       if (up?.state === GONE) { this.follow(p, up); continue; }
-      const strain = hurt ? this.strain(d.mounts) : 0, over = p.load / d.snap;
+      const strain = hurt ? this.strain(d.mounts) : 0, over = p.load / d.snap, clips = d.stuff === 'plastic' && this.felt?.find(f => f[0] === p.i + 1);
       p.load = 0;
-      if (this.enabled && (over > 1 || strain > d.tear + (d.hang && p.state === FIXED ? 0 : d.hang ? 0.5 : 0))) {
+      if (this.enabled && (over > 1 || clips && clips[1] > 0.55 || strain > d.tear + (d.hang && p.state === FIXED ? 0 : d.hang ? 0.5 : 0))) {
         if (d.hang && p.state === FIXED && over <= 1) this.hang(p);
         else { this.tear(p, over > 1 ? 1 : 0.6); continue; }
       } else if (p.state === FIXED && d.hinge && this.enabled) {
@@ -178,7 +203,7 @@ export class Loose {
     _n.compose(v.pos, v.quat, ONE).multiply(p.M).multiply(_m.makeTranslation(b[0], b[1], b[2]));
     if (L) L.moved(b[0], b[1], b[2], _d); else _d.set(0, 0, 0);
     _n.decompose(_a, _q, _b); _q.normalize();
-    const c = R.ColliderDesc.roundCuboid(Math.max(0.012, b[3] - 0.012), Math.max(0.012, b[4] - 0.012), Math.max(0.012, b[5] - 0.012), 0.012).setTranslation(_d.x, _d.y, _d.z).setDensity(d.kg / Math.max(0.004, 8 * b[3] * b[4] * b[5])).setFriction(0.62).setRestitution(0.12)
+    const c = R.ColliderDesc.roundCuboid(Math.max(0.012, b[3] - 0.012), Math.max(0.012, b[4] - 0.012), Math.max(0.012, b[5] - 0.012), 0.012).setTranslation(_d.x, _d.y, _d.z).setDensity(d.kg / Math.max(0.004, 8 * b[3] * b[4] * b[5])).setFriction(0.62).setRestitution(0.12).setRotation({ x: Math.sin((d.tilt || 0) / 2), y: 0, z: 0, w: Math.cos((d.tilt || 0) / 2) })
       .setCollisionGroups((8 << 16) | 0xffff);
     p.body = v.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(_a.x, _a.y, _a.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }).setAngularDamping(0.35).setLinearDamping(0.04).setCcdEnabled(true));
     p.col = v.world.createCollider(c, p.body);
@@ -204,21 +229,36 @@ export class Loose {
   glass(L) {
     for (const g of this.panes) {
       if (g.level >= 2) continue;
-      const q = g.d.at, on = g.on >= 0 ? this.parts[g.on] : null, s = L.strain(q[0], q[1], q[2]) + (on ? 0.25 * L.strain(...on.d.mounts[0]) : 0);
-      if (g.d.lamp) { if (s > 0.14) { g.level = 2; this.say('lamp', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; } continue; }
+      const q = g.d.at, on = g.on >= 0 ? this.parts[g.on] : null;
+      if (on?.state === GONE && !g.d.lamp) continue;
+      if (g.d.lamp) { if (L.strain(q[0], q[1], q[2]) + (on ? 0.25 * L.strain(...on.d.mounts[0]) : 0) > 0.14) { g.level = 2; this.say('lamp', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; } continue; }
+      const felt = this.felt?.find(f => f[0] === g.i + 101), w = Math.max(this.warp(g.quad), felt ? felt[2] * 1.6 : 0);
       if (g.d.layered) {
-        const want = s > 0.06 ? Math.min(1, 0.25 + s * 1.6) : 0;
-        if (want > g.level + 0.02) { if (g.level < 0.01) this.say('crack', null, this.world(null, _b.copy(g.at)), 1, g.d.name); g.level = want; this.stamp++; }
-      } else if (s > 0.16) { g.level = 2; this.say('glass', null, this.world(null, _b.copy(g.at)), 1, g.d.name); this.stamp++; }
+        const want = w > 0.014 * g.tough || felt?.[3] ? Math.min(1, 0.22 + w * 6) : 0;
+        if (want > g.level + 0.02) this.crack(g.d.name, null, want);
+        if (on && (w > 0.17 || felt && felt[1] > 0.45)) { g.level = 1; this.tear(on, 0.15); }
+      } else if (w > 0.021 * g.tough) this.crack(g.d.name, null, 2);
+    }
+  }
+
+  struck() {
+    for (const g of this.panes) {
+      if (!g.took) continue;
+      const fn = g.took / STRIDE, at = g.from;
+      g.took = g.knock = 0;
+      if (g.level >= 2 || fn < (g.d.layered ? 900 : 1500) * g.tough) continue;
+      _d.copy(at).sub(this.v.pos).applyQuaternion(_i.copy(this.v.quat).invert());
+      this.crack(g.d.name, _d, g.d.layered ? Math.max(g.level, Math.min(1, 0.2 + fn / 16000)) : 2);
     }
   }
 
   crack(name, at, level) {
     const g = this.panes.find(x => x.d.name === name);
     if (!g || g.level >= level) return;
-    if (g.level < 0.01) g.hit.copy(at);
+    if (g.level < 0.01) { if (at) g.hit.copy(at); else { const s = Math.sin(g.i * 7.7 + this.tick), q = g.quad, k = 0.5 + 0.32 * s, m = 0.5 + 0.3 * Math.sin(s * 40); g.hit.fromArray(q[0]).lerp(_b.fromArray(q[1]), k).lerp(_c.fromArray(q[3]).lerp(_b.fromArray(q[2]), k), m); } }
+    const was = g.level;
     g.level = g.d.layered ? Math.min(1, level) : 2;
-    this.say(g.d.layered ? 'crack' : 'glass', null, this.world(null, _b.copy(g.at)), 1, name);
+    if (was < 0.01 || g.level > was + 0.25 || g.level >= 2) this.say(g.d.layered ? 'crack' : 'glass', null, this.world(null, _b.copy(g.at)), 1, name);
     this.stamp++;
   }
 

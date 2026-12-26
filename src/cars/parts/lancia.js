@@ -14,7 +14,7 @@ const door = (s, front) => {
 };
 const mirror = s => ({
   name: `Mirror ${side(s)}`, up: `Front door ${side(s)}`, kg: 1.1, in: [mx(s, [-0.82, -0.655, 0.81, 0.97, -0.78, -0.58])], box: [s * 0.74, 0.89, -0.67, 0.05, 0.06, 0.06],
-  mounts: [[s * 0.7, 0.86, -0.66]], tear: 0.9, snap: 700, light: true, brittle: true,
+  mounts: [[s * 0.7, 0.86, -0.66]], tear: 0.9, snap: 700, light: true, brittle: true, stuff: 'plastic',
 });
 const wing = s => ({
   name: `Wing ${side(s)}`, kg: 5, in: [mx(s, [-0.87, -0.59, 0.23, 0.87, -1.93, -0.74])], box: [s * 0.74, 0.62, -1.33, 0.08, 0.2, 0.54],
@@ -22,7 +22,7 @@ const wing = s => ({
 });
 const skirt = s => ({
   name: `Skirt ${side(s)}`, kg: 3, in: [mx(s, [-0.83, -0.63, 0.13, 0.285, -0.91, 0.93])], box: [s * 0.73, 0.21, 0, 0.05, 0.05, 0.86],
-  mounts: [[s * 0.72, 0.24, -0.6], [s * 0.72, 0.24, 0.6]], tear: 1.0, snap: 12000, light: true, brittle: true,
+  mounts: [[s * 0.72, 0.24, -0.6], [s * 0.72, 0.24, 0.6]], tear: 1.0, snap: 12000, light: true, brittle: true, stuff: 'plastic',
 });
 
 export const parts = [
@@ -30,16 +30,17 @@ export const parts = [
     hinge: { at: [0, 0.87, -0.93], axis: [1, 0, 0], to: 1.5, hold: 2 }, latch: [0, 0.73, -1.86], mounts: [[-0.5, 0.83, -0.96], [0.5, 0.83, -0.96]],
     give: 0.5, tear: 1.6, fold: -1.42 },
   mirror(L), mirror(R),
-  { name: 'Lamp pod', kg: 6, in: [[-0.38, 0.38, 0.52, 0.79, -2.08, -1.87]], box: [0, 0.67, -1.98, 0.33, 0.09, 0.06], mounts: [[-0.2, 0.62, -1.88], [0.2, 0.62, -1.88]], tear: 0.8, snap: 9000, light: true, brittle: true },
-  { name: 'Aerial', kg: 0.2, in: [[-0.03, 0.03, 1.3, 1.75, 0.4, 0.66]], box: [0, 1.52, 0.53, 0.015, 0.19, 0.1], mounts: [[0, 1.28, 0.44]], tear: 0.6, snap: 160, light: true, brittle: true },
+  { name: 'Lamp pod', kg: 6, in: [[-0.38, 0.38, 0.52, 0.79, -2.08, -1.87]], box: [0, 0.67, -1.98, 0.33, 0.09, 0.06], mounts: [[-0.2, 0.62, -1.88], [0.2, 0.62, -1.88]], tear: 0.8, snap: 9000, light: true, brittle: true, stuff: 'plastic' },
+  { name: 'Aerial', kg: 0.2, in: [[-0.03, 0.03, 1.3, 1.75, 0.4, 0.66]], box: [0, 1.52, 0.53, 0.015, 0.19, 0.1], mounts: [[0, 1.28, 0.44]], tear: 0.6, snap: 160, light: true, brittle: true, stuff: 'steel' },
   door(L, true), door(R, true), door(L, false), door(R, false),
   { name: 'Tailgate', kg: 26, in: [[-0.7, 0.7, 0.54, 1.41, 1.07, 1.87]], box: [0, 0.94, 1.55, 0.6, 0.3, 0.2], face: [0, 0.3, 0.95],
     hinge: { at: [0, 1.27, 1.14], axis: [-1, 0, 0], to: 1.35, hold: 9 }, latch: [0, 0.6, 1.8], mounts: [[-0.45, 1.24, 1.16], [0.45, 1.24, 1.16]], give: 0.75, tear: 1.7 },
   { name: 'Front bumper', kg: 14, in: [[-0.87, 0.87, 0.17, 0.57, -2.03, -1.45]], box: [0, 0.38, -1.86, 0.74, 0.16, 0.12], face: [0, 0, -1],
-    hang: { l: [-0.55, 0.4, -1.8], r: [0.55, 0.4, -1.8], axis: [0, 0, 1], to: 0.2 }, mounts: [[-0.5, 0.4, -1.8], [0.5, 0.4, -1.8]], tear: 0.5 },
+    hang: { l: [-0.55, 0.4, -1.8], r: [0.55, 0.4, -1.8], axis: [0, 0, 1], to: 0.2 }, mounts: [[-0.5, 0.4, -1.8], [0.5, 0.4, -1.8]], tear: 0.5, stuff: 'plastic' },
   { name: 'Rear bumper', kg: 11, in: [[-0.89, 0.89, 0.19, 0.575, 1.41, 1.91]], box: [0, 0.4, 1.76, 0.75, 0.15, 0.1], face: [0, 0, 1],
-    hang: { l: [-0.55, 0.42, 1.7], r: [0.55, 0.42, 1.7], axis: [0, 0, 1], to: 0.18 }, mounts: [[-0.5, 0.42, 1.72], [0.5, 0.42, 1.72]], tear: 0.5 },
+    hang: { l: [-0.55, 0.42, 1.7], r: [0.55, 0.42, 1.7], axis: [0, 0, 1], to: 0.18 }, mounts: [[-0.5, 0.42, 1.72], [0.5, 0.42, 1.72]], tear: 0.5, stuff: 'plastic' },
   wing(L), wing(R), skirt(L), skirt(R),
+  { name: 'Windscreen', kg: 12, in: [], box: [0, 1.06, -0.6, 0.62, 0.38, 0.014], tilt: 0.95, mounts: [], light: true },
 ];
 
 const sideGlass = s => [
@@ -49,7 +50,7 @@ const sideGlass = s => [
 const lamp = (name, on, box) => ({ name, on, lamp: true, in: [box], at: [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, (box[4] + box[5]) / 2] });
 
 export const panes = [
-  { name: 'Windscreen', layered: true, in: [[-0.69, 0.69, 0.83, 1.29, -0.93, -0.28]], at: [0, 1.06, -0.6] },
+  { name: 'Windscreen', on: 'Windscreen', layered: true, in: [[-0.69, 0.69, 0.83, 1.29, -0.93, -0.28]], at: [0, 1.06, -0.6] },
   ...sideGlass(L), ...sideGlass(R),
   { name: 'Back window', on: 'Tailgate', in: [[-0.59, 0.59, 0.94, 1.29, 1.13, 1.67]], at: [0, 1.12, 1.4] },
   lamp('Headlight L', null, [-0.68, -0.36, 0.55, 0.72, -1.93, -1.83]), lamp('Headlight R', null, [0.36, 0.68, 0.55, 0.72, -1.93, -1.83]),

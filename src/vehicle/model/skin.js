@@ -1,7 +1,15 @@
 import { weld, pieces } from './remesh.js';
 
 export const CAP = 16384, WIDE = 128, HIT = 12;
-const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, LINED = 0.09, LOOSE = 0.15, SMALL = 0.17, LEAST = 4e-6, WORK = 90000, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
+export const KINDS = {
+  sheet: { r: [0.36, 0.18, 0.088], gap: [0.2, 0.1, 0.055], bend: [0.009, 0.0055, 0.0026], most: 60 },
+  laminate: { r: [9, 0.088], gap: [9, 0.055], bend: [0.011, 0.0026], most: 240, slip: 0.03 },
+  steel: { r: [9, 0.5, 0.26], gap: [9, 0.28, 0.15], bend: [0.045, 0.026, 0.01], most: 240, space: 0.1, slip: 0.12, hold: 0.06 },
+  plastic: { r: [9, 0.3], gap: [9, 0.16], bend: [0.05, Infinity], most: 240, space: 0.085, slip: 0.035, hold: 0.02 },
+  glass: { r: [9], gap: [9], bend: [Infinity], most: 240, space: 0.12, slip: 0.028, hold: 0.004 },
+};
+const ROOM = 1400, NIGH = 0.075;
+const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, LINED = 0.09, LOOSE = 0.15, SMALL = 0.17, LEAST = 4e-6, SPARE = 26, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
 
 class Cells {
   constructor(size) { this.s = 1 / size; this.m = new Map(); }
@@ -16,36 +24,42 @@ class Cells {
 const noise = (x, y, z) => Math.sin(x * 23.1 + 1.7 * Math.sin(z * 9.7) + 0.6) * Math.sin(z * 19.3 + 1.9 * Math.sin(y * 13.1 + x * 7.3)) * Math.sin(y * 21.7 + 1.3 * Math.sin(x * 11.9 + 2.1)) + 0.5 * Math.sin(x * 47 + z * 31 + 2) * Math.sin(y * 43 - z * 37);
 
 export class Skin {
-  constructor(meshes, tents = [], boxes = []) {
-    this.boxes = boxes;
+  constructor(meshes, tents = [], boxes = [], stuff = {}, panes = {}) {
+    this.boxes = boxes; this.stuff = stuff; this.panes = panes;
     this.tented = new Set(tents.map(t => t.part));
     this.build(meshes);
     const N = this.N;
     this.pitch(tents);
     this.x = Float32Array.from(this.p); this.t = Float32Array.from(this.p); this.D = new Float32Array(N * 3); this.L = new Float32Array(N * 3);
-    this.nor = Float32Array.from(this.n0); this.c0 = Float32Array.from(this.cr); this.R = Float32Array.from(this.r0);
+    this.nor = Float32Array.from(this.n0); this.R = Float32Array.from(this.r0);
     this.on = new Uint8Array(N); this.list = new Int32Array(N); this.nOn = 0;
-    this.wear = new Float32Array(N * 3); this.soil = new Float32Array(N); this.plane = new Float32Array(N * 4); this.hit = new Uint8Array(N); this.bend = new Float32Array(N);
+    this.wear = new Float32Array(N * 3); this.soil = new Float32Array(N); this.plane = new Float32Array(N * 4); this.hit = new Uint8Array(N);
     this.idx = new Int32Array(N * 8); this.wgt = new Float32Array(N * 8);
-    this.live = 0; this.bent = false;
-    this.K = { kick: 0.35, flat: 0.5, fold: 0.0018, crease: 0.006, pull: 0.9, push: 0.7, give: 0.03, flow: 0.12, least: 0.7, most: 1.1 };
+    this.live = 0; this.bent = false; this.turn = 0;
+    this.K = { kick: 0.35, match: 0.92, pull: 0.9, push: 0.7, give: 0.03, flow: 0.12, least: 0.7, most: 1.1, set: 0.4, rest: 2 };
+    this.patch();
     this.pix = [new Float32Array(CAP * 4), new Float32Array(CAP * 4), new Float32Array(CAP * 4)];
   }
 
   build(meshes) {
-    const sheets = meshes.filter(m => m.sheet);
+    const { stuff, panes } = this, GLASS = 100, of = this.of = a => { a = Math.round(a); const g = a >> 5; return panes[g] ? GLASS + g : a % 32; };
+    this.kindOf = k => (k >= GLASS ? panes[k - GLASS] : stuff[k] || 'sheet');
+    const thin = this.thin = (m, i) => { const k = of(m.part[i]); return k >= GLASS ? panes[k - GLASS] === 'laminate' : m.sheet && !stuff[k]; };
+    const sheets = meshes.filter(m => { const n = m.car.length / 3; m.thin = new Uint8Array(n); let any = false; for (let i = 0; i < n; i++) if (thin(m, i)) { m.thin[i] = 1; any = true; } return any; });
     let nv = 0, nt = 0;
-    for (const m of sheets) { nv += m.car.length / 3; nt += m.index.length / 3; }
+    for (const m of sheets) { nv += m.car.length / 3; for (let i = 0; i < m.index.length; i += 3) nt += m.thin[m.index[i]]; }
     const P = new Float32Array(nv * 3), K = new Float32Array(nv * 3), I = new Int32Array(nt * 3), part = new Uint8Array(nv);
     let v0 = 0, t0 = 0;
     for (const m of sheets) {
       m.at = v0;
       P.set(m.car, v0 * 3);
-      for (let i = 0; i < m.car.length / 3; i++) { part[v0 + i] = Math.round(m.part[i]) % 32; K[(v0 + i) * 3] = m.car[i * 3] + part[v0 + i] * 40; K[(v0 + i) * 3 + 1] = m.car[i * 3 + 1]; K[(v0 + i) * 3 + 2] = m.car[i * 3 + 2]; }
-      for (let i = 0; i < m.index.length; i++) I[t0 + i] = m.index[i] + v0;
-      v0 += m.car.length / 3; t0 += m.index.length;
+      for (let i = 0; i < m.car.length / 3; i++) { part[v0 + i] = of(m.part[i]); K[(v0 + i) * 3] = m.car[i * 3] + (part[v0 + i] >= 100 ? part[v0 + i] - 68 : part[v0 + i]) * 8; K[(v0 + i) * 3 + 1] = m.car[i * 3 + 1]; K[(v0 + i) * 3 + 2] = m.car[i * 3 + 2]; }
+      for (let i = 0; i < m.index.length; i += 3) if (m.thin[m.index[i]]) for (let k = 0; k < 3; k++) I[t0++] = m.index[i + k] + v0;
+      v0 += m.car.length / 3;
     }
-    const { id, first } = weld(K, nv, 2000), nW = first.length, W = new Float32Array(nW * 3), wp = new Uint8Array(nW), sum = new Float64Array(nW * 4), F = new Float32Array(nt * 3);
+    const { id, first } = weld(K, nv, 2000), used = new Uint8Array(nv); for (const v of I) used[v] = 1;
+    const live = new Uint8Array(first.length); for (let v = 0; v < nv; v++) if (used[v]) live[id[v]] = 1;
+    const nW = first.length, W = new Float32Array(nW * 3), wp = new Uint8Array(nW), sum = new Float64Array(nW * 4), F = new Float32Array(nt * 3);
     first.forEach((v, i) => { W[i * 3] = P[v * 3]; W[i * 3 + 1] = P[v * 3 + 1]; W[i * 3 + 2] = P[v * 3 + 2]; wp[i] = part[v]; });
     for (let t = 0; t < nt; t++) {
       const a = id[I[t * 3]] * 3, b = id[I[t * 3 + 1]] * 3, c = id[I[t * 3 + 2]] * 3, ux = W[b] - W[a], uy = W[b + 1] - W[a + 1], uz = W[b + 2] - W[a + 2], vx = W[c] - W[a], vy = W[c + 1] - W[a + 1], vz = W[c + 2] - W[a + 2];
@@ -54,20 +68,22 @@ export class Skin {
       for (const q of [a, b, c]) { const o = q / 3 * 4; sum[o] += x; sum[o + 1] += y; sum[o + 2] += z; sum[o + 3] += l; }
     }
     const sharp = new Float32Array(nW), order = [[], [], []];
-    for (let i = 0; i < nW; i++) { const o = i * 4, s = sharp[i] = sum[o + 3] > 0 ? 1 - Math.hypot(sum[o], sum[o + 1], sum[o + 2]) / sum[o + 3] : 1; order[s > 0.32 ? 0 : s > 0.06 ? 1 : 2].push(i); }
+    for (let i = 0; i < nW; i++) { const o = i * 4, s = sharp[i] = sum[o + 3] > 0 ? 1 - Math.hypot(sum[o], sum[o + 1], sum[o + 2]) / sum[o + 3] : 1; if (live[i]) order[s > 0.32 ? 0 : s > 0.06 ? 1 : 2].push(i); }
 
     const cells = new Cells(SPACE), seed = [], S2 = SPACE * SPACE;
     for (const list of order) for (const i of list) {
-      if (seed.length >= CAP - 1) break;
+      if (seed.length >= CAP - ROOM) break;
       const x = W[i * 3], y = W[i * 3 + 1], z = W[i * 3 + 2];
       let free = true;
       cells.near(x, y, z, SPACE, q => { const j = seed[q]; if (free && wp[j] === wp[i] && (W[j * 3] - x) ** 2 + (W[j * 3 + 1] - y) ** 2 + (W[j * 3 + 2] - z) ** 2 < S2) free = false; });
       if (free) { cells.add(x, y, z, seed.length); seed.push(i); }
     }
-    const N = this.N = seed.length, p = this.p = new Float32Array(N * 3), sp = this.part = new Uint8Array(N), edge = this.edge = new Float32Array(N);
+    const Ns = this.Ns = seed.length, body = this.solids(meshes, Ns), N = this.N = Ns + body.length, p = this.p = new Float32Array(N * 3), sp = this.part = new Uint8Array(N), edge = this.edge = new Float32Array(N);
+    body.forEach(([x, y, z, k], i) => { p.set([x, y, z], (Ns + i) * 3); sp[Ns + i] = k; });
     seed.forEach((i, k) => { p[k * 3] = W[i * 3]; p[k * 3 + 1] = W[i * 3 + 1]; p[k * 3 + 2] = W[i * 3 + 2]; sp[k] = wp[i]; });
     const label = new Int32Array(nW).fill(-1);
     for (let i = 0; i < nW; i++) {
+      if (!live[i]) continue;
       const x = W[i * 3], y = W[i * 3 + 1], z = W[i * 3 + 2];
       let best = 1e9;
       cells.near(x, y, z, SPACE, q => { if (sp[q] !== wp[i]) return; const d = (p[q * 3] - x) ** 2 + (p[q * 3 + 1] - y) ** 2 + (p[q * 3 + 2] - z) ** 2; if (d < best) { best = d; label[i] = q; } });
@@ -92,7 +108,7 @@ export class Skin {
     this.T = Int32Array.from(tris);
     const links = [];
     for (const [k, n] of pair) { const a = Math.floor(k / CAP), b = k % CAP; links.push([a, b]); if (n < 2) { edge[a] = Math.max(edge[a], 0.2); edge[b] = Math.max(edge[b], 0.2); } }
-    for (let i = 0; i < N; i++) cells.near(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], SPACE * 1.25, q => {
+    for (let i = 0; i < Ns; i++) cells.near(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], SPACE * 1.25, q => {
       if (q <= i || sp[q] !== sp[i] || pair.has(i * CAP + q)) return;
       const d = Math.hypot(p[q * 3] - p[i * 3], p[q * 3 + 1] - p[i * 3 + 1], p[q * 3 + 2] - p[i * 3 + 2]);
       if (d < SPACE * 1.25) { pair.set(i * CAP + q, 1); links.push([i, q]); }
@@ -125,7 +141,7 @@ export class Skin {
   }
 
   embed(meshes, id, label) {
-    const { p, N, T, part, boxes } = this, cells = this.seedOf.cells, far = new Cells(0.13), own = Array.from({ length: N }, () => []);
+    const { p, Ns: N, T, part, boxes, of, stuff, panes } = this, cells = this.seedOf.cells, far = new Cells(0.13), own = Array.from({ length: N }, () => []);
     for (let i = 0; i < N; i++) far.add(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], i);
     const lined = (x, y, z) => { let s = 0; for (const b of boxes) s = Math.max(s, Math.min(1, 1 - Math.max(b[0] - x, x - b[1], b[2] - y, y - b[3], b[4] - z, z - b[5]) / 0.05)); return s; };
     for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) own[T[t + k]].push(t);
@@ -154,7 +170,8 @@ export class Skin {
     };
     for (const m of meshes) {
       const n = m.car.length / 3, A = m.skin = new Uint16Array(n * 4), C = m.car;
-      if (m.sheet) { for (let i = 0; i < n; i++) { const l = label[id[m.at + i]]; if (l >= 0) { onto(C[i * 3], C[i * 3 + 1], C[i * 3 + 2], l); put(A, i, 1); } } continue; }
+      if (m.at !== undefined) for (let i = 0; i < n; i++) if (m.thin[i]) { const l = label[id[m.at + i]]; if (l >= 0) { onto(C[i * 3], C[i * 3 + 1], C[i * 3 + 2], l); put(A, i, 1); } }
+      if (m.sheet && m.thin.every(q => q)) continue;
       const w = weld(C, n, 2000), nV = w.first.length, tv = new Int32Array(m.index.length);
       for (let i = 0; i < tv.length; i++) tv[i] = w.id[m.index[i]];
       const find = pieces(tv, tv.length / 3, nV), box = new Map();
@@ -162,7 +179,10 @@ export class Skin {
       const close = (x, y, z, at, r) => { let best = r * r, l = -1; (r > 0.13 ? far : cells).near(x, y, z, r, k => { if (part[k] !== at) return; const d = (p[k * 3] - x) ** 2 + (p[k * 3 + 1] - y) ** 2 + (p[k * 3 + 2] - z) ** 2; if (d < best) { best = d; l = k; } }); return [l, Math.sqrt(best)]; };
       const fade = (d, s) => 1 - Math.max(0, Math.min(1, (d - NEAR - s * LINED) / (REACH - NEAR + s * (LOOSE - LINED)))), seen = new Map();
       for (let i = 0; i < n; i++) {
-        const b = box.get(find(w.id[i])), at = Math.round(m.part[i]) % 32, all = this.tented.has(at), size = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+        if (m.thin[i]) continue;
+        const b = box.get(find(w.id[i])), size = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]), own = of(m.part[i]), G = this.groups.get(own);
+        if (G) { this.stick(G, C, i, b, size, A, m); continue; }
+        const at = Math.round(m.part[i]) % 32, all = this.tented.has(at);
         if (size < SMALL) {
           if (!b[7]) { const x = (b[0] + b[3]) / 2, y = (b[1] + b[4]) / 2, z = (b[2] + b[5]) / 2, half = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2, s = m.clear ? 0 : lined(x, y, z), [l, d] = close(x, y, z, at, all ? WHOLE : REACH + s * LOOSE + half * 0.7); b[7] = [l, l < 0 ? 0 : all ? 1 : fade(d - half * 0.7, s)]; }
           if (b[7][0] >= 0) { q[0] = q[1] = q[2] = b[7][0]; q[3] = 1; q[4] = 0; put(A, i, b[7][1]); }
@@ -175,6 +195,121 @@ export class Skin {
         if (l >= 0) { onto(x, y, z, l); put(A, i, all ? 1 : fade(d, s)); }
       }
     }
+  }
+
+  solids(meshes, Ns) {
+    const { of, stuff, panes } = this, sets = new Map(), out = [];
+    for (const m of meshes) {
+      const n = m.car.length / 3;
+      m.thin ||= new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const k = of(m.part[i]);
+        if (m.thin[i] || !(k >= 100 ? panes[k - 100] : stuff[k])) continue;
+        let g = sets.get(k); if (!g) sets.set(k, g = { cells: new Cells(KINDS[this.kindOf(k)].space), at: [], all: [], host: Math.round(m.part[i]) % 32 });
+        const x = m.car[i * 3], y = m.car[i * 3 + 1], z = m.car[i * 3 + 2], s = KINDS[this.kindOf(k)].space;
+        let free = true;
+        g.cells.near(x, y, z, s, q => { const o = g.at[q]; if (free && (o[0] - x) ** 2 + (o[1] - y) ** 2 + (o[2] - z) ** 2 < s * s) free = false; });
+        if (free) { g.cells.add(x, y, z, g.at.length); g.at.push([x, y, z, k]); }
+        if (k >= 100) g.all.push([x, y, z]);
+      }
+    }
+    this.groups = new Map();
+    for (const [k, g] of sets) {
+      const room = CAP - 1 - Ns - out.length;
+      if (room < 8) break;
+      const at = g.at.length > room ? g.at.slice(0, room) : g.at;
+      this.groups.set(k, { k, kind: this.kindOf(k), host: k >= 100 ? g.host : -1, all: g.all, a: Ns + out.length, n: at.length, at, bonds: 0, off: 0, slack: 0 });
+      out.push(...at);
+    }
+    return out;
+  }
+
+  stick(G, C, i, b, size, A, m) {
+    if (G.kind === 'glass') (m.rim ||= new Uint8Array(m.car.length / 3).fill(255))[i] = Math.round(Math.min(1, this.rim(G, C[i * 3], C[i * 3 + 1], C[i * 3 + 2]) / 0.16) * 255);
+    const small = size < 0.13, x = small ? (b[0] + b[3]) / 2 : C[i * 3], y = small ? (b[1] + b[4]) / 2 : C[i * 3 + 1], z = small ? (b[2] + b[5]) / 2 : C[i * 3 + 2];
+    let a = -1, c = -1, e = -1, da = 1e9, dc = 1e9, de = 1e9;
+    for (let k = 0; k < G.n; k++) {
+      const o = G.at[k], d = (o[0] - x) ** 2 + (o[1] - y) ** 2 + (o[2] - z) ** 2;
+      if (d < da) { e = c; de = dc; c = a; dc = da; a = k; da = d; } else if (d < dc) { e = c; de = dc; c = k; dc = d; } else if (d < de) { e = k; de = d; }
+    }
+    if (small || c < 0) { c = e = a; dc = de = 1e9; } else if (e < 0) { e = a; de = 1e9; }
+    const wa = 1 / (da + 1e-6), wc = 1 / (dc + 1e-6), we = 1 / (de + 1e-6), w = wa + wc + we, u = Math.round(wa / w * 255), v = Math.min(255 - u, Math.round(wc / w * 255));
+    A[i * 4] = G.a + a | 3 << 14; A[i * 4 + 1] = G.a + c | 3 << 14; A[i * 4 + 2] = G.a + e | 3 << 14; A[i * 4 + 3] = u | v << 8;
+  }
+
+  rim(G, x, y, z) {
+    if (!G.hull) {
+      const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (const o of G.all) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], o[k]); hi[k] = Math.max(hi[k], o[k]); }
+      const thin = [0, 1, 2].sort((a, b) => hi[a] - lo[a] - hi[b] + lo[b])[0], [u, v] = [0, 1, 2].filter(k => k !== thin);
+      const pts = G.all.map(o => [o[u], o[v]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), half = l => { const h = []; for (const q of l) { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
+      const h = [...half(pts), ...half(pts.reverse())];
+      G.hull = { u, v, e: h.map((a, i) => { const b = h[(i + 1) % h.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0], a[1], -(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }) };
+    }
+    const { u, v, e } = G.hull, q = [x, y, z];
+    let d = 1;
+    for (const [a, b, nx, ny] of e) d = Math.min(d, (q[u] - a) * nx + (q[v] - b) * ny);
+    return Math.max(0, d);
+  }
+
+  patch() {
+    const { N, Ns, p, part, nb, deg, groups } = this, start = [0], mem = [], lvl = [], lim = [], end = [], sets = new Map(), seen = new Int32Array(N).fill(-1), queue = new Int32Array(N);
+    for (let i = 0; i < Ns; i++) { const k = part[i]; let l = sets.get(k); if (!l) sets.set(k, l = []); l.push(i); }
+    for (const G of groups.values()) sets.set(G.k, Array.from({ length: G.n }, (_, i) => G.a + i));
+    const rnd = i => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+    const close = (ids, kind, l, id) => {
+      const n = ids.length, most = kind.most, keep = n > most ? most / n : 1, from = mem.length;
+      for (let q = 0; q < n; q++) if (keep === 1 || q === 0 || rnd(ids[q] + start.length * 7.31) < keep) mem.push(ids[q]);
+      if (mem.length - from < 4) { mem.length = from; return; }
+      lvl.push(l); lim.push(kind.bend[l] * (0.75 + 0.5 * rnd(id * 3.7 + l))); end.push(l === kind.r.length - 1 ? 1 : 0); start.push(mem.length);
+    };
+    const range = new Map();
+    for (const [k, ids] of sets) {
+      const kind = KINDS[this.kindOf(k)], solid = groups.has(k), p0 = lvl.length;
+      kind.r.forEach((r, l) => {
+        if (r > 5) { close(ids, kind, l, k); return; }
+        const cells = new Cells(kind.gap[l]), g2 = kind.gap[l] ** 2, r2 = r * r;
+        for (const i of ids) {
+          const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+          let free = true;
+          cells.near(x, y, z, kind.gap[l], q => { if (free && (p[q * 3] - x) ** 2 + (p[q * 3 + 1] - y) ** 2 + (p[q * 3 + 2] - z) ** 2 < g2) free = false; });
+          if (!free) continue;
+          cells.add(x, y, z, i);
+          const got = [i], mark = i + N * l;
+          if (solid) { for (const j of ids) if (j !== i && (p[j * 3] - x) ** 2 + (p[j * 3 + 1] - y) ** 2 + (p[j * 3 + 2] - z) ** 2 < r2) got.push(j); } else {
+            let a = 0, b = 1; queue[0] = i; seen[i] = mark;
+            while (a < b) { const j = queue[a++]; for (let e = deg[j]; e < deg[j + 1]; e++) { const o = nb[e]; if (seen[o] === mark) continue; seen[o] = mark; if ((p[o * 3] - x) ** 2 + (p[o * 3 + 1] - y) ** 2 + (p[o * 3 + 2] - z) ** 2 < r2) { queue[b++] = o; got.push(o); } } }
+          }
+          close(got, kind, l, i);
+        }
+      });
+      range.set(k, [p0, lvl.length]);
+    }
+    const M = mem.length, n = this.nP = lvl.length;
+    this.ps = Int32Array.from(start); this.pm = Int32Array.from(mem); this.pl = Uint8Array.from(lvl); this.py = Float32Array.from(lim); this.pe = Uint8Array.from(end);
+    this.pr0 = new Float32Array(M * 3); this.pq = new Float32Array(n * 4); this.dead = new Uint8Array(n); this.busyP = new Int32Array(n); this.nBusy = 0; this.res = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const s = start[k], e = start[k + 1];
+      let x = 0, y = 0, z = 0;
+      for (let q = s; q < e; q++) { const o = mem[q] * 3; x += p[o]; y += p[o + 1]; z += p[o + 2]; }
+      x /= e - s; y /= e - s; z /= e - s;
+      for (let q = s; q < e; q++) { const o = mem[q] * 3; this.pr0[q * 3] = p[o] - x; this.pr0[q * 3 + 1] = p[o + 1] - y; this.pr0[q * 3 + 2] = p[o + 2] - z; }
+      this.pq[k * 4 + 3] = 1;
+    }
+    this.pr = Float32Array.from(this.pr0);
+    this.acc = new Float32Array(N * 3); this.cnt = new Float32Array(N); this.nq = new Float32Array(N * 4); this.cool = new Int32Array(N * 3);
+    const near = new Cells(NIGH), bonds = [];
+    for (let i = 0; i < Ns; i++) if (part[i] < 100) near.add(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], i);
+    const tie = (i, at) => { const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2]; let best = NIGH * NIGH, f = -1; near.near(x, y, z, NIGH, j => { if (at >= 0 && part[j] !== at) return; const d = (p[j * 3] - x) ** 2 + (p[j * 3 + 1] - y) ** 2 + (p[j * 3 + 2] - z) ** 2; if (d < best) { best = d; f = j; } }); return f; };
+    this.lam = [...sets.keys()].filter(k => k >= 100 && !groups.has(k)).map(k => ({ k, kind: 'laminate', host: 0, bonds: 0, off: 0, slack: 0 }));
+    for (const G of [...groups.values(), ...this.lam]) {
+      G.b0 = bonds.length;
+      for (const i of sets.get(G.k)) { const f = tie(i, G.host); if (f >= 0) bonds.push([i, f]); }
+      G.bonds = bonds.length - G.b0; G.slip = KINDS[G.kind].slip; G.ids = Int32Array.from(sets.get(G.k)); [G.p0, G.p1] = range.get(G.k); G.act = false;
+    }
+    this.bi = Int32Array.from(bonds, b => b[0]); this.bf = Int32Array.from(bonds, b => b[1]); this.cutB = new Uint8Array(bonds.length);
+    this.all = [...groups.values(), ...this.lam];
+    this.keep = new Uint8Array(n); for (const G of this.all) this.keep[G.p0] = 1;
   }
 
   pitch(tents) {
@@ -268,12 +403,24 @@ export class Skin {
       for (let i = 0; i < N; i++) if (on[i] & 2) for (let k = deg[i]; k < deg[i + 1]; k++) on[nb[k]] |= 4;
       for (let i = 0; i < N; i++) if (on[i] & 4) on[i] |= 2;
     }
+    for (const G of this.all) {
+      if (!G.act) { for (const i of G.ids) if (on[i]) { G.act = true; break; } }
+      if (!G.act) for (let b = G.b0; b < G.b0 + G.bonds; b++) if (on[this.bf[b]]) { G.act = true; break; }
+      if (G.act) for (const i of G.ids) on[i] = 1;
+    }
     let n = 0;
     for (let i = 0; i < N; i++) if (on[i]) { on[i] = 1; this.list[n++] = i; }
+    if (n !== this.nOn) {
+      const { ps, pm, nP, busyP } = this;
+      let m = 0;
+      for (let k = 0; k < nP; k++) for (let q = ps[k]; q < ps[k + 1]; q++) if (on[pm[q]]) { busyP[m++] = k; break; }
+      this.nBusy = m;
+    }
     this.nOn = n; this.bent = true;
     if (!this.hold) {
       const hold = this.hold = new Float32Array(N), far = this.far = new Float32Array(N), seed = this.seed = new Float32Array(N);
-      for (let i = 0; i < N; i++) { const e = this.edge[i], k = e > 0.19 ? 2 : e > 0.06 ? 1 : 0; hold[i] = [0.012, 0.03, 0.05][k]; far[i] = [0.12, 0.085, 0.06][k] * (this.tentOf[i] >= 0 ? 1.8 : 1); seed[i] = noise(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); }
+      for (let i = 0; i < this.Ns; i++) { const e = this.edge[i], k = e > 0.19 ? 2 : e > 0.06 ? 1 : 0; hold[i] = [0.006, 0.014, 0.03][k]; far[i] = [0.11, 0.075, 0.05][k] * (this.tentOf[i] >= 0 ? 1.8 : 1); seed[i] = noise(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); }
+      for (const G of this.all) for (const i of G.ids) { hold[i] = G.kind === 'laminate' ? 0.003 : G.bonds > 3 ? KINDS[G.kind].hold * 0.2 : KINDS[G.kind].hold; far[i] = 0.35; seed[i] = 0; }
     }
     return true;
   }
@@ -294,11 +441,94 @@ export class Skin {
     }
   }
 
+  match(last) {
+    const { x, pr, ps, pm, py, pe, pq, keep, dead, acc, cnt, list, nOn, busyP, nBusy, res, K } = this;
+    for (let q = 0; q < nOn; q++) { const i = list[q], o = i * 3; acc[o] = acc[o + 1] = acc[o + 2] = cnt[i] = 0; }
+    for (let b = 0; b < nBusy; b++) {
+      const k = busyP[b], s = ps[k], e = ps[k + 1], n = e - s, dud = dead[k];
+      if (dud && !keep[k]) continue;
+      let cx = 0, cy = 0, cz = 0, a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0;
+      for (let q = s; q < e; q++) {
+        const o = pm[q] * 3, r = q * 3, X = x[o], Y = x[o + 1], Z = x[o + 2], u = pr[r], v = pr[r + 1], w = pr[r + 2];
+        cx += X; cy += Y; cz += Z;
+        a0 += X * u; a1 += X * v; a2 += X * w; a3 += Y * u; a4 += Y * v; a5 += Y * w; a6 += Z * u; a7 += Z * v; a8 += Z * w;
+      }
+      cx /= n; cy /= n; cz /= n;
+      const Q = k * 4;
+      let qx = pq[Q], qy = pq[Q + 1], qz = pq[Q + 2], qw = pq[Q + 3], r0, r1, r2, r3, r4, r5, r6, r7, r8;
+      for (let t = 0; ; t++) {
+        const xx = qx * qx, yy = qy * qy, zz = qz * qz, xy = qx * qy, xz = qx * qz, yz = qy * qz, wx = qw * qx, wy = qw * qy, wz = qw * qz;
+        r0 = 1 - 2 * (yy + zz); r1 = 2 * (xy - wz); r2 = 2 * (xz + wy); r3 = 2 * (xy + wz); r4 = 1 - 2 * (xx + zz); r5 = 2 * (yz - wx); r6 = 2 * (xz - wy); r7 = 2 * (yz + wx); r8 = 1 - 2 * (xx + yy);
+        if (t === 2) break;
+        const f = 1 / (Math.abs(r0 * a0 + r3 * a3 + r6 * a6 + r1 * a1 + r4 * a4 + r7 * a7 + r2 * a2 + r5 * a5 + r8 * a8) + 1e-9);
+        let ox = (r3 * a6 - r6 * a3 + r4 * a7 - r7 * a4 + r5 * a8 - r8 * a5) * f, oy = (r6 * a0 - r0 * a6 + r7 * a1 - r1 * a7 + r8 * a2 - r2 * a8) * f, oz = (r0 * a3 - r3 * a0 + r1 * a4 - r4 * a1 + r2 * a5 - r5 * a2) * f;
+        const l = Math.sqrt(ox * ox + oy * oy + oz * oz);
+        if (l < 1e-6) break;
+        const h = (l > 0.8 ? 0.8 / l : 1) * 0.5; ox *= h; oy *= h; oz *= h;
+        const nx = qx + ox * qw + oy * qz - oz * qy, ny = qy + oy * qw + oz * qx - ox * qz, nz = qz + oz * qw + ox * qy - oy * qx, nw = qw - ox * qx - oy * qy - oz * qz, m = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
+        qx = nx * m; qy = ny * m; qz = nz * m; qw = nw * m;
+      }
+      pq[Q] = qx; pq[Q + 1] = qy; pq[Q + 2] = qz; pq[Q + 3] = qw;
+      if (dud) continue;
+      let err = 0;
+      for (let q = s; q < e; q++) {
+        const i = pm[q], o = i * 3, r = q * 3, u = pr[r], v = pr[r + 1], w = pr[r + 2];
+        const dx = cx + r0 * u + r1 * v + r2 * w - x[o], dy = cy + r3 * u + r4 * v + r5 * w - x[o + 1], dz = cz + r6 * u + r7 * v + r8 * w - x[o + 2];
+        acc[o] += dx; acc[o + 1] += dy; acc[o + 2] += dz; cnt[i]++;
+        err += dx * dx + dy * dy + dz * dz;
+      }
+      if (!last) continue;
+      err = res[k] = Math.sqrt(err / n);
+      if (pe[k] && err > py[k]) {
+        const f = -K.set * (1 - py[k] / err);
+        for (let q = s; q < e; q++) {
+          const o = pm[q] * 3, r = q * 3, u = pr[r], v = pr[r + 1], w = pr[r + 2], dx = (cx + r0 * u + r1 * v + r2 * w - x[o]) * f, dy = (cy + r3 * u + r4 * v + r5 * w - x[o + 1]) * f, dz = (cz + r6 * u + r7 * v + r8 * w - x[o + 2]) * f;
+          pr[r] = u + r0 * dx + r3 * dy + r6 * dz; pr[r + 1] = v + r1 * dx + r4 * dy + r7 * dz; pr[r + 2] = w + r2 * dx + r5 * dy + r8 * dz;
+        }
+      }
+    }
+    const g = K.match;
+    for (let q = 0; q < nOn; q++) { const i = list[q], c = cnt[i]; if (c) { const o = i * 3, f = g / c; x[o] += acc[o] * f; x[o + 1] += acc[o + 1] * f; x[o + 2] += acc[o + 2] * f; } }
+  }
+
+  yield() {
+    const { ps, pm, pl, pe, py, res, dead, cool, busyP, nBusy, K } = this, weak = [], turn = ++this.turn;
+    for (let b = 0; b < nBusy; b++) { const k = busyP[b]; if (!dead[k] && !pe[k] && res[k] > py[k] && cool[pm[ps[k]] * 3 + pl[k]] < turn) weak.push(k); }
+    weak.sort((a, b) => res[b] / py[b] - res[a] / py[a]);
+    let n = 0;
+    for (const k of weak) {
+      const l = pl[k];
+      if (cool[pm[ps[k]] * 3 + l] >= turn) continue;
+      dead[k] = 1; n++;
+      for (let q = ps[k]; q < ps[k + 1]; q++) cool[pm[q] * 3 + l] = turn + K.rest;
+    }
+    return n;
+  }
+
+  pull(last) {
+    const { x, p, bi, bf, cutB, pq, on } = this;
+    for (const G of this.all) {
+      if (!G.act || !G.bonds) continue;
+      const Q = G.p0 * 4, a = pq[Q], b = pq[Q + 1], c = pq[Q + 2], w = pq[Q + 3], most = G.slip;
+      let off = 0, sum = 0;
+      for (let k = G.b0, e = G.b0 + G.bonds; k < e; k++) {
+        if (cutB[k]) { off++; continue; }
+        const i = bi[k] * 3, f = bf[k] * 3, u = p[i] - p[f], v = p[i + 1] - p[f + 1], t = p[i + 2] - p[f + 2], tx = 2 * (b * t - c * v), ty = 2 * (c * u - a * t), tz = 2 * (a * v - b * u);
+        const dx = x[f] + u + w * tx + b * tz - c * ty - x[i], dy = x[f + 1] + v + w * ty + c * tx - a * tz - x[i + 1], dz = x[f + 2] + t + w * tz + a * ty - b * tx - x[i + 2], d = dx * dx + dy * dy + dz * dz;
+        sum += Math.min(d, 0.01);
+        if (last && G.kind !== 'glass' && d > most * most) { cutB[k] = 1; continue; }
+        x[i] += dx * 0.5; x[i + 1] += dy * 0.5; x[i + 2] += dz * 0.5;
+      }
+      if (last) { G.off = off / G.bonds; G.slack = Math.sqrt(sum / Math.max(1, G.bonds - off)); }
+    }
+  }
+
   relax(rounds) {
-    const { x, t, on, list, nOn, a: A, b: B, R, r0, E, nb, deg, nor, c0, cr, hold, far, seed, plane, hit, bend, K } = this;
+    const { x, t, on, list, nOn, a: A, b: B, R, r0, E, nor, hold, far, seed, plane, hit, K } = this;
     const links = this.busy ||= new Int32Array(E);
     let nL = 0;
     for (let e = 0; e < E; e++) if (on[A[e]] | on[B[e]]) links[nL++] = e;
+    this.normals(x, nor, on);
     for (let q = 0; q < nL; q++) {
       const e = links[q], i = A[e], j = B[e], i3 = i * 3, j3 = j * 3, l = Math.sqrt((x[i3] - x[j3]) ** 2 + (x[i3 + 1] - x[j3 + 1]) ** 2 + (x[i3 + 2] - x[j3 + 2]) ** 2), s = (R[e] - l) / R[e];
       if (s < 0.01) continue;
@@ -307,24 +537,8 @@ export class Skin {
       if (on[j]) { const m = seed[j] * k; x[j3] += nor[j3] * m; x[j3 + 1] += nor[j3 + 1] * m; x[j3 + 2] += nor[j3 + 2] * m; }
     }
     for (let r = 0; r < rounds; r++) {
-      if (r % 4 === 0) this.normals(x, nor, on);
-      for (let q = 0; q < nOn; q++) {
-        const i = list[q], o = i * 3, s = deg[i], n = deg[i + 1] - s;
-        if (n > 2) {
-          let mx = 0, my = 0, mz = 0;
-          for (let k = s; k < s + n; k++) { const j = nb[k] * 3; mx += x[j]; my += x[j + 1]; mz += x[j + 2]; }
-          const nx = nor[o], ny = nor[o + 1], nz = nor[o + 2], c = (x[o] - mx / n) * nx + (x[o + 1] - my / n) * ny + (x[o + 2] - mz / n) * nz, g = c - c0[i];
-          let m = g * K.flat; if (m > K.fold) m = K.fold; else if (m < -K.fold) m = -K.fold;
-          if (g > K.crease) c0[i] += (g - K.crease) * 0.25; else if (g < -K.crease) c0[i] += (g + K.crease) * 0.25;
-          const u = m * 0.6, w = m * 0.4 / n;
-          x[o] -= nx * u; x[o + 1] -= ny * u; x[o + 2] -= nz * u;
-          for (let k = s; k < s + n; k++) if (on[nb[k]]) { const j = nb[k] * 3; x[j] += nx * w; x[j + 1] += ny * w; x[j + 2] += nz * w; }
-        }
-        let dx = x[o] - t[o], dy = x[o + 1] - t[o + 1], dz = x[o + 2] - t[o + 2];
-        const l = Math.sqrt(dx * dx + dy * dy + dz * dz), f = l > far[i] ? 1 - far[i] / l * (1 - hold[i]) : hold[i];
-        x[o] -= dx * f; x[o + 1] -= dy * f; x[o + 2] -= dz * f;
-        if (hit[i]) { const h = i * 4, d = x[o] * plane[h] + x[o + 1] * plane[h + 1] + x[o + 2] * plane[h + 2] - plane[h + 3]; if (d < 0) { x[o] -= plane[h] * d; x[o + 1] -= plane[h + 1] * d; x[o + 2] -= plane[h + 2] * d; } }
-      }
+      const last = r === rounds - 1;
+      this.match(last);
       for (let q = 0; q < nL; q++) {
         const e = links[q], i = A[e], j = B[e], i3 = i * 3, j3 = j * 3, dx = x[j3] - x[i3], dy = x[j3 + 1] - x[i3 + 1], dz = x[j3 + 2] - x[i3 + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, g = l - R[e], rr = r0[e];
         const wi = on[i], wj = on[j], m = g / l * (g > 0 ? K.pull : K.push) / (wi + wj);
@@ -333,12 +547,62 @@ export class Skin {
         const s = g / rr;
         if (s < -K.give) { R[e] += (s + K.give) * rr * K.flow; if (R[e] < K.least * rr) R[e] = K.least * rr; } else if (s > K.give) { R[e] += (s - K.give) * rr * K.flow; if (R[e] > K.most * rr) R[e] = K.most * rr; }
       }
+      this.pull(last);
+      for (let q = 0; q < nOn; q++) {
+        const i = list[q], o = i * 3;
+        let dx = x[o] - t[o], dy = x[o + 1] - t[o + 1], dz = x[o + 2] - t[o + 2];
+        const l = Math.sqrt(dx * dx + dy * dy + dz * dz), f = l > far[i] ? 1 - far[i] / l * (1 - hold[i]) : hold[i];
+        x[o] -= dx * f; x[o + 1] -= dy * f; x[o + 2] -= dz * f;
+        if (hit[i]) { const h = i * 4, d = x[o] * plane[h] + x[o + 1] * plane[h + 1] + x[o + 2] * plane[h + 2] - plane[h + 3]; if (d < 0) { x[o] -= plane[h] * d; x[o + 1] -= plane[h + 1] * d; x[o + 2] -= plane[h + 2] * d; } }
+      }
     }
     this.normals(x, nor, on);
+    if (this.yield()) this.live = Math.max(this.live, 24);
+  }
+
+  shatter(k) { const G = this.groups.get(k); if (!G || G.broken) return; G.broken = true; this.dead[G.p0] = 1; if (G.act) this.live = Math.max(this.live, 12); }
+
+  state() { return this.all.filter(G => G.act).map(G => [G.k, G.off, G.slack, this.dead[G.p0]]); }
+
+  turned(P, Q) {
+    const { ps, pm, pq, dead, nq, x, pr, p, L } = this;
+    for (const G of this.all) {
+      if (!G.act || G.kind === 'laminate') continue;
+      if (G.kind === 'glass') {
+        const k = G.p0, s = ps[k], e = ps[k + 1], O = k * 4, a = pq[O], b = pq[O + 1], c = pq[O + 2], w = pq[O + 3], n = e - s, g = w < 0 ? -1 : 1;
+        let cx = 0, cy = 0, cz = 0;
+        for (let m = s; m < e; m++) { const j = pm[m] * 3; cx += x[j]; cy += x[j + 1]; cz += x[j + 2]; }
+        const f = pm[s] * 3, fx = pr[s * 3], fy = pr[s * 3 + 1], fz = pr[s * 3 + 2];
+        for (const i of G.ids) {
+          const o = i * 3;
+          if (!G.broken) {
+            const u = fx + p[o] - p[f], v = fy + p[o + 1] - p[f + 1], t = fz + p[o + 2] - p[f + 2], tx = 2 * (b * t - c * v), ty = 2 * (c * u - a * t), tz = 2 * (a * v - b * u);
+            P[i * 4] = cx / n + u + w * tx + b * tz - c * ty - p[o] - L[o]; P[i * 4 + 1] = cy / n + v + w * ty + c * tx - a * tz - p[o + 1] - L[o + 1]; P[i * 4 + 2] = cz / n + t + w * tz + a * ty - b * tx - p[o + 2] - L[o + 2];
+          }
+          Q[i * 4] = a * g; Q[i * 4 + 1] = b * g; Q[i * 4 + 2] = c * g; Q[i * 4 + 3] = 0;
+        }
+        continue;
+      }
+      for (const i of G.ids) nq[i * 4] = nq[i * 4 + 1] = nq[i * 4 + 2] = nq[i * 4 + 3] = 0;
+      for (let k = G.p0; k < G.p1; k++) {
+        if (dead[k]) continue;
+        const O = k * 4;
+        for (let m = ps[k]; m < ps[k + 1]; m++) {
+          const o = pm[m] * 4, g = nq[o] * pq[O] + nq[o + 1] * pq[O + 1] + nq[o + 2] * pq[O + 2] + nq[o + 3] * pq[O + 3] < 0 ? -1 : 1;
+          nq[o] += pq[O] * g; nq[o + 1] += pq[O + 1] * g; nq[o + 2] += pq[O + 2] * g; nq[o + 3] += pq[O + 3] * g;
+        }
+      }
+      for (const i of G.ids) {
+        const o = i * 4, l = Math.hypot(nq[o], nq[o + 1], nq[o + 2], nq[o + 3]);
+        if (l < 1e-6) { Q[o] = Q[o + 1] = Q[o + 2] = Q[o + 3] = 0; continue; }
+        const g = (nq[o + 3] < 0 ? -1 : 1) / l;
+        Q[o] = nq[o] * g; Q[o + 1] = nq[o + 1] * g; Q[o + 2] = nq[o + 2] * g; Q[o + 3] = 0;
+      }
+    }
   }
 
   write() {
-    const { N, x, p, L, nor, n0, ref, wear, soil, c0, cr, pix: [P, Q, W], on } = this;
+    const { N, x, p, L, nor, n0, ref, wear, soil, cr, nb, deg, pix: [P, Q, W], on } = this;
     for (let i = 0; i < N; i++) {
       const o = i * 3, q = i * 4;
       W[q] = wear[o]; W[q + 1] = wear[o + 1]; W[q + 2] = wear[o + 2]; P[q + 3] = soil[i];
@@ -346,6 +610,9 @@ export class Skin {
       P[q] = x[o] - p[o] - L[o]; P[q + 1] = x[o + 1] - p[o + 1] - L[o + 1]; P[q + 2] = x[o + 2] - p[o + 2] - L[o + 2];
       const r = ref[i] * 3;
       if (r < 0) { Q[q] = Q[q + 1] = Q[q + 2] = Q[q + 3] = 0; continue; }
+      let mx = 0, my = 0, mz = 0;
+      for (let k = deg[i]; k < deg[i + 1]; k++) { const j = nb[k] * 3; mx += x[j]; my += x[j + 1]; mz += x[j + 2]; }
+      const nn = deg[i + 1] - deg[i], fold = (x[o] - mx / nn) * nor[o] + (x[o + 1] - my / nn) * nor[o + 1] + (x[o + 2] - mz / nn) * nor[o + 2] - cr[i];
       const ax = n0[o], ay = n0[o + 1], az = n0[o + 2], bx = nor[o], by = nor[o + 1], bz = nor[o + 2];
       let ex = p[r] - p[o], ey = p[r + 1] - p[o + 1], ez = p[r + 2] - p[o + 2], k = ex * ax + ey * ay + ez * az;
       ex -= ax * k; ey -= ay * k; ez -= az * k; k = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1; ex /= k; ey /= k; ez /= k;
@@ -360,8 +627,9 @@ export class Skin {
       else if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; w = (m02 - m20) / s; X = (m01 + m10) / s; Y = s / 4; Z = (m12 + m21) / s; }
       else { const s = Math.sqrt(1 + m22 - m00 - m11) * 2; w = (m10 - m01) / s; X = (m02 + m20) / s; Y = (m12 + m21) / s; Z = s / 4; }
       const g = w < 0 ? -1 : 1;
-      Q[q] = X * g; Q[q + 1] = Y * g; Q[q + 2] = Z * g; Q[q + 3] = Math.abs(c0[i] - cr[i]);
+      Q[q] = X * g; Q[q + 1] = Y * g; Q[q + 2] = Z * g; Q[q + 3] = Math.abs(fold);
     }
+    this.turned(P, Q);
   }
 
   rub(i, hits, o, much) {
@@ -397,15 +665,19 @@ export class Skin {
     const marked = nHits > 0 && this.scrape(hits, nHits);
     if (this.live <= 0) { if (marked) this.write(); return marked; }
     this.live--;
-    const rounds = Math.max(6, Math.min(16, Math.round(WORK / (this.nOn + 1))));
+    const rounds = Math.max(6, Math.min(14, Math.floor(SPARE / (this.cost || 2)))), from = performance.now();
     this.touch(hits, nHits);
     this.relax(rounds);
+    this.cost = (performance.now() - from) / rounds;
     this.write();
     return true;
   }
 
   reset() {
-    this.x.set(this.p); this.t.set(this.p); this.D.fill(0); this.L.fill(0); this.nor.set(this.n0); this.c0.set(this.cr); this.R.set(this.r0);
-    this.on.fill(0); this.nOn = 0; this.wear.fill(0); this.soil.fill(0); this.bend.fill(0); this.live = 0; this.bent = false;
+    this.x.set(this.p); this.t.set(this.p); this.D.fill(0); this.L.fill(0); this.nor.set(this.n0); this.R.set(this.r0);
+    this.on.fill(0); this.nOn = 0; this.wear.fill(0); this.soil.fill(0); this.live = 0; this.bent = false; this.nBusy = 0; this.turn = 0;
+    this.pr.set(this.pr0); this.dead.fill(0); this.res.fill(0); this.cool.fill(0); this.cutB.fill(0); this.pq.fill(0);
+    for (let k = 3; k < this.pq.length; k += 4) this.pq[k] = 1;
+    for (const G of this.all) { G.act = G.broken = false; G.off = G.slack = 0; }
   }
 }

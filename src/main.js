@@ -750,7 +750,7 @@ async function main() {
       if (dust.enabled) dust.update(dt, camera);
       bits.update(dt);
       wipers.update(dt, weather.rain, d.running);
-      const seat = rig.mode === 'cockpit', shield = seat && model.screen && !(vehicle.loose.panes.find(g => g.d.name === 'Windscreen')?.level > 0.95) ? model.screen : null;
+      const seat = rig.mode === 'cockpit', shield = seat && model.screen && !vehicle.loose.out('Windscreen') ? model.screen : null;
       pipeline.lens.behind(shield, model.root);
       if (pipeline.seated !== seat) { pipeline.seated = seat; for (const o of model.glazing) o.renderOrder = seat ? ORDER.pane : ORDER.glass; }
       for (let i = 1; i < splash.plunges.length; i += 2) wipers.splash(0.4 + splash.plunges[i]);

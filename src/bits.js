@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ORDER } from './render/order.js';
 
 export const GLASS = 0, SHARD = 1, FLAKE = 2, CHIP = 3, SPLINTER = 4, LEAF = 5, TWIG = 6, STONE = 7, CLOD = 8, STRIDE = 20;
-const MAX = 1500, S = STRIDE, SPARKS = 260, Q = 10;
+const MAX = 2200, S = STRIDE, SPARKS = 260, Q = 10;
 const SHAPE = [[1, 0.8, 1], [1, 0.1, 0.7], [1, 0.05, 0.8], [1, 0.7, 0.8], [0.16, 0.11, 1], [1, 0.04, 0.66], [0.12, 0.08, 1], [1, 0.72, 0.86], [1, 0.78, 0.9]];
 const GLOSS = [0.12, 0.45, 0.35, 2.9, 0.85, 0.7, 0.9, 2.86, 2.96], BOUNCE = [0.32, 0.22, 0.1, 0.35, 0.18, 0, 0.05, 0.34, 0.04], DRAG = [0.12, 0.5, 2.2, 0.05, 0.3, 6.2, 2.6, 0.04, 0.05];
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd();

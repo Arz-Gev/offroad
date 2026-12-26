@@ -2,12 +2,12 @@ const DIR = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], 
 const ND = DIR.length;
 const SHARE = [1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.3, 0.3, 0.3, 0.3];
 const EASE = 0.008, MIN = 0.3, MAX = 1.25, WORK = 1.6, FAR = 1.15, FAST = 30, SCALE = 8, PULL = 5;
-const PARTS = 2, REST = 48, CALM = 72, QUIET = 0.05, CREEP = 0.03, SET = 0.35, GRIP = 0.5, HEFT = 10, FLAT = 0.24;
+const PARTS = 2, REST = 48, CALM = 72, QUIET = 0.05, CREEP = 0.03, SET = 0.35, GRIP = 0.5, HEFT = 10, FLAT = 0.24, FLOW = 0.03, CALMER = 0.3, GUIDE = 0.3;
 
 const inside = (b, x, y, z, m) => Math.abs(x - b[0]) < b[3] + m && Math.abs(y - b[1]) < b[4] + m && Math.abs(z - b[2]) < b[5] + m;
 
 export class Lattice {
-  constructor(soft, stuff, cell = 0.2) {
+  constructor(soft, stuff, beams = [], cell = 0.2) {
     const lo = this.lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const b of soft) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b[k] - b[k + 3] - 0.02); hi[k] = Math.max(hi[k], b[k] + b[k + 3] + 0.02); }
     const n = this.n = lo.map((l, k) => Math.max(2, Math.round((hi[k] - l) / cell)));
@@ -54,6 +54,15 @@ export class Lattice {
     }
     this.from[ND] = A.length;
     this.a = Int32Array.from(A); this.b = Int32Array.from(B); this.y = Float32Array.from(W); this.k = Uint8Array.from(K); this.R = new Float32Array(A.length);
+    this.beams = beams.map(({ boxes, hold, slack, rails }) => {
+      const ids = nodes.filter(i => this.im[i] && boxes.some(q => { const x = lo[0] + (i % X) * s[0], y = lo[1] + ((i / X | 0) % Y) * s[1], z = lo[2] + (i / (X * Y) | 0) * s[2]; return x > q[0] - 0.06 && x < q[1] + 0.06 && y > q[2] - 0.06 && y < q[3] + 0.06 && z > q[4] - 0.06 && z < q[5] + 0.06; }));
+      let cx = 0, cy = 0, cz = 0;
+      const r0 = new Float64Array(ids.length * 3);
+      ids.forEach((i, k) => { cx += r0[k * 3] = lo[0] + (i % X) * s[0]; cy += r0[k * 3 + 1] = lo[1] + ((i / X | 0) % Y) * s[1]; cz += r0[k * 3 + 2] = lo[2] + (i / (X * Y) | 0) * s[2]; });
+      const at = Float64Array.from(r0), n = ids.length;
+      ids.forEach((_, k) => { r0[k * 3] -= cx / n; r0[k * 3 + 1] -= cy / n; r0[k * 3 + 2] -= cz / n; });
+      return { ids: Int32Array.from(ids), at, r0, r: Float64Array.from(r0), q: [0, 0, 0, 1], y: cy / n, hold, slack, rails };
+    }).filter(B => B.ids.length > 5);
     this.skirt = [];
     for (let c = 0; c < Z; c++) for (let b = 0; b < Y; b++) for (let a = 0; a < X; a++) {
       const i = a + X * (b + Y * c);
@@ -74,6 +83,7 @@ export class Lattice {
     this.d.fill(0); this.u.fill(0); this.hurt.fill(0); this.act.fill(0);
     for (let e = 0; e < this.R.length; e++) this.R[e] = this.len[this.k[e]];
     this.live = 0; this.calm = 0; this.bent = false; this.version++;
+    for (const B of this.beams) { B.r.set(B.r0); B.q = [0, 0, 0, 1]; }
   }
 
   locate(x, y, z, idx, wgt, at) {
@@ -133,6 +143,7 @@ export class Lattice {
       }
       this.hold(jobs, n, part / PARTS);
       this.links(dt, drive > 0 ? CREEP : SET);
+      for (const B of this.beams) this.stiffen(B);
       for (let q = 0; q < M; q++) {
         const i = nodes[q], o = i * 3, x = d[o] - was[o], y = d[o + 1] - was[o + 1], z = d[o + 2] - was[o + 2];
         if (x === 0 && y === 0 && z === 0) continue;
@@ -203,6 +214,38 @@ export class Lattice {
         if (l > ease) { const to = r + l - ease < wide ? r + l - ease : wide; if (to > r) { R[e] = to; const lost = (to - r) / L0 * 0.1; hurt[i] += lost; hurt[j] += lost; } }
         else if (l < -ease) { const to = r + l + ease > tight ? r + l + ease : tight; if (to < r) { R[e] = to; const lost = (r - to) / L0 * 0.12; hurt[i] += lost; hurt[j] += lost; } }
       }
+    }
+  }
+
+  stiffen(B) {
+    const { d, was, act } = this, { ids, at, r, q, hold, slack } = B, n = ids.length, still = hold * 0.94;
+    let busy = false;
+    for (let k = 0; k < n; k++) if (act[ids[k]]) { busy = true; break; }
+    if (!busy) return;
+    let cx = 0, cy = 0, cz = 0, a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0;
+    for (let k = 0, o = 0; k < n; k++, o += 3) {
+      const i = ids[k] * 3, x = at[o] + d[i], y = at[o + 1] + d[i + 1], z = at[o + 2] + d[i + 2], u = r[o], v = r[o + 1], w = r[o + 2];
+      cx += x; cy += y; cz += z; a0 += x * u; a1 += x * v; a2 += x * w; a3 += y * u; a4 += y * v; a5 += y * w; a6 += z * u; a7 += z * v; a8 += z * w;
+    }
+    cx /= n; cy /= n; cz /= n;
+    if (B.rails) cy -= (cy - B.y) * GUIDE;
+    let [qx, qy, qz, qw] = q, r0, r1, r2, r3, r4, r5, r6, r7, r8;
+    for (let t = 0; ; t++) {
+      r0 = 1 - 2 * (qy * qy + qz * qz); r1 = 2 * (qx * qy - qw * qz); r2 = 2 * (qx * qz + qw * qy); r3 = 2 * (qx * qy + qw * qz); r4 = 1 - 2 * (qx * qx + qz * qz); r5 = 2 * (qy * qz - qw * qx); r6 = 2 * (qx * qz - qw * qy); r7 = 2 * (qy * qz + qw * qx); r8 = 1 - 2 * (qx * qx + qy * qy);
+      if (t === 2) break;
+      const f = 1 / (Math.abs(r0 * a0 + r3 * a3 + r6 * a6 + r1 * a1 + r4 * a4 + r7 * a7 + r2 * a2 + r5 * a5 + r8 * a8) + 1e-9);
+      let x = (r3 * a6 - r6 * a3 + r4 * a7 - r7 * a4 + r5 * a8 - r8 * a5) * f, y = (r6 * a0 - r0 * a6 + r7 * a1 - r1 * a7 + r8 * a2 - r2 * a8) * f, z = (r0 * a3 - r3 * a0 + r1 * a4 - r4 * a1 + r2 * a5 - r5 * a2) * f;
+      const l = Math.hypot(x, y, z), h = (l > 0.8 ? 0.8 / l : 1) * 0.5; x *= h; y *= h; z *= h;
+      const nx = qx + x * qw + y * qz - z * qy, ny = qy + y * qw + z * qx - x * qz, nz = qz + z * qw + x * qy - y * qx, nw = qw - x * qx - y * qy - z * qz, m = 1 / Math.hypot(nx, ny, nz, nw);
+      qx = nx * m; qy = ny * m; qz = nz * m; qw = nw * m;
+    }
+    if (B.rails) { qx *= 1 - GUIDE; const m = 1 / Math.hypot(qx, qy, qz, qw); qx *= m; qy *= m; qz *= m; qw *= m; r0 = 1 - 2 * (qy * qy + qz * qz); r1 = 2 * (qx * qy - qw * qz); r2 = 2 * (qx * qz + qw * qy); r3 = 2 * (qx * qy + qw * qz); r4 = 1 - 2 * (qx * qx + qz * qz); r5 = 2 * (qy * qz - qw * qx); r6 = 2 * (qx * qz - qw * qy); r7 = 2 * (qy * qz + qw * qx); r8 = 1 - 2 * (qx * qx + qy * qy); }
+    q[0] = qx; q[1] = qy; q[2] = qz; q[3] = qw;
+    for (let k = 0, o = 0; k < n; k++, o += 3) {
+      const i = ids[k] * 3, u = r[o], v = r[o + 1], w = r[o + 2], x = cx + r0 * u + r1 * v + r2 * w - at[o] - d[i], y = cy + r3 * u + r4 * v + r5 * w - at[o + 1] - d[i + 1], z = cz + r6 * u + r7 * v + r8 * w - at[o + 2] - d[i + 2], l = Math.sqrt(x * x + y * y + z * z);
+      d[i] += x * hold; d[i + 1] += y * hold; d[i + 2] += z * hold;
+      was[i] += x * still + (d[i] - was[i] - x * hold) * CALMER; was[i + 1] += y * still + (d[i + 1] - was[i + 1] - y * hold) * CALMER; was[i + 2] += z * still + (d[i + 2] - was[i + 2] - z * hold) * CALMER;
+      if (l > slack) { const f = FLOW * (slack / l - 1); r[o] += (r0 * x + r3 * y + r6 * z) * f; r[o + 1] += (r1 * x + r4 * y + r7 * z) * f; r[o + 2] += (r2 * x + r5 * y + r8 * z) * f; }
     }
   }
 

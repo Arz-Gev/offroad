@@ -50,6 +50,12 @@ function fabric(list, frame, mid) {
   };
 }
 
+function beamsOf(list, parts) {
+  const out = parts.filter(p => p.stuff === 'steel' && (!p.brittle || p.shear)).map(p => ({ boxes: p.in, hold: 0.3, slack: 0.03, rails: !!p.hang }));
+  for (const { box: [cx, cy, cz, hx, hy, hz], zone } of list) if (cy + hy > 1.2 && zone.metal[1] === 15000) out.push({ boxes: [[cx - hx, cx + hx, cy + hy - 0.1, cy + hy, cz - hz, cz + hz]], hold: 0.12, slack: 0.05 });
+  return out;
+}
+
 const _c = new V3(), _n = new V3(), _p = new V3(), _r = new V3(), _v = new V3(), _f = new V3(), _t = new V3(), _q = new THREE.Quaternion();
 
 function boxPoints([cx, cy, cz, hx, hy, hz, r], all = false) {
@@ -136,7 +142,7 @@ export class Crush {
   setBoxes(list, frame) {
     const { RoundCuboid } = this.v.RAPIER, P = this.v.P, lo = new V3(Infinity, Infinity, Infinity), hi = new V3(-Infinity, -Infinity, -Infinity);
     const key = JSON.stringify(list.map(b => b.box));
-    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), fabric(list, frame, P.axles.reduce((s, a) => s + a.z, 0) / P.axles.length)) : null; }
+    if (key !== this.key) { this.key = key; this.lattice = list.length ? new Lattice(list.map(b => b.box), fabric(list, frame, P.axles.reduce((s, a) => s + a.z, 0) / P.axles.length), beamsOf(list, P.parts || [])) : null; }
     const S = P.shell, bins = list.map(() => []);
     if (S) for (let i = 0; i < S.length; i += 3) {
       const x = S[i] / 1000, y = S[i + 1] / 1000, z = S[i + 2] / 1000;
@@ -154,16 +160,16 @@ export class Crush {
     this.boxes = list.map(({ i, box, zone }, b) => {
       const pts = Float64Array.from(bins[b].length > 30 ? bins[b] : boxPoints(box, zone.frame)), n = pts.length / 3, [cx, cy, cz, hx, hy, hz, r] = box;
       lo.min(_p.set(cx - hx, cy - hy, cz - hz)); hi.max(_p.set(cx + hx, cy + hy, cz + hz));
-      const reach = new V3(hx, hy, hz), idx = new Int32Array(n * 8), wgt = new Float32Array(n * 8), give = new Float32Array(n), part = new Int8Array(n);
+      const reach = new V3(hx, hy, hz), idx = new Int32Array(n * 8), wgt = new Float32Array(n * 8), give = new Float32Array(n), part = new Int8Array(n), pane = new Int8Array(n);
       for (let k = 0; k < n; k++) {
         const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
         reach.max(_p.set(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)));
         lo.min(_p.set(x, y, z)); hi.max(_p.set(x, y, z));
         this.lattice.locate(x, y, z, idx, wgt, k * 8);
-        part[k] = this.v.loose.partAt(x, y, z);
+        part[k] = this.v.loose.partAt(x, y, z); pane[k] = this.v.loose.paneAt(x, y, z);
         give[k] = zone.yield * (cy + hy > 1.2 && !zone.armour ? 1 + 0.7 * THREE.MathUtils.smoothstep(cy + hy - y, 0.45, 0.85) : 1);
       }
-      return { i, box, zone, pts, cur: Float64Array.from(pts), idx, wgt, give, part, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
+      return { i, box, zone, pts, cur: Float64Array.from(pts), idx, wgt, give, part, pane, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
         shape: new RoundCuboid(Math.max(0.01, hx - r), Math.max(0.01, hy - r), Math.max(0.01, hz - r), r), u: new Float64Array(pts.length), seen: new Int32Array(n).fill(-9) };
     });
     const wide = P.track / 2 + P.tire.width / 2 + 0.05;
@@ -401,6 +407,7 @@ export class Crush {
       _f.set(-kt * ux - ct * vx, -kt * uy - ct * vy, -kt * uz - ct * vz);
       const ft = _f.length();
       if (ft > lim) _f.multiplyScalar(lim / ft);
+      if (c.k >= 0 && B.pane[c.k] >= 0 && fn > 300) loose.bang(B.pane[c.k], fn, c.P);
       if (pi >= 0) sum[pi] += defs[pi].d.shear ? fn * Math.sqrt(Math.max(0, 1 - n.dot(v.up) ** 2)) + Math.min(ft, lim) : fn;
       if (this.soft && !B.zone.wheel && !B.zone.armour && !(pi >= 0 && defs[pi].d.brittle)) {
         const over = c.x - Math.max(fn, c.lim * B.scale) / c.stiff;
