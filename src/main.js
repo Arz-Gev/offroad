@@ -38,6 +38,8 @@ import { TouchControls } from './touch.js';
 import { HUD, fmtPressure, escapeHTML } from './hud.js';
 import { loadLog, setLoading, setProgress, frame, hideLoading, showError } from './loading.js';
 import { createGraphics, GFX_KEYS } from './graphics.js';
+import { SPRAY } from './render/quality.js';
+import { ORDER } from './render/order.js';
 import { GI, airLight, giSticky } from './render/gi.js';
 import { Movers } from './world/movers.js';
 import { Brush } from './world/brush.js';
@@ -59,6 +61,9 @@ import { GameAudio } from './audio/audio.js';
 import { Soil } from './world/soil.js';
 import { HARD } from './vehicle/tire.js';
 import { Particles, TINT } from './particles.js';
+import { Spray } from './spray.js';
+import { Plume } from './plume.js';
+import { Splash } from './splash.js';
 import { SoilMap } from './render/soilMap.js';
 import { setWheelShade } from './render/wheelShade.js';
 import { Bend } from './world/bend.js';
@@ -214,17 +219,21 @@ async function main() {
   const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
   bits.wind = grass.shared.uWind.value;
   dust.bits = bits;
+  const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const plume = new Plume(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value });
+  const splash = new Splash({ spray, plume, dust, bits, soil, waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  scenery.parts.push({ configure: q => { const k = SPRAY[q.spray] ?? 1; spray.setAmount(k); plume.setAmount(k); } });
   Object.assign(trees.timber, { soil, bits, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
   vehicle.crush.onStill = (c, fx, fy, fz, P) => movers.strike(c.handle, fx, fy, fz, P) || trees.timber.strike(c, fx, fy, fz, P);
   const wipers = new Wipers(model);
   const brush = new Brush({ vehicle, undergrowth, trees, bits, heightAt: (x, z) => terrain.surfaceHeight(x, z) });
-  const wreck = new Wreck({ vehicle, dust, bits, paint: carDef(car).look.flake || model.mats.paint.color.toArray(), say: (key, html, kind) => say(key, html, kind) });
-  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh, bits.mesh, bits.sparks];
+  const wreck = new Wreck({ vehicle, dust, splash, bits, paint: carDef(car).look.flake || model.mats.paint.color.toArray(), say: (key, html, kind) => say(key, html, kind) });
+  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh, spray.mesh, plume.mesh, bits.mesh, bits.sparks];
   carEnv.onFace = (cam, lod) => { trees.asPictures(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.asPictures(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
-  const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust }) : null;
+  const gunnery = vehicle.turret ? new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume }) : null;
   const camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = new Wake(renderer, import.meta.env.BASE_URL);
@@ -246,7 +255,7 @@ async function main() {
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', 'Recovered', 'good'); };
 
-  const game = { wipers, brush, movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { wipers, brush, movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
 
   const mp = new Multiplayer({
@@ -278,7 +287,7 @@ async function main() {
     movers.settleAll();
     vehicle.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
-    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
+    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); gunnery?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
@@ -396,7 +405,7 @@ async function main() {
       joints: settings.get('rockJoints'), cracks: settings.get('rockCracks'), beds: settings.get('rockBeds'),
     })])),
     solidTrucks: () => mp.setSolid(),
-    dust: v => dust.setEnabled(v),
+    dust: v => { dust.setEnabled(v); spray.setEnabled(v); plume.setEnabled(v); },
     touchControls: v => touch.configure({ mode: v }),
     touchSteer: v => touch.configure({ steer: v }),
     speedUnit: hudOpt, pressureUnit: hudOpt, cluster: hudOpt, hudScale: hudOpt, hints: hudOpt, suspension: hudOpt, telemetry: hudOpt, fps: hudOpt,
@@ -626,14 +635,14 @@ async function main() {
   }
 
   let lookUntil = 0, settle = 0;
-  const ears = { timber: trees.timber, movers, brush, dust, lens: pipeline.lens, wipers, wreck }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
+  const ears = { timber: trees.timber, movers, brush, dust, splash, lens: pipeline.lens, wipers, wreck }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
   const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
     let tm = performance.now();
     const mark = key => { const n = performance.now(); T[key] = (T[key] || 0) * 0.9 + (n - tm) * 0.1; tm = n; };
     for (const s of heard) s.events.length = 0;
-    dust.pings.length = dust.plunges.length = 0;
+    dust.pings.length = splash.plunges.length = 0;
     touch.update(dt, vehicle, view);
     input.update(dt);
     const gunnerView = rig.mode === 'gunner' && !!vehicle.turret;
@@ -714,7 +723,9 @@ async function main() {
     if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused) {
       wake.update(dt, vehicle);
+      spray.update(dt, camera, pipeline.height / 2); plume.update(dt, spray.eye, pipeline.height / 2);
       if (dust.enabled) dust.spawnFromVehicle(vehicle, dt);
+      splash.update(vehicle, dt, dust.enabled);
       airLight(rPos.x, rPos.z, 0, dustAmb);
       const beam = env.sun.intensity * cloudShadowAt(rPos.x, rPos.y, rPos.z) * env.sunVis * 0.2, sc = env.sun.color;
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
@@ -731,11 +742,12 @@ async function main() {
       wipers.update(dt, weather.rain, d.running);
       const seat = rig.mode === 'cockpit', shield = seat && model.screen && !(vehicle.loose.panes.find(g => g.d.name === 'Windscreen')?.level > 0.95) ? model.screen : null;
       pipeline.lens.behind(shield, model.root);
-      pipeline.seated = seat;
-      for (let i = 1; i < dust.plunges.length; i += 2) wipers.splash(0.4 + dust.plunges[i]);
+      if (pipeline.seated !== seat) { pipeline.seated = seat; for (const o of model.glazing) o.renderOrder = seat ? ORDER.pane : ORDER.glass; }
+      for (let i = 1; i < splash.plunges.length; i += 2) wipers.splash(0.4 + splash.plunges[i]);
       if (pipeline.lens.wet) wipers.splash(pipeline.lens.wet);
-      pipeline.lens.update(dt, { camera, vehicle, wipers, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
+      pipeline.lens.update(dt, { camera, vehicle, wipers, spray, splash, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
       if (pipeline.lens.hit) rig.trauma = Math.min(1, rig.trauma + 0.2 + 0.45 * pipeline.lens.hit);
+      spray.flush(); plume.flush();
     }
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;

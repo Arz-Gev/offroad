@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { WATER, MUD, CLOD, MIST, EARTH, STRIDE as PS } from '../particles.js';
-import { STONE, LEAF, STRIDE as BS } from '../bits.js';
+import { PUFF } from '../particles.js';
+import { WATER, CLOSE, tint } from '../spray.js';
+import { STONE, LEAF, CLOD, STRIDE as BS } from '../bits.js';
 import { SWEEP } from '../vehicle/wipers.js';
 
 const MAX = 380, S = 16, DROP = 0, SPLAT = 1, SPECK = 2, CRACK = 3, STUCK = 4, SHEET = 9, NEAR = 0.45, REACH = 1.3, UNIT = 0.6;
@@ -30,7 +31,7 @@ layout(location = 1) out highp vec4 gMud;
 varying vec2 vP;
 varying vec4 vA, vB, vC;
 uniform vec3 uSun, uAmb, uSunView;
-uniform vec4 uSheet, uWipe, uArc, uPivot;
+uniform vec4 uSheet, uWipe, uArc, uPivot, uSmear;
 uniform float uAspect, uPx, uSeed, uFill;
 uniform sampler2D tDepth;
 uniform vec3 uMask;
@@ -53,18 +54,18 @@ float vn(vec2 p) {
   return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
-float glint(vec2 q) {
-  vec2 L = uSunView.xy * 0.75;
-  return exp(-dot(q - L, q - L) * 26.0) * smoothstep(-0.3, 0.7, -uSunView.z);
+float glint(vec2 q, float S) {
+  vec2 L = uSunView.xy * mix(0.75, 0.55, S);
+  return exp(-dot(q - L, q - L) * mix(26.0, 7.0, S)) * smoothstep(-0.3, 0.7, -uSunView.z) * mix(1.0, 0.22, S);
 }
 void bead(vec2 q, float r, float k, float ang, inout vec4 bend, inout vec3 light) {
-  float d = length(q), soft = clamp(1.5 * uPx / r, 0.0, 0.5);
-  float a = smoothstep(1.0, 0.8 - soft, d) * k;
+  float d = length(q), soft = clamp(1.5 * uPx / r, 0.0, 0.5), S = 1.0 - uMask.z;
+  float a = smoothstep(1.0, mix(0.8 - soft, 0.3, S), d) * k;
   vec2 o = -q * (r + 0.4 * min(1.0, r / 0.012)) * (0.45 + 0.55 * d * d);
   o = turn(o, ang);
-  float rim = 0.12 - 0.7 * smoothstep(0.5, 0.98, d) * (0.75 + 0.25 * q.y);
+  float rim = mix(0.12 - 0.7 * smoothstep(0.5, 0.98, d) * (0.75 + 0.25 * q.y), 0.07 - 0.2 * smoothstep(0.2, 0.9, d) * (0.7 + 0.3 * q.y), S);
   bend = vec4(vec3(o.x / uAspect, o.y, rim) * a, a) + bend * (1.0 - a);
-  light += uSun * (glint(turn(q, ang)) * a * 0.9 * smoothstep(1.5 * uPx, 5.0 * uPx, r));
+  light += uSun * (glint(turn(q, ang), S) * a * 0.9 * smoothstep(1.5 * uPx, 5.0 * uPx, r));
 }
 void main() {
   if (uMask.z > 0.5 && texture2D(tDepth, gl_FragCoord.xy * uMask.xy).r < gl_FragCoord.z) discard;
@@ -81,30 +82,37 @@ void main() {
     bead(q, r, k, vB.w, bend, light);
     mud = vec4(light, 0.0);
   } else if (kind < 1.5) {
-    float n = 0.6 * vn(p * 1.8 + seed * 37.0) + 0.4 * vn(p * 4.1 + seed * 91.0);
-    float d = length(p) + (n - 0.5) * 1.05, a = smoothstep(0.86, 0.5, d);
-    a *= (0.8 + 0.2 * smoothstep(0.3, 0.7, vn(p * 6.0 + seed * 13.0))) * k;
-    vec3 c = vC.rgb * (uAmb * 0.34 + uSun * (0.05 + 0.12 * n)) * (0.7 + 0.6 * vn(p * 8.0 + seed * 51.0));
-    c += vC.rgb * vec3(1.0, 0.8, 0.6) * uAmb * (0.5 * a * (1.0 - a));
+    float l = length(p), n = 0.65 * vn(p * 1.5 + seed * 37.0) + 0.35 * vn(p * 3.4 + seed * 91.0), a;
+    vec3 c;
+    if (uMask.z < 0.5) {
+      a = smoothstep(1.05, 0.3, l * (0.74 + 0.6 * n)); a *= a * (3.0 - 2.0 * a) * k * 0.62;
+      c = vC.rgb * (uAmb * (0.2 + 0.45 * (1.0 - a)) + uSun * 0.03);
+    } else {
+      float big = smoothstep(0.007, 0.03, r), fine = vn(p * 6.5 + seed * 20.0);
+      vec2 q = p + (vec2(vn(p * 1.9 + seed * 50.0), vn(p * 1.9 + seed * 80.0 + 9.0)) - 0.5) * 0.75 * big + (vec2(fine, vn(p * 6.5 + seed * 44.0 + 3.0)) - 0.5) * 0.2 * big;
+      q.y *= mix(1.0, q.y > 0.0 ? 0.62 : 0.85, big);
+      float R = 0.6, m = length(q), body = smoothstep(R, R * 0.82, m), run = smoothstep(0.16, 0.05, abs(p.x + 0.12 * sin(p.y * 4.0 + seed * 9.0) - 0.3 * (seed - 0.5))) * smoothstep(-1.25, -0.7, p.y) * step(p.y, 0.0) * step(0.62, fract(seed * 13.7)) * big;
+      vec2 g = p * 5.4 + seed * 31.0, i = floor(g), h = h2(i);
+      float far = step(0.66, h1(i + 3.0)) * smoothstep(0.34 * h.x + 0.06, 0.24 * h.x, length(fract(g) - 0.5 - (h - 0.5) * 0.5)) * smoothstep(1.35, 0.6, l) * smoothstep(-0.5, 0.35, p.y) * big, thick = body * smoothstep(R, 0.12, m) * (0.45 + 0.55 * n);
+      a = max(max(body * (0.7 + 0.3 * smoothstep(0.05, 0.4, thick)), far * 0.8), run * 0.75) * k;
+      c = vC.rgb * (uAmb * mix(0.85, 0.32, thick) + uSun * (0.04 + 0.12 * n));
+    }
     mud = vec4(c * a, a);
   } else if (kind < 2.5) {
     float a = smoothstep(1.0, 0.25, length(p)) * k;
     mud = vec4(vC.rgb * (uAmb * 0.4 + uSun * 0.06) * a, a);
   } else if (kind < 3.5) {
-    float l = length(p), a = atan(p.y, p.x), leg = 0.0, w = max(0.02, 0.9 * uPx / r);
-    for (int i = 0; i < 8; i++) {
+    float l = length(p) + 1e-4, a = atan(p.y, p.x), leg = 0.0, w = max(0.012, 0.8 * uPx / r), jag = 0.85 + 0.35 * vn(vec2(a * 2.6 + seed * 40.0, seed * 7.0));
+    float pit = smoothstep(0.17, 0.08, l * jag), cone = smoothstep(0.44, 0.14, l * jag), to = dot(p / l, normalize(uSunView.xy + vec2(0.001, 0.35)));
+    for (int i = 0; i < 5; i++) {
       vec2 h = h2(vec2(float(i) + 1.0, seed * 97.0));
-      float t = (float(i) + 0.75 * h.x) * 0.7854, len = 0.3 + 0.75 * h.y * h.y, da = a - t;
-      if (cos(da) > 0.0) leg = max(leg, smoothstep(w * (1.5 - l), 0.0, abs(sin(da)) * l + 0.012 * sin(l * 21.0 + h.x * 9.0)) * smoothstep(len, len * 0.55, l));
+      float t = (float(i) + 0.8 * h.x) * 1.2566, d = sin(a - t) * l + 0.02 * sin(l * 9.0 + h.x * 20.0) * l;
+      if (cos(a - t) > 0.0) leg = max(leg, smoothstep(w, 0.0, abs(d)) * smoothstep(0.3 + 0.7 * h.y, 0.15, l) * (d > 0.0 ? 1.0 : 0.6));
     }
-    float jag = 0.8 + 0.45 * vn(vec2(a * 2.6 + seed * 40.0, seed * 7.0)), core = smoothstep(0.17, 0.09, l * jag), halo = smoothstep(0.42, 0.1, l * jag), ring = 0.0;
-    for (int i = 0; i < 3; i++) { float R = 0.2 + 0.17 * float(i), arc = vn(vec2(a * 1.9 + float(i) * 13.0, seed * 61.0)); ring = max(ring, smoothstep(w * 1.4, 0.0, abs(l * jag - R)) * smoothstep(0.55, 0.75, arc)); }
-    float f = floor(fract(a / 6.2832 + seed) * 8.0);
-    vec2 o = (h2(vec2(f, seed * 53.0)) - 0.5) * 0.05 * halo;
-    float cover = max(halo * 0.8, leg * 0.55) * k;
-    bend = vec4(vec3(o.x / uAspect, o.y, -0.28 * core) * cover, cover);
-    float white = max(max(leg * 0.7, ring * 0.5), core * (0.3 + 0.7 * vn(p * 16.0 + seed * 23.0))) * k;
-    mud = vec4((uAmb * 0.9 + uSun * 0.2) * white * 0.75, white * 0.7);
+    vec2 o = -p * 0.35 * cone * r;
+    float cover = max(max(cone * 0.9, leg * 0.75), pit) * k;
+    bend = vec4(vec3(o.x / uAspect, o.y, 0.34 * to * cone * (1.0 - pit) - 0.42 * pit + 0.4 * leg * (to * 0.5 + 0.35)) * cover, cover);
+    mud = vec4(uSun * (0.35 * pit * smoothstep(0.55, 0.9, to) * k), 0.0);
   } else if (kind < 4.5) {
     p.x += 0.16 * sin(p.y * 2.1 + seed * 6.0);
     float e = abs(p.x) / max(0.58 * (1.0 - p.y * p.y) * (0.9 + 0.3 * vn(p.yy * 7.0 + seed)), 1e-3), a = p.y * p.y < 1.0 ? smoothstep(1.15, 0.15, e) * smoothstep(1.0, 0.6, abs(p.y)) : 0.0;
@@ -145,6 +153,17 @@ void main() {
       }
     }
     mud = vec4(light, 0.0);
+    if (uSmear.w > 0.004 && dry < 900.0) {
+      vec2 d0 = p - uPivot.xy, d1 = p - uPivot.zw;
+      float r0 = length(d0), t0 = atan(d0.y, d0.x);
+      bool left = r0 < uArc.y && r0 > uArc.x && t0 > uArc.z && t0 < uArc.w;
+      float rr = left ? r0 : length(d1), t = left ? t0 : atan(d1.y, d1.x), e = left ? 3.0 : 11.0;
+      float broad = vn(vec2(rr * 17.0 + e, t * 0.7)), fine = vn(vec2(rr * 95.0, e + t * 1.4)), hair = vn(vec2(rr * 260.0, e + t * 2.2)), grit = vn(p * 160.0);
+      float a = smoothstep(1.04 - 0.8 * uSmear.w, 1.3, 0.62 * broad + 0.5 * fine + 0.24 * hair + 0.12 * grit) * (0.35 + 0.5 * uSmear.w);
+      a += 0.34 * uSmear.w * smoothstep(0.955, 0.995, rr / uArc.y) * (0.4 + 0.6 * fine);
+      a = min(a, 0.85);
+      mud = vec4(mud.rgb * (1.0 - a) + uSmear.rgb * (uAmb * 0.75 + uSun * 0.1) * a, a);
+    }
   }
   if (bend.a + mud.a + mud.r + mud.g < 0.002) discard;
   if (uMask.z > 0.5) {
@@ -184,9 +203,9 @@ export class Lens {
   constructor(renderer) {
     this.renderer = renderer;
     this.p = new Float32Array(MAX * S); this.n = 0;
-    this.amount = 1; this.aspect = 1; this.wind = 0; this.sheet = 0; this.line = 0; this.mist = 0; this.time = 0; this.wasUnder = 0;
+    this.amount = 1; this.aspect = 1; this.wind = 0; this.sheet = 0; this.line = 0; this.mist = 0; this.film = this.pass = 0; this.time = 0; this.wasUnder = 0;
     this.glass = null; this.pending = []; this.fill = 1e3; this.wet = 0;
-    this.water = this.dirt = 1; this.stoneT = this.chipT = 0; this.area = 0;
+    this.water = this.dirt = 1; this.stoneT = this.chipT = 0; this.area = this.load = 0;
     this.events = [];
     this.at = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.fresh = true;
     const hf = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
@@ -204,7 +223,7 @@ export class Lens {
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { uAspect: { value: 1 }, uPx: { value: 1 / 500 }, uSun: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uSunView: { value: new THREE.Vector3() }, uSheet: { value: new THREE.Vector4() }, uSeed: { value: 0 },
         uHalf: { value: new THREE.Vector2(0.5, 0.5) }, uGlass: { value: new THREE.Matrix4() }, uMask: { value: new THREE.Vector3() }, tDepth: { value: null }, uFill: { value: 3 },
-        uWipe: { value: new THREE.Vector4(0, 1, 1, 1e3) }, uArc: { value: new THREE.Vector4() }, uPivot: { value: new THREE.Vector4() } },
+        uWipe: { value: new THREE.Vector4(0, 1, 1, 1e3) }, uArc: { value: new THREE.Vector4() }, uPivot: { value: new THREE.Vector4() }, uSmear: { value: new THREE.Vector4() } },
     });
     this.smallMat = new THREE.ShaderMaterial({
       vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SMALL_FRAG,
@@ -216,7 +235,7 @@ export class Lens {
     this.black = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.black.needsUpdate = true;
   }
 
-  get active() { return this.amount > 0 && (this.n > 0 || this.sheet > 0.004 || this.mist > 0.004); }
+  get active() { return this.amount > 0 && (this.n > 0 || this.sheet > 0.004 || this.mist > 0.004 || this.film > 0.004); }
 
   setSize(w, h) {
     this.w = w; this.h = h; this.aspect = w / h;
@@ -242,14 +261,14 @@ export class Lens {
       const [y0, z0] = screen.lo, [y1, z1] = screen.hi, L = Math.hypot(y1 - y0, z1 - z0), c = (y1 - y0) / L, s = (z1 - z0) / L, ym = (y0 + y1) / 2, piv = screen.pivots || [];
       const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(UNIT, 0, 0), new THREE.Vector3(0, c * UNIT, s * UNIT), new THREE.Vector3(0, -s * UNIT, c * UNIT)).setPosition(0, ym, (z0 + z1) / 2);
       const P = piv.map(([x, y]) => [x / UNIT, (y - ym) / c / UNIT]);
-      this.glass = { screen, root, M, hw: screen.half / UNIT, hh: L / 2 / UNIT, P, pivots: P.length ? [...P[0], ...P[1]] : [0, 0, 0, 0], arc: P.length ? [screen.r[0] / UNIT, screen.r[1] / UNIT, SWEEP[0] - 0.02, SWEEP[1] + 0.03] : [0, -1, 0, 1], inv: new THREE.Matrix4() };
+      this.glass = { screen, root, M, hw: screen.half / UNIT, hh: L / 2 / UNIT, P, pivots: P.length ? [...P[0], ...P[1]] : [0, 0, 0, 0], pane: { half: screen.half, y0, y1, z1 }, ym, c, arc: P.length ? [screen.r[0] / UNIT, screen.r[1] / UNIT, SWEEP[0] - 0.02, SWEEP[1] + 0.03] : [0, -1, 0, 1], inv: new THREE.Matrix4() };
     }
     this.clear(); this.fit();
   }
 
   setAmount(a) { this.amount = a; if (!a) this.clear(); }
 
-  clear() { this.n = 0; this.sheet = this.mist = 0; this.fresh = true; this.stoneT = 0; this.pending.length = 0; }
+  clear() { this.n = 0; this.sheet = this.mist = this.film = this.pass = 0; this.fresh = true; this.stoneT = 0; this.pending.length = 0; }
 
   shift(dx, dz) { this.at.x -= dx; this.at.z -= dz; }
 
@@ -272,13 +291,14 @@ export class Lens {
   }
 
   splat(x, y, size, col, wet = 1) {
-    if (this.dirt < 1 || this.area > 0.11 * this.amount) return;
+    if (this.dirt < 1 || this.area > (this.glass ? 0.22 : 0.11) * this.amount) return;
     this.dirt--;
-    const mid = Math.min(1, 0.55 + Math.hypot(x, y) * 1.1), r = clamp(size * between(0.75, 1.45), 0.007, 0.09) * mid;
-    this.put(SPLAT, x, y, r, between(6, 13), col, between(0.86, 0.99), rnd() * 6.28);
+    const mid = Math.min(1, 0.55 + Math.hypot(x, y) * 1.1), near = !this.glass, r0 = clamp(size * between(0.75, 1.45), 0.007, 0.09) * mid, r = near ? r0 + 0.012 : r0, thin = near ? Math.min(1, 0.22 + (r0 / r) ** 2 * 1.5) : 1;
+    this.put(SPLAT, x, y, r, near ? between(4, 9) : between(18, 45), col, between(0.86, 0.99) * thin, near ? rnd() * 6.28 : -0.45 * x + between(-0.4, 0.4));
+    if (near) wet *= 0.4;
     for (let i = (between(1, 5) * wet) | 0; i > 0; i--) {
       const a = rnd() * 6.28, d = r * between(1.1, 3);
-      this.put(rnd() < 0.5 ? SPLAT : SPECK, x + Math.cos(a) * d, y + Math.sin(a) * d, r * between(0.08, 0.3), between(4, 9), col, between(0.7, 0.95), rnd() * 6.28);
+      this.put(rnd() < 0.5 ? SPLAT : SPECK, x + Math.cos(a) * d, y + Math.sin(a) * d, r * between(0.08, 0.3), near ? between(4, 9) : between(14, 40), col, between(0.7, 0.95), rnd() * 6.28);
     }
     this.events.push({ type: 'mud', power: Math.min(1, size / 0.05), x });
   }
@@ -286,62 +306,32 @@ export class Lens {
   stone(x, y, size, speed) {
     this.stoneT = between(5, 12); this.chipT = 1.5;
     const power = clamp(speed * (0.3 + size * 12) / 16, 0.15, 1);
-    if (power > 0.3) this.put(CRACK, x, y, between(0.02, 0.05) * (0.6 + 0.8 * power), between(9, 15), null, 1, rnd() * 6.28);
+    if (this.glass) { if (power > 0.3) this.put(CRACK, x, y, between(0.016, 0.034) * (0.6 + 0.8 * power), between(14, 24), null, 1, rnd() * 6.28); }
+    else this.put(SPLAT, x, y, between(0.014, 0.03) * (0.6 + 0.6 * power), between(2.5, 4), [0.42, 0.37, 0.31], 0.55, rnd() * 6.28);
     this.events.push({ type: 'stone', power, x, y });
     return power;
   }
 
   soak(k) { if (!(this.amount > 0)) return; this.events.push({ type: 'wash', power: Math.min(1, k) }); if (this.sheet < 0.05) { this.line = 0.75; } else this.line = Math.min(0.75, this.line + k * 0.5); this.sheet = Math.min(1, this.sheet + k); }
 
-  spray(v, dt) {
-    const H = v.hydro, speed = Math.hypot(v.vel.x, v.vel.z);
-    if (speed < 3) return;
-    const dx = v.vel.x / speed, dz = v.vel.z / speed, { at, aspect } = this;
-    let sum = 0, side = 0, mud = 0, col = null;
-    for (const w of v.wheels) {
-      const d = H?.depth[w.i] || 0, wet = d > 0.04, dirty = !wet && w.contact ? (w.surf.mud ? 1 : (v.wet || 0) * w.surf.soft * 0.35) : 0;
-      if (!wet && !(dirty > 0.05)) continue;
-      const x = at.x - w.P.x, z = at.z - w.P.z, behind = -(x * dx + z * dz), beside = x * -dz + z * dx, high = at.y - w.P.y - d;
-      if (behind < -1.2 || behind > 15) continue;
-      const reach = Math.exp(-Math.max(0, behind - 3) / 7) * Math.exp(-Math.max(0, Math.abs(beside) - 1 - 0.35 * Math.max(0, behind)) / 1.2);
-      if (wet) {
-        const k = clamp((speed - 3.5) / 9, 0, 1) * Math.min(1, d / 0.14) * reach * clamp(1.7 - high / (0.9 + speed * 0.17), 0, 1);
-        sum += k; side -= k * beside;
-      } else {
-        const fast = Math.max(speed, Math.abs(v.drivetrain.w[2 + w.i] * v.R));
-        mud += clamp((fast - 4) / 11, 0, 1) * dirty * reach * clamp(1.8 - high / (0.8 + fast * 0.2), 0, 1);
-        col = EARTH[w.surf.name.toLowerCase()] || EARTH.mud;
-      }
-    }
-    if (mud > 0.01) for (let n = mud * 2.6 * this.amount * dt; n > 0; n--) if (rnd() < n) {
-      this.splat(between(-0.5, 0.5) * aspect, 0.5 - 1.02 * Math.pow(rnd(), 0.8), 0.01 + 0.05 * rnd() * rnd() + 0.012 * mud * rnd(), col);
-    }
-    if (!(sum > 0.01)) return;
-    side = clamp(side / sum * 0.25, -0.35, 0.35);
-    for (let n = sum * 8 * this.amount * dt; n > 0; n--) if (rnd() < n) this.drops((side + between(-0.5, 0.5)) * aspect, 0.5 - 1.05 * Math.pow(rnd(), 0.7), 0.007 + 0.03 * rnd() * rnd() + 0.008 * sum * rnd());
-    if (rnd() < (sum - 1.1) * 0.55 * this.amount * dt) this.soak(between(0.3, 0.75));
-    this.mist = Math.min(0.7, this.mist + sum * 0.16 * this.amount * dt);
+  flood(r, S, dt) {
+    this.load += Math.min(6, (r / 0.0035) ** 2) / S.amount;
+    if (this.load < 34) return;
+    this.load = 0;
+    this.soak(between(0.3, 0.7) * this.amount);
   }
 
-  onGlass(v, dust, rain, dt) {
-    const G = this.glass, f = dust.p, V = v.vel, speed = Math.abs(v.speed), { hw, hh } = this;
-    G.inv.multiplyMatrices(G.root.matrixWorld, G.M).invert();
-    const e = G.inv.elements, cx = v.pos.x, cz = v.pos.z;
-    for (let i = 0; i < dust.n; i++) {
-      const k = i * PS, kind = f[k + 14];
-      if (kind === MIST || kind === 0) continue;
-      const x = f[k], y = f[k + 1], z = f[k + 2];
-      if ((x - cx) ** 2 + (z - cz) ** 2 > 12) continue;
-      const d = e[2] * x + e[6] * y + e[10] * z + e[14], a = f[k + 3] - V.x, b = f[k + 4] - V.y, c = f[k + 5] - V.z, was = d - (e[2] * a + e[6] * b + e[10] * c) * dt;
-      if (!(d >= 0 && was < 0)) continue;
-      const gx = e[0] * x + e[4] * y + e[8] * z + e[12], gy = e[1] * x + e[5] * y + e[9] * z + e[13];
-      if (Math.abs(gx) > hw * 1.08 || Math.abs(gy) > hh * 1.3) continue;
-      const size = f[k + 8] + f[k + 9] * f[k + 6];
-      f[k + 6] = f[k + 7];
-      if (kind === WATER) { this.drops(gx, clamp(gy, -hh, hh), 0.008 + size * between(0.008, 0.024)); this.wet = 1; if (rnd() < 0.18) this.soak(0.3 * this.amount); }
-      else if (rnd() < 0.7 * this.amount) { this.splat(gx, clamp(gy, -hh, hh), 0.012 + size * 0.05, [f[k + 18], f[k + 19], f[k + 20]]); this.wet = Math.max(this.wet, 0.6); }
+  onGlass(v, S, splash, rain, dt) {
+    const G = this.glass, V = Math.abs(v.speed), H = S.struck, { hw, hh } = this;
+    for (let i = H.length - 1; i >= 0; i--) {
+      const h = H[i];
+      if (h.t > S.t) continue;
+      H[i] = H[H.length - 1]; H.pop();
+      const x = h.x / UNIT, y = clamp((h.y - G.ym) / G.c / UNIT, -hh, hh);
+      if (h.kind === WATER) { this.drops(x, y, 0.003 + h.r * between(2, 3.6)); this.wet = 1; this.flood(h.r, S, dt); }
+      else if (rnd() < this.amount) { this.splat(x, y, 0.007 + h.r * between(3.6, 7.5), tint(h.col)); this.wet = Math.max(this.wet, 0.6); }
     }
-    for (let i = 0; i < dust.plunges.length; i += 2) if (v.wheels[dust.plunges[i]].axle.front) this.pending.push({ t: between(0.1, 0.3), k: dust.plunges[i + 1] });
+    for (let i = 0; i < splash.plunges.length; i += 2) if (v.wheels[splash.plunges[i]].axle.front) this.pending.push({ t: between(0.1, 0.3), k: splash.plunges[i + 1] });
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const p = this.pending[i];
       if ((p.t -= dt) > 0) continue;
@@ -350,13 +340,8 @@ export class Lens {
       this.soak((0.35 + 0.65 * p.k) * this.amount); this.wet = 1; this.mist = Math.max(this.mist, 0.5 * p.k * this.amount);
       for (let j = 0; j < 26 * p.k * this.amount; j++) this.put(DROP, between(-1, 1) * hw, between(-0.8, 1) * hh, between(0.004, 0.018), between(4, 12));
     }
-    for (const w of v.wheels) {
-      if (!w.axle.front || !w.contact || speed < 6) continue;
-      const dirty = w.surf.mud ? 1 : (v.wet || 0) * w.surf.soft * 0.4, n = dirty * Math.min(1, (speed - 6) / 12) * 1.5 * this.amount * dt;
-      if (rnd() < n) { this.splat(between(-1, 1) * hw, between(-1, 0.9) * hh, 0.008 + 0.028 * rnd() * rnd(), EARTH[w.surf.name.toLowerCase()] || EARTH.mud); this.wet = Math.max(this.wet, 0.45); }
-    }
     if (rain > 0.02) {
-      for (let m = rain * this.amount * (34 + 4 * speed) * dt; m > 0; m--) if (rnd() < m) this.put(DROP, between(-1, 1) * hw, between(-1, 1) * hh, between(0.005, 0.0125) * (rnd() < 0.16 ? 1.5 : 1), between(3, 10));
+      for (let m = rain * this.amount * (34 + 4 * V) * dt; m > 0; m--) if (rnd() < m) this.put(DROP, between(-1, 1) * hw, between(-1, 1) * hh, between(0.005, 0.0125) * (rnd() < 0.16 ? 1.5 : 1), between(3, 10));
       this.mist += ((G.P.length ? 0.85 : 0.4) * this.amount * Math.min(1, rain * 1.4) - this.mist) * (1 - Math.exp(-dt * 0.4));
     }
     this.fill = 1.6 / Math.max(rain, 1e-4);
@@ -365,6 +350,7 @@ export class Lens {
   wipe(W) {
     const G = this.glass, p = this.p, U = this.dropMat.uniforms;
     U.uWipe.value.set(W.t, W.dir, W.half, W.waited);
+    for (let i = W.turns.length; i > 0; i--) { this.pass++; this.film *= this.sheet > 0.05 ? 0.3 : 0.74; }
     if (!G.P.length || W.angle === W.from) return;
     const a0 = Math.min(W.angle, W.from) - 0.035, a1 = Math.max(W.angle, W.from) + 0.035, [r0, r1] = G.arc;
     for (let i = 0; i < this.n;) {
@@ -376,38 +362,51 @@ export class Lens {
         const a = Math.atan2(y, x);
         if (a > a0 && a < a1) { hit = true; break; }
       }
-      if (hit && (p[k + 5] === DROP || (p[k + 9] -= 0.6) < 0.1)) this.drop(i); else i++;
+      if (hit && p[k + 5] !== DROP) {
+        if (p[k + 4] === this.pass) hit = false;
+        else {
+          const add = Math.min(0.16, p[k + 2] ** 2 * 90) * p[k + 9], s = add / Math.max(1e-6, this.film + add), F = U.uSmear.value;
+          F.x += (p[k + 11] - F.x) * s; F.y += (p[k + 12] - F.y) * s; F.z += (p[k + 13] - F.z) * s;
+          this.film = Math.min(1, this.film + add); p[k + 4] = this.pass; p[k + 9] *= 0.42; p[k + 2] *= 0.85; hit = p[k + 9] < 0.2;
+        }
+      }
+      if (hit) this.drop(i); else i++;
     }
   }
 
-  catch(dust, bits, dt) {
+  catch(S, dust, bits, dt) {
     const { at, vel, aspect } = this, hh = REACH * this.tan, half = aspect / 2 + 0.04;
-    const f = dust.p, near = (px, py, pz, vx, vy, vz, wide) => {
+    const near = (px, py, pz, vx, vy, vz, wide) => {
       const x = px - at.x, y = py - at.y, z = pz - at.z, d = x * _f.x + y * _f.y + z * _f.z, close = (vel.x - vx) * _f.x + (vel.y - vy) * _f.y + (vel.z - vz) * _f.z;
       if (!(d <= NEAR && d + close * dt > NEAR)) return false;
       this.hx = (x * _r.x + y * _r.y + z * _r.z) / (2 * hh * wide); this.hy = (x * _u.x + y * _u.y + z * _u.z) / (2 * hh * wide); this.hv = close;
       return Math.abs(this.hx) < half && Math.abs(this.hy) < 0.54;
     };
+    const N = S.close;
+    for (let i = 0; i < S.nc; i++) {
+      const k = i * CLOSE;
+      if (!near(N[k], N[k + 1], N[k + 2], N[k + 3], N[k + 4], N[k + 5], 1)) continue;
+      const r = N[k + 6];
+      if (N[k + 7] === WATER) { this.drops(this.hx, this.hy, 0.005 + r * between(2, 5.5)); this.flood(r, S, dt); }
+      else if (rnd() < this.amount) this.splat(this.hx, this.hy, 0.006 + r * between(2, 4.5), tint(N[k + 8]), N[k + 7] === 1 ? 1 : 0.6);
+      S.kill(N[k + 9]);
+    }
     let vapour = 0;
+    const f = dust.p;
     for (let i = 0; i < dust.n; i++) {
-      const k = i * PS, kind = f[k + 14];
-      if (kind === MIST || kind === 0) {
-        const x = f[k] - at.x, y = f[k + 1] - at.y, z = f[k + 2] - at.z, q = x * x + y * y + z * z;
-        if (q < 2.4) { if (kind === MIST) vapour += f[k + 10]; else if (rnd() < dt * 0.5 * this.amount) this.put(SPECK, between(-half, half), between(-0.5, 0.5), between(0.0015, 0.004), between(4, 8), [f[k + 18] * 0.6, f[k + 19] * 0.6, f[k + 20] * 0.6], between(0.35, 0.7)); }
-        continue;
-      }
-      if (!near(f[k], f[k + 1], f[k + 2], f[k + 3], f[k + 4], f[k + 5], 1)) continue;
-      const size = f[k + 8] + f[k + 9] * f[k + 6];
-      if (kind === WATER) { this.drops(this.hx, this.hy, 0.008 + size * between(0.012, 0.05)); if (rnd() < 0.25 && size > 0.6) this.soak(0.12 * this.amount); }
-      else if (rnd() < this.amount) this.splat(this.hx, this.hy, kind === MUD ? 0.014 + size * 0.075 : 0.008 + size * 0.05, [f[k + 18], f[k + 19], f[k + 20]], kind === MUD ? 1 : 0.6);
-      f[k + 6] = f[k + 7];
+      const k = i * PUFF, x = f[k] - at.x, y = f[k + 1] - at.y, z = f[k + 2] - at.z;
+      if (x * x + y * y + z * z > 2.4) continue;
+      if (f[k + 20]) vapour += f[k + 10];
+      else if (rnd() < dt * 0.5 * this.amount) this.put(SPECK, between(-half, half), between(-0.5, 0.5), between(0.0015, 0.004), between(4, 8), [f[k + 17] * 0.6, f[k + 18] * 0.6, f[k + 19] * 0.6], between(0.35, 0.7));
     }
     this.mist = Math.min(0.75, this.mist + Math.min(1, vapour * 2.2) * dt * 1.4 * this.amount);
     const b = bits.p;
     for (let i = 0; i < bits.n; i++) {
       const k = i * BS, kind = b[k + 15];
-      if (b[k + 17] || (kind !== STONE && kind !== LEAF)) continue;
-      if (kind === STONE) {
+      if (b[k + 17] || (kind !== STONE && kind !== LEAF && kind !== CLOD)) continue;
+      if (kind === CLOD) {
+        if (near(b[k], b[k + 1], b[k + 2], b[k + 3], b[k + 4], b[k + 5], 0.62)) { const c = bits.mesh.instanceColor.array; this.splat(this.hx, this.hy, 0.02 + b[k + 12], [c[i * 3], c[i * 3 + 1], c[i * 3 + 2]]); b[k + 16] = 0; }
+      } else if (kind === STONE) {
         if (this.chipT > 0 || !near(b[k], b[k + 1], b[k + 2], b[k + 3], b[k + 4], b[k + 5], 0.62) || this.hv < 4) continue;
         this.hit = this.stone(this.hx, this.hy, b[k + 12], this.hv);
         for (let j = 0; j < 3; j++) b[k + 3 + j] = vel.getComponent(j) + _f.getComponent(j) * this.hv * 0.25 + between(-1.5, 1.5);
@@ -420,27 +419,30 @@ export class Lens {
     }
   }
 
-  update(dt, { camera, vehicle, wipers, dust, bits, outside, under, rain, sun, amb, sunDir }) {
+  update(dt, { camera, vehicle, wipers, spray, splash, dust, bits, outside, under, rain, sun, amb, sunDir }) {
     if (!(dt > 0)) return;
+    spray.pane = this.amount > 0 && this.glass?.pane || null;
+    if (!spray.pane) spray.struck.length = 0;
     const e = camera.matrixWorld.elements, U = this.dropMat.uniforms;
     _r.set(e[0], e[1], e[2]); _u.set(e[4], e[5], e[6]); _f.set(-e[8], -e[9], -e[10]);
     _v.set(e[12], e[13], e[14]);
     this.hit = 0;
-    if (this.fresh || _v.distanceTo(this.at) > 12) { this.vel.set(0, 0, 0); this.wind = 0; this.fresh = false; this.wasUnder = under; }
+    if (this.fresh || _v.distanceTo(this.at) > 1.5 + 60 * dt) { this.vel.set(0, 0, 0); this.wind = 0; this.fresh = false; this.wasUnder = under; }
     else this.vel.subVectors(_v, this.at).multiplyScalar(1 / dt);
     this.at.copy(_v);
     if (!(this.amount > 0)) return;
     this.time += dt;
     this.tan = Math.tan(camera.fov * Math.PI / 360);
     this.wind += (Math.max(0, this.vel.dot(_f)) - this.wind) * (1 - Math.exp(-dt * 4));
-    this.water = Math.min(8, this.water + 34 * this.amount * dt); this.dirt = Math.min(5, this.dirt + 11 * this.amount * dt); this.stoneT -= dt; this.chipT -= dt;
+    this.water = Math.min(8, this.water + 34 * this.amount * dt); this.dirt = Math.min(this.glass ? 12 : 5, this.dirt + (this.glass ? 30 : 11) * this.amount * dt); this.stoneT -= dt; this.chipT -= dt;
     const E = dust.eye;
     E.x = _v.x; E.y = _v.y; E.z = _v.z; E.vx = this.vel.x; E.vy = this.vel.y; E.vz = this.vel.z;
     this.wet = 0;
     if (this.glass) this.wind = Math.max(0, vehicle.speed);
     if (this.stoneT <= 0 && !E.ready) { E.ready = outside && this.wind < 60; this.stoneT = 2.5; }
-    if (outside && under <= 0) { this.catch(dust, bits, dt); if (dust.enabled) this.spray(vehicle, dt); }
-    if (this.glass && under <= 0) this.onGlass(vehicle, dust, rain, dt);
+    this.load *= Math.exp(-dt * 5);
+    if (outside && under <= 0) this.catch(spray, dust, bits, dt);
+    if (this.glass && under <= 0) this.onGlass(vehicle, spray, splash, rain, dt);
     if (this.wasUnder > 0.5 && under < 0.5 && outside) {
       this.soak(1);
       for (let i = 0; i < 46 * this.amount; i++) this.put(DROP, between(-0.5, 0.5) * this.aspect, between(-0.45, 0.5), between(0.004, 0.028) * between(0.5, 1), between(4, 14));
@@ -459,6 +461,7 @@ export class Lens {
     this.move(dt, rain);
     if (this.glass) this.wipe(wipers);
     U.uFill.value = this.fill;
+    this.film = Math.max(0, this.film - dt * (0.004 + 0.12 * rain + 0.9 * this.sheet)); U.uSmear.value.w = this.glass ? this.film : 0;
     if (this.mist > 0.0005) this.mist -= dt * (0.012 + 0.03 * this.mist + 0.002 * this.wind) * (rain > 0.02 && (outside || this.glass) ? 0.3 : 1);
     else if (this.mist !== 0) { this.mist = 0; U.uSeed.value = Math.floor(rnd() * 90); }
     if (this.sheet > 0) { this.line -= dt * (this.glass ? 0.8 : 0.55 + 0.03 * this.wind); this.sheet -= dt * (this.line < -0.4 ? 3 : 0.22); if (this.sheet < 0.005) this.sheet = 0; }
@@ -523,7 +526,7 @@ export class Lens {
   render(camera, depth) {
     const G = this.glass, U = this.dropMat.uniforms;
     if (G) { U.uGlass.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(G.root.matrixWorld).multiply(G.M); U.tDepth.value = depth; }
-    const r = this.renderer, p = this.p, o = this.buf.array, full = this.sheet > 0.004 || this.mist > 0.004;
+    const r = this.renderer, p = this.p, o = this.buf.array, full = this.sheet > 0.004 || this.mist > 0.004 || U.uSmear.value.w > 0.004;
     let m = 0;
     if (full) { o.fill(0, 0, 12); o[4] = SHEET; o[5] = 1; m = 1; }
     for (const mud of [1, 0]) for (let i = 0; i < this.n; i++) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RAIN } from '../render/quality.js';
+import { ORDER } from '../render/order.js';
 
 export const WEATHER_MODES = ['fair', 'changing', 'rain'];
 
@@ -146,7 +147,7 @@ export class Weather {
       vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, side: THREE.DoubleSide, ...blend,
       uniforms: { ...this.shared, uBox: { value: 36 }, uTop: { value: 22 } },
     }));
-    this.drops.frustumCulled = false; this.drops.renderOrder = 3;
+    this.drops.frustumCulled = false; this.drops.renderOrder = ORDER.rain;
     this.group.add(this.drops);
 
     this.maxSplash = 1800;
@@ -159,7 +160,7 @@ export class Weather {
       vertexShader: SPLASH_VERT, fragmentShader: SPLASH_FRAG, ...blend,
       uniforms: { ...this.shared, uBox: { value: 22 } },
     }));
-    this.splashes.frustumCulled = false; this.splashes.renderOrder = 3;
+    this.splashes.frustumCulled = false; this.splashes.renderOrder = ORDER.rain;
     this.group.add(this.splashes);
     env.weather = this;
   }

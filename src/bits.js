@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { ORDER } from './render/order.js';
 
-export const GLASS = 0, SHARD = 1, FLAKE = 2, CHIP = 3, SPLINTER = 4, LEAF = 5, TWIG = 6, STONE = 7, STRIDE = 20;
+export const GLASS = 0, SHARD = 1, FLAKE = 2, CHIP = 3, SPLINTER = 4, LEAF = 5, TWIG = 6, STONE = 7, CLOD = 8, STRIDE = 20;
 const MAX = 1500, S = STRIDE, SPARKS = 260, Q = 10;
-const SHAPE = [[1, 0.8, 1], [1, 0.1, 0.7], [1, 0.05, 0.8], [1, 0.7, 0.8], [0.16, 0.11, 1], [1, 0.04, 0.66], [0.12, 0.08, 1], [1, 0.72, 0.86]];
-const GLOSS = [0.12, 0.45, 0.35, 0.9, 0.85, 0.7, 0.9, 0.92], BOUNCE = [0.32, 0.22, 0.1, 0.35, 0.18, 0, 0.05, 0.34], DRAG = [0.12, 0.5, 2.2, 0.05, 0.3, 6.2, 2.6, 0.04];
+const SHAPE = [[1, 0.8, 1], [1, 0.1, 0.7], [1, 0.05, 0.8], [1, 0.7, 0.8], [0.16, 0.11, 1], [1, 0.04, 0.66], [0.12, 0.08, 1], [1, 0.72, 0.86], [1, 0.78, 0.9]];
+const GLOSS = [0.12, 0.45, 0.35, 2.9, 0.85, 0.7, 0.9, 2.86, 2.96], BOUNCE = [0.32, 0.22, 0.1, 0.35, 0.18, 0, 0.05, 0.34, 0.04], DRAG = [0.12, 0.5, 2.2, 0.05, 0.3, 6.2, 2.6, 0.04, 0.05];
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
@@ -14,8 +15,18 @@ function chipGeometry() {
     p.setXYZ(i, x * (1 + 0.45 * k) + 0.12 * z, y, z * (1 - 0.4 * k) - 0.15 * x);
   }
   g.computeVertexNormals();
-  g.deleteAttribute('uv');
-  return g;
+  const rock = new THREE.IcosahedronGeometry(1, 1), q = rock.attributes.position, d = new THREE.Vector3(), out = new THREE.BufferGeometry(), pad = a => { const l = new Float32Array(q.count * 3); l.set(a); return new THREE.BufferAttribute(l, 3); };
+  const cuts = Array.from({ length: 13 }, (_, i) => { const y = 1 - (2 * i + 1) / 13, r = Math.sqrt(1 - y * y), a = i * 2.4 + Math.sin(i * 7.3) * 0.5; return [r * Math.cos(a), y, r * Math.sin(a), 0.4 + 0.12 * Math.sin(i * 12.9)]; });
+  for (let i = 0; i < q.count; i++) {
+    d.fromBufferAttribute(q, i).normalize();
+    let r = 0.62;
+    for (const [x, y, z, h] of cuts) { const c = d.x * x + d.y * y + d.z * z; if (c > 0.05) r = Math.min(r, h / c); }
+    q.setXYZ(i, d.x * r, d.y * r, d.z * r);
+  }
+  rock.computeVertexNormals();
+  out.setAttribute('position', pad(p.array)); out.setAttribute('normal', pad(g.attributes.normal.array));
+  out.setAttribute('aRock', q); out.setAttribute('aRockN', rock.attributes.normal);
+  return out;
 }
 
 export class Bits {
@@ -26,10 +37,18 @@ export class Bits {
     this.p = new Float32Array(MAX * S); this.n = 0; this.live = 0;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
     mat.onBeforeCompile = sh => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float iGloss;\nvarying float vGloss;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = iGloss;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGloss;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vGloss;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float iGloss;\nattribute vec3 aRock, aRockN;\nvarying float vGloss;\nvarying vec3 vRock;').replace('#include <beginnormal_vertex>', 'vec3 objectNormal = iGloss > 1.5 ? aRockN : normal;').replace('#include <begin_vertex>', 'vec3 transformed = iGloss > 1.5 ? aRock : position;\nvGloss = iGloss; vRock = aRock * 5.0 + iGloss;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying float vGloss;
+varying vec3 vRock;
+float rh(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float rn(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(rh(i), rh(i + vec3(1.0, 0.0, 0.0)), f.x), mix(rh(i + vec3(0.0, 1.0, 0.0)), rh(i + vec3(1.0, 1.0, 0.0)), f.x), f.y), mix(mix(rh(i + vec3(0.0, 0.0, 1.0)), rh(i + vec3(1.0, 0.0, 1.0)), f.x), mix(rh(i + vec3(0.0, 1.0, 1.0)), rh(i + 1.0), f.x), f.y), f.z);
+}`).replace('#include <color_fragment>', '#include <color_fragment>\nif (vGloss > 1.5) diffuseColor.rgb *= 0.55 + 0.6 * rn(vRock) + 0.3 * rn(vRock * 3.1);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vGloss > 1.5 ? vGloss - 2.0 : vGloss;');
     };
-    mat.customProgramCacheKey = () => 'bits-v1';
+    mat.customProgramCacheKey = () => 'bits-v2';
     const g = chipGeometry();
     this.gloss = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iGloss', this.gloss);
@@ -65,7 +84,7 @@ void main() {
   gl_FragColor = vec4(mix(vec3(3.2, 0.7, 0.08), vec3(11.0, 6.4, 2.6), vHeat) * a * min(1.0, vHeat * 3.0), 1.0);
 }`, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    this.sparks.frustumCulled = false;
+    this.sparks.frustumCulled = false; this.sparks.renderOrder = ORDER.spark;
     scene.add(this.sparks);
   }
 
@@ -110,7 +129,7 @@ void main() {
         if (p[k + 1] < ground) {
           p[k + 1] = ground;
           const e = BOUNCE[kind] * between(0.6, 1.2), vy = p[k + 4];
-          p[k + 4] = -vy * e; p[k + 3] = p[k + 3] * 0.55 + between(-0.2, 0.2) * -vy * 0.4; p[k + 5] = p[k + 5] * 0.55 + between(-0.2, 0.2) * -vy * 0.4;
+          p[k + 4] = -vy * e; const keep = kind === CLOD ? 0.15 : 0.55; p[k + 3] = p[k + 3] * keep + between(-0.2, 0.2) * -vy * e; p[k + 5] = p[k + 5] * keep + between(-0.2, 0.2) * -vy * e;
           p[k + 9] *= 0.6; p[k + 10] *= 0.6; p[k + 11] *= 0.6;
           if (p[k + 4] < 0.35 && Math.hypot(p[k + 3], p[k + 5]) < 0.5) { p[k + 17] = 1; p[k + 6] = between(-0.12, 0.12); p[k + 8] = between(-0.12, 0.12); }
         }

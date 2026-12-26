@@ -101,6 +101,7 @@ export const SECTIONS = [
     seg('gClouds', 'Clouds', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'sky volumetric cloud shadows', info: 'Clouds with real depth that drift, catch the sun and shade the ground. Each step draws them finer. Off: a flat painted sky, and no cloud shadows on the land.' }),
     seg('gFog', 'Fog and light shafts', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'volumetric mist haze headlamp headlight beams', info: 'Haze with real depth: shafts of light under the trees, morning mist, the beams of the headlamps at night. Each step draws it finer. How much of it there is: Weather > Fog.' }),
     seg('gRain', 'Raindrops', [['low', 'Fewer'], ['high', 'All']], { find: 'rain splashes', info: 'How many drops and splashes are drawn when it rains. Whether it rains: Weather > Weather.' }),
+    seg('gSpray', 'Spray from the wheels', [['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'splash splashes water mud drops earth crumbs particles', enable: api => api.get('dust'), info: 'How many separate drops of water, mud and crumbs of earth fly off the wheels. Fewer means bigger ones.' }),
     group('Lens'),
     sw('gBloom', 'Bloom', { find: 'glow', info: 'A glow around the sun and bright lights.' }),
     sw('gGlow', 'Soft light', { find: 'bloom glow mist diffusion dreamy', info: 'Bright areas spill a little light into the shade beside them, as through a soft lens.' }),
@@ -112,7 +113,7 @@ export const SECTIONS = [
     seg('gTerrain', 'Ground detail', [[0, 'Low'], [1, 'Med'], [2, 'High'], [3, 'Ultra']], { find: 'terrain textures relief parallax', info: 'Low: plain ground photos. Med: close-up detail and small stones painted in. High: relief, so stones and ruts stand out of the ground near the camera. Ultra: deeper relief and photographed rock faces.' }),
     range('gViewDist', 'Hill detail distance', pct(60, 150, 5, { find: 'view draw terrain ground lod', info: 'How far out the land keeps its full shape before it gets simpler.' })),
     range('gTreeDist', 'Tree detail distance', { find: 'view draw trees detail lod', min: 30, max: 80, step: 5, scale: 1, unit: ' m', info: 'Trees nearer than this are full models with leaves that move; farther ones are pictures of them.' }),
-    sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets.' }),
+    sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets. How many drops: Spray from the wheels.' }),
     fold('ground', 'Ground textures', [
       range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
       range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 410%.' })),

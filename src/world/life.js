@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PAT } from './origin.js';
 import { NO_SHADOW_MAP } from '../render/cascadeShadow.js';
+import { ORDER } from '../render/order.js';
 
 const GROUND_GLSL = `
 uniform highp sampler2D tHeight;
@@ -285,7 +286,7 @@ export function buildLife(terrainView, env, base = '/') {
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     });
     const p = new THREE.Points(g, m);
-    p.frustumCulled = false; p.renderOrder = 2;
+    p.frustumCulled = false; p.renderOrder = ORDER.life;
     group.add(p);
     return p;
   };

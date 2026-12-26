@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { ballisticStep, trajectory } from './vehicle/turret.js';
 import { SURFACES } from './vehicle/tire.js';
-import { DUST, WATER, CLOD } from './particles.js';
+import { WATER, MUD, CRUMB, dye } from './spray.js';
+import { ORDER } from './render/order.js';
 
 const MAX_ROUNDS = 400, MAX_TRACERS = 160, MAX_FX = 1600;
 const TRACER_BURN = 3.0;
-const SMOKE = [0.55, 0.55, 0.54], SPRAY = [0.74, 0.79, 0.81], BLAST = [0.5, 0.42, 0.32];
+const SMOKE = [0.55, 0.55, 0.54], SPRAY = dye(0.88, 0.94, 0.96), BLAST = [0.5, 0.42, 0.32];
 const FLASH_ROWS = 3, FLASH_FRONTS = 3;
 const FLASH_CD = 200, GLOW_CD = 3, FLASH_RANGE = 45, GLOW_RANGE = 3.5, FLASH_DAY = 0.12;
 const FLASH_ANGLE = 80 * Math.PI / 180;
@@ -75,7 +76,7 @@ class MuzzleFlash {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(g, mat);
-    this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 5;
+    this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = ORDER.flash;
     scene.add(this.mesh);
     this.age = 0; this.frames = 0; this.on = false; this.peak = 0; this.last = -1;
   }
@@ -136,7 +137,7 @@ class Fx {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.points = new THREE.Points(g, this.mat);
-    this.points.frustumCulled = false;
+    this.points.frustumCulled = false; this.points.renderOrder = ORDER.spark;
     scene.add(this.points);
   }
   emit(x, y, z, vx, vy, vz, size, life, r, g, b, grav = 1, drag = 0, grow = 0) {
@@ -181,7 +182,7 @@ export class Gunnery {
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
     this.tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 1.3, 0.22), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false });
     this.tracers = new THREE.InstancedMesh(geo, this.tracerMat, MAX_TRACERS);
-    this.tracers.frustumCulled = false; this.tracers.count = 0;
+    this.tracers.frustumCulled = false; this.tracers.count = 0; this.tracers.renderOrder = ORDER.flash;
     S.add(this.tracers);
     this.flashes = this.spec.weapons.map(() => new MuzzleFlash(S));
     this.friendFlash = null;
@@ -235,13 +236,13 @@ export class Gunnery {
       const big = e.weapon === 0, rnd = Math.random;
       for (let i = big ? 3 : 1; i > 0; i--) {
         const s = 0.2 + rnd() * (big ? 1.4 : 0.6), k = 3 + rnd() * 6;
-        this.dust.emit(DUST, p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s, dir.x * k + (rnd() - 0.5) * 1.6, dir.y * k + 0.4 + rnd() * 0.6, dir.z * k + (rnd() - 0.5) * 1.6,
+        this.dust.emit(p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s, dir.x * k + (rnd() - 0.5) * 1.6, dir.y * k + 0.4 + rnd() * 0.6, dir.z * k + (rnd() - 0.5) * 1.6,
           big ? 0.45 : 0.25, (big ? 1.3 : 0.8) + rnd() * 1.2, SMOKE, big ? 0.55 : 0.32, big ? 1.4 : 0.8, 2.4, -0.03, -1e4);
       }
       const gx = p.x + dir.x * 1.2, gz = p.z + dir.z * 1.2, gy = this.terrain.heightAt(gx, gz);
       if (big && p.y - gy < 3.2 && !(this.terrain.waterLevelAt?.(gx, gz) > gy)) for (let i = 0; i < 2; i++) {
         const a = rnd() * 6.283, sp = 1.5 + rnd() * 2.5;
-        this.dust.emit(DUST, gx + Math.cos(a) * 0.5, gy + 0.12, gz + Math.sin(a) * 0.5, Math.cos(a) * sp + dir.x * 2, 0.4 + rnd() * 0.5, Math.sin(a) * sp + dir.z * 2, 0.5, 1.6 + rnd() * 1.6, BLAST, 0.26, 1.2, 1.8, -0.004, gy);
+        this.dust.emit(gx + Math.cos(a) * 0.5, gy + 0.12, gz + Math.sin(a) * 0.5, Math.cos(a) * sp + dir.x * 2, 0.4 + rnd() * 0.5, Math.sin(a) * sp + dir.z * 2, 0.5, 1.6 + rnd() * 1.6, BLAST, 0.26, 1.2, 1.8, -0.004, gy);
       }
     }
     this.audio?.gunshot?.(w.id);
@@ -304,15 +305,14 @@ export class Gunnery {
     const nPuff = Math.round((hard ? 4 : 9) * big);
     for (let i = 0; i < nPuff; i++) {
       const up = (hard ? 2 : 4 + rnd() * 5) * big;
-      this.dust.emit(DUST, p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05,
+      this.dust.emit(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05,
         n.x * up + (rnd() - 0.5) * 2.5, n.y * up + rnd() * 1.5, n.z * up + (rnd() - 0.5) * 2.5,
         (0.3 + rnd() * 0.35) * big, 1.1 + rnd() * 1.8, pale, 0.42, 1.1 * big, 2.4, 0.02, p.y - 0.05);
     }
-    const nChip = Math.round((surf.soft > 0.3 || surf.mud ? 10 : 5) * big);
-    for (let i = 0; i < nChip; i++) {
-      const s = (3 + rnd() * 6) * big;
-      this.dust.emit(CLOD, p.x, p.y, p.z, n.x * s + (rnd() - 0.5) * 4, n.y * s + rnd() * 3, n.z * s + (rnd() - 0.5) * 4,
-        (0.1 + rnd() * 0.16) * big, 0.7 + rnd() * 0.6, dark, 1, 0.35, 0.3, 1);
+    const S = this.spray, col = dye(...dark), wide = hard ? 5 : 3;
+    for (let i = S ? S.many((surf.soft > 0.3 || surf.mud ? 320 : 130) * big) : 0; i > 0; i--) {
+      const s = (2 + rnd() * rnd() * 11) * big;
+      S.put(surf.mud ? MUD : CRUMB, p.x, p.y, p.z, n.x * s + (rnd() - 0.5) * wide, n.y * s + rnd() * 2, n.z * s + (rnd() - 0.5) * wide, (0.0014 + 0.009 * Math.pow(rnd(), 3)) * big, col, { own: false });
     }
     if (hard || glance) {
       const ns = Math.round((glance ? 14 : 9) * big);
@@ -327,10 +327,12 @@ export class Gunnery {
 
   splash(x, y, z, w) {
     const big = w.calibre > 10 ? 1 : 0.5, rnd = Math.random;
-    for (let i = 0; i < 14 * big; i++) {
-      const s = 2 + rnd() * 6 * big;
-      this.dust.emit(WATER, x, y + 0.02, z, (rnd() - 0.5) * 1.6, s, (rnd() - 0.5) * 1.6, (0.25 + rnd() * 0.35) * big, 0.6 + rnd() * 0.5, SPRAY, 0.8, 0.8, 0.4, 1);
+    const S = this.spray;
+    for (let i = S ? S.many(140 * big) : 0; i > 0; i--) {
+      const s = (1 + 8 * rnd() * rnd()) * big + 0.6, a = rnd() * 6.283, out = 0.35 + 1.1 * rnd() * rnd();
+      S.put(WATER, x, y + 0.01, z, Math.cos(a) * out, s, Math.sin(a) * out, (0.0014 + 0.005 * Math.pow(rnd(), 2.5)) * (0.6 + 0.4 * big), SPRAY, { own: false });
     }
+    this.plume?.burst(WATER, x, y, z, 10 * big, 0.1 * big, 0.28, big * big, SPRAY, 0.5 + 0.35 * big);
     this.audio?.impact?.('water', { x, y, z });
   }
 

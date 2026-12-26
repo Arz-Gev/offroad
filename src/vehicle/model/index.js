@@ -17,6 +17,7 @@ import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
 import { Flex, tagShell } from './flex.js';
+import { ORDER } from '../../render/order.js';
 import { bayFor } from './defender/bay.js';
 
 export async function buildCarModel(id, soft = true) {
@@ -128,5 +129,7 @@ export async function buildModel(car, soft = true) {
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
     cabin.build(root, model.driverEye);
   }
+  model.glazing = [];
+  root.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.transparent)) { o.renderOrder = ORDER.glass; model.glazing.push(o); } });
   return model;
 }

@@ -171,14 +171,14 @@ export class WorldSounds {
     this.hum('twigs', 0.85 * Math.min(1.1, B.wood * 0.5), { rate: 0.7 + 0.45 * go, cut: 3000 + 6000 * go });
   }
 
-  ground(v, D, dt) {
+  ground(v, D, plunges, dt) {
     const inside = this.inside, bus = this.shell;
     for (let i = 0; i < D.pings.length; i += 2) {
       const w = v.wheels[D.pings[i + 1]], k = D.pings[i];
       if (w) this.play('ping', (inside ? 0.34 : 0.2) * k, { at: this.spot(w.P), bus, rate: rand(0.55, 1.25) * (inside ? 0.8 : 1), cut: inside ? 3800 : 9000, gap: 0.035 });
     }
-    for (let i = 0; i < D.plunges.length; i += 2) {
-      const w = v.wheels[D.plunges[i]], k = D.plunges[i + 1], at = this.spot(w.P);
+    for (let i = 0; i < plunges.length; i += 2) {
+      const w = v.wheels[plunges[i]], k = plunges[i + 1], at = this.spot(w.P);
       this.play('splash', 0.3 + 0.8 * k, { at, bus, rate: rand(0.78, 0.95), gap: 0.12 });
       this.play('slosh', 0.35 + 0.4 * k, { at, bus, rate: rand(0.8, 1), delay: rand(0.05, 0.25) });
     }
@@ -249,7 +249,7 @@ export class WorldSounds {
     this.stones(S.movers);
     this.parts(v.loose, dt);
     this.plants(S.brush, Math.hypot(v.vel.x, v.vel.z));
-    this.ground(v, S.dust, dt);
+    this.ground(v, S.dust, S.splash.plunges, dt);
     if (U) this.roll(U, v, wet);
     this.cabin(v, dt);
     this.glass(S.lens, S.wipers);

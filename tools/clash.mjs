@@ -51,7 +51,7 @@ const RULES = [
   [/dropArm/, 'drop arm'], [/springGeometry/, 'coil spring'], [/C\.armPivot/, 'radius arm'], [/C\.panhard\b/, 'panhard rod'], [/C\.aFrame/, 'A-frame link'],
   [/C\.linkPivot/, 'trailing link'], [/C\.arbLink/, 'anti-roll bar link'], [/hoses/, 'brake hose'], [/propEnd\(M, true\)/, 'prop shaft slip yoke'], [/propEnd/, 'prop shaft UJ'],
   [/prop = \{|tube: tube\(0\.03/, 'prop shaft'], [/drum = inBody/, 'handbrake drum'], [/rotor\(M/, 'brake disc'], [/caliper\(M/, 'brake caliper'], [/const k = solid/, 'swivel housing'],
-  [/spin\.add\(tire\)/, 'tyre'], [/rimGroup/, 'wheel rim'], [/damper\(M/, 'damper'], [/spare = steelWheel/, 'spare wheel'],
+  [/spin\.add\(tyre\)/, 'tyre'], [/rimGroup/, 'wheel rim'], [/damper\(M/, 'damper'], [/spare = steelWheel/, 'spare wheel'],
 ];
 const LEAF = [
   ['axles', /SphereGeometry\(0\.092/, 'swivel ball'], ['axles', /^A\(latheZ\(/, 'diff housing'], ['axles', /\bband\(/, 'diff guard'], ['axles', /bar\(\[DX \+ s \* 0\.12, -0\.1|bar\(\[DX \+ s \* 0\.12, 0\.05/, 'diff guard brace'],

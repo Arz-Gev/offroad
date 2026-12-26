@@ -438,7 +438,7 @@ export class Soil {
       let left = d.v;
       d.v = 0;
       for (let k = 0; k < n; k++) {
-        const v = k === n - 1 ? left : left * (0.4 + 1.2 * this.rnd()) / (n - k), keep = 0.12 + 0.86 * Math.pow(this.rnd(), 0.8), U = go + keep * (T - go), ph = 0.09 + (0.72 + 0.9 * sticky) * Math.pow(this.rnd(), 1.25 - 0.35 * sticky), cs = Math.cos(ph), sn = Math.sin(ph), off = this.rnd() - 0.5;
+        const v = k === n - 1 ? left : left * (0.4 + 1.2 * this.rnd()) / (n - k), keep = 0.12 + 0.86 * Math.pow(this.rnd(), 0.8), U = go + keep * (T - go), ph = 0.08 + clamp(9 / T, 0.3, 0.8) * (1 + 0.35 * sticky) * Math.pow(this.rnd(), 1.35), cs = Math.cos(ph), sn = Math.sin(ph), off = this.rnd() - 0.5;
         left -= v;
         const back = sg * (go - U * cs), up = U * sn * (0.75 + 0.35 * this.rnd()) + 0.25 * this.rnd(), out = off * (0.5 + 0.13 * T) + (this.rnd() - 0.5) * 0.12 * T + 0.5 * d.slide * keep;
         this.toss(d.x - d.fx * sg * (0.04 + d.R * sn) + d.sx * off * 2 * d.half, d.y + 0.03 + d.R * (1 - cs), d.z - d.fz * sg * (0.04 + d.R * sn) + d.sz * off * 2 * d.half,
