@@ -49,7 +49,7 @@ export async function buildModel(car, soft = true) {
   }
   await rest();
 
-  const wheels = shell ? modelWheels(shell, P, look, skin) : P.axles.flatMap((a, ai) => [-1, 1].map((s, k) => ({ ...steelWheel(mats, s, skin, ai * 2 + k), axle: ai })));
+  const wheels = shell ? modelWheels(shell, P, look, skin, mats) : P.axles.flatMap((a, ai) => [-1, 1].map((s, k) => ({ ...steelWheel(mats, s, skin, ai * 2 + k), axle: ai })));
   model.wheels = wheels;
   if (shell) {
     hubY = placeShell(shell, P, ride, P.raise || 0);

@@ -20,7 +20,7 @@ export class Air {
   }
 
   fill(h) {
-    const v = this.v, T = v.P.tire, full = v.R * (1 - T.rimRadius / T.radius);
+    const v = this.v, T = v.P.tire, k = v.R / T.radius, lip = (T.flange ?? T.rimRadius + 0.013) * k, full = v.R - T.rimRadius * k, fold = v.R - lip;
     for (const w of v.wheels) {
       const want = this.target(w);
       if (!w.hole) w.cold = want;
@@ -33,10 +33,10 @@ export class Air {
       w.psi = w.cold ? (w.cold + ATM) * (1 + w.heat / ROOM) - ATM : 0;
       w.limp = 1 - Math.min(1, w.psi / LOW);
       w.flat = w.psi < 4 ? 1 : 0;
-      w.R = w.gone ? v.R - full * 0.94 : v.R;
+      w.R = w.gone ? lip : v.R;
       w.belt = TIRE_BELT * clamp(0.35 + 0.65 * w.psi / T.pressure, 0.35, 1.2);
       w.kt = w.gone ? w.surf.soft ? 1.6e5 : 1.4e6 : tireRadialStiffness(w.psi, T.kScale ?? 1);
-      w.stop = w.gone ? w.surf.soft ? 0.05 : 0.012 : full * (0.62 + 0.165 * w.limp) + w.limp * (0.006 + 0.012 * w.torn) * Math.cos(w.spin - w.scar);
+      w.stop = w.gone ? w.surf.soft ? 0.05 : 0.012 : 0.62 * full + w.limp * (0.82 * fold - 0.62 * full + (0.006 + 0.012 * w.torn) * Math.cos(w.spin - w.scar));
       w.stopK = w.gone ? 2.5e6 : 2.5e6 * (1 - 0.76 * w.limp);
     }
   }
