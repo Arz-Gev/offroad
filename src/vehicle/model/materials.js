@@ -39,7 +39,7 @@ void tkDirt(vec3 p, vec3 n, float nv, float k, out vec3 tone) {
   }
   if (low * k + cake > 0.55) tkLay(tkTap(11.0, 1.17), (low * low * (0.16 + 0.75 * cake) * k + 0.2 * cake * plume) * lvl, t);
   float wet = uMudWet * tkMud;
-  tone = mix(tkDust * (0.84 + 0.32 * fine), tkDust * vec3(0.66, 0.6, 0.55) * (0.5 + 0.95 * t) * (1.0 - 0.6 * wet), tkMud);
+  tone = uEarth * mix(tkDust * (0.84 + 0.32 * fine), tkDust * vec3(0.66, 0.6, 0.55) * (0.5 + 0.95 * t) * (1.0 - 0.6 * wet), tkMud);
 }
 `;
 
@@ -62,12 +62,14 @@ export const shared = {
   uEnvSpec: { value: 1.0 },
   uDirt: { value: 1.0 },
   uMudWet: { value: 0.0 },
+  uEarth: { value: new THREE.Vector3(1, 1, 1) },
   uInside: { value: 0.0 },
 };
 
 export function dirtOnModel(sh, { flat = null, cabin = null }) {
   sh.uniforms.uDirt = shared.uDirt;
   sh.uniforms.uMudWet = shared.uMudWet;
+  sh.uniforms.uEarth = shared.uEarth;
   if (flat) {
     const [all, up] = flat;
     sh.uniforms.tTk = surfaces.tTk;
@@ -78,7 +80,7 @@ vTkUp = normalize(mat3(batchingMatrix) * objectNormal).y;
 #else
 vTkUp = 0.0;
 #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt, uMudWet;\nuniform highp sampler2DArray tTk;\nvarying float vTkUp;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt, uMudWet;\nuniform vec3 uEarth;\nuniform highp sampler2DArray tTk;\nvarying float vTkUp;')
       .replace('#include <normal_fragment_begin>', `{
   float n = 0.5;
   #ifdef USE_MAP
@@ -86,7 +88,7 @@ vTkUp = 0.0;
   n = 0.55 * t.g + 0.5 * t.a;
   #endif
   float film = (1.0 - exp(-uDirt * (${all.toFixed(3)} + ${up.toFixed(3)} * smoothstep(0.35, 0.95, vTkUp)) * (0.45 + 1.1 * n))) * (1.0 - 0.35 * uMudWet);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.29, 0.225, 0.155) * mix(1.0, 0.6, uMudWet), film);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.29, 0.225, 0.155) * uEarth * mix(1.0, 0.6, uMudWet), film);
   roughnessFactor = mix(roughnessFactor, 0.94, film);
   metalnessFactor *= 1.0 - film;
 }
@@ -103,7 +105,7 @@ vTkOn = 1.0;
 #else
 vTkOn = 0.0;
 #endif`);
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uDirt, uMudWet;\nflat varying float vTkOn;\n${TK_FRAGMENT_PARS}${DIRT}`)
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uDirt, uMudWet;\nuniform vec3 uEarth;\nflat varying float vTkOn;\n${TK_FRAGMENT_PARS}${DIRT}`)
     .replace('#include <normal_fragment_begin>', (cabin ? `float tkIn = vTkOn * (1.0 - (${keep}));
 vec3 tkFace = cross(dFdx(vTkPos), dFdy(vTkPos));
 float tkFaceL = length(tkFace);
@@ -141,6 +143,7 @@ function patch(mat, opts, room) {
     sh.uniforms.uEnvSpec = shared.uEnvSpec;
     sh.uniforms.uDirt = shared.uDirt;
     sh.uniforms.uMudWet = shared.uMudWet;
+    sh.uniforms.uEarth = shared.uEarth;
     sh.uniforms.uInside = shared.uInside;
     Object.assign(sh.uniforms, own, glass ? null : room.uniforms);
     const tk = has.dirt || has.tex || has.panel || glass;
@@ -150,6 +153,7 @@ function patch(mat, opts, room) {
 uniform float uEnvSpec;
 uniform float uDirt;
 uniform float uMudWet;
+uniform vec3 uEarth;
 uniform float uInside;
 uniform vec4 uTkA, uTkG;
 uniform vec3 uTkH;

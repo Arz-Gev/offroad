@@ -17,7 +17,7 @@ function arrayTexture(data, w, h, d) {
 export const surfaces = {
   tTk: { value: arrayTexture(new Uint8Array(4 * LAYERS).fill(128), 1, 1, LAYERS) },
 };
-export const tyreSkins = Object.fromEntries(['mud', 'road', 'gravel', 'chevron'].map(k => [k, { value: arrayTexture(new Uint8Array(8).fill(128), 1, 1, 2) }]));
+export const tyreSkins = Object.fromEntries(['claw', 'mud', 'road', 'gravel', 'chevron'].map(k => [k, { value: arrayTexture(new Uint8Array(8).fill(128), 1, 1, 2) }]));
 
 async function pixels(url) {
   const r = await fetch(url);

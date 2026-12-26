@@ -93,10 +93,7 @@ export function shackle(add, mats, x, y, z, dir) {
   plate2.rotation.y = Math.PI / 2;
   plate2.position.set(x, y + 0.02, z);
   add(plate2);
-  const pz = z + dir * 0.012, py = y - 0.004, bow = new THREE.CatmullRomCurve3([[-0.03, 0.004], [-0.033, -0.022], [-0.041, -0.047], [-0.034, -0.076], [0, -0.09], [0.034, -0.076], [0.041, -0.047], [0.033, -0.022], [0.03, 0.004]].map(([u, v]) => new THREE.Vector3(u, v, 0)));
-  const b = add(mesh(new THREE.TubeGeometry(bow, 40, 0.0092, 12, false), mats.zinc, x, py, pz));
-  b.rotation.x = -dir * 0.12;
-  for (const s of [-1, 1]) add(mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.016, 18).rotateZ(Math.PI / 2), mats.zinc, x + s * 0.029, py, pz));
+  const pz = z + dir * 0.012, py = y - 0.004;
   add(mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.088, 14).rotateZ(Math.PI / 2), mats.zinc, x + 0.002, py, pz));
   add(mesh(new THREE.CylinderGeometry(0.0145, 0.0145, 0.008, 18).rotateZ(Math.PI / 2), mats.zinc, x + 0.044, py, pz));
 }

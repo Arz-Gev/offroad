@@ -470,9 +470,10 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
       return m;
     },
     update(dt, camera, focus) {
-      time += dt;
+      const blown = api.gale ? api.gale(dt) : dt;
+      time += blown;
       uniforms.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, api.pixels());
-      shared.uWind.value.w = time; shared.uSway.value.x += dt;
+      shared.uWind.value.w = time; shared.uSway.value.x += blown;
       if (!enabled) return;
       const pc = Math.round(PAT_PERIOD / lay.s);
       uniforms.uCellPat.value.set(Math.round(PAT.value.x / lay.s) % pc, Math.round(PAT.value.y / lay.s) % pc, pc);

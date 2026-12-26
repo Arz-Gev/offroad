@@ -1,10 +1,11 @@
 import { makeSimplex2D, ridged, fbm, smoothstep, hyp } from './noise.js';
 import { hash3 } from './worldgen.js';
-import { MAP_SIZE, CELL, N, SURF } from './terrain.js';
+import { MAP_SIZE, CELL, N, SURF } from './grid.js';
 
 const rib = makeSimplex2D(6151), tuft = makeSimplex2D(6173);
 const COARSE = { g: 7.2, salt: 8101, off: 0.5, flat: 0.3, lean: 0.1, span: 3, edge: 0.3, step: 2 };
 const FINE = { g: 2.6, salt: 8209, off: 0.2, flat: 0.36, lean: 0.16, span: 1.5, edge: 0.5, step: 1 };
+const lerp = (a, b, k) => a + (b - a) * k;
 const F = 9, AROUND = [0, 0, 1, 0, -1, 0, 0, 1, 0, -1, 1, 1, -1, -1, 1, -1, -1, 1];
 
 function addBlocks(t, H, cover, { g, salt, off, flat, lean, span, edge, step }) {
@@ -108,6 +109,89 @@ export function roughen(t, ease = null) {
     if (S[i] !== SURF.rock || cover[i] === 0) continue;
     const slope = hyp(H[i + NN] - H[i - NN], H[i + 1] - H[i - 1]) / (2 * CELL);
     if (slope < 0.5 && slope < 0.3 + 0.35 * fbm(tuft, (-half + ix * CELL + ox) * 0.13, (-half + iz * CELL + oz) * 0.13, 2)) S[i] = SURF.grass;
+  }
+}
+
+export function banks(t) {
+  const { NN, heights: H, trailDist: D, ox, oz } = t, R = 17, S2 = Math.SQRT2 * CELL, half = MAP_SIZE / 2;
+  const dist = new Float32Array(NN * NN).fill(99), was = Float32Array.from(H), bank = t.bank = new Uint8Array(NN * NN);
+  const B = 32, BN = N / B, block = new Uint8Array(BN * BN), at = [];
+  for (let ix = 0; ix < NN; ix++) for (let iz = 0; iz < NN; iz++) {
+    const i = ix * NN + iz;
+    if (D[i] >= 2.8) continue;
+    dist[i] = 0;
+    const a = Math.min(BN - 1, Math.floor(ix / B)), b = Math.min(BN - 1, Math.floor(iz / B));
+    for (let p = Math.max(0, a - 1); p <= Math.min(BN - 1, a + 1); p++) for (let q = Math.max(0, b - 1); q <= Math.min(BN - 1, b + 1); q++) block[p * BN + q] = 1;
+  }
+  for (let ix = 1; ix < N; ix++) for (let q = 0, a = Math.floor(ix / B) * BN; q < BN; q++) if (block[a + q]) {
+    for (let iz = Math.max(1, q * B); iz < (q + 1) * B; iz++) if (dist[ix * NN + iz] > 0) at.push(ix * NN + iz);
+  }
+  const sweep = (A, step, sign) => {
+    for (const way of [1, -1]) {
+      const a = -NN * way, b = -way, c = (-NN - 1) * way, e = (-NN + 1) * way, n = at.length;
+      for (let k = 0; k < n; k++) {
+        const i = at[way > 0 ? k : n - 1 - k], s = step ? step[i] : 1, d = dist[i];
+        if (s === 0) continue;
+        const s1 = CELL * s, s2 = S2 * s;
+        let m = A[i], v;
+        if (sign > 0) {
+          if ((v = A[i + a] + s1) < m) m = v;
+          if ((v = A[i + b] + s1) < m) m = v;
+          if ((v = A[i + c] + s2) < m) m = v;
+          if ((v = A[i + e] + s2) < m) m = v;
+        } else {
+          if (dist[i + a] < d && (v = A[i + a] - s1) > m) m = v;
+          if (dist[i + b] < d && (v = A[i + b] - s1) > m) m = v;
+          if (dist[i + c] < d && (v = A[i + c] - s2) > m) m = v;
+          if (dist[i + e] < d && (v = A[i + e] - s2) > m) m = v;
+        }
+        A[i] = m;
+      }
+    }
+  };
+  sweep(dist, null, 1);
+  const list = [], steep = new Float32Array(NN * NN);
+  for (const i of at) {
+    const d = dist[i];
+    if (d > R) continue;
+    const ix = Math.floor(i / NN), X = -half + ix * CELL + ox, Z = -half + (i - ix * NN) * CELL + oz;
+    steep[i] = 0.6 + 0.16 * rib(X * 0.045, Z * 0.045) + 0.1 * tuft(X * 0.16, Z * 0.16) + Math.max(0, d - 8) * 0.2;
+    list.push(i);
+  }
+  sweep(H, steep, 1); sweep(H, steep, -1); sweep(H, steep, 1);
+  const out = new Float32Array(list.length), n = list.length;
+  for (let pass = 0; pass < 7; pass++) {
+    for (let k = 0; k < n; k++) { const i = list[k]; out[k] = H[i] * 0.4 + (H[i - 1] + H[i + 1] + H[i - NN] + H[i + NN]) * 0.15; }
+    for (let k = 0; k < n; k++) { const i = list[k], bend = Math.abs(out[k] - H[i]); H[i] = lerp(H[i], out[k], Math.min(1, Math.abs(was[i] - H[i]) * 1.5 + smoothstep(0.012, 0.05, bend)) * Math.min(1, dist[i])); }
+  }
+  for (let k = 0; k < n; k++) {
+    const i = list[k], cut = Math.min(1, Math.abs(was[i] - H[i]) * 0.9), edge = Math.min(1, dist[i] / 1.5);
+    const ix = Math.floor(i / NN), X = -half + ix * CELL + ox, Z = -half + (i - ix * NN) * CELL + oz;
+    const near = 1 - smoothstep(5, 9, dist[i]);
+    bank[i] = 255 * Math.max(Math.min(1, cut * 2.2), near) * (1 - smoothstep(4.5, 8, was[i] - H[i]));
+    if (cut > 0.02) H[i] += cut * edge * (fbm(tuft, X * 0.32, Z * 0.32, 3) * 0.15 + rib(X * 0.11, Z * 0.11) * 0.16);
+  }
+}
+
+export function slump(t, x0, x1, z0, z1) {
+  const { heights: H, NN } = t, half = MAP_SIZE / 2, S2 = Math.SQRT2 * CELL, a0 = Math.round((x0 + half) / CELL), a1 = Math.round((x1 + half) / CELL), b0 = Math.round((z0 + half) / CELL), b1 = Math.round((z1 + half) / CELL);
+  const lean = (ix, iz) => 0.72 + 0.14 * rib(ix * 0.09, iz * 0.09) + 0.1 * tuft(ix * 0.31, iz * 0.31), was = new Float32Array((a1 - a0 + 1) * (b1 - b0 + 1)), W = b1 - b0 + 1;
+  for (let i = a0; i <= a1; i++) for (let j = b0; j <= b1; j++) was[(i - a0) * W + j - b0] = H[i * NN + j];
+  for (let round = 0; round < 2; round++) for (const w of [1, -1]) for (let i = w > 0 ? a0 + 1 : a1 - 1; w > 0 ? i < a1 : i > a0; i += w) for (let j = w > 0 ? b0 + 1 : b1 - 1; w > 0 ? j < b1 : j > b0; j += w) {
+    const o = i * NN + j, s = lean(i, j), m = Math.max(H[o - NN * w] - s * CELL, H[o - w] - s * CELL, H[o - (NN + 1) * w] - s * S2, H[o - (NN - 1) * w] - s * S2);
+    if (m > H[o]) H[o] = m;
+  }
+  const next = new Float32Array(was.length);
+  for (let pass = 0; pass < 5; pass++) {
+    for (let i = a0 + 1; i < a1; i++) for (let j = b0 + 1; j < b1; j++) {
+      const o = i * NN + j, h = H[o], bend = (H[o - 1] + H[o + 1] + H[o - NN] + H[o + NN]) / 4 - h, soft = smoothstep(0.03, 0.12, Math.abs(bend));
+      next[(i - a0) * W + j - b0] = h + bend * 0.8 * soft;
+    }
+    for (let i = a0 + 1; i < a1; i++) for (let j = b0 + 1; j < b1; j++) H[i * NN + j] = next[(i - a0) * W + j - b0];
+  }
+  for (let i = a0 + 1; i < a1; i++) for (let j = b0 + 1; j < b1; j++) {
+    const up = H[i * NN + j] - was[(i - a0) * W + j - b0];
+    if (up > 0.02) H[i * NN + j] += Math.min(1, up * 1.5) * (0.1 * rib(i * 0.16, j * 0.16) + 0.05 * tuft(i * 0.42, j * 0.42));
   }
 }
 

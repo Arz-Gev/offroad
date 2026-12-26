@@ -1,15 +1,18 @@
 import { SURFACES, HARD } from './tire.js';
 import { PRINTS } from '../world/soil.js';
+import { chainBump } from './chains.js';
 import { STATIONS, COAT } from './coat.js';
+import { earthly, newEarth } from '../world/earth.js';
+import { smoothstep as ramp } from '../world/noise.js';
 
 export const ROWS = [-0.45, -0.225, 0, 0.225, 0.45];
 export const NR = ROWS.length, NS = 72;
 export const FAN0 = -80 * Math.PI / 180, DTH = -2 * FAN0 / NS;
 const SHARE = [0.1625, 0.225, 0.225, 0.225, 0.1625];
 const NF = 13, SUB = NS / (NF - 1), NP = 29, BINS = 96;
-const UPRIGHT = 0.3;
+const UPRIGHT = 0.3, WEAR = 0.06;
 const MARGIN = 0.06, NO_CARS = (0xffff << 16) | 0xffdd, NOT_GROUND = (0xffff << 16) | 0xffdc;
-const BLEND = ['z0', 'n', 'deep', 'cut', 'sod', 'top', 'berm', 'ease', 'print'];
+const BLEND = ['z0', 'n', 'deep', 'cut', 'sod', 'top', 'berm', 'bow', 'thick', 'print'];
 
 const SIN = new Float64Array(NS), COS = new Float64Array(NS), FAN = [], FS = [], FC = [];
 for (let j = 0; j < NS; j++) { SIN[j] = Math.sin(FAN0 + (j + 0.5) * DTH); COS[j] = Math.cos(FAN0 + (j + 0.5) * DTH); }
@@ -33,7 +36,7 @@ export class Contact {
     this.gx = 0; this.gz = 0;
     this.land = null; this.rocks = false; this.dLo = NS; this.dHi = -1;
     this.g = { surf: SURFACES.dirt, mu: 0, crr: 0, soft: null };
-    this.soilMix = { z0: 0, n: 1, deep: 0.1, cut: 0, sod: 1, top: 0, berm: 0, ease: 0.5, print: 0, hard: false, id: 0 };
+    this.soilMix = { z0: 0, n: 1, deep: 0.1, cut: 0, sod: 1, top: 0, berm: 0, bow: 0, thick: 0, print: 0, hard: false, id: 0 };
     this.list = [null, null, null, null]; this.share = [0, 0, 0, 0];
     this.look = c => {
       if (c.parent() === this.v.body || c.isSensor() || this.v.crush.kin(c)) return true;
@@ -71,12 +74,14 @@ export class Contact {
     if (!flat && this.land || this.rocks) any = this.rayFan(w, far, width, flat) || any;
     if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; w.ring.fill(-MARGIN); w.land.fill(-MARGIN); return; }
     this.under(w, flat ? this.land.c : null);
-    const kt = w.kt, K = kt * Math.sqrt(R / (2 * (1 + w.belt))) * (2 / Math.PI), r0 = this.integrate(w, K, width);
+    const kt = w.kt, K = kt * Math.sqrt(R / (2 * (1 + w.belt))) * (2 / Math.PI);
+    this.shape(w, width);
+    if (w.ground && this.dHi >= this.dLo) this.sink(w, K / (width * R) * (w.gone ? 4 : 1), width);
+    const r0 = this.integrate(w, K, width);
     if (r0 > 0) {
       w.kEff = Math.max(0.2 * kt, Math.min(4 * kt, this.stiffness(w, K)));
       w.F0 = r0;
       if (w.give) w.P.addScaledVector(w.spinAxis, w.give);
-      if (w.ground) this.sink(w, K / (width * R) * (w.gone ? 4 : 1), width);
     } else {
       let nx = 0, ny = 0, nz = 0, most = -1e9, jm = 0;
       const up = w.up, fw = w.fwd;
@@ -199,11 +204,36 @@ export class Contact {
     p.x = w.hub.x - w.up.x * w.R * 0.9; p.y = w.hub.y - w.R * 0.9; p.z = w.hub.z - w.up.z * w.R * 0.9;
     let n = 1;
     if (this.mix) n = this.mix(p.x, p.z, list, share); else { list[0] = v.surfaceAt(col, p) || SURFACES.dirt; share[0] = 1; }
-    let best = 0;
+    const land = this.mix && v.soil?.land;
+    this.soft = 0.5;
+    if (land) {
+      this.soft = land.soft(p.x, p.z);
+      if (!w.earth) w.earth = earthly(land.kind(p.x, p.z), newEarth());
+      else if ((v.stepNo + w.i * 4) % 16 === 0) earthly(land.kind(p.x, p.z), w.earth);
+      n = this.between(n, this.soft, v.wet);
+    }
+    this.earth = w.earth;
+    let best = 0, own = 0;
     g.mu = g.crr = 0;
-    for (let i = 0; i < n; i++) { g.mu += list[i].mu * share[i]; g.crr += list[i].crr * share[i]; if (share[i] > share[best]) best = i; }
+    for (let i = 0; i < n; i++) { g.mu += list[i].mu * share[i]; g.crr += list[i].crr * share[i]; if (share[i] > share[best]) best = i; if (list[i].soil && !list[i].soil.grain) own += share[i] * (list[i] === SURFACES.grass ? 0.4 : 1); }
+    if (land) g.mu *= 1 + own * (w.earth.dry + (w.earth.wet - w.earth.dry) * v.wet - 1);
     g.surf = list[best]; g.n = n;
     if (w.loose > 0.006 && g.surf.soil) g.mu *= 1 - g.surf.soil.slick * Math.min(1, (w.loose - 0.006) * 40);
+  }
+
+  between(n, soft, wet) {
+    const { list, share } = this, { dirt, mud, grass } = SURFACES;
+    for (let i = 0, m = n; i < m; i++) {
+      const s = list[i], to = s === mud ? dirt : s === dirt || s === grass ? mud : null;
+      if (!to) continue;
+      const k = share[i] * (to === dirt ? (1 - ramp(0.38, 0.66, soft)) * (0.85 - 0.45 * wet) : ramp(0.42, 0.8, soft) * (0.15 + 0.75 * wet));
+      if (k <= 0.002) continue;
+      let q = 0;
+      while (q < n && list[q] !== to) q++;
+      if (q === n) { list[n] = to; share[n++] = 0; }
+      share[i] -= k; share[q] += k;
+    }
+    return n;
   }
 
   stone(w, i) {
@@ -229,13 +259,11 @@ export class Contact {
     return F * K * DTH / e;
   }
 
-  integrate(w, K, width) {
-    const v = this.v, R = w.R, { T, L, C, raw, env } = this, ring = w.ring, up = w.up, fw = w.fwd, sa = w.spinAxis;
-    const a = R / (2 * w.belt);
-    let fx = 0, fy = 0, fz = 0, sq = 0, cx = 0, cy = 0, cz = 0, lat = 0, snl = 0, dMax = -1e9, jMax = -1, mu = 0, crr = 0;
+  shape(w, width) {
+    const R = w.R, { T, L, C, raw, env } = this, ring = w.ring, a = R / (2 * w.belt);
     this.dLo = NS; this.dHi = -1;
     for (let r = 0; r < NR; r++) {
-      const o = ROWS[r] * width, at = r * NS, Kr = K * SHARE[r] * DTH;
+      const at = r * NS;
       const over = r === 0 ? -0.05 * width : r === NR - 1 ? 0.05 * width : 0;
       let top = -1e9, lo = NS, hi = -1;
       for (let j = 0; j < NS; j++) {
@@ -244,6 +272,10 @@ export class Contact {
         if (over && d > -0.05) d += Math.max(0, -over * L[c]);
         raw[j] = d;
         if (d > 0) { if (j < lo) lo = j; hi = j; if (d > top) top = d; }
+      }
+      if (hi >= 0 && this.v.chains && !w.gone) {
+        chainBump(raw, w.spin, R, this.g.surf?.soft ?? 0.5, FAN0, DTH, NS);
+        for (let j = 0; j < NS; j++) if (raw[j] > 0) { if (j < lo) lo = j; if (j > hi) hi = j; if (raw[j] > top) top = raw[j]; }
       }
       for (let j = 0; j < NS; j++) w.land[at + j] = ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
       if (hi < 0) continue;
@@ -261,8 +293,16 @@ export class Contact {
       }
       for (let j = j0; j <= j1; j++) ring[at + j] = env[j];
       if (j0 < this.dLo) this.dLo = j0; if (j1 > this.dHi) this.dHi = j1;
-      for (let j = j0; j <= j1; j++) {
-        const d = env[j];
+    }
+  }
+
+  integrate(w, K, width) {
+    const R = w.R, { T, L, C } = this, ring = w.ring, up = w.up, fw = w.fwd, sa = w.spinAxis;
+    let fx = 0, fy = 0, fz = 0, sq = 0, cx = 0, cy = 0, cz = 0, lat = 0, snl = 0, dMax = -1e9, jMax = -1, mu = 0, crr = 0;
+    for (let r = 0; r < NR; r++) {
+      const o = ROWS[r] * width, at = r * NS, Kr = K * SHARE[r] * DTH;
+      for (let j = this.dLo; j <= this.dHi; j++) {
+        const d = ring[at + j];
         if (d <= 0) continue;
         const cs = COS[j], sn = SIN[j], qf = Kr * Math.sqrt(d);
         const dx = up.x * cs - fw.x * sn, dy = up.y * cs - fw.y * sn, dz = up.z * cs - fw.z * sn, t = R - d, c = at + j, k = C[c];
@@ -291,20 +331,35 @@ export class Contact {
   }
 
   blend() {
-    const m = this.soilMix, { list, share } = this, wet = this.v.wet;
+    const m = this.soilMix, { list, share } = this, wet = this.v.wet, mire = this.soft;
     let sum = 0, most = 0;
     for (const q of BLEND) m[q] = 0;
-    m.hard = false; m.id = HARD;
+    m.hard = false; m.id = HARD; m.mud = m.grain = 0;
     for (let i = 0; i < this.g.n; i++) {
       const s = list[i].soil, k = share[i];
       if (!s) continue;
       sum += k;
       if (k > most) { most = k; m.id = s.id; }
+      if (s.mud) m.mud += k; if (s.grain) m.grain += k;
       for (const q of BLEND) m[q] += k * (s[q][0] + (s[q][1] - s[q][0]) * wet);
     }
     if (sum <= 0.02) { m.hard = true; return m; }
-    m.n /= sum; m.deep /= sum; m.berm /= sum; m.ease /= sum; m.sod /= sum;
+    if (this.earth) m.z0 *= 1 + (this.earth.sink - 1) * (1 - m.grain / sum);
+    m.n /= sum; m.deep /= sum; m.berm /= sum; m.bow /= sum; m.thick /= sum; m.z0 *= (1 + Math.max(wet, m.mud) * (0.9 * mire - 0.45)) * (m.grain > 0.5 ? 1 : Math.min(1, Math.pow(0.44 / this.v.R, 1.8))); m.deep *= 1 + m.mud * (0.55 * mire - 0.2); m.sod /= sum;
     return m;
+  }
+
+  yield(w, width) {
+    const S = this.v.soil, { T, C } = this, { hub, up, fwd: fw, spinAxis: sa, ring } = w;
+    for (let r = 0; r < NR; r++) {
+      const o = ROWS[r] * width, bx = hub.x + sa.x * o, bz = hub.z + sa.z * o;
+      for (let j = this.dLo; j <= this.dHi; j++) {
+        const c = r * NS + j, d = ring[c];
+        if (d <= 0 || C[c] >= 0) continue;
+        const t = Math.min(w.R, T[c]), a = -COS[j] * t, b = SIN[j] * t, y = S.gave(bx + up.x * a + fw.x * b, bz + up.z * a + fw.z * b);
+        if (y > 0) ring[c] = d > y ? d - y : 0;
+      }
+    }
   }
 
   smear(w) {
@@ -315,8 +370,9 @@ export class Contact {
 
   sink(w, press, width) {
     const v = this.v, m = this.blend(), film = m.hard ? this.smear(w) : 0;
+    w.mire = m.hard ? 0 : (1 - m.grain) * Math.max(0, Math.min(1, (m.z0 - 0.02) / 0.07));
     if (m.hard ? !film : m.z0 < 5e-4) { w.sink = w.loose = 0; return; }
-    const { T, C, bins, land } = this, slow = w.vcx * w.vcx + w.vcy * w.vcy < 100;
+    const { T, C, bins, land } = this, slow = w.vcx * w.vcx + w.vcy * w.vcy < 1 && w.slipVel < 1;
     if (!land || land.rot || slow && (v.stepNo + w.i) & 1) return;
     const still = Math.abs(w.vcx) < 0.03 && Math.abs(w.vcy) < 0.03 && w.slipVel < 0.05;
     if (still && w.calm > 20 && (v.stepNo + w.i) % 16) { v.soil.stand(w.i + (v.soilId || 0)); return; }
@@ -338,14 +394,28 @@ export class Contact {
     let lo = NS, hi = -1;
     for (let r = 0; r < NR; r++) for (let j = this.dLo; j <= this.dHi; j++) if (w.ring[r * NS + j] > 0 && C[r * NS + j] === -1) { if (j < lo) lo = j; if (j > hi) hi = j; }
     if (hi < 0) return;
-    const [style, pitch] = PRINTS[v.P.tire.print] || PRINTS.mud;
+    let wear = 0;
+    const high = !m.hard && !still ? v.soil.heightAt : null;
+    if (high) {
+      if ((v.stepNo + w.i * 3) % 12 === 0 || w.proud === undefined) {
+        let s = 0;
+        for (let q = 0; q < 8; q++) s += high(x + 1.9 * Math.cos(q * 0.785398), z + 1.9 * Math.sin(q * 0.785398));
+        w.proud = Math.max(0, high(x, z) - s / 8 - 0.04);
+      }
+      if (w.proud > 0.01) {
+        m.deep += w.proud * 0.95;
+        wear = WEAR * Math.max(0, Math.min(1, (w.proud + v.soil.at(x, z)) / 0.28)) * (1 + 1.6 * v.wet) * Math.min(12, Math.abs(w.vcx)) * (slow ? 2 * v.dt : v.dt);
+      }
+    }
+    const [style, pitch] = PRINTS[v.P.tire.print] || PRINTS.claw;
     const was = w.sink, reach = j => Math.min(w.R, T[mid + j]) * SIN[j];
     w.sink = v.soil.press({
       id: w.i + (v.soilId || 0), x, y: gy, z, hx: w.hub.x, hy: w.hub.y, hz: w.hub.z, gx: this.gx, gz: this.gz, fw: w.fwd, sa: w.spinAxis, half: width / 2,
       s0: reach(lo) - 0.01, s1: reach(hi) + 0.01, map: bins, mapN: k, mapS: S, ring: w.ring, NS, rows: NR, press, soil: m,
-      slip: w.slipX || 0, slide: w.vcy, spin: (w.slipX || 0) + w.vcx, roll: w.roll, style, pitch, h: slow ? 2 * v.dt : v.dt, film,
+      slip: w.slipX || 0, slide: w.vcy, spin: (w.slipX || 0) + w.vcx, roll: w.roll, style, pitch, h: slow ? 2 * v.dt : v.dt, film, wear,
     });
     w.loose = v.soil.loose;
+    if (!m.hard) this.yield(w, width);
     w.calm = still && Math.abs(w.sink - was) < 1e-6 ? w.calm + 1 : 0;
   }
 }

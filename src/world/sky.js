@@ -39,7 +39,7 @@ const DOME_FRAG = `
 uniform sampler2D tLUT, tNoise;
 uniform vec3 uSunDir, uMoonDir, uSunDisc, uMoonDisc, uGround, uBounce;
 uniform vec3 uCloudLit, uCloudAmb, uOvercastCol, uHazeCol;
-uniform float uTime, uCover, uStars, uSunSize, uCloudAlpha, uMoonPhase, uOvercast, uLowFill, uDeep;
+uniform float uTime, uCover, uStars, uSunSize, uCloudAlpha, uMoonPhase, uOvercast, uLowFill, uDeep, uFury, uFlash;
 uniform vec2 uWind;
 uniform vec3 uCamPos;
 #ifdef NO_SUN
@@ -88,15 +88,16 @@ void main() {
   float up = d.y;
 
   #ifndef NO_SUN
-  col = mix(col, mix(lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, uBounce, uDeep), smoothstep(0.0, -0.08, up));
+  col = mix(col, mix(mix(lut(normalize(vec3(d.x, 0.0, d.z))), uHazeCol, uOvercast) * 0.92 + uGround * 0.2, uBounce, uDeep), smoothstep(0.0, -0.08, up));
   #endif
-  if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
+  if (uOvercast > 0.0) col = mix(col, mix(uHazeCol * (1.0 + 0.35 * uFury), uOvercastCol * (0.6 + 0.4 * max(up, 0.0)) * (1.0 - 0.45 * uFury), smoothstep(0.0, 0.3 - 0.16 * uFury, up)), uOvercast * smoothstep(-0.12, 0.0, up));
+  col += vec3(0.62, 0.74, 1.0) * uFlash * smoothstep(-0.05, 0.1, up) * uOvercast;
   #ifdef NO_SUN
   if (up > 0.0 && uEnvClouds > 0.0) { vec4 c = textureLod(tEnvClouds, d, 0.0); col = col * c.a + c.rgb; }
   float hzA = fract(atan(d.x, d.z) / 6.2831853) * 32.0;
   int hz0 = int(hzA) % 32;
   float hz = mix(uHoriz[hz0], uHoriz[(hz0 + 1) % 32], hzA - floor(hzA));
-  col = mix(col, uBounce + lut(normalize(vec3(d.x, 0.0, d.z))) * uLowFill, smoothstep(0.0, -0.05, up - hz));
+  col = mix(col, uBounce + mix(lut(normalize(vec3(d.x, 0.0, d.z))), uHazeCol, uOvercast) * uLowFill, smoothstep(0.0, -0.05, up - hz));
   #endif
 
   if (uStars > 0.001 && up > -0.02) {
@@ -212,7 +213,7 @@ export class Sky {
       uSunDisc: { value: new THREE.Vector3() }, uMoonDisc: { value: new THREE.Vector3() }, uGround: { value: new THREE.Vector3(0.02, 0.02, 0.018) }, uBounce: { value: new THREE.Vector3(0.05, 0.05, 0.03) },
       uCloudLit: { value: new THREE.Vector3(1, 1, 1) }, uCloudAmb: { value: new THREE.Vector3(0.3, 0.33, 0.4) },
       uOvercast: { value: 0 }, uOvercastCol: { value: new THREE.Vector3(0.3, 0.3, 0.32) }, uHazeCol: { value: new THREE.Vector3(0.3, 0.3, 0.32) },
-      uTime: { value: 0 }, uCover: { value: 0.45 }, uStars: { value: 0 }, uSunSize: { value: 0.0125 }, uCloudAlpha: { value: 1 }, uMoonPhase: { value: 0.6 }, uDeep: { value: 0 }, uLowFill: { value: 0 }, uHoriz: { value: new Float32Array(32) },
+      uTime: { value: 0 }, uCover: { value: 0.45 }, uStars: { value: 0 }, uSunSize: { value: 0.0125 }, uCloudAlpha: { value: 1 }, uMoonPhase: { value: 0.6 }, uDeep: { value: 0 }, uLowFill: { value: 0 }, uFury: { value: 0 }, uFlash: { value: 0 }, uHoriz: { value: new Float32Array(32) },
       uWind: { value: new THREE.Vector2(0.0011, 0.0004) }, uCamPos: { value: new THREE.Vector3() },
     };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({

@@ -16,7 +16,7 @@ import { buildWater } from './world/water.js';
 import { buildUndergrowth } from './world/undergrowth.js';
 import { buildDebris } from './world/debris.js';
 import { buildLife } from './world/life.js';
-import { Weather } from './world/weather.js';
+import { Weather, LEVELS } from './world/weather.js';
 import { makeRockMaterial, makeEarthMaterial } from './world/materials.js';
 import { buildProps } from './world/props.js';
 import { Environment, QUICK_HOURS, QUICK_ORDER, PROBE } from './world/environment.js';
@@ -36,6 +36,7 @@ import { CameraRig, CAM_NAMES, camModesFor } from './cameraRig.js';
 import { Turret } from './vehicle/turret.js';
 import { Gunnery, muzzleLights } from './weapons.js';
 import { Input, setCarControls, hasControl, capsHTML } from './input.js';
+import { DriveMemory } from './driveMemory.js';
 import { TouchControls } from './touch.js';
 import { HUD, fmtPressure, escapeHTML } from './hud.js';
 import { loadLog, setLoading, setProgress, frame, hideLoading, showError } from './loading.js';
@@ -188,11 +189,15 @@ async function main() {
   soil.ox = ORIGIN.x; soil.oz = ORIGIN.z;
   soil.heightAt = (x, z) => terrain.heightAt(x, z);
   soil.kindAt = (x, z) => terrain.surfaceAt(x, z)?.soil?.id ?? HARD;
+  soil.land = { soft: (x, z) => terrain.wetland.soft(x, z), kind: (x, z) => terrain.wetland.kind(x, z), pool: (x, z, wet) => terrain.wetland.pool(x, z, wet) };
+  const waterAt = (x, z) => Math.max(terrain.waterLevelAt(x, z), soil.floodAt(x, z));
   terrainView.setSoil(soil);
   const bend = new Bend((x, z) => terrain.surfaceHeight(x, z));
-  const ground = { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), surfaceAt, water: { level: (x, z) => terrain.waterLevelAt(x, z), flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } };
+  const ground = { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), surfaceAt, water: { level: waterAt, flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } };
   let vehicle = new Vehicle(RAPIER, world, P, { ...ground, position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw });
   vehicle.pressures = [tuning.setup.tyres.pressF, tuning.setup.tyres.pressR];
+  const memory = new DriveMemory();
+  memory.recall(vehicle);
   vehicle.stops.refresh()?.fill();
   world.step();
   setLoading('Building the truck…', 0.68); await frame();
@@ -227,15 +232,15 @@ async function main() {
   const touch = new TouchControls({ input, canvas, hud, action: (id, by) => input.act(id, 'touch', by) });
   hud.setDevice(input.device);
   const audio = new GameAudio();
-  const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt });
   dust.wind = grass.shared.uWind.value;
   const grime = new Grime();
-  const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
   bits.wind = grass.shared.uWind.value;
   dust.bits = bits;
-  const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
   const plume = new Plume(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value });
-  const splash = new Splash({ spray, plume, dust, bits, soil, movers, waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const splash = new Splash({ spray, plume, dust, bits, soil, movers, waterAt });
   scenery.parts.push({ configure: q => { const k = SPRAY[q.spray] ?? 1; spray.setAmount(k); plume.setAmount(k); } });
   Object.assign(trees.timber, { soil, bits, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
@@ -247,11 +252,15 @@ async function main() {
   carEnv.onFace = (cam, lod) => { trees.asPictures(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.asPictures(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
+  pipeline.over = weather.lightning.over;
+  weather.leaves = grass.shared.uWind.value; grass.gale = dt => dt * (0.8 + 0.2 * weather.wind);
+  weather.lightning.ground = (x, z) => Math.max(terrain.heightAt(x, z), 0);
   let guns = null;
   const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
   let camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
+  wake.land = soilMap;
 
 
   const prevPos = new THREE.Vector3().copy(vehicle.pos), curPos = new THREE.Vector3().copy(vehicle.pos);
@@ -291,6 +300,7 @@ async function main() {
     key: id => k(id),
     waterAt: ground.water.level,
     onStill: vehicle.crush.onStill,
+    recall: v => memory.recall(v),
     inside: p => Math.max(Math.abs(p.x), Math.abs(p.z)) < MAP_SIZE / 2 - 12 && p.y > fallY,
     params: id => {
       const now = getCar();
@@ -328,7 +338,7 @@ async function main() {
       mp.changeCar(vehicle, view);
       setCarControls(missingControls(vehicle, model));
       touch.follow();
-      for (const key of ['gearbox', 'autoClutch', 'arcadeAuto', 'handbrake', 'steerAssist', 'damage', 'stability']) APPLY[key](settings.get(key), { silent: true }, key);
+      for (const key of ['gearbox', 'autoClutch', 'arcadeAuto', 'handbrake', 'steerAssist', 'damage', 'stability', 'chains']) APPLY[key](settings.get(key), { silent: true }, key);
       camModes = camModesFor(model);
       rig.dist = model.chaseDist || 7.6;
       if (!camModes.includes(rig.mode)) settings.set('camera', 'chase', { silent: true });
@@ -406,6 +416,7 @@ async function main() {
     if (night && view.lights.head === 0) setHeadlights(1, true);
     else if (!night && view.lights.head > 0) setHeadlights(0, true);
   };
+  const WEATHER_NAMES = { fair: 'Fair weather', cloudy: 'Cloudy', drizzle: 'Drizzle', rain: 'Rain', downpour: 'Downpour', storm: 'Thunderstorm' };
   const TIME_NAMES = { day: 'Day', dusk: 'Dusk', night: 'Night' };
   const quickTime = h => QUICK_ORDER.find(q => Math.abs(QUICK_HOURS[q] - h) < 0.01);
   const MINI_LEVELS = { 1: [2, 4], 2: [3, 6], 3: [4.5, 9], 4: [6, 14] };
@@ -438,6 +449,10 @@ async function main() {
       vehicle.esc = v;
       if (!o.silent) say('esc', v ? 'Stability control on' : 'Stability control off: slides are yours to catch');
     },
+    chains(v, o) {
+      vehicle.chains = v; mp.hello?.send(mp.helloData()); game.redraw = 3;
+      if (!o.silent) say('chains', v ? 'Tyre chains on: more bite in mud, wet grass and dirt' : 'Tyre chains off');
+    },
     fov(v) { rig.fov = v; game.redraw = 3; },
     camMotion(v) { rig.motion = v; },
     lens(v, o) { pipeline.lens.setAmount({ full: 1, light: 0.4, off: 0 }[v]); if (!o.silent) say('lens', { full: 'Splashes on the camera: full', light: 'Splashes on the camera: light', off: 'The camera stays clean' }[v]); },
@@ -462,7 +477,8 @@ async function main() {
     motionBlur(v, o) { applyMotionBlur(); if (!o.silent) say('motionBlur', { off: 'Motion blur off', light: 'Motion blur: light', strong: 'Motion blur: strong' }[v]); },
     dof(v, o) { applyDof(); if (!o.silent) say('dof', { off: 'Depth of field off', soft: 'Depth of field: soft', strong: 'Depth of field: strong', miniature: 'Depth of field: miniature (focus on the truck)' }[v]); },
     fog(v, o) { env.setFogAmount(v); game.redraw = 3; if (!o.silent) say('fog', { off: 'No fog', light: 'Light fog', normal: 'Fog: normal', thick: 'Thick fog' }[v]); },
-    weather(v, o) { weather.setMode(v); if (!o.silent) say('weather', { fair: 'Fair weather', changing: 'Changing weather: a summer shower now and then', rain: 'Rain' }[v]); },
+    weather(v, o) { weather.pick(v, { now: !!o.startup }); if (!o.silent) say('weather', WEATHER_NAMES[v]); },
+    weatherShifts(v) { weather.shifts = v; },
     muted(v, o) { audio.setMuted(v); refreshSound(); if (!o.silent) say('sound', v ? `Sound off · ${k('mute')} turns it on` : 'Sound on'); },
     volume(v) { audio.setVolume(v); },
     quality(v, o) {
@@ -550,6 +566,7 @@ async function main() {
       const q = QUICK_ORDER.find(n => QUICK_HOURS[n] > h + 0.01) || QUICK_ORDER[0];
       settings.set('time', QUICK_HOURS[q], { animate: true });
     },
+    weather: () => settings.set('weather', next(Object.keys(LEVELS), weather.now), { force: true }),
     menu: () => menu.toggle(),
     locations: () => menu.toggle('map'),
     controls: () => menu.toggle('controls'),
@@ -588,6 +605,8 @@ async function main() {
         case 'arcadeAuto': return !!settings.get('arcadeAuto');
         case 'camera': return rig.mode;
         case 'map': return map.id;
+        case 'weather': return weather.now;
+        case 'weatherNow': return WEATHER_NAMES[weather.now];
         case 'timeQuick': return quickTime(settings.get('time')) || '';
         case 'sound': return !settings.get('muted');
         case 'pressureText': return fmtPressure(vehicle.pressure, settings.get('pressureUnit'));
@@ -623,8 +642,9 @@ async function main() {
       else if (key === 'lock') { if (v === 'c') d.toggleCenterLock(); else d.locks[+v] = !d.locks[+v]; }
       else if (key === 'traction') vehicle.tc = !!v;
       else if (key === 'abs') vehicle.abs = !!v;
+      else if (key === 'weather') { settings.set('weather', v, { ...silent, force: true }); }
       else if (key === 'timeQuick') settings.set('time', QUICK_HOURS[v], silent);
-      else if (key === 'resetSettings') { settings.reset(); applyGraphics(); }
+      else if (key === 'resetSettings') { settings.reset(); memory.forget(vehicle); applyGraphics(); }
     else if (key === 'menuPause') {
       settings.set(key, v, silent);
       if (!v && menuHold) setPaused(false);
@@ -720,7 +740,7 @@ async function main() {
   }
 
   let lookUntil = 0, settle = 0;
-  const ears = { timber: trees.timber, movers, brush, dust, splash, lens: pipeline.lens, wipers, wreck }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
+  const ears = { timber: trees.timber, movers, brush, dust, splash, lens: pipeline.lens, wipers, wreck, chains: () => game.model.chains?.slap ?? 0 }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
   const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
@@ -736,6 +756,7 @@ async function main() {
     const raw = game.autopilot ? game.autopilot(vehicle, dt) : input.raw;
     if (game.paused && (raw.throttle > 0.15 || raw.brake > 0.15 || Math.abs(raw.steer) > 0.15)) setPaused(false);
     const paused = game.paused;
+    memory.watch(paused ? 1 : dt, vehicle);
     const now = performance.now() / 1000;
     if (gunnerView && !paused) {
       const k = (rig.gunnerFov * Math.PI / 180) / window.innerHeight;
@@ -809,6 +830,8 @@ async function main() {
     }
     mark('view');
     vehicle.wet = trees.timber.wet = movers.wet = weather.wet;
+    for (const c of weather.lightning.claps) if (!c.sheet) rig.trauma = Math.min(1, rig.trauma + 0.4 * Math.max(0, 1 - c.d / 900));
+    vehicle.wind = weather.wind > 1.4 ? weather.air : null;
     if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused) {
       wake.update(dt, vehicle);
@@ -841,7 +864,7 @@ async function main() {
     if (guns && draw) guns.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
     mark('dust');
-    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, scene: ears, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, sky: weather, scene: ears, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,
@@ -872,7 +895,7 @@ async function main() {
   settings.applyAll({ startup: true });
   refreshSound();
 
-  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
+  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat, weather.lightning.mesh.material], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
     tick(1 / 60, false);

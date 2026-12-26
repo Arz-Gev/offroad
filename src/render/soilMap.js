@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SIDE, COARSE } from '../world/soil.js';
+import { WAKE_LAYER } from '../world/wake.js';
 
 const N = 1024, B = 32, CC = COARSE * COARSE;
 const NONE = 0, SPOTS = 14;
@@ -30,7 +31,7 @@ vec4 soilShape(vec2 xz, vec2 pat) {
 export class SoilMap {
   constructor(renderer, soil) {
     this.renderer = renderer; this.soil = soil;
-    this.target = new THREE.WebGLArrayRenderTarget(N, N, 6, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+    this.target = new THREE.WebGLArrayRenderTarget(N, N, 7, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
     this.target.texture.colorSpace = THREE.NoColorSpace;
     renderer.initRenderTarget(this.target);
     SOIL.tSoil.value = this.target.texture;
@@ -39,7 +40,7 @@ export class SoilMap {
     this.buf = new Float32Array(72 * 72 * 4);
     this.fat = new Float32Array(66 * 66 * 12);
     this.zero = new Float32Array(B * B * 12);
-    this.m = new Uint32Array(72 * 72);
+    this.m = new Uint32Array(72 * 72); this.b = new Uint16Array(72 * 72);
     this.g = new Float32Array(74 * 74 * 2);
     this.mids = []; this.fars = [];
     this.late = new Set(); this.later = new Set();
@@ -79,14 +80,14 @@ export class SoilMap {
 
   fine(i0, j0, ni, nj) {
     this.split(i0, j0, ni, nj, (i, j, w, h, x, y) => {
-      const S = this.soil, { fat, m } = this, W = w + 2, H = h + 2, G = S.B, R = S.W, Q = S.Q, F = S.F, one = w * h * 4;
+      const S = this.soil, { fat, m, b: born } = this, W = w + 2, H = h + 2, G = S.B, R = S.W, Q = S.Q, F = S.F, one = w * h * 4;
       S.load(i - 1, j - 1, W, H);
-      S.marks(i, j, w, h, m);
+      S.marks(i, j, w, h, m); S.births(i, j, w, h, born);
       for (let b = 0, o = 0; b < h; b++) for (let a = 0, c = H + b + 1; a < w; a++, o += 4, c += H) {
         const v = m[a * h + b], p = o + one, q = p + one;
         fat[o] = G[c]; fat[o + 1] = (G[c + H] - G[c - H]) * 16; fat[o + 2] = (G[c + 1] - G[c - 1]) * 16; fat[o + 3] = R[c] / 255;
         fat[p] = (v & 255) / 256; fat[p + 1] = ((v >>> 8 & 255) - 128) / 400; fat[p + 2] = (v >>> 16 & 255) / 256 * 2 * Math.PI; fat[p + 3] = (v >>> 30) + (v >>> 24 & 63) / 64;
-        fat[q] = Q[c] * 25; fat[q + 1] = F[c] / 127; fat[q + 2] = 0; fat[q + 3] = 0;
+        fat[q] = Q[c] * 25; fat[q + 1] = F[c] / 127; fat[q + 2] = born[a * h + b]; fat[q + 3] = 0;
       }
       this.send(0, x, y, w, h, fat, 3);
     });
@@ -138,6 +139,12 @@ export class SoilMap {
     at.v = version();
   }
 
+  wake(from, n) {
+    this.renderer.setRenderTarget(from);
+    this.begin();
+    this.gl.copyTexSubImage3D(this.gl.TEXTURE_2D_ARRAY, 0, 0, 0, WAKE_LAYER, 0, 0, n, n);
+  }
+
   sway(blocks) {
     if (!blocks.length) return;
     const { buf } = this;
@@ -178,7 +185,7 @@ export class SoilMap {
     const S = this.soil, D = S.dirty;
     this.tick++;
     const cx = Math.floor(eye.x + S.ox), cz = Math.floor(eye.z + S.oz);
-    SOIL.uSoilC.value.set(cx - S.ox, cz - S.oz, S.n > 0 ? 1 : 0, 0);
+    SOIL.uSoilC.value.set(cx - S.ox, cz - S.oz, S.n > 0 ? 1 : 0, S.time);
     if (!S.n) { for (const a of this.at) a.x = NaN; return; }
     const live = [];
     for (let i = 0; i < D.length; i++) {

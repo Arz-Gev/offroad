@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { NO_SHADOW_MAP } from './render/cascadeShadow.js';
 import { ORDER } from './render/order.js';
+import { stain } from './world/earth.js';
 import { LAMP_AIR, LAMP_AIR_GLSL, setLampAir } from './render/lampAir.js';
 
 export const PUFF = 21;
 const MAX = 640, S = PUFF, I = 12, PUFF_CAP = 420;
-export const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], mud: [0.36, 0.28, 0.2], gravel: [0.52, 0.47, 0.4] };
+export const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], asphalt: [0.5, 0.46, 0.4], mud: [0.36, 0.28, 0.2], gravel: [0.52, 0.47, 0.4] };
 export const EARTH = { dirt: [0.23, 0.178, 0.125], grass: [0.17, 0.15, 0.085], sand: [0.5, 0.42, 0.29], mud: [0.15, 0.108, 0.07], gravel: [0.29, 0.245, 0.19] };
 const STONY = { dirt: 1, gravel: 1.6, rock: 0.8, grass: 0.12, sand: 0.1 }, PEBBLE = { dirt: [0.27, 0.235, 0.195], gravel: [0.33, 0.31, 0.27], rock: [0.3, 0.295, 0.28], grass: [0.22, 0.2, 0.16], sand: [0.42, 0.36, 0.27] };
 const VAPOUR = [0.62, 0.65, 0.66];
@@ -169,9 +170,9 @@ export class Particles {
       }
       const slip = Math.min(w.slipVel || 0, 14), load = Math.min(1.5, w.FnAvg / 5200), roll = Math.max(spin, Math.abs(w.vcx));
       const room = Math.max(0, 1 - this.n / PUFF_CAP), lead = w.axle.front ? 0.55 : 1;
-      const loose = s.dust * dry * (1 - (this.damp?.[i] || 0));
+      const loose = s.dust * (s.soil && w.earth ? w.earth.dust : 1) * dry * (1 - (this.damp?.[i] || 0));
       if (loose > 0.02 && roll > 0.6) {
-        const tint = TINT[key] || TINT.dirt, fast = Math.min(roll, 24);
+        const tint = s.soil && !s.soil.grain ? stain(TINT[key] || TINT.dirt, w, 0.7) : TINT[key] || TINT.dirt, fast = Math.min(roll, 24);
         for (let n = times((fast * 1.05 + Math.min(slip, 7) * 4) * loose * lead * room * dt); n > 0; n--)
           this.puff(v, w, T, slip, between(0.3, 0.65), between(1.4, 2.6) + fast * 0.13, tint, 0.26 + 0.013 * fast + 0.02 * Math.min(slip, 7), 0.55 + 0.075 * fast + 0.04 * slip, 0.7 + 0.1 * fast);
       }

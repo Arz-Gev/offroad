@@ -13,13 +13,15 @@ export const DEFAULTS = {
   handbrake: 'auto',
   steerAssist: 'strong',
   stability: true,
+  chains: false,
   damage: 'full',
   camera: 'chase',
   fov: 62,
   camMotion: 1,
   lens: 'full',
   time: 13,
-  weather: 'changing',
+  weather: 'fair',
+  weatherShifts: true,
   fog: 'normal',
   miniBlur: 2,
   dof: 'soft',
@@ -90,7 +92,7 @@ const CHOICES = {
   touchControls: ['auto', 'on', 'off'],
   touchSteer: ['stick', 'tilt'],
   timeFlow: ['off', 'slow', 'normal', 'fast'],
-  weather: ['fair', 'changing', 'rain'],
+  weather: ['fair', 'cloudy', 'drizzle', 'rain', 'downpour', 'storm'],
   fog: ['off', 'light', 'normal', 'thick'],
   dof: ['off', 'soft', 'strong', 'miniature'],
   motionBlur: ['off', 'light', 'strong'],
@@ -130,6 +132,7 @@ function valid(k, v) {
 }
 
 function carryOver(saved) {
+  if (saved.weather && !('weatherShifts' in saved)) { saved.weatherShifts = saved.weather === 'changing'; if (saved.weather === 'changing') saved.weather = 'fair'; }
   if (typeof saved.time === 'string') saved.time = OLD_TIMES[saved.time];
   if (saved.vegetation === false && !('gVeg' in saved)) {
     saved.gVeg = 'off';

@@ -375,9 +375,9 @@ export function buildLife(terrainView, env, base = '/') {
       u.uSunCol.value.set(col.r, col.g, col.b);
       const f = env.hemi.color;
       u.uFill.value.set(f.r, f.g, f.b);
-      const d = env.darkness;
-      u.uDay.value = 1 - THREE.MathUtils.smoothstep(d, 0.15, 0.5);
-      u.uNight.value = THREE.MathUtils.smoothstep(d, 0.3, 0.7);
+      const d = env.darkness, calm = 1 - THREE.MathUtils.smoothstep(env.weather?.rain ?? 0, 0.1, 0.7);
+      u.uDay.value = (1 - THREE.MathUtils.smoothstep(d, 0.15, 0.5)) * calm;
+      u.uNight.value = THREE.MathUtils.smoothstep(d, 0.3, 0.7) * calm;
       pollen.visible = u.uDay.value > 0.001;
       const sh = env.sun.shadow, shOn = !!(env.sun.castShadow && sh?.map && sh._cascadeData);
       sunShade.uShadowOn.value = shOn ? 1 : 0;

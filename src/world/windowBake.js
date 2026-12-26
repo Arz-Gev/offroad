@@ -59,8 +59,8 @@ function blurRGBA(data, n, r) {
 
 export function makeSplat(terrain) {
   const splat = new Uint8Array(NN * NN * 4), surface = terrain.surface;
-  const slot = new Int8Array(5).fill(-1);
-  slot[SURF.dirt] = 0; slot[SURF.mud] = 1; slot[SURF.rock] = 2; slot[SURF.sand] = 3;
+  const slot = new Int8Array(7).fill(-1);
+  slot[SURF.dirt] = slot[SURF.asphalt] = 0; slot[SURF.mud] = 1; slot[SURF.rock] = 2; slot[SURF.sand] = 3;
   for (let ix = 0; ix < NN; ix++) for (let iz = 0; iz < NN; iz++) {
     const c = slot[surface[ix * NN + iz]];
     if (c >= 0) splat[(iz * NN + ix) * 4 + c] = 255;
@@ -87,6 +87,8 @@ export function makeGroundData(terrain, splat, hgt) {
     const rag = fbm(clr, wx * 0.45 + 11, wz * 0.45, 2);
     let d = Math.max(0, Math.min(1, 1 - (other + rag * 0.45) * 2.5));
     if (td < 0.5) d = Math.max(d, (1 - td / 0.5) * 0.75 * Math.max(0, Math.min(1, (fbm(clr, wx * 0.07 + 3, wz * 0.07, 2) + 0.2) / 0.3)));
+    const tar = terrain.pave ? terrain.pave[i * 4 + 2] / 255 : 0;
+    if (tar > 0 && td < 3.4) d *= 1 - Math.min(1, tar * 2.2);
     if (d === 0) continue;
     const c = fbm(clr, wx * 0.035, wz * 0.035, 3) + 0.5 * fbm(clr, wx * 0.11 + 7, wz * 0.11, 2);
     d *= 1 - Math.max(0, Math.min(1, (slope - 0.35) / 0.25));
@@ -618,7 +620,7 @@ export function windowData(t, b) {
     trailByte,
     ox: t.ox, oz: t.oz,
     heights: t.heights, surface: t.surface, trailDist: t.trailDist, far: t.far,
-    water: t.water, sites: t.sites, muds: t.muds, lakes: t.lakes,
+    mire: t.mire, pave: t.pave, water: t.water, sites: t.sites, muds: t.muds, lakes: t.lakes,
     roads: (t.roads || []).map(r => ({ key: r.key, xs: r.path.xs, zs: r.path.zs, hs: Float64Array.from(r.hs), spur: r.spur })),
     light: makeLightMap(b.splat, b.groundData, b.landData),
     ...b,

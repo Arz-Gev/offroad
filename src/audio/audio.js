@@ -1,12 +1,12 @@
 import { Ambience } from './ambience.js';
 import { HitSounds } from './hitSounds.js';
-import { WorldSounds } from './worldSounds.js';
+import { WorldSounds, miry } from './worldSounds.js';
 import { soundSpec } from './engineSpecs.js';
 import { exhaustIR, bayIR, outdoorIR, engineMix } from './space.js';
 
-const KIND = { Dirt: 'gravel', Grass: 'grass', Mud: 'mud', Sand: 'sand', Rock: 'hard', Wood: 'hard', Concrete: 'hard' };
+const KIND = { Dirt: 'gravel', Grass: 'grass', Mud: 'mud', Sand: 'sand', Rock: 'hard', Wood: 'hard', Concrete: 'hard', Asphalt: 'hard' };
 const TREAD = 22;
-const OWN = { gravel: 0.5, grass: 0.4, sand: 0.4, spray: 0.45, wade: 0.7 };
+const OWN = { gravel: 0.5, mud: 0.45, grass: 0.4, sand: 0.4, spray: 0.45, wade: 0.7 };
 
 export class GameAudio {
   constructor() {
@@ -172,10 +172,12 @@ export class GameAudio {
       if (deep > 0.03) U.wade += Math.min(1, 0.25 + deep / 0.35) / nW;
       if (!w.contact) continue;
       const s = w.surf, dry = 1 - Math.min(1, deep / 0.15), sv = Math.min(1, (w.slipVel || 0) / 6) * Math.min(1, w.FnAvg / 4000);
-      U[KIND[s.name] || 'gravel'] += dry / nW;
-      if (s.soft > 0.3 && !s.mud) U.spray += dry * sv / nW; else U.skid += dry * sv / nW;
+      const mud = miry(w), kind = KIND[s.name] || 'gravel';
+      U.mud += mud * (1 - 0.4 * (1 - dry)) / nW;
+      if (kind !== 'mud') U[kind] += dry * (1 - mud) / nW;
+      if (s.soft > 0.3) U.spray += dry * sv * (1 - Math.min(1, 1.3 * mud)) / nW; else U.skid += dry * sv / nW;
     }
-    this.world.update(dt, v, { eye: L, right: opts.right, inside, muted: this.muted, scene: opts.scene, under: U, wet: opts.wet || 0 });
+    this.world.update(dt, v, { eye: L, right: opts.right, inside, muted: this.muted, scene: opts.scene, under: U, wet: opts.wet || 0, sky: opts.sky });
     const m = this.muted ? 0 : 1;
     const amb = inside ? 0.7 : 1;
     const g = this.ground.parameters, rain = opts.rain || 0;

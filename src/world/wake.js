@@ -36,6 +36,7 @@ void main() {
   gl_FragColor = vec4(clamp(h, -0.35, 0.35) * mix(0.9, 1.0, edge), v * mix(0.9, 1.0, edge), foam, 1.0);
 }`;
 
+export const WAKE_LAYER = 6;
 export const WAKE = {
   tWake: { value: null }, tLace: { value: null }, uWake: { value: new THREE.Vector4(0, 0, 1 / SPAN, 0) },
 };
@@ -49,6 +50,21 @@ vec3 wakeAt(vec2 xz) {
   float gx = texture2D(tWake, q + vec2(e, 0.0)).r - texture2D(tWake, q - vec2(e, 0.0)).r, gz = texture2D(tWake, q + vec2(0.0, e)).r - texture2D(tWake, q - vec2(0.0, e)).r;
   return vec3(vec2(gx, gz) * ${(0.5 / TEXEL).toFixed(4)}, texture2D(tWake, q).b);
 }`;
+
+export const WAKE_LAND = `
+uniform vec4 uWake;
+vec4 wakeCell(vec2 xz) {
+  vec2 q = (xz - uWake.xy) * uWake.z + 0.5;
+  if (uWake.w < 0.5 || q.x < 0.01 || q.y < 0.01 || q.x > 0.99 || q.y > 0.99) return vec4(0.0);
+  return textureLod(tSoil, vec3(q * ${(SIZE / 1024).toFixed(4)}, ${WAKE_LAYER}.0), 0.0);
+}
+vec3 wakeLand(vec2 xz) {
+  if (uWake.w < 0.5) return vec3(0.0);
+  const float e = ${TEXEL.toFixed(5)};
+  return vec3(wakeCell(xz + vec2(e, 0.0)).r - wakeCell(xz - vec2(e, 0.0)).r, wakeCell(xz + vec2(0.0, e)).r - wakeCell(xz - vec2(0.0, e)).r, 0.0) * ${(-0.5 / TEXEL).toFixed(4)} + vec3(0.0, 0.0, wakeCell(xz).r);
+}
+float wakeFoam(vec2 xz) { return wakeCell(xz).b; }
+`;
 
 export class Wake {
   constructor(renderer, base = '') {
@@ -148,6 +164,7 @@ export class Wake {
       r.setRenderTarget(this.b); this.quad.render(r);
       [this.a, this.b] = [this.b, this.a];
     }
+    if (this.land) this.land.wake(this.a, SIZE);
     r.setRenderTarget(prev);
     WAKE.tWake.value = this.a.texture;
     WAKE.uWake.value.set(this.c.x, this.c.z, 1 / SPAN, 1);

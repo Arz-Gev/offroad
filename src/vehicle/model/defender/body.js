@@ -217,7 +217,7 @@ export function buildExterior(mats, body) {
     {
       const n = 34, w = 0.32, pts = [];
       for (let k = 0; k <= n * 4; k++) { const u = k / (n * 4); pts.push([0.0535 + 0.0048 * Math.abs(Math.sin(u * n * Math.PI)) + 0.004 * Math.sin(u * 7), -w / 2 + u * w]); }
-      const rope = add(latheX(pts, 26, mats.tool));
+      const rope = add(latheX(pts, 26, mats.orange));
       rope.position.set(0, 0.79, FZ - 0.105);
       for (const s of sides) {
         const f = add(latheX([[0.03, 0], [0.078, 0], [0.08, 0.003], [0.08, 0.009], [0.077, 0.012], [0.03, 0.012]], 36, mats.blackMetal));
@@ -238,7 +238,7 @@ export function buildExterior(mats, body) {
       add(rbox(0.262, 0.088, 0.006, 0.003, mats.seal, 0, 0.752, BZ - 0.002));
       bolts(add, mats.zinc, [[-0.12, 0.7965, BZ - 0.02], [0.12, 0.7965, BZ - 0.02]], [0, 1, 0], 0.006);
       const HZ = BZ - 0.0525;
-      add(pipe([[0.033, 0.752, BZ - 0.012], [0.033, 0.7535, HZ + 0.006]], 0.0042, mats.tool, 0.012, 8));
+      add(pipe([[0.033, 0.752, BZ - 0.012], [0.033, 0.7535, HZ + 0.006]], 0.0042, mats.orange, 0.012, 8));
       const eye = add(mesh(new THREE.TorusGeometry(0.0095, 0.0036, 8, 18), mats.reflector, 0.033, 0.7475, HZ));
       eye.rotation.y = 0.5;
       add(pipe([[0.033, 0.739, HZ], [0.034, 0.724, HZ], [0.0525, 0.713, HZ], [0.047, 0.695, HZ + 0.001], [0.026, 0.69, HZ + 0.002], [0.0135, 0.702, HZ + 0.002], [0.0175, 0.714, HZ + 0.002]], 0.0058, mats.reflector, 0.012, 8));
@@ -288,8 +288,6 @@ export function buildExterior(mats, body) {
     add(span(s * 0.82, s * 0.94, 0.57, 0.59, z0 + 0.08, z1 - 0.08, mats.blackMetal, 0.008));
     for (let k = 0; k < 7; k++) add(span(s * 0.83, s * 0.93, 0.589, 0.594, z0 + 0.14 + k * 0.2, z0 + 0.2 + k * 0.2, mats.black));
     for (const z of [z0 + 0.2, 0.0, z1 - 0.2]) add(bar([x, 0.545, z], [s * RG.rail[1], 0.56, z], 0.022, mats.blackMetal, 8));
-    const mf = add(rbox(0.25, 0.34, 0.012, 0.01, mats.rubber, s * 0.79, 0.45, ARCH_R + 0.62));
-    mf.castShadow = true;
   }
 
   for (const s of sides) {

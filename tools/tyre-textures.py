@@ -9,6 +9,11 @@ src = open('src/vehicle/model/treadData.js', encoding='utf-8').read()
 TREADS = json.loads(re.sub(r'^export const TREADS = |;\s*$', '', src.strip()))
 
 TEXT = {
+    'claw': [
+        ('SWAMPER', 0.40, 0.043, 0.26, 1.22, 2.0, 0), ('OFFROAD', 0.42, 0.036, 0.735, 1.25, 1.7, 0),
+        ('40x14.50-17 LT   LOAD RANGE D   TL', 0.24, 0.0145, 0.26, 1.08, 0.9, 0),
+        ('MUD  ROCK  SNOW   TREAD 4 PLIES   SIDEWALL 3 PLIES   MAX LOAD 1620 KG AT 340 KPA', 0.24, 0.0072, 0.735, 1.1, 0.6, 0),
+    ],
     'mud': [
         ('OFFROAD', 0.515, 0.037, 0.26, 1.2, 1.3, 0), ('MUD TERRAIN', 0.555, 0.0225, 0.735, 1.08, 1.0, 0), ('M/T  RADIAL', 0.44, 0.0115, 0.735, 1.2, 0.8, 0),
         ('33x10.50 R16 LT   114/111Q   M+S', 0.27, 0.0125, 0.26, 1.08, 0.7, 0),
@@ -28,6 +33,7 @@ TEXT = {
     ],
 }
 RIBS = {
+    'claw': dict(flange=0.075, ribs=[(0.165, 0.0016, 1.3), (0.31, 0.0013, 0.9), (0.545, 0.0014, 1.0)], band=(0, 0), teeth=(0.555, 0.578, 260)),
     'mud': dict(flange=0.085, ribs=[(0.20, 0.0011, 0.9), (0.345, 0.0010, 0.7)], band=(0.39, 0.65), teeth=(0.355, 0.378, 300)),
     'road': dict(flange=0.10, ribs=[(0.20, 0.0008, 0.7), (0.36, 0.0008, 0.6), (0.72, 0.0010, 0.7)], band=(0.42, 0.69), teeth=(0.727, 0.76, 330)),
     'gravel': dict(flange=0.10, ribs=[(0.20, 0.0008, 0.6), (0.76, 0.0010, 0.7)], band=(0, 0), teeth=(0, 0, 0)),

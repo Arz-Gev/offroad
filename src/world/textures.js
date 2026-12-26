@@ -3,9 +3,9 @@ import { pp } from './origin.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { mulberry32 } from './noise.js';
 
-export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9, canopy: 10, scree: 11, alpine: 12, crag: 13, clods: 14 };
-export const LAYER_COUNT = 15;
-export const LAYER_TILE = [2.2, 2.6, 2.3, 2.2, 2.4, 2.4, 1.8, 1, 12, 11, 128, 128, 128, 256, 0.85].map(pp);
+export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9, canopy: 10, scree: 11, alpine: 12, crag: 13, clods: 14, tar: 15, craze: 16 };
+export const LAYER_COUNT = 17;
+export const LAYER_TILE = [2.2, 2.6, 2.3, 2.2, 2.4, 2.4, 1.8, 1, 12, 11, 128, 128, 128, 256, 0.85, 0.8, 2.7].map(pp);
 const PHOTO = {
   0: { name: 'grass', rough: 0.92, nrm: 1.1, gain: 1.0, sat: 1.0, tint: [0.13, 0.2, 0.05], recolor: 0.85 },
   1: { name: 'dirt', rough: 0.86, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.262, 0.209, 0.152], recolor: 0.8 },
@@ -20,8 +20,10 @@ const PHOTO = {
   12: { name: 'alpine', rough: 0.94, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.2 },
   13: { name: 'crag', rough: 0.9, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.4 },
   14: { name: 'clods', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.6 },
+  15: { name: 'tar', rough: 0.86, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 1.7 },
+  16: { name: 'craze', rough: 0.88, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.0 },
 };
-const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2, 5, 4, 0, 2, 1];
+const RECIPE = [0, 1, 2, 3, 4, 5, 1, 6, 7, 2, 5, 4, 0, 2, 1, 2, 2];
 
 export function loadGroundPhotos(base) {
   const get = async (f) => {
@@ -373,16 +375,16 @@ export function bakeGroundLayers(renderer, size = 1024, anisotropy = 8, photos =
       renderer.setRenderTarget(normal, l); quad.render(renderer);
     }
   }
-  const avgRT = new THREE.WebGLRenderTarget(16, 1, { depthBuffer: false });
+  const avgRT = new THREE.WebGLRenderTarget(32, 1, { depthBuffer: false });
   const avgMat = new THREE.ShaderMaterial({
     vertexShader: BAKE_VERT, depthTest: false, depthWrite: false, uniforms: { tSrc: { value: albedo.texture } },
     fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray tSrc; varying vec2 vUv;
-      void main() { gl_FragColor = vec4(sqrt(textureLod(tSrc, vec3(0.5, 0.5, floor(vUv.x * 16.0)), 12.0).rgb), 1.0); }`,
+      void main() { gl_FragColor = vec4(sqrt(textureLod(tSrc, vec3(0.5, 0.5, floor(vUv.x * 32.0)), 12.0).rgb), 1.0); }`,
   });
   quad.material = avgMat;
   renderer.setRenderTarget(avgRT); quad.render(renderer);
-  const px = new Uint8Array(16 * 4);
-  renderer.readRenderTargetPixels(avgRT, 0, 0, 16, 1, px);
+  const px = new Uint8Array(32 * 4);
+  renderer.readRenderTargetPixels(avgRT, 0, 0, 32, 1, px);
   const avg = Array.from({ length: LAYER_COUNT }, (_, l) => new THREE.Vector3(...[0, 1, 2].map(k => (px[l * 4 + k] / 255) ** 2)));
   avgRT.dispose(); avgMat.dispose(); rise.dispose();
   renderer.setRenderTarget(prev);
