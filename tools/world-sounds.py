@@ -20,14 +20,16 @@ CUTS = {
     'latch': (60, (86233, 0.7, 0.45)), 'slam': (30, (410134, 3.52, 0.6)),
     'splash-1': (40, (320330, 2.45, 2.4)), 'splash-2': (40, (469608, 0.0, 1.5, 0.85)), 'splash-3': (40, (442773, 0.07, 1.8, 0.9), (469608, 0.0, 1.5, 0.75, 0.5)),
     'slosh-1': (120, (637951, 3.55, 1.5)), 'slosh-2': (120, (803665, 15.6, 1.2)), 'slosh-3': (120, (637951, 19.5, 1.0)), 'slosh-4': (120, (803665, 10.0, 1.1)),
-    'splat-1': (50, (445109, 0.0, 0.3)), 'splat-2': (120, (207142, 0.3, 0.3)), 'splat-3': (80, (703678, 0.12, 0.4)), 'splat-4': (60, (445109, 0.0, 0.3, 0.7), (207142, 2.7, 0.3, 0.8, 0.5)),
-    'suck-1': (90, (547446, 8.75, 0.45)), 'suck-2': (90, (547446, 0.55, 0.42)), 'suck-3': (90, (547446, 3.45, 0.42)), 'suck-4': (90, (547446, 1.7, 0.4)),
+    'clod-1': (110, (504626, 0.05, 0.3, 1.25), (675728, 9.0, 0.25, 0.75, 0.3, 0.01)), 'clod-2': (90, (530209, 0.0, 0.3, 0.62, 0.5), (504626, 0.05, 0.3, 1.0, 0.9)), 'clod-3': (110, (392008, 12.8, 0.28, 1.15), (675728, 6.0, 0.25, 0.8, 0.25, 0.01)),
+    'clod-4': (90, (504626, 0.05, 0.26, 1.5), (530209, 0.3, 0.28, 0.7, 0.35)), 'clod-5': (110, (392008, 17.9, 0.26, 1.3), (504626, 0.05, 0.25, 0.85, 0.5)), 'clod-6': (90, (504626, 0.6, 0.3, 1.1), (675728, 11.0, 0.25, 0.7, 0.35)),
     'wipe-1': (90, (349188, 2.62, 0.8)), 'wipe-2': (90, (349188, 3.5, 0.8)),
     'rip': (70, (183453, 0.0, 0.5, 1.2, 0.8), (487143, 8.05, 0.8, 1, 0.9), (181277, 5.05, 0.6, 0.9, 0.6, 0.12)),
 }
 LOOPS = {'rush': (90, 5.0, (538889, 9.0), (637912, 1.9, 0.7), (538889, 14.0)), 'leaves': (200, 5.0, (637547, 5.0), (637547, 13.0), (594774, 0.3)), 'twigs': (140, 6.0, (734627, 8.0), (538889, 9.0), (734627, 15.0)),
          'hiss': (400, 3.6, (457443, 0.7)), 'wade': (110, 7.5, (803665, 4.0), (803665, 12.5), (637951, 0.5)),
          'gravel': (110, 8.0, (251661, 2.0), (251662, 5.0, 0.4)), 'crunch': (230, 8.0, (577504, 16.0)), 'sand': (260, 2.6, (467301, 0.25)), 'skid': (90, 2.6, (524276, 3.35, 1, 0.72))}
+CLODS = [(504626, 0.05, 0.4), (504626, 0.55, 0.4), (392008, 12.8, 0.4), (392008, 17.9, 0.4), (847272, 0.0, 0.5), (675728, 4.0, 0.35), (675728, 9.0, 0.35), (675728, 14.0, 0.35), (675728, 19.0, 0.35)]
+GRAINS = {'churn': (70, 2600, 9.0, 34, (0.5, 0.95), 0.8, (66048, 32.0, 0.62), (66048, 45.2, 0.7)), 'sling': (240, 6500, 6.0, 70, (0.9, 1.7), 0.9, (66048, 45.2, 1.05), (524276, 3.35, 0.8))}
 JOINS = {'grass': (180, 0.3, 559082, [(0.05, 1.0), (1.95, 1.1), (3.95, 0.95), (5.6, 0.9), (7.15, 0.95), (8.75, 0.95), (10.3, 0.8), (11.7, 0.85)])}
 MODES = {'ping': 5, 'tap': 4}
 
@@ -109,6 +111,26 @@ def join(it):
     seam(name, y)
 
 
+def grains(it):
+    name, (lo, hi, n, rate, (r0, r1), share, *beds) = it
+    r, L, y = np.random.default_rng(len(name)), int(n * SR), 0
+    for i, a, k in beds:
+        x = even(band(load(i, a, 2.9 * k + 0.1), lo, hi))
+        x = np.interp(np.arange(int(2.7 * SR)) * k, np.arange(len(x)), x)
+        f = int(0.7 * SR); q = np.sin(np.linspace(0, np.pi / 2, f)); x[:f] *= q; x[-f:] *= q[::-1]
+        z, hop = np.zeros(L), L // max(1, round(L / (len(x) - f)))
+        for k in range(round(L / hop)): z[(np.arange(len(x)) + k * hop + int(i)) % L] += x
+        y = y + z / np.sqrt((z ** 2).mean())
+    P = [tail(onset(band(load(*c), lo, hi)), 0.6) for c in CLODS]
+    P, z = [p / np.sqrt((p ** 2).max()) for p in P], np.zeros(L)
+    for _ in range(int(n * rate)):
+        p, k = P[r.integers(len(P))], r.uniform(r0, r1)
+        x = np.interp(np.arange(0, len(p) - 1, k), np.arange(len(p)), p) * min(1, 0.12 / (r.random() + 0.04)) * r.choice([-1, 1])
+        z[(np.arange(len(x)) + r.integers(L)) % L] += x
+    y = y / np.sqrt((y ** 2).mean()) + share * z / np.sqrt((z ** 2).mean())
+    save(name, np.tanh(0.42 * y / np.sqrt((y ** 2).mean())), 0.3)
+
+
 def seam(name, y):
     f, x = int(min(0.6, len(y) / SR * 0.2) * SR), np.tanh(even(y) * 0.39) * 0.9
     q = np.linspace(0, np.pi / 2, f)
@@ -137,6 +159,6 @@ def burst(_):
 
 want = lambda n: only is None or n in only or n.split('-')[0] in only
 os.makedirs(out, exist_ok=True)
-jobs = [(cut, i) for i in CUTS.items() if want(i[0])] + [(loop, i) for i in LOOPS.items() if want(i[0])] + [(join, i) for i in JOINS.items() if want(i[0])] + [(modes, (k, i)) for k, n in MODES.items() if want(k) for i in range(n)] + ([(burst, 0)] if want('burst') else [])
+jobs = [(cut, i) for i in CUTS.items() if want(i[0])] + [(loop, i) for i in LOOPS.items() if want(i[0])] + [(join, i) for i in JOINS.items() if want(i[0])] + [(grains, i) for i in GRAINS.items() if want(i[0])] + [(modes, (k, i)) for k, n in MODES.items() if want(k) for i in range(n)] + ([(burst, 0)] if want('burst') else [])
 with ThreadPoolExecutor(6) as ex:
     list(ex.map(lambda j: j[0](j[1]), jobs))

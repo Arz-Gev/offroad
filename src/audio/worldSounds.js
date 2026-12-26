@@ -1,12 +1,13 @@
 import { GONE } from '../vehicle/loose.js';
 import { SWAY, FALL } from '../world/timber.js';
 
-const TAKES = { crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, splat: 4, suck: 4, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
-const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid'];
+const TAKES = { crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, clod: 6, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
+const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling'];
 const VOICES = 30, G = 9.81;
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const ALIAS = { squeak: ['creak-3', 'creak-4'] };
+export const miry = w => Math.max(w.surf.mud ? 0.55 : 0, w.mire || 0);
 const file = (kind, i) => ALIAS[kind]?.[i - 1] ?? (TAKES[kind] > 1 ? `${kind}-${i}` : kind);
 
 export class WorldSounds {
@@ -32,7 +33,7 @@ export class WorldSounds {
       try { this.buffers[n] = await this.ctx.decodeAudioData(await (await fetch(`${base}sfx/world/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('sounds: no', n, e); }
     }));
     this.loops = { rush: this.loop('rush', this.air), brush: this.loop('leaves', this.shell), twigs: this.loop('twigs', this.shell), steam: this.loop('hiss', this.shell), leak: this.loop('hiss', this.shell), wade: this.loop('wade', this.shell), drag: this.loop('crunch', this.air) };
-    for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid']) this.loops[k] = this.loop(k, this.shell);
+    for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling']) this.loops[k] = this.loop(k, this.shell);
     this.ready = true;
   }
 
@@ -195,8 +196,9 @@ export class WorldSounds {
     }
     for (let i = 0; i < plunges.length; i += 2) {
       const w = v.wheels[plunges[i]], k = plunges[i + 1], at = this.spot(w.P);
-      this.play('splash', 0.3 + 0.8 * k, { at, bus, rate: rand(0.78, 0.95), gap: 0.12 });
-      this.play('slosh', 0.35 + 0.4 * k, { at, bus, rate: rand(0.8, 1), delay: rand(0.05, 0.25) });
+      const deep = v.hydro ? v.hydro.depth[w.i] : 0, thick = miry(w);
+      this.play('splash', 0.26 + 0.7 * k, { at, bus, rate: rand(0.78, 0.95) - 0.14 * thick, cut: 16000 - 11500 * thick, gap: 0.12 });
+      if (deep > 0.3) this.play('slosh', 0.3 + 0.4 * k, { at, bus, rate: rand(0.8, 1), delay: rand(0.05, 0.25), gap: 0.3 });
     }
     for (const p of plops) {
       const at = this.spot(p);
@@ -204,15 +206,21 @@ export class WorldSounds {
       if (p.k > 0.25) { this.play('slosh', 0.3 + 0.6 * p.k, { at, rate: rand(0.7, 0.9), delay: rand(0.12, 0.4), gap: 0.2 }); this.boom(0.35 * p.k * p.r, at, 60, 0.22); }
     }
     const H = v.hydro;
-    let wet = 0, mud = 0, air = 0, airAt = null;
+    let wet = 0, churn = 0, sling = 0, fast = 0, air = 0, airAt = null;
     for (const w of v.wheels) {
       const deep = H ? H.depth[w.i] : 0, roll = Math.abs(v.drivetrain.w[2 + w.i] * v.R), go = Math.min(1, roll / 5);
       if (deep > 0.03) wet += Math.min(1, 0.3 + deep * 2);
       const r = this.rolled[w.i] = (this.rolled[w.i] || 0) + roll * dt;
-      if (w.contact && (w.surf.mud || w.mire > 0.4 && w.sink > 0.02) && r > 0.55) {
-        this.rolled[w.i] = rand(-0.5, 0.2); mud++;
-        if (mud < 3) this.play(Math.random() < 0.7 ? 'suck' : 'splat', 0.55 * (1.1 - 0.5 * go) + 0.2, { at: this.spot(w.P), bus, rate: rand(0.55, 0.9) + 0.2 * go, cut: 5200 });
-      } else if (w.contact && w.gone && r > 0.5) {
+      const thick = w.contact ? miry(w) * Math.min(1.4, w.FnAvg / 5200) : 0;
+      if (thick > 0.03) {
+        const slip = Math.min(1, (w.slipVel || 0) / 7), flung = thick * (Math.max(0, roll - 2) * 0.32 + 7 * slip * go);
+        churn += thick * (0.22 * Math.min(1, roll / 0.6) + 0.78 * Math.min(1, roll / 13) + 0.35 * slip); sling += thick * slip * go; fast += thick * roll;
+        if (Math.random() < flung * dt) {
+          const big = Math.pow(Math.random(), 3);
+          this.play('clod', (0.07 + 0.5 * big) * (0.45 + 0.55 * go) * (inside ? 1.2 : 1), { at: this.spot(w.P), bus, rate: rand(0.95, 1.35) - 0.35 * big, cut: (inside ? 700 : 1500) + (inside ? 1300 : 2600) * Math.random(), delay: rand(0, 0.05) });
+        }
+      }
+      if (w.contact && w.gone && r > 0.5) {
         this.rolled[w.i] = rand(-0.35, 0.1) * (0.6 + go);
         if (!w.surf.soft) this.play('clang', 0.07 + 0.2 * go, { at: this.spot(w.P), bus, rate: rand(1.05, 1.7), cut: 2600 + 3500 * go, len: 0.12, gap: 0.05 });
         else this.play('tap', 0.12 + 0.2 * go, { at: this.spot(w.P), bus, rate: rand(0.4, 0.6), cut: 1500, gap: 0.05 });
@@ -227,6 +235,9 @@ export class WorldSounds {
       }
     }
     this.hum('leak', air, { rate: 1.35 + 0.3 * air, cut: 5000 + 6000 * air, pan: airAt?.pan ?? 0, tau: 0.04 });
+    const n = v.wheels.length, tread = churn > 0 ? Math.min(1.5, fast / Math.max(churn, 0.3) / 12) : 0, whip = Math.min(1, sling / n * 1.6), near = this.spot(v.pos), room = (inside ? 0.7 : near.far) * 1.05;
+    this.hum('churn', room * Math.pow(churn / n, 0.8), { rate: 0.66 + 0.36 * tread + 0.1 * whip, cut: (inside ? 420 : 620) + (inside ? 900 : 2300) * Math.min(1, tread) + 900 * whip, pan: 0.4 * near.pan, tau: 0.07 });
+    this.hum('sling', room * 0.85 * whip, { rate: 0.72 + 0.4 * tread, cut: (inside ? 900 : 1500) + (inside ? 1300 : 3400) * whip, pan: 0.4 * near.pan, tau: 0.05 });
     const sp = Math.hypot(v.vel.x, v.vel.z);
     this.hum('wade', 0.75 * Math.min(1, wet / v.wheels.length) * Math.min(1, 0.12 + sp / 7), { rate: 0.78 + 0.3 * Math.min(1.2, sp / 11), cut: 1600 + 900 * sp });
   }
@@ -248,7 +259,7 @@ export class WorldSounds {
     const sp = Math.abs(v.speed), go = Math.min(1.5, sp / 14), at = this.spot(v.pos), far = this.inside ? 0.62 : at.far, tau = 0.05, dry = 1 - 0.5 * wet, pan = 0.4 * at.pan;
     const slow = Math.exp(-sp / 5) * Math.min(1, sp / 0.7), loose = U.gravel + 0.5 * U.sand;
     this.hum('gravel', 0.85 * far * U.gravel * dry * Math.pow(go, 0.8), { rate: 0.72 + 0.3 * go, cut: (2600 + 6500 * go) * (0.6 + 0.4 * dry), pan, tau });
-    this.hum('crunch', far * (1.1 * U.gravel * slow + 0.35 * U.mud * Math.min(1, go * 2)), { rate: 0.62 + 0.5 * Math.min(1, sp / 6), cut: 1800 + 5200 * dry * Math.min(1, sp / 5), pan, tau });
+    this.hum('crunch', far * 1.1 * U.gravel * slow, { rate: 0.62 + 0.5 * Math.min(1, sp / 6), cut: 1800 + 5200 * dry * Math.min(1, sp / 5), pan, tau });
     this.hum('sand', 0.62 * far * U.sand * Math.pow(go, 0.7), { rate: 0.55 + 0.35 * go, cut: 1500 + 3600 * go, pan, tau });
     this.hum('grass', 0.55 * far * U.grass * Math.pow(go, 0.8), { rate: 0.62 + 0.4 * go, cut: 2000 + 5200 * go, pan, tau });
     this.hum('skid', 1.1 * far * Math.min(1, U.spray * 1.2 + 0.25 * loose * U.skid), { rate: 0.72 + 0.35 * go, cut: 3500 + 5000 * dry, pan, tau });
@@ -259,7 +270,7 @@ export class WorldSounds {
     for (const e of lens.events) {
       const pan = clamp((e.x || rand(-0.5, 0.5)) * 0.6, -0.5, 0.5);
       if (e.type === 'drop') this.play('tap', (pane ? 0.3 : 0.2) * (0.3 + 0.7 * e.power), { bus, pan, rate: rand(0.6, 1.1), cut: pane ? 4500 : 2600, gap: 0.028 });
-      else if (e.type === 'mud') this.play('splat', 0.18 + 0.35 * e.power, { bus, pan, rate: rand(0.85, 1.25), gap: 0.05 });
+      else if (e.type === 'mud') this.play('clod', 0.12 + 0.34 * e.power, { bus, pan, rate: rand(1.15, 1.6), cut: 3600, gap: 0.05 });
       else if (e.type === 'wash') this.play('slosh', 0.25 + 0.55 * e.power, { bus, rate: rand(0.8, 1), gap: 0.5 });
       else { this.play('chip', 0.5 + 0.6 * e.power, { bus, pan, rate: rand(0.9, 1.1) }); this.play('stone', 0.4 * e.power, { bus, pan, rate: 1.3 }); }
     }

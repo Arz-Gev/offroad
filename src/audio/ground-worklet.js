@@ -36,9 +36,9 @@ class GroundProcessor extends AudioWorkletProcessor {
     this.stones = set([[520, 2.2, 0.8], [840, 2.6, 0.9], [1250, 3, 1], [1800, 3.4, 1], [2550, 3.6, 0.9], [3600, 4, 0.7], [5200, 4, 0.5], [7400, 4, 0.3]]);
     this.tin = set([[310, 7, 0.8], [470, 9, 0.9], [760, 10, 1], [1180, 10, 0.8], [1900, 9, 0.6], [3100, 8, 0.45]]);
     const two = (f, q) => [new Band(f, q, sr), new Band(f * 1.08, q, sr)], slow = hz => [new Slow(hz, sr), new Slow(hz * 1.13, sr)];
-    this.road = two(420, 0.6); this.crumb = two(1700, 0.55); this.swish = two(3300, 0.6); this.stalk = two(1100, 0.8); this.hiss = two(5200, 0.6); this.squelch = two(520, 1.1); this.scrub = two(980, 3);
+    this.road = two(420, 0.6); this.crumb = two(1700, 0.55); this.swish = two(3300, 0.6); this.stalk = two(1100, 0.8); this.hiss = two(5200, 0.6); this.scrub = two(980, 3);
     this.hum = two(90, 7); this.hum2 = two(180, 9); this.water = two(430, 0.55); this.foam = two(3800, 0.6); this.low = two(150, 0.8); this.shower = two(3400, 0.45); this.drum = two(900, 0.5);
-    this.am = slow(14); this.gust = slow(3.2); this.suck = slow(7); this.slosh = slow(1.1); this.bite = slow(38);
+    this.am = slow(14); this.gust = slow(3.2); this.slosh = slow(1.1); this.bite = slow(38);
     this.blips = Array.from({ length: 10 }, () => ({ on: false, ph: 0, f: 0, df: 0, a: 0, d: 0, l: 1, r: 1 }));
   }
 
@@ -64,25 +64,24 @@ class GroundProcessor extends AudioWorkletProcessor {
     const f = Math.max(24, p.tread);
     for (let s = 0; s < 2; s++) { S.hum[s].set(f * (s ? 1.01 : 1), 7); S.hum2[s].set(f * 2 * (s ? 1.01 : 1), 9); S.scrub[s].set((760 + 25 * v) * (s ? 1.06 : 1), 2.6); }
     const dry = 1 - 0.65 * p.wet, stoneRate = (p.gravel * (6 + 120 * v) * dry + p.spray * 420) / sr, big = p.gravel * v * 0.9 * dry / sr, stoneAmp = 0.34 * (0.35 + 0.65 * go) * (1 - 0.45 * Math.min(1, roll)), top = 8 - Math.round(3 * Math.min(1, roll));
-    const mudRate = p.mud * (1.2 + 2.6 * Math.min(6, v)) * (v > 0.05 ? 1 : 0) / sr, bubRate = (p.wade * (7 + 24 * Math.min(4, v)) + p.wet * p.gravel * v * 0.6) / sr, dropIn = p.roof * p.rain * 1700 / sr, dropOut = p.rain * (1 - p.roof) * 260 / sr;
+    const bubRate = p.wade * (7 + 24 * Math.min(4, v)) / sr, dropIn = p.roof * p.rain * 1700 / sr, dropOut = p.rain * (1 - p.roof) * 260 / sr;
     const gRoad = (p.gravel * 0.52 + p.hard * 0.16 + p.sand * 0.22 + p.grass * 0.16 + p.mud * 0.2) * Math.pow(roll, 1.25), gCrumb = p.gravel * dry * 0.13 * Math.pow(roll, 1.1), gSwish = p.grass * 0.26 * go, gStalk = p.grass * 0.16 * go, gHiss = (p.sand * 0.14 + p.wet * (p.hard + p.gravel) * 0.16) * go + p.spray * p.sand * 0.12;
-    const gHum = (p.hard + p.gravel * 0.22 * (1 - p.wet)) * Math.pow(roll, 1.5) * 0.9, gMud = p.mud * (0.2 * go + 0.3 * p.skid), gScrub = p.skid * p.hard * 0.55, gWater = p.wade * (0.1 + 0.75 * go), gRain = p.rain * (1 - p.roof) * 0.1, gDrum = p.rain * p.roof * 0.2, gLow = Math.pow(roll, 1.3) * 0.42 * (p.gravel + p.hard * 0.7 + p.grass * 0.8 + p.sand * 0.7 + p.mud * 0.6);
+    const gHum = (p.hard + p.gravel * 0.22 * (1 - p.wet)) * Math.pow(roll, 1.5) * 0.9, gScrub = p.skid * p.hard * 0.55, gWater = p.wade * (0.1 + 0.75 * go), gRain = p.rain * (1 - p.roof) * 0.1, gDrum = p.rain * p.roof * 0.2, gLow = Math.pow(roll, 1.3) * 0.42 * (p.gravel + p.hard * 0.7 + p.grass * 0.8 + p.sand * 0.7 + p.mud * 0.6);
     for (let i = 0; i < N; i++) {
       if (this.rnd() < stoneRate) { const u = this.rnd(); this.hit(this.stones, stoneAmp * Math.min(1.9, 0.16 / (u + 0.05)), 1, top); }
       if (big > 0 && this.rnd() < big) this.hit(this.stones, 0.75 * stoneAmp * (0.8 + this.rnd()), 0, 3);
-      if (mudRate > 0 && this.rnd() < mudRate) { const f0 = 90 + 150 * this.rnd(); this.blip(f0, f0 * (1.5 + 1.6 * this.rnd()), 0.035 + 0.06 * this.rnd(), 0.16 * (0.3 + this.rnd()) * p.mud); }
-      if (bubRate > 0 && this.rnd() < bubRate) { const f0 = 170 + 620 * this.rnd() * this.rnd(); this.blip(f0, f0 * (1.2 + 0.9 * this.rnd()), 0.02 + 0.04 * this.rnd(), 0.15 * (0.2 + this.rnd()) * Math.min(1, p.wade + 0.4 * p.wet)); }
+      if (bubRate > 0 && this.rnd() < bubRate) { const f0 = 620 + 1900 * this.rnd() * this.rnd(); this.blip(f0, f0 * (1.05 + 0.3 * this.rnd()), 0.008 + 0.018 * this.rnd(), 0.07 * (0.2 + this.rnd()) * Math.min(1, p.wade)); }
       if (dropIn > 0 && this.rnd() < dropIn) { const u = this.rnd(); this.hit(this.tin, 0.07 * Math.min(4, 0.2 / (u + 0.05))); }
       if (dropOut > 0 && this.rnd() < dropOut) { const u = this.rnd(); this.hit(this.stones, 0.035 * Math.min(4, 0.2 / (u + 0.05)), 4); }
       const wl = this.rnd() * 2 - 1, wr = this.rnd() * 2 - 1;
       let l = 0, r = 0;
       for (let s = 0; s < 2; s++) {
         const n = s ? wr : wl, m = s ? wl : wr;
-        const am = Math.max(0, 1 + 0.7 * S.am[s].run(m)), gust = Math.max(0, 1 + 0.8 * S.gust[s].run(n)), bite = Math.max(0, 1 + 0.9 * S.bite[s].run(m)), wash = Math.max(0, 1 + 1.7 * S.slosh[s].run(n)), suck = Math.max(0, S.suck[s].run(m));
+        const am = Math.max(0, 1 + 0.7 * S.am[s].run(m)), gust = Math.max(0, 1 + 0.8 * S.gust[s].run(n)), bite = Math.max(0, 1 + 0.9 * S.bite[s].run(m)), wash = Math.max(0, 1 + 1.7 * S.slosh[s].run(n));
         let y = S.road[s].run(n) * gRoad * am + S.low[s].run(m) * gLow * (0.6 + 0.4 * am) + S.crumb[s].run(m) * gCrumb * bite;
         y += S.swish[s].run(n) * gSwish * gust * (0.6 + 0.4 * bite) + S.stalk[s].run(m) * gStalk * bite * gust + S.hiss[s].run(n) * gHiss * (0.7 + 0.3 * gust);
         y += (S.hum[s].run(m) + 0.5 * S.hum2[s].run(n)) * gHum;
-        y += S.squelch[s].run(n) * gMud * (0.35 + 1.3 * suck) + S.scrub[s].run(m) * gScrub * (0.5 + 0.5 * bite);
+        y += S.scrub[s].run(m) * gScrub * (0.5 + 0.5 * bite);
         y += (S.water[s].run(n) * (0.5 + 0.6 * bite) + S.foam[s].run(m) * 0.22) * gWater * (0.25 + 0.75 * wash);
         y += S.shower[s].run(n) * gRain + S.drum[s].run(m) * gDrum * (0.6 + 0.4 * bite);
         for (const k of S.stones[s]) y += k.r.run();
