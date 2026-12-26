@@ -313,7 +313,7 @@ async function main() {
     sit(u, old) {
       const seat = pipeline.seated;
       old.wipers ||= wipers; old.mirrors ||= carEnv.mirrors;
-      if (seat) for (const o of old.model.glazing) o.renderOrder = ORDER.glass;
+      if (seat) { for (const o of old.model.glazing) o.renderOrder = ORDER.glass; old.model.batch.seat(false); }
       pipeline.seated = undefined;
       ({ v: vehicle, model, view, wreck, box: carBox } = u);
       d = vehicle.drivetrain; car = u.id;
@@ -854,7 +854,7 @@ async function main() {
       wipers.update(dt, weather.rain, d.running);
       const seat = rig.mode === 'cockpit', shield = seat && model.screen && !vehicle.loose.out('Windscreen') ? model.screen : null;
       pipeline.lens.behind(shield, model.root);
-      if (pipeline.seated !== seat) { pipeline.seated = seat; for (const o of model.glazing) o.renderOrder = seat ? ORDER.pane : ORDER.glass; }
+      if (pipeline.seated !== seat) { pipeline.seated = seat; for (const o of model.glazing) o.renderOrder = seat ? ORDER.pane : ORDER.glass; model.batch.seat(seat); }
       for (let i = 1; i < splash.plunges.length; i += 2) wipers.splash(0.4 + splash.plunges[i]);
       if (pipeline.lens.wet) wipers.splash(pipeline.lens.wet);
       pipeline.lens.update(dt, { camera, vehicle, wipers, spray, splash, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });

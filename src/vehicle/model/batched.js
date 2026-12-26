@@ -16,6 +16,11 @@ export { twinOf };
 
 const steadyIn = (o, root) => { for (let q = o; q && q !== root; q = q.parent) if (!q.visible || q.userData.keep) return false; return true; };
 
+const depthIn = m => {
+  const key = m.customProgramCacheKey();
+  return /-ao|cab/.test(key) ? 3 : m.isMeshPhysicalMaterial ? 0 : /fx13-(sheet|metal)/.test(key) ? 1 : 2;
+};
+
 export function batchByMaterial(root) {
   root.updateMatrixWorld(true);
   const groups = new Map(), solid = new Map(), looks = [], fused = [], keys = new Map();
@@ -97,6 +102,9 @@ export function batchByMaterial(root) {
   for (const B of batches) B.up = B.parts.map(o => stem(o.parent));
   return {
     batches, fused,
+    seat(inside) {
+      root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && !o.material.transparent && o.renderOrder <= 0) o.renderOrder = inside ? -0.1 - 0.1 * depthIn(o.material) : 0; });
+    },
     sync() {
       for (const L of looks) L.sync();
       root.updateMatrixWorld(true);
