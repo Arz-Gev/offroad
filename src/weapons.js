@@ -309,10 +309,14 @@ export class Gunnery {
 
   car(b, len) {
     const ray = this.ray, d = _t.set(ray.dir.x, ray.dir.y, ray.dir.z);
+    const near = [];
     for (const u of this.cars()) {
-      if (u.v === this.v || b.past === u || b.ghost || !u.v.shots.target) continue;
+      if (u.v === this.v || b.past === u || !u.v.shots.target) continue;
       const c = _t2.copy(u.v.pos).sub(b.prev), R = u.reach + 1, m = c.dot(d), off = c.lengthSq() - m * m;
-      if (off > R * R || m + R < 0 || m - R > len) continue;
+      if (off < R * R && m + R > 0 && m - R < len) near.push({ u, R, m, off });
+    }
+    if (near.length > 1) near.sort((p, q) => p.m - q.m);
+    for (const { u, R, m, off } of near) {
       const chord = Math.sqrt(R * R - off), far = m + chord, wall = this.world.castRay(ray, far, true, undefined, NOT_BODY, undefined, this.v.body)?.timeOfImpact ?? far;
       b.past = u;
       const hit = u.v.shots.shoot(b.w, b.prev, b.v, wall);

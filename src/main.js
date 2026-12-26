@@ -266,7 +266,7 @@ async function main() {
     game.redraw = 3;
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle, standAt, blocked, drive: placeCar } = createPlacement({
-    RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
+    RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, cars: () => game.park?.all || [], say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', vehicle.hurt ? `Recovered · hold ${k('recover')} to repair` : 'Recovered', 'good'); };
   const repair = () => { vehicle.repair(); game.redraw = 3; if (vehicle.crush.lattice) say('place', 'Repaired', 'good'); };
 
@@ -299,7 +299,7 @@ async function main() {
     prepare: ready => warm.join(ready),
     drop: commit => warm.drop(commit),
     guns: needGuns, gunLights: () => guns.lights,
-    changed: () => { if (menu.isOpen) menu.refresh(); },
+    changed: () => { game.redraw = 3; if (menu.isOpen) menu.refresh(); },
     sit(u, old) {
       const seat = pipeline.seated;
       old.wipers ||= wipers; old.mirrors ||= carEnv.mirrors;
@@ -642,7 +642,7 @@ async function main() {
       else if (id === 'mpName') mp.rename();
       else if (id.startsWith('park:')) park.add(id.slice(5));
       else if (id === 'swap') { if (park.units.length) menu.close(); park.next(); }
-      else if (id === 'parkRepair') park.repair();
+      else if (id === 'parkRepair') { park.repair(); game.redraw = 3; }
       else if (id === 'parkClear') park.clear();
       game.redraw = 3;
     },

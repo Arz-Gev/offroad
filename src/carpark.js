@@ -15,6 +15,8 @@ import { carDef } from './cars/index.js';
 export const MOST_CARS = 5;
 const STILL = 0.7, AFTER = 90;
 const HOLD = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 1 };
+const ZERO = { x: 0, y: 0, z: 0 }, still = a => a.x * a.x + a.y * a.y + a.z * a.z < 0.0036;
+const rest = (b, bed) => { b.resetForces(false); b.resetTorques(false); if (bed) { b.setTranslation(bed[0], false); b.setRotation(bed[1], false); } b.setLinvel(ZERO, false); b.setAngvel(ZERO, false); b.sleep(); };
 const _a = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
 
 const halfWidth = P => Math.max(P.track / 2 + P.tire.width / 2, ...P.colliders.map(c => Math.abs(c[0]) + c[3]));
@@ -57,7 +59,7 @@ export class CarPark {
       v.stops.refresh()?.fill();
       v.crush.onStill = this.onStill;
       if (P.turret && model.turret) { v.turret = new Turret(P.turret); this.guns(v, model); }
-      const u = { id, v, model, box, lamps, setup, view: new VehicleView(model, v) };
+      const u = { id, v, model, box, lamps, setup, ready: false, view: new VehicleView(model, v) };
       this.unhook(u);
       this.carEnv.also(model.root);
       model.batch = batchByMaterial(model.root);
@@ -198,7 +200,11 @@ export class CarPark {
   step(h) {
     for (const u of this.units) {
       const v = u.v, b = v.body;
-      if (u.asleep) { if (b.isSleeping()) continue; u.asleep = false; u.quiet = 0; v.readBody(); }
+      if (u.asleep) {
+        if (b.isSleeping()) continue;
+        if (!v.stir && still(b.linvel()) && still(b.angvel())) { rest(b, u.bed); continue; }
+        u.asleep = false; u.quiet = 0; v.readBody();
+      }
       u.was.copy(v.pos); u.wasQ.copy(v.quat);
       v.wet = this.lead.wet;
       v.step(h, u.raw);
@@ -206,7 +212,7 @@ export class CarPark {
       u.quiet = calm ? u.quiet + h : 0;
       if (u.quiet < STILL) continue;
       u.asleep = true; u.hot = AFTER;
-      b.resetForces(false); b.resetTorques(false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.setAngvel({ x: 0, y: 0, z: 0 }, false); b.sleep();
+      u.bed = [b.translation(), b.rotation()]; v.stir = false; rest(b);
     }
   }
 
@@ -243,7 +249,7 @@ export class CarPark {
   shift(dx, dz) {
     for (const u of this.units) {
       u.v.shift(dx, dz);
-      for (const p of [u.was, u.now, u.model.root.position]) { p.x -= dx; p.z -= dz; }
+      for (const p of [u.was, u.now, u.model.root.position, u.bed?.[0] || {}]) { p.x -= dx; p.z -= dz; }
       u.hot = AFTER;
     }
   }

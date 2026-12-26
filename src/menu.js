@@ -32,8 +32,8 @@ export const SECTIONS = [
       now: l => `Driving the ${l}`, restart: l => `Restart with the ${l}`,
       info: `Each car has its own engine, weight, gearbox, tyres and suspension, and its own setups in Tuning. Picking another car restarts the game. Models from Sketchfab (CC BY 4.0): ${MODEL_CREDITS}.` },
     group('More cars', 'more cars park spawn beside'),
-    { type: 'buttons', key: 'park', label: 'Park next to you', find: 'spawn add another car side by side', buttons: CAR_LIST.map(c => ['park:' + c.id, c.short || c.label]), status: 'parkNote', info: 'Puts one more car beside yours, up to five. They are real cars: push them, crash into them, shoot them with the BTR-80\'s guns. They stay until you remove them or reload the game.' },
-    { type: 'buttons', key: 'parked', label: 'Parked cars', hot: ['swap'], find: 'switch drive get in repair remove', buttons: [['swap', 'Drive the next'], ['parkRepair', 'Repair'], ['parkClear', 'Remove']], show: api => api.get('parked') > 0 },
+    { type: 'buttons', wide: true, key: 'park', label: 'Park next to you', find: 'spawn add another car side by side', buttons: CAR_LIST.map(c => ['park:' + c.id, c.short || c.label]), status: 'parkNote', info: 'Puts one more car beside yours, up to five. They are real cars: push them, crash into them, shoot them with the BTR-80\'s guns. They stay until you remove them or reload the game.' },
+    { type: 'buttons', wide: true, key: 'parked', label: 'Parked cars', hot: ['swap'], find: 'switch drive get in repair remove', buttons: [['swap', 'Drive the next'], ['parkRepair', 'Repair'], ['parkClear', 'Remove']], show: api => api.get('parked') > 0 },
     group('This car'),
     sw('engine', 'Engine', { hot: ['engineStart', 'engineStop'], find: 'start stop ignition' }),
     group('Lights'),
@@ -353,7 +353,7 @@ export class Menu {
       case 'switch': return `<div class="pr" data-key="${r.key}">${head}<button type="button" class="switch" role="switch" aria-label="${escapeHTML(r.label)}"><span class="knob"></span></button>${note}</div>`;
       case 'range': return `<div class="pr rng" data-key="${r.key}"><div class="pr-l"><span class="pr-t">${r.label}</span>${caps}${info}<output></output></div><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" aria-label="${escapeHTML(r.label)}">${r.status ? '<div class="pr-st one"></div>' : ''}${note}</div>`;
       case 'stepper': return `<div class="pr" data-key="${r.key}">${head}<div class="stepper"><button type="button" data-action="pressureDown" aria-label="Lower">${icon('minus')}</button><output></output><button type="button" data-action="pressureUp" aria-label="Raise">${icon('plus')}</button></div>${note}</div>`;
-      case 'buttons': return `<div class="pr" data-key="${r.key}">${head}<div class="btns">${r.buttons.map(([a, l]) => `<button type="button" class="btn" data-action="${a}">${l}</button>`).join('')}</div>${r.status ? '<div class="pr-st"></div>' : ''}${note}</div>`;
+      case 'buttons': return `<div class="pr${r.wide ? ' wide' : ''}" data-key="${r.key}">${head}<div class="btns">${r.buttons.map(([a, l]) => `<button type="button" class="btn" data-action="${a}">${l}</button>`).join('')}</div>${r.status ? '<div class="pr-st"></div>' : ''}${note}</div>`;
       case 'pick': return `<div class="pr wide pick" data-key="${r.key}">
         <div class="pick-grid" role="radiogroup" aria-label="${escapeHTML(r.label)}">${r.items().map(c => `<button type="button" role="radio" class="pick-t" data-seg="${c.id}"><b>${escapeHTML(c.label)}</b><small>${escapeHTML(c.note)}</small></button>`).join('')}</div>
         <div class="pick-foot"><button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${info}</div>${note}</div>`;

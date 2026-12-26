@@ -11,7 +11,7 @@ const NAMES = {
 };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
-export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn, onPlaced, say }) {
+export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn, onPlaced, say, cars = () => [] }) {
   const FOUND_KEY = `offroad.found.${map.id}.v1`;
   function trailSpot(x, z, back = 0, maxD = Infinity) {
     let best = null, bd = maxD * maxD;
@@ -150,7 +150,21 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     }
     return { x0, x1, y0, y1, z0, z1 };
   };
+  const _ax = new THREE.Vector3(), foot = (bb, pos, quat, pad) => {
+    const x = new THREE.Vector3(1, 0, 0).applyQuaternion(quat).setY(0).normalize(), z = new THREE.Vector3(-x.z, 0, x.x), at = new THREE.Vector3((bb.x0 + bb.x1) / 2, 0, (bb.z0 + bb.z1) / 2).applyQuaternion(quat).add(pos);
+    return { at, x, z, hx: (bb.x1 - bb.x0) / 2 + pad, hz: (bb.z1 - bb.z0) / 2 + pad };
+  };
+  const onCar = (st, pad, P) => {
+    const a = foot(bodyBox(P), st.pos, st.quat, pad);
+    for (const v of cars()) {
+      if (v === vehicle && P === vehicle.P || Math.abs(v.pos.y - st.pos.y) > 4) continue;
+      const b = foot(bodyBox(v.P), v.pos, v.quat, 0), d = _ax.subVectors(b.at, a.at);
+      if ([a.x, a.z, b.x, b.z].every(n => Math.abs(d.dot(n)) < [a, b].reduce((s, f) => s + f.hx * Math.abs(f.x.dot(n)) + f.hz * Math.abs(f.z.dot(n)), 0))) return true;
+    }
+    return false;
+  };
   const blocked = (st, pad = 0, P = vehicle.P) => {
+    if (onCar(st, pad, P)) return true;
     const bb = bodyBox(P), { x0, x1, y1, z0, z1 } = bb, y0 = bb.y0 + 0.3;
     const ctr = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).applyQuaternion(st.quat);
     const box = new RAPIER.Cuboid((x1 - x0) / 2 + pad, Math.max(0.1, (y1 - y0) / 2), (z1 - z0) / 2 + pad);

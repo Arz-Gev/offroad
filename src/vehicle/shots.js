@@ -127,7 +127,7 @@ export class Shots {
     for (const [i, b] of (P.frame || []).entries()) { const name = P.frameNames?.[i] || ''; if (!/stop|floor/i.test(name)) out.push({ b, hot: /engine/i.test(name), rate: /engine|sump/i.test(name) ? IRON : RAIL }); }
     if (!out.some(x => x.hot) && !this.v.crush.armour) {
       const c = P.colliders[(P.colliderNames || []).findIndex(n => /bonnet|engine/i.test(n))];
-      if (c) out.push({ b: [c[0], c[1] - 0.03, c[2] - 0.05, 0.2, Math.min(0.2, c[4] * 0.6), 0.32], hot: true, rate: IRON });
+      if (c) out.push({ b: [c[0], c[1], c[2] - 0.05, 0.2, Math.min(0.2, c[4] * 0.7), 0.32], hot: true, rate: IRON });
     }
     return this.blocks = out;
   }
@@ -226,6 +226,7 @@ export class Shots {
     if (this.engine > 1 && !v.drivetrain.wrecked) { const d = v.drivetrain; d.wrecked = d.stalled = true; d.running = d.cranking = false; this.leak = Math.max(this.leak, 0.5); T.say('engine', null, _a.copy(v.pos)); }
     const left = stop ? 0 : Math.sqrt(E / E0), at = this.path[0][0] > was.t ? this.path[0][0] : was.t, P = new V3().copy(from).addScaledVector(dir, (first ?? was.t));
     const J = w.mass * speed * (1 - left);
+    v.stir = true;
     v.body.applyImpulseAtPoint({ x: dir.x * J, y: dir.y * J, z: dir.z * J }, { x: P.x, y: P.y, z: P.z }, true);
     return { t: at + 0.02, left, stop, at: P, kind: W[0].kind };
   }

@@ -348,6 +348,8 @@ body.touch-ui.panel-open #hud .hud-fps { visibility: hidden; }
 .pn .btn:hover { background: var(--hover); }
 .pn .btn.primary { background: #fff; border-color: #fff; color: #000; }
 .btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.pr.wide .btns .btn { flex: 1 1 auto; }
+.pr[data-key="park"] .btns { display: grid; grid-template-columns: 1fr 1fr; }
 
 .pr.locks { padding: 8px 0; }
 .dl { position: relative; width: 92px; }

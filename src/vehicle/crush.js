@@ -336,7 +336,7 @@ export class Crush {
       return Math.abs(x) < H.x + m + Math.abs(M[0]) * E.x + Math.abs(M[4]) * E.y + Math.abs(M[8]) * E.z && Math.abs(y) < H.y + m + Math.abs(M[1]) * E.x + Math.abs(M[5]) * E.y + Math.abs(M[9]) * E.z && Math.abs(z) < H.z + m + Math.abs(M[2]) * E.x + Math.abs(M[6]) * E.y + Math.abs(M[10]) * E.z;
     };
     if (!span(this.mid.x, this.mid.y, this.mid.z, this.half, C.half, C.mid, 0.1)) return;
-    if (o.body.isSleeping() && v.vel.lengthSq() + v.angVel.lengthSq() > 0.004) o.body.wakeUp();
+    if (v.vel.lengthSq() + v.angVel.lengthSq() > 0.004) { o.stir = true; if (o.body.isSleeping()) o.body.wakeUp(); }
     const share = this.armour === C.armour ? 0.5 : this.armour ? 0 : 1, H = C.half, mid = C.mid, col = o.chassisColliders[0], gone = this.off;
     const put = (b, i, s, x, y, z, half) => {
       const p = b.cur, q = i * 3;
