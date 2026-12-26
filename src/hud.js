@@ -460,7 +460,7 @@ export class HUD {
     const neutral = grow('neutral', d.running && !inGear && thr > 0.5 && (d.mode === 'manual' || sp > 0.8));
     const stuck = grow('stuck', d.running && inGear && thr > 0.6 && sp < 0.6 && v.up.y > 0.35);
     let key = null, html = '';
-    if (rolled > 1.0) { key = 'rolled'; html = `Rolled over · ${k('recover')} puts the truck back on its wheels`; }
+    if (rolled > 1.0) { key = 'rolled'; html = `Rolled over · ${k('recover')} puts the truck back on its wheels${v.hurt ? ', hold it to repair too' : ''}`; }
     else if (engine > 0.6) { key = 'engine'; html = `Engine ${d.stalled ? 'stalled' : 'off'} · ${k('engineStart')} starts it`; }
     else if (neutral > 1.2) { key = 'neutral'; html = d.mode === 'manual' ? `Neutral · ${k('shiftUp')} 1st, ${k('shiftDown')} reverse` : `Selector in ${d.selector} · ${k('shiftUp')} for Drive${d.selector === 'P' ? ` (reverse: ${k('shiftUp')} once)` : ''}`; }
     else if (stuck > 3) {

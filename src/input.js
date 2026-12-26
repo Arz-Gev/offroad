@@ -25,7 +25,8 @@ export const BINDINGS = [
   { id: 'headlights', group: 'Vehicle', label: 'Headlights off / low / high', codes: ['KeyL'], keys: ['L'], pad: 'D-pad ↑', button: PAD.UP, touch: 'Lights' },
   { id: 'auxLights', group: 'Vehicle', label: 'Extra lamps: a roof light bar, driving lamps or searchlights', codes: ['KeyJ'], keys: ['J'] },
   { id: 'hazards', group: 'Vehicle', label: 'Hazard lights', codes: ['KeyG'], keys: ['G'] },
-  { id: 'recover', group: 'Vehicle', label: 'Recover: put the truck back on its wheels', codes: ['KeyR'], keys: ['R'], pad: 'B', button: PAD.B, touch: 'Recover' },
+  { id: 'recover', group: 'Vehicle', label: 'Recover: put the truck back on its wheels', codes: ['KeyR'], keys: ['R'], pad: 'B', button: PAD.B, touch: 'Recover', hold: 'repair' },
+  { id: 'repair', group: 'Vehicle', label: 'Recover and repair (hold)', keys: ['R'], pad: 'B', touch: 'Recover' },
 
   { id: 'camera', group: 'Camera & world', label: 'Next camera: chase, cockpit, hood, wheel, orbit (and the gunner\'s sight on a turret)', codes: ['KeyC'], keys: ['C'], pad: 'Y', button: PAD.Y, touch: 'Cam' },
   { id: 'look', group: 'Camera & world', label: 'Look around · zoom', keys: ['Drag mouse', 'Wheel'], pad: 'R stick', touch: 'Drag · pinch' },
@@ -58,6 +59,7 @@ for (const b of BINDINGS) {
   if (b.button !== undefined) PAD_ACTION[b.button] = b.id;
 }
 const BROWSER_KEY = /^F\d+$/;
+export const HOLD_MS = 600;
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const padClass = l => ({ A: ' pad-a', B: ' pad-b', X: ' pad-x', Y: ' pad-y' })[l] || '';
@@ -95,6 +97,7 @@ export class Input {
     this.uiHandler = null;
     this.padPrev = {};
     this.padRepeat = {};
+    this.holding = null;
 
     window.addEventListener('keydown', e => {
       if (e.target?.matches?.('input[type=text], textarea, select')) return;
@@ -106,10 +109,10 @@ export class Input {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-      if (action && this.onAction) this.onAction(action, 'kb');
+      if (action) this.act(action, 'kb', e.code);
     });
-    window.addEventListener('keyup', e => { this.keys.delete(e.code); if (e.key === 'Meta') this.keys.clear(); });
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('keyup', e => { this.keys.delete(e.code); this.letGo(e.code); if (e.key === 'Meta') this.keys.clear(); });
+    window.addEventListener('blur', () => { this.keys.clear(); this.letGo(); });
     el.addEventListener('mousedown', e => {
       e.preventDefault();
       if (e.button === 2) { if (this.onAction) this.onAction('gunner', 'kb'); return; }
@@ -130,6 +133,20 @@ export class Input {
     el.addEventListener('contextmenu', e => e.preventDefault());
   }
 
+  act(id, device, by) {
+    this.onAction?.(id, device);
+    const more = BINDING[id]?.hold;
+    if (!more) return;
+    this.letGo();
+    this.holding = { by, timer: setTimeout(() => { this.holding = null; this.onAction?.(more, device); }, HOLD_MS) };
+  }
+
+  letGo(by) {
+    if (!this.holding || by !== undefined && by !== this.holding.by) return;
+    clearTimeout(this.holding.timer);
+    this.holding = null;
+  }
+
   setDevice(d) {
     if (this.device === d) return;
     this.device = d;
@@ -137,6 +154,7 @@ export class Input {
   }
 
   reset() {
+    this.letGo();
     this.keys.clear();
     this.pressed.clear();
     this._thr = this._brk = 0;
@@ -174,6 +192,7 @@ export class Input {
 
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = [...pads].find(p => p && p.connected);
+    if (this.holding?.by?.pad !== undefined && !gp?.buttons[this.holding.by.pad]?.pressed) this.letGo();
     if (gp) {
       const ax = gp.axes[0] || 0;
       const rtA = gp.buttons[7]?.value || 0, ltA = gp.buttons[6]?.value || 0;
@@ -209,7 +228,7 @@ export class Input {
         if (!this.uiHandler) {
           if (gp.buttons[PAD.A]?.pressed) hb = 1;
           if (gp.buttons[PAD.LB]?.pressed) clutch = 1;
-          for (const i in PAD_ACTION) if (edge(+i) && this.onAction) this.onAction(PAD_ACTION[i], 'pad');
+          for (const i in PAD_ACTION) if (edge(+i)) this.act(PAD_ACTION[i], 'pad', { pad: +i });
         }
         if (this.gunner) {
           const rs = v => Math.abs(v) < 0.12 ? 0 : Math.sign(v) * Math.pow((Math.abs(v) - 0.12) / 0.88, 1.6);

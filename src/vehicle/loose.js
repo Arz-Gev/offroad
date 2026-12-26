@@ -78,6 +78,11 @@ export class Loose {
     this.stamp++;
   }
 
+  still() {
+    this.vel.set(0, 0, 0); this.shock = 0; this.wild = 0;
+    for (const p of this.parts) { p.w = p.load = 0; p.known = false; }
+  }
+
   say(type, p, at, power = 1, name = '') { if (this.events.length < 24) this.events.push({ type, name: p?.d.name || name, kg: p?.d.kg || 0, stuff: p?.d.stuff, x: at.x, y: at.y, z: at.z, power }); }
   take() { const e = this.events; this.events = []; return e; }
 

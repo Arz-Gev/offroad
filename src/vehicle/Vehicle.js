@@ -926,7 +926,11 @@ export class Vehicle {
     this.readBody();
   }
 
-  reset(position, yaw, rot = null) {
+  get hurt() { return !!this.crush.lattice?.bent || this.loose.parts.some(p => p.state) || this.loose.panes.some(g => g.level > 0) || this.wheels.some(w => w.flat || w.toe || w.bend); }
+
+  repair() { this.crush.reset(); this.loose.reset(); this.mendWheels(); }
+
+  reset(position, yaw, rot = null, keep = false) {
     const b = this.body;
     const q = rot || new THREE.Quaternion().setFromAxisAngle(Y, yaw);
     b.setTranslation(position, true);
@@ -938,11 +942,11 @@ export class Vehicle {
     this.good.p = { x: position.x, y: position.y, z: position.z }; this.good.q = { x: q.x, y: q.y, z: q.z, w: q.w };
     this.gear.reset();
     this.stops.reset();
-    this.crush.reset();
-    this.loose.reset();
+    if (!keep) this.repair();
+    this.crush.still();
+    this.loose.still();
     this.hits.reset();
     this.hydro?.reset();
-    this.mendWheels();
     const d = this.drivetrain;
     for (let i = 2; i < d.nB; i++) d.w[i] = 0;
     d.lockup = 0;

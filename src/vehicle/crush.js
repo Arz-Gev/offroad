@@ -180,7 +180,9 @@ export class Crush {
     this.follow();
   }
 
-  reset() { this.n = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.off.fill(0); this.lattice?.reset(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
+  still() { this.n = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.lattice?.sleep(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
+
+  reset() { this.off.fill(0); this.lattice?.reset(); this.still(); }
 
   drop(i) { this.off[i] = 1; }
 

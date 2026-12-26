@@ -219,7 +219,7 @@ async function main() {
   const input = new Input(canvas);
   const hud = new HUD();
   const say = (key, html, kind = '', t) => hud.toast(html, { kind, t, key: key || html });
-  const touch = new TouchControls({ input, canvas, hud, action: id => input.onAction(id) });
+  const touch = new TouchControls({ input, canvas, hud, action: (id, by) => input.act(id, 'touch', by) });
   hud.setDevice(input.device);
   const audio = new GameAudio();
   const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
@@ -262,7 +262,8 @@ async function main() {
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle } = createPlacement({
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
-  const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', 'Recovered', 'good'); };
+  const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', vehicle.hurt ? `Recovered · hold ${k('recover')} to repair` : 'Recovered', 'good'); };
+  const repair = () => { vehicle.repair(); game.redraw = 3; if (vehicle.crush.lattice) say('place', 'Repaired', 'good'); };
 
   const game = { wipers, brush, movers, map, hooks, gunnery, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
@@ -465,6 +466,7 @@ async function main() {
     auxLights: () => { view.lights.aux = !view.lights.aux; say('aux', view.lights.aux ? 'Extra lamps on' : 'Extra lamps off'); },
     hazards: () => { view.lights.hazard = !view.lights.hazard; say('haz', view.lights.hazard ? 'Hazard lights on' : 'Hazard lights off'); },
     recover,
+    repair,
     camera: () => settings.set('camera', next(camModes, rig.mode)),
     gunner: () => {
       if (!vehicle.turret) return;
@@ -573,6 +575,7 @@ async function main() {
     },
     teleport,
     recover,
+    repair,
     restartWith(key, v) {
       settings.set(key, v, { silent: true });
       const q = new URLSearchParams(location.search);

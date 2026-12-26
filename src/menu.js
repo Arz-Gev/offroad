@@ -1,4 +1,4 @@
-import { carBindings, hasControl, capsHTML, padCapHTML, touchCapHTML } from './input.js';
+import { HOLD_MS, carBindings, hasControl, capsHTML, padCapHTML, touchCapHTML } from './input.js';
 import { escapeHTML } from './hud.js';
 import { CAR_LIST } from './cars/index.js';
 import { MAPS } from './world/maps/index.js';
@@ -48,7 +48,7 @@ export const SECTIONS = [
     { type: 'locks', key: 'locks', label: 'Diff locks', hot: ['centreLock', 'lockers'], find: 'differential lockers centre center axle', show: () => hasControl('centreLock') || hasControl('lockers'), info: 'Click a diff in the drawing to lock it. Centre: front and rear turn together, so one slipping axle can\'t take all the power. Front or rear: both wheels of that axle turn together, so a lifted or spinning wheel doesn\'t stop the truck. Locked diffs fight you in turns: unlock them on grippy ground. Half-filled ones lock by themselves.' },
     { type: 'stepper', key: 'pressure', label: 'Tyre pressure', hot: ['pressureDown', 'pressureUp'], find: 'tire tires air down', info: 'Lower pressure makes a bigger footprint: more grip on loose ground and rocks, a softer ride, slower on the road. The two keys change both axles.' },
     group('Damage'),
-    seg('damage', 'Damage', [['full', 'Full'], ['body', 'Looks only'], ['off', 'Off']], { find: 'crash dents broken glass tyres burst repair', info: 'Full: a crash bends the body and also what it drives on. Hit wheels stand crooked and pull to one side, tyres burst, a hard hit stops the engine (the gas pedal starts it again). Looks only: the body still bends and breaks, the truck drives as before. Recover repairs everything.' }),
+    seg('damage', 'Damage', [['full', 'Full'], ['body', 'Looks only'], ['off', 'Off']], { find: 'crash dents broken glass tyres burst repair', info: 'Full: a crash bends the body and also what it drives on. Hit wheels stand crooked and pull to one side, tyres burst, a hard hit stops the engine (the gas pedal starts it again). Looks only: the body still bends and breaks, the truck drives as before. Hold R (Recover) to repair everything.' }),
     group('Assists'),
     seg('steerAssist', 'Steering assist', [['strong', 'Strong'], ['light', 'Light'], ['off', 'Off']], { find: 'keyboard steering gamepad stick countersteer', info: 'Hands between your keys or stick and the wheels. Strong: at speed the wheels turn as far as the tyres can use and no further, a held key builds the turn up over half a second, and in a slide they steer into it for you. Light: only the lock is limited to the grip; tap to dose it, slides are yours. Off: full lock at any speed.' }),
     sw('stability', 'Stability control', { find: 'esc esp dsc slide spin skid rollover', info: 'When the truck starts to slide or to tip it cuts the power and brakes one front wheel, so a held throttle cannot push it into a spin. Works from about 25 km/h. Off: power slides, and the spins that come with them.' }),
@@ -275,7 +275,7 @@ export class Menu {
           <div class="pn-acts">
             <button type="button" class="pn-ib pn-fb" data-act="find" data-tip="Search" aria-label="Search">${icon('search')}</button>
             <button type="button" class="pn-ib" data-act="pause" data-tip="Pause" aria-label="Pause"></button>
-            <button type="button" class="pn-ib" data-act="recover" data-tip="Recover: back on the wheels" aria-label="Recover">${icon('recover')}</button>
+            <button type="button" class="pn-ib" data-act="recover" data-tip="Recover: back on the wheels. Hold: repair too" aria-label="Recover, hold to repair too">${icon('recover')}</button>
             <button type="button" class="pn-ib" data-act="close" data-tip="Close" aria-label="Close">${icon('close')}</button>
           </div>
         </header>
@@ -302,6 +302,11 @@ export class Menu {
     narrow.addEventListener('change', railTips);
     railTips();
 
+    el.addEventListener('pointerdown', e => {
+      clearTimeout(this.fix); this.fixed = false;
+      if (e.target.closest('[data-act="recover"]')) this.fix = setTimeout(() => { this.fixed = true; this.api.recover(); this.api.repair(); }, HOLD_MS);
+    });
+    for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => clearTimeout(this.fix));
     el.addEventListener('click', e => this.onClick(e));
     this.findIn.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); this.find(false); }
@@ -364,7 +369,7 @@ export class Menu {
     const groups = [...new Set(bindings.map(b => b.group))];
     const third = touch ? touchCapHTML : padCapHTML;
     this.panes.controls.querySelector('.binds').innerHTML = `
-      <div class="tip-box">${icon('recover')}<span>Stuck? ${stuckSteps(id => capsHTML(id, touch ? 'touch' : 'kb'))} · ${capsHTML('recover', touch ? 'touch' : 'kb')} puts you back on the wheels</span></div>
+      <div class="tip-box">${icon('recover')}<span>Stuck? ${stuckSteps(id => capsHTML(id, touch ? 'touch' : 'kb'))} · ${capsHTML('recover', touch ? 'touch' : 'kb')} puts you back on the wheels, held it also repairs</span></div>
       ${groups.map(g => `<h3 class="pr-g">${g}<span>${touch ? 'Touch' : 'Pad'}</span></h3>
       <div class="bind-t">${bindings.filter(b => b.group === g).map(b => `<div class="bind"><span class="bind-a">${escapeHTML(b.label)}</span><span class="bind-k">${capsHTML(b.id, 'kb', { all: true })}</span><span class="bind-p">${third(b.id)}</span></div>`).join('')}</div>`).join('')}`;
   }
@@ -563,7 +568,7 @@ export class Menu {
       return;
     }
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
-    if (d.act === 'recover') return this.api.recover();
+    if (d.act === 'recover') { if (!this.fixed || !e.detail) this.api.recover(); this.fixed = false; return; }
     if (d.info !== undefined) return;
     if (d.loc !== undefined) { this.api.teleport(+d.loc); this.refresh(); return; }
     if (d.seg !== undefined) return this.setValue(t.closest('[data-key]').dataset.key, d.seg);
