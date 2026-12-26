@@ -3,6 +3,8 @@ import { ballisticStep, trajectory } from './vehicle/turret.js';
 import { SURFACES } from './vehicle/tire.js';
 import { WATER, MUD, CRUMB, dye } from './spray.js';
 import { ORDER } from './render/order.js';
+import { NOT_BODY } from './vehicle/Vehicle.js';
+import { ARMOUR, METAL, BEAM, RIM } from './vehicle/shots.js';
 
 const MAX_ROUNDS = 400, MAX_TRACERS = 160, MAX_FX = 1600;
 const TRACER_BURN = 3.0;
@@ -272,7 +274,9 @@ export class Gunnery {
       }
       ray.origin.x = b.prev.x; ray.origin.y = b.prev.y; ray.origin.z = b.prev.z;
       ray.dir.x = dx / len; ray.dir.y = dy / len; ray.dir.z = dz / len;
-      const hit = world.castRayAndGetNormal(ray, len, true, undefined, undefined, undefined, body);
+      const car = this.car(b, len);
+      if (car) { if (car.stop) R.splice(i, 1); continue; }
+      const hit = world.castRayAndGetNormal(ray, len, true, undefined, NOT_BODY, undefined, body);
       if (!hit) continue;
       const t = hit.timeOfImpact;
       const p = _v.set(b.prev.x + ray.dir.x * t, b.prev.y + ray.dir.y * t, b.prev.z + ray.dir.z * t);
@@ -301,6 +305,30 @@ export class Gunnery {
       }
       R.splice(i, 1);
     }
+  }
+
+  car(b, len) {
+    const ray = this.ray, d = _t.set(ray.dir.x, ray.dir.y, ray.dir.z);
+    for (const u of this.cars()) {
+      if (u.v === this.v || b.past === u || b.ghost || !u.v.shots.target) continue;
+      const c = _t2.copy(u.v.pos).sub(b.prev), R = u.reach + 1, m = c.dot(d), off = c.lengthSq() - m * m;
+      if (off > R * R || m + R < 0 || m - R > len) continue;
+      const chord = Math.sqrt(R * R - off), far = m + chord, wall = this.world.castRay(ray, far, true, undefined, NOT_BODY, undefined, this.v.body)?.timeOfImpact ?? far;
+      b.past = u;
+      const hit = u.v.shots.shoot(b.w, b.prev, b.v, wall);
+      if (!hit) continue;
+      this.hits++;
+      this.lastHit = { x: hit.at.x, y: hit.at.y, z: hit.at.z, surf: u.v.P.name, speed: b.v.length(), t: b.age, car: u.id, kind: hit.kind, left: hit.left };
+      if (b.w.calibre > 10 && [METAL, BEAM, RIM, ARMOUR].includes(hit.kind)) this.sparks.emit(hit.at.x - d.x * 0.06, hit.at.y - d.y * 0.06, hit.at.z - d.z * 0.06, 0, 0, 0, hit.kind === METAL ? 0.34 : 0.6, 0.045, 9, 6.4, 3.4, 0, 0, 2);
+      b.p.copy(b.prev).addScaledVector(d, hit.t);
+      if (hit.stop) return hit;
+      const s = b.v.length();
+      b.v.multiplyScalar(hit.left);
+      const k = (1 - hit.left) * s * 0.12;
+      b.v.x += (Math.random() - 0.5) * k; b.v.y += (Math.random() - 0.5) * k; b.v.z += (Math.random() - 0.5) * k;
+      return hit;
+    }
+    return null;
   }
 
   impact(p, n, surf, w, speed, glance) {

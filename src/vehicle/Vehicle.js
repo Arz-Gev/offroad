@@ -11,6 +11,7 @@ import { Loose } from './loose.js';
 import { Hits } from './hits.js';
 import { Hydro } from './hydro.js';
 import { Air } from './air.js';
+import { Shots } from './shots.js';
 
 const V3 = THREE.Vector3;
 const G = 9.81;
@@ -69,6 +70,7 @@ export class Vehicle {
     this.crush = new Crush(this);
     this.crush.onWheel = (w, over, n, at) => this.wheelHit(w, over, n, at);
     this.mech = true;
+    this.shots = new Shots(this);
     this.setColliders(P.colliders);
 
     this.drivetrain = new Drivetrain(P);
@@ -925,9 +927,9 @@ export class Vehicle {
     this.readBody();
   }
 
-  get hurt() { return !!this.crush.lattice?.bent || this.loose.parts.some(p => p.state) || this.loose.panes.some(g => g.level > 0) || this.wheels.some(w => w.hole || w.toe || w.bend); }
+  get hurt() { return this.shots.n > 0 || !!this.crush.lattice?.bent || this.loose.parts.some(p => p.state) || this.loose.panes.some(g => g.level > 0) || this.wheels.some(w => w.hole || w.toe || w.bend); }
 
-  repair() { this.crush.reset(); this.loose.reset(); this.mendWheels(); }
+  repair() { this.crush.reset(); this.loose.reset(); this.shots.clear(); this.drivetrain.wrecked = false; this.mendWheels(); }
 
   reset(position, yaw, rot = null, keep = false) {
     const b = this.body;

@@ -225,6 +225,7 @@ export class Drivetrain {
   startEngine() {
     const E0 = this.P.engine;
     if (this.running) { this.say('Engine is already running (O switches it off)'); return; }
+    if (this.wrecked) { this.say('The engine is shot through: hold R to repair'); return; }
     if (this.drowned) { this.say('The air intake is under water: get the truck out first'); return; }
     if (this.mode === 'manual' && !this.clutchAssist && this.manualGear !== 0 && this.clutchPedal < 0.6) {
       this.say('In gear: hold the clutch (Shift) or select neutral, then press I');

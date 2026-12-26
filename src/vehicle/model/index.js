@@ -16,7 +16,7 @@ import { turretRig } from './turretRig.js';
 import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
-import { Flex, tagMeshes, tagShell } from './flex.js';
+import { Flex, plate, tagMeshes, tagShell } from './flex.js';
 import { ORDER } from '../../render/order.js';
 import { twinOf } from './batched.js';
 import { bayFor } from './defender/bay.js';
@@ -136,7 +136,7 @@ export async function buildModel(car, soft = true, calm = !soft) {
     await rest();
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
     cabin.build(root, model.driverEye);
-  }
+  } else model.marks = plate(root, wheels);
   await rest();
   model.glazing = [];
   root.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.transparent)) { o.renderOrder = ORDER.glass; model.glazing.push(o); } });

@@ -7,6 +7,7 @@ import { Vehicle } from './vehicle/Vehicle.js';
 import { VehicleView } from './vehicle/vehicleView.js';
 import { Turret } from './vehicle/turret.js';
 import { Wreck } from './wreck.js';
+import { Target } from './vehicle/shots.js';
 import { Mirrors } from './render/mirrors.js';
 import { BLANK } from './render/warmup.js';
 import { carDef } from './cars/index.js';
@@ -46,6 +47,7 @@ export class CarPark {
     try {
       const model = await buildCarModel(id, true, true), box = boxOf(model.root);
       const lamps = lampsOf(model).map(L => [L, L.parent, L.target, L.target.parent]);
+      const target = await Target.of(model, () => new Promise(r => setTimeout(r)));
       const { P, pressures, setup } = this.params(id), at = this.spot(P);
       const v = new Vehicle(this.RAPIER, this.world, P, { ...this.opts, position: at.pos, yaw: 0 });
       v.guest = true;
@@ -60,6 +62,7 @@ export class CarPark {
       this.carEnv.also(model.root);
       model.batch = batchByMaterial(model.root);
       model.flex?.ease();
+      v.shots.target = target;
       u.mirrors = model.mirrors?.length ? new Mirrors(model.mirrors) : null;
       this.enter(u);
       model.root.visible = false;
@@ -74,6 +77,10 @@ export class CarPark {
     } catch (e) { console.warn('car park', e); this.say('park', `Could not bring the ${name}`, 'warn'); return null; }
     finally { this.coming--; this.changed(); }
   }
+
+  async aim(u) { u.v.shots.target ||= await Target.of(u.model, () => new Promise(r => setTimeout(r))); }
+
+  targets() { return this.units; }
 
   enter(u) {
     const { v, model } = u, box = new THREE.Box3(), d = v.drivetrain;
@@ -150,7 +157,7 @@ export class CarPark {
     for (const m of matsOf(u.model.root)) { m.defines = sticky(m, true); m.needsUpdate = true; }
     u.v.guest = false; u.asleep = false; u.v.body.wakeUp(); u.v.readBody();
     this.me = u; this.lead = u.v;
-    this.enter(old); old.ready = true;
+    this.enter(old); old.ready = true; this.aim(old);
     Object.assign(u.view.lights, { head: light.head, aux: light.aux && u.model.lights.aux.length > 0, hazard: false });
     u.model.root.visible = true;
     this.sit(u, old);

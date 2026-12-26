@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { weld, pieces } from './remesh.js';
 import { CAP, WIDE, HIT } from './skin.js';
 import { stamped } from '../../render/leanUniforms.js';
+import { HOLE_PARS, HoleMap, holeUniforms } from './holes.js';
 
 export const MAX_PARTS = 24, MAX_PANES = 28;
 export const STRIDE = 32;
@@ -20,6 +21,7 @@ uniform mat4 uPart[${MAX_PARTS}];
 varying vec3 vHurt;
 varying vec3 vWear;
 flat varying float vPane;
+flat varying float vFxPart;
 #endif
 #ifdef FX_REST
 varying vec3 vFxRest;
@@ -75,7 +77,7 @@ void fxBend(vec3 p, vec3 n) {
   int part = id % ${STRIDE};
   if (uFx > -0.5 && part > 0) { mat4 M = uPart[part]; fxPos = (M * vec4(fxPos, 1.0)).xyz; fxNrm = mat3(M) * fxNrm; }
   #ifndef FX_DEPTH
-  vPane = float(id / ${STRIDE});
+  vPane = float(id / ${STRIDE}); vFxPart = float(part);
   vHurt = hurt; vWear = worn;
   #endif
   #ifdef FX_REST
@@ -193,6 +195,22 @@ const SCUFF = `
     fxJit = ((s2 - 0.5) * (0.5 * bare + 0.22 * hair) + (s1 - 0.5) * 0.2 * prim) * (1.0 - mud);
   }
 }`;
+const PIERCED = `
+fxHoles(vTkRoot, vFxPart);
+if (fxHalo > 0.01) {
+  #ifdef FX_METAL
+  vec3 lip = vec3(0.6, 0.6, 0.59);
+  float shine = fxLip;
+  #else
+  vec3 lip = diffuseColor.rgb * 0.5 + vec3(0.07);
+  float shine = 0.0;
+  #endif
+  diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.5 * fxHalo), lip, fxLip) * (1.0 - fxDark);
+  roughnessFactor = mix(mix(roughnessFactor, 0.85, 0.6 * fxHalo), mix(0.8, 0.34, shine), fxLip);
+  metalnessFactor = mix(metalnessFactor, shine, fxLip) * (1.0 - fxDark);
+  fxBare = max(fxBare, max(fxLip, fxDark));
+}`;
+const HOLED = '\nflat varying float vFxPart;\n' + HOLE_PARS;
 const PANE_PARS = `flat varying float vPane;
 varying float vFxEdge;
 uniform vec4 uPane[${MAX_PANES}];
@@ -239,33 +257,36 @@ function weave(sh, u, kind) {
   Object.assign(sh.uniforms, u);
   const metal = kind === 'metal';
   if (metal) kind = 'sheet';
-  sh.vertexShader = (kind === 'pane' ? '#define FX_REST\n' : '') + (kind === 'pane' || kind === 'glass' ? '#define FX_EDGE\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
+  sh.vertexShader = (kind === 'pane' || kind === 'solid' ? '#define FX_REST\n' : '') + (kind === 'pane' || kind === 'glass' ? '#define FX_EDGE\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
     .replace('#include <defaultnormal_vertex>', NORMAL).replace('#include <project_vertex>', PROJECT).replace('#include <worldpos_vertex>', WORLD);
   let f = sh.fragmentShader;
   const at = (a, b) => { f = f.replace(a, b); };
   if (kind === 'sheet') {
-    at('#include <common>', '#include <common>\n' + (metal ? '#define FX_METAL\n' : '') + FRAG);
-    at('#include <normal_fragment_begin>', SCUFF + '\n#include <normal_fragment_begin>');
-    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!(dot(normal, normal) > 0.25 && dot(normal, normal) < 4.0)) normal = nonPerturbedNormal;');
+    at('#include <common>', '#include <common>\n' + (metal ? '#define FX_METAL\n' : '') + FRAG + HOLED);
+    at('#include <normal_fragment_begin>', SCUFF + PIERCED + '\n#include <normal_fragment_begin>');
+    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!(dot(normal, normal) > 0.25 && dot(normal, normal) < 4.0)) normal = nonPerturbedNormal;\nnormal = fxLean(normal, -vViewPosition);');
     at('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = min(max(gl_FragColor.rgb, 0.0), 900.0);');
     at('#include <lights_physical_fragment>', DENT + `\n#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat *= 1.0 - fxBare;
 #endif`);
   } else if (kind === 'glass') {
-    at('#include <common>', '#include <common>\n' + PANE_PARS);
-    at('#include <roughnessmap_fragment>', 'fxShatter(vTkRoot, tkN);\n#include <roughnessmap_fragment>');
+    at('#include <common>', '#include <common>\n' + PANE_PARS + HOLED);
+    at('#include <roughnessmap_fragment>', 'fxHoles(vTkRoot, vFxPart);\nfxShatter(vTkRoot, tkN);\nfxCrack = max(fxCrack, max(fxLip * 0.9, fxStar));\n#include <roughnessmap_fragment>');
     at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);');
     at('gl_FragColor = vec4( totalDiffuse * tkVeil', `tkVeil = max(tkVeil, fxCrack * 0.9);
 totalDiffuse = mix(totalDiffuse, (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * vec3(2.4, 2.95, 4.0), fxCrack);
 tkA = max(tkA, fxCrack * 0.85);
 gl_FragColor = vec4( totalDiffuse * tkVeil`);
   } else if (kind === 'pane') {
-    at('#include <common>', '#include <common>\nvarying vec3 vFxRest;\nvarying vec3 vFxN;\n' + PANE_PARS);
-    at('#include <roughnessmap_fragment>', 'fxShatter(vFxRest, normalize(vFxN));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.8), fxCrack);\n#include <roughnessmap_fragment>');
+    at('#include <common>', '#include <common>\nvarying vec3 vFxRest;\nvarying vec3 vFxN;\n' + PANE_PARS + HOLED);
+    at('#include <roughnessmap_fragment>', 'fxHoles(vFxRest, vFxPart);\nfxShatter(vFxRest, normalize(vFxN));\nfxCrack = max(fxCrack, max(fxLip * 0.9, fxStar));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.8), fxCrack);\n#include <roughnessmap_fragment>');
     at('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - fxCrack;');
     at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);\nvec3 fxOut = normalize(vNormal) * (dot(vFxN, vFxRest - vec3(0.0, 1.2, 0.4)) < 0.0 ? -1.0 : 1.0);\nbool fxIn = dot(fxOut, vViewPosition) < 0.0;\nif (fxIn) normal = fxOut;');
     at('#include <opaque_fragment>', 'if (fxIn) outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * 3.0 * fxCrack;\ndiffuseColor.a = max(gl_FrontFacing ? diffuseColor.a : 0.0, fxCrack * 0.8);\n#include <opaque_fragment>');
+  } else if (kind === 'solid') {
+    at('#include <common>', '#include <common>\nvarying vec3 vFxRest;' + HOLED);
+    at('#include <roughnessmap_fragment>', 'fxHoles(vFxRest, vFxPart);\ndiffuseColor.rgb *= (1.0 - fxDark) * (1.0 - 0.55 * fxLip);\n#include <roughnessmap_fragment>');
   } else if (kind === 'lens') {
     at('#include <common>', `#include <common>\nflat varying float vPane;\nuniform vec4 uPane[${MAX_PANES}];`);
     at('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uPane[int(vPane + 0.5)].w > 0.5) { totalEmissiveRadiance *= 0.0; diffuseColor.rgb *= 0.25; }');
@@ -405,8 +426,9 @@ export class Flex {
     const blank = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
     blank.format = THREE.RGBAFormat; blank.type = THREE.HalfFloatType; blank.needsUpdate = true;
     this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) }, tSkP: { value: dots(THREE.FloatType, n => new Float32Array(n)) }, tSkD: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkR: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkW: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) },
-      uPart: { value: stamped(Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4())) }, uPane: { value: stamped(Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0))) } };
-    this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: stamped(Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0))) } };
+      uPart: { value: stamped(Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4())) }, uPane: { value: stamped(Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0))) }, ...holeUniforms() };
+    this.holes = new HoleMap(this.u);
+    this.still = { ...this.u, ...holeUniforms(), uFx: { value: -1 }, uPane: { value: stamped(Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0))) } };
     this.lattice = null; this.shown = -1; this.stamp = 0; this.held = -1;
     this.depth = depthOf(this.u);
     this.depth.userData.twin = depthOf(this.u);
@@ -456,11 +478,11 @@ export class Flex {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       if (kind === 'pane') { m.side = THREE.DoubleSide; m.forceSinglePass = true; }
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx12-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx13-${kind}`;
       return m;
     };
     for (const o of flexible) {
-      live.add(o.material);
+      live.add(o.material); o.material.userData.fx = /^(chassis|axle)$/.test(names.get(o.material) || '') ? 'beam' : kindOf(o.material);
       if (o.castShadow && !o.material.transparent) o.customDepthMaterial = this.depth;
       o.userData.flex = true;
     }
@@ -529,6 +551,7 @@ export class Flex {
 
   update(crush, loose = null, pos, quat, k) {
     const L = crush.lattice, S = this.skin;
+    this.holes.sync(crush.v.shots);
     if (L !== this.lattice) this.attach(L);
     if (L && this.shown !== L.version) { const was = this.shown; this.shown = L.version; this.stamp++; if (!L.bent && was >= 0) { this.scuffed = false; S?.reset(); this.blank(); } this.fill(L); this.due = L.bent; }
     if (L && S) {
@@ -574,4 +597,27 @@ export class Flex {
   }
 
   moved(p, out) { return this.lattice?.bent ? this.lattice.moved(p.x, p.y, p.z, out) : out.set(0, 0, 0); }
+}
+
+export function plate(root, wheels) {
+  const u = holeUniforms(), mats = new Set(), own = new Set(wheels.map(w => w.steer));
+  root.traverse(o => { if (!o.isMesh || !o.material.userData?.bodyDirt) return; for (let q = o; q; q = q.parent) if (own.has(q)) return; mats.add(o.material); });
+  for (const m of mats) {
+    const was = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
+    m.onBeforeCompile = function (sh, r) {
+      was?.call(this, sh, r);
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFxRest;').replace('#include <project_vertex>', `#include <project_vertex>
+#ifdef USE_BATCHING
+vFxRest = (batchingMatrix * vec4(transformed, 1.0)).xyz;
+#else
+vFxRest = vec3(1e3);
+#endif`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFxRest;\nfloat fxBare = 0.0;\n' + HOLE_PARS.replace('if (fxDark > 0.5 && foot < 0.02) discard;', ''))
+        .replace('#include <normal_fragment_begin>', '#define FX_METAL' + PIERCED.replace('vTkRoot, vFxPart', 'vFxRest, 0.0') + '\n#include <normal_fragment_begin>')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxLean(normal, -vViewPosition);');
+    };
+    m.customProgramCacheKey = () => key + '|plate1';
+  }
+  return new HoleMap(u);
 }
