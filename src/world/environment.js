@@ -13,6 +13,9 @@ export const QUICK_HOURS = { day: 13, dusk: 19, night: 23 };
 export const QUICK_ORDER = ['day', 'dusk', 'night'];
 const ANIM_TIME = 2.5;
 const FLOW_STEP = 0.004;
+const DULL = [0.98, 1, 1.03];
+const veiled = (s) => s * s * (3 - 2 * s);
+const grey = (v, tint, k) => { const l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; return v.map((x, i) => x + (l * tint[i] - x) * k); };
 const MOON_TINT = [0.62, 0.74, 1.0];
 
 const DAY = {
@@ -303,7 +306,7 @@ export class Environment {
       skyE[i] += c.nightBase[i] * Math.PI * 0.8;
       if (c.storm > 0) skyE[i] += ((zen[i] * 0.8 + side[i] * 0.9) * Math.PI * 1.1 - skyE[i]) * c.storm;
     }
-    const Cs = transmittance(sd, CLOUD_AT), Cm = transmittance(md, CLOUD_AT), lit = Cs.map((v, i) => 0.58 * (v * c.sunE + Cm[i] * c.moonE * moonTint[i]));
+    const Cs = transmittance(sd, CLOUD_AT), Cm = transmittance(md, CLOUD_AT), cl = Cs.map((v, i) => 0.58 * (v * c.sunE + Cm[i] * c.moonE * moonTint[i])), lit = c.storm > 0 ? grey(cl, DULL, veiled(c.storm)) : cl;
     if (this.clouds.enabled) for (let i = 0; i < 3; i++) skyE[i] += lit[i] * CLOUD_FILL * (1 - c.storm);
     GI.sky.x = skyE[0]; GI.sky.y = skyE[1]; GI.sky.z = skyE[2];
     const area = this.appliedArea = GI.sun.w = this.sunArea;
@@ -388,7 +391,8 @@ export class Environment {
     const moonUp = sstep(c.moonElev, -1, 3);
     const Ts = transmittance(lowDir(sd)), Tm = transmittance(lowDir(md));
     const moonTint = MOON_TINT;
-    const sunRGB = Ts.map(v => v * c.sunE);
+    const veil = veiled(c.storm), low = 1 - sstep(c.sunElev, 3, 24);
+    const sunRGB = grey(Ts.map(v => v * c.sunE), DULL, veil).map(v => v * (1 - 0.75 * veil * low));
     const moonRGB = Tm.map((v, i) => v * c.moonE * moonTint[i]);
     const rgb = sunRGB.map((v, i) => (v * sunUp + moonRGB[i] * moonUp) * (1 - c.sunDim));
     const I = Math.max(rgb[0], rgb[1], rgb[2], 1e-6);

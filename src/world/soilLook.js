@@ -1,12 +1,21 @@
 import { ppf } from './origin.js';
 import { LAYER } from './textures.js';
+import { SEEP } from './soil.js';
 
 const LUMP = ppf(0.9);
 
+export const SOIL_POOL = `
+float mireAt(vec2 p) { return smoothstep(0.42, 0.74, textureLod(tNoise, p / ${ppf(4.5)} + 0.71, 0.0).b + (0.5 - textureLod(tNoise, p / ${ppf(97)} + 0.3, 0.0).g) * 0.2); }
+float poolAt(vec2 p, vec2 slant, float mud, float born) {
+  float damp = clamp(uWet * 1.18 + 0.45 * mud, 0.0, 1.0), slope = 1.0 - sqrt(max(1.0 - dot(slant, slant), 0.0));
+  return -0.02 - ${SEEP.deep.toFixed(3)} * exp(-max(uSoilC.w - born, 0.0) / ${SEEP.secs.toFixed(1)}) - 0.075 * (1.0 - mireAt(p)) * (1.0 - 0.3 * mud) - 0.26 * (1.0 - damp) - 3.5 * max(slope - 0.01, 0.0);
+}
+`;
+
 export const SOIL_FRAG_PARS = `
-float soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0;
+float soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0;
 vec4 soSkin = vec4(0.0);
-vec3 soHue = vec3(1.0);
+vec3 soHue = vec3(1.0), soTone = vec3(1.0);
 const vec2 LUG[4] = vec2[4](vec2(0.12, 0.133), vec2(0.045, 0.14), vec2(0.0565, 0.12), vec2(0.163, 0.195));
 const vec4 BAR[24] = vec4[24](
   vec4(0.088, 0.12, 0.01056, 0.06), vec4(0.0425, 0.037, 0.0, 0.0), vec4(0.129, 0.0, 0.0, 0.06), vec4(0.012, 0.028, 0.0, 0.0), vec4(0.022, 0.0, 0.055, 0.06), vec4(0.024, 0.022, 0.39, 0.0),
@@ -35,6 +44,10 @@ vec3 treadAt(vec2 xz, float px, out float seen) {
 export const SOIL_WEIGHTS = `
   float soAny = so.a + abs(so.r);
   if (soAny > 0.002) {
+    if (so.r < -0.008) {
+      soDeep = max(poolAt(p.xz, nG.xz, sp.g, max(abs(pL.x - uSoilC.x), abs(pL.z - uSoilC.y)) < 14.5 ? soilSkin(p.xz).b : 0.0) - so.r, 0.0) * (1.0 - wSand);
+      soFlood = smoothstep(0.0, 0.007, soDeep); so.yz *= 1.0 - soFlood;
+    }
     vec2 soD = abs(pL.xz - uSoilC.xy);
     float soK = 1.0 - smoothstep(11.5, 14.5, max(soD.x, soD.y));
     if (soK > 0.0) {
@@ -53,14 +66,17 @@ export const SOIL_WEIGHTS = `
     soHue = mix(vec3(0.9), hue / max(uAvg[${LAYER.clods}], vec3(0.02)), 0.8);
     float bare = 0.5 * soTurn * wDirt;
     wDirt -= bare; wSoil += bare;
-    soClod = soCover * (1.0 - 0.9 * wSand) * (1.0 - 0.35 * wMud);
+    soMire = max(soTurn, smoothstep(0.1, 0.45, so.a) * 0.85) * clamp(uWet * 1.35 + wMud * (0.45 + 0.5 * smoothstep(0.3, 0.6, gd.b)), 0.0, 1.0) * (1.0 - wSand);
+    soTone = mix(vec3(1.0), 0.8 * hue / max(uAvg[3], vec3(0.02)), 0.75);
+    soClod = soCover * (1.0 - 0.9 * wSand) * (1.0 - 0.35 * wMud) * (1.0 - 0.85 * soMire);
+    wDirt *= 1.0 - soMire; wForest *= 1.0 - soMire; wSoil *= 1.0 - soMire; wMud = mix(wMud, 1.0, soMire);
     wDirt *= 1.0 - soClod; wMud *= 1.0 - soClod; wForest *= 1.0 - soClod; wSoil *= 1.0 - soClod;
     nG = normalize(vec3(nG.x - so.y * nG.y, nG.y, nG.z - so.z * nG.y));
   }
 `;
 
 export const SOIL_SURFACE = `
-  float track = 0.0;
+  float track = 0.0, soSheen = 0.4;
   if (inMap && uSoilC.z > 0.5) {
     vec4 wide = max(abs(pL.x - uSoilC.x), abs(pL.z - uSoilC.y)) < 236.0 ? soilFar(p.xz) : vec4(0.0);
     float away = smoothstep(34.0, 54.0, dist);
@@ -74,7 +90,8 @@ export const SOIL_SURFACE = `
       c = mix(c, c * mix(vec3(0.74, 0.7, 0.66), vec3(0.72, 0.7, 0.68), wSand), deepK);
       float px = max(length(gDx), length(gDy)), det = (1.0 - smoothstep(0.012, 0.034, px)) * (1.0 - smoothstep(12.0, 15.0, dist)) * step(max(abs(pL.x - uSoilC.x), abs(pL.z - uSoilC.y)), 14.5);
       nW = normalize(mix(nW, nG, 0.45 * soPress * near));
-      float crumb = soTurn * (1.0 - soClod) * smoothstep(-0.02, 0.012, so.r) * near;
+      c *= mix(vec3(1.0), soTone, soMire * near);
+      float crumb = soTurn * (1.0 - soClod) * (1.0 - soMire) * smoothstep(-0.02, 0.012, so.r) * near;
       if (crumb > 0.02) {
         vec2 q = p.xz / ${LUMP}, gx = gDx / ${LUMP}, gy = gDy / ${LUMP};
         vec4 l0 = textureGrad(tNoise, q, gx, gy), l1 = textureGrad(tNoise, q * 3.0 + 0.37, gx * 3.0, gy * 3.0);
@@ -83,10 +100,18 @@ export const SOIL_SURFACE = `
         gPomAO *= mix(1.0, 0.5 + 0.9 * pit, crumb); c *= mix(1.0, 0.74 + 0.4 * pit, crumb);
         nn.b = mix(nn.b, 0.95, crumb);
       }
+      if (soMire > 0.02 && near > 0.0) {
+        vec2 q = p.xz / ${ppf(0.55)}, gx = gDx / ${ppf(0.55)}, gy = gDy / ${ppf(0.55)};
+        vec4 l0 = textureGrad(tNoise, q, gx, gy), l1 = textureGrad(tNoise, q * 3.0 + 0.23, gx * 3.0, gy * 3.0);
+        float k = soMire * near, fat = l0.b * 0.6 + l1.g * 0.4, rough = smoothstep(0.35, 0.65, l0.a * 0.6 + l1.b * 0.4);
+        nW = normalize(mix(nW, nG, 0.35 * k) + vec3(l0.r - 0.5 + (l1.g - 0.5) * 0.45, 0.0, l0.g - 0.5 + (l1.r - 0.5) * 0.45) * mix(0.35, 0.8, soTurn) * k);
+        c *= mix(1.0, 0.7 + 0.5 * fat, k); gPomAO *= mix(1.0, 0.62 + 0.6 * fat, k * 0.8);
+        soSheen = mix(0.26, 0.42, rough) + 0.2 * soTurn * smoothstep(-0.02, 0.02, so.r) + 0.2 * (1.0 - uWet) * (1.0 - smoothstep(0.3, 0.6, gd.b));
+      }
       if (det > 0.0) {
         float seen;
         vec3 t = treadAt(p.xz, px, seen);
-        float on = det * seen * (1.0 - 0.6 * wRock), deep = 0.006 + 0.006 * wMud + 0.004 * wSand;
+        float on = det * seen * (1.0 - 0.6 * wRock), deep = 0.006 + 0.007 * wMud + 0.004 * wSand;
         nW = normalize(nW + vec3(t.x, 0.0, t.y) * deep * on);
         gPomAO *= 1.0 - 0.34 * t.z * on;
         c *= 1.0 - 0.14 * t.z * on;
@@ -109,8 +134,12 @@ export const SOIL_SURFACE = `
 `;
 
 export const SOIL_WATER = `
-  if (so.r < -0.012) {
-    float fill = smoothstep(0.014, 0.05, -so.r - 0.018 * nz0.b) * smoothstep(0.4, 0.85, uWet * 0.95 + wMud * smoothstep(0.35, 0.8, gd.b));
-    pud = max(pud, fill * (1.0 - wSand) * (1.0 - kRock) * smoothstep(0.12, 0.04, slope));
+  gRough = mix(gRough, soSheen, soMire * (1.0 - smoothstep(34.0, 54.0, dist)));
+  pud = mix(pud, 0.0, smoothstep(0.003, 0.012, abs(so.r)) * (1.0 - soFlood));
+  if (soFlood > 0.0) {
+    float thick = 1.0 - exp(-38.0 * soDeep);
+    c = mix(c, (0.35 * c + 0.65 * vec3(0.12, 0.092, 0.062)), thick * soFlood);
+    pud = max(pud, soFlood * (1.0 - kRock));
+    gPomAO = mix(gPomAO, 1.0, soFlood); gPomSh = mix(gPomSh, 1.0, soFlood * thick);
   }
 `;

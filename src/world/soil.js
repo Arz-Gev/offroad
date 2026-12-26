@@ -1,4 +1,5 @@
 import { SOIL_LIST } from '../vehicle/tire.js';
+import { pp } from './origin.js';
 
 export const CPM = 32;
 export const SIDE = 32;
@@ -7,7 +8,7 @@ export const NOMINAL = 57e3;
 export const FLY = 14;
 const CELL = 1 / CPM, AREA = CELL * CELL, TT = SIDE * SIDE, CC = COARSE * COARSE, BLK = SIDE / COARSE;
 const NEAR = 64, BOX = 72;
-const SKIRT = 0.11, WAKE = 0.07, FLOW = 3.2, PACK = 1.3, DRAGGED = 0.5, BULK = 1.22, LUG = 0.03, SOD = 0.045, TEAR = 45000;
+const SKIRT = 0.13, WAKE = 0.1, HEAP = 0.012, FLOW = 12, PACK = 1.3, DRAGGED = 0.5, BULK = 1.22, LUG = 0.03, SOD = 0.045, TEAR = 45000;
 const NOISE = 64;
 const TICK = 4, SLUMPS = 14, AIR = 640, NEWS = 128, FEET = 16;
 
@@ -37,6 +38,8 @@ function lawOf(n) {
   return t;
 }
 
+const NEAR_HOLLOW = pp(4.5), WIDE_HOLLOW = pp(97);
+export const SEEP = { deep: 0.24, secs: 9 };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const turned = q => { if (q < 0.0015) return q * 12000; const t = 18 + (q - 0.0015) * 20000; return t > 255 ? 255 : t; };
 
@@ -50,13 +53,13 @@ export class Soil {
     this.old = new Map(); this.patches = new Map(); this.quads = new Set();
     this.grow(cap);
     const box = (T = Float32Array) => new T(BOX * BOX);
-    this.B = box(); this.S = box(); this.Q = box(); this.G = box(); this.W = box(Uint8Array); this.M = box(Uint32Array); this.K = box(Uint8Array); this.F = box(Int8Array);
+    this.B = box(); this.S = box(); this.Q = box(); this.G = box(); this.W = box(Uint8Array); this.M = box(Uint32Array); this.K = box(Uint8Array); this.Y = box(); this.F = box(Int8Array);
     this.side = box(Int32Array); this.sideW = box(); this.under = box(Int32Array);
     this.dirty = []; this.spots = [];
     this.version = 0; this.wide = 0;
     this.cx = 0; this.cz = 0;
-    this.wet = 0; this.tick = 0; this.seed = 1;
-    this.heightAt = null; this.kindAt = null;
+    this.wet = 0; this.time = 60; this.tick = 0; this.seed = 1;
+    this.heightAt = null; this.kindAt = null; this.noise = null;
     this.queue = new Int32Array(this.max); this.qh = 0; this.qn = 0; this.held = new Set();
     this.feet = Array.from({ length: FEET }, () => ({ at: -99, i0: 0, j0: 0, ni: 0, nj: 0, K: new Uint8Array(BOX * BOX) }));
     this.debt = Array.from({ length: FEET }, () => ({ v: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, sx: 0, sz: 0, T: 0, slip: 0, slide: 0, kind: 0, half: 0, R: 0 }));
@@ -66,12 +69,34 @@ export class Soil {
     this.loose = 0; this.dug = 0;
   }
 
+  hum(x, z, c) {
+    const D = this.noise, n = Math.sqrt(D.length / 4), fx = x * n - 0.5, fz = z * n - 0.5, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, at = (a, b) => D[(((b % n + n) % n) * n + (a % n + n) % n) * 4 + c];
+    return ((at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v) / 255;
+  }
+
+  mireAt(x, z) {
+    if (!this.noise) return 0.5;
+    const wx = x + this.ox, wz = z + this.oz, t = clamp((this.hum(wx / NEAR_HOLLOW + 0.71, wz / NEAR_HOLLOW + 0.71, 2) + (0.5 - this.hum(wx / WIDE_HOLLOW + 0.3, wz / WIDE_HOLLOW + 0.3, 1)) * 0.2 - 0.42) / 0.32, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  poolAt(x, z) {
+    if (!this.heightAt) return 0;
+    const h = this.at(x, z);
+    if (h > -0.02) return 0;
+    const g = SOIL_LIST[this.kindAt ? this.kindAt(x, z) : 0];
+    if (!g || g.grain) return 0;
+    const i = Math.round((x + this.ox) * CPM), j = Math.round((z + this.oz) * CPM), s = this.slot(i >> 5, j >> 5), age = s < 0 ? 99 : this.time - this.born[s * TT + (i & 31) * SIDE + (j & 31)];
+    const mud = g.mud ? 1 : 0, e = 0.5, gx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e), gz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+    return Math.max(0, -0.02 - SEEP.deep * Math.exp(-age / SEEP.secs) - 0.075 * (1 - this.mireAt(x, z)) * (1 - 0.3 * mud) - 0.26 * (1 - Math.min(1, this.wet + 0.45 * mud)) - 3.5 * Math.max(0, 0.99 - 1 / Math.sqrt(1 + gx * gx + gz * gz)) - h);
+  }
+
   rnd() { let s = this.seed = this.seed + 0x6d2b79f5 | 0; s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); return ((s ^ s >>> 14) >>> 0) / 4294967296; }
 
   grow(cap) {
     const n = Math.min(this.max, cap), up = (T, k, old) => { const a = new T(n * k); if (old) a.set(old); return a; };
     this.h = up(Float32Array, TT, this.h); this.firm = up(Float32Array, TT, this.firm); this.crumb = up(Float32Array, TT, this.crumb);
-    this.worn = up(Uint8Array, TT, this.worn); this.mark = up(Uint32Array, TT, this.mark); this.film = up(Int8Array, TT, this.film);
+    this.worn = up(Uint8Array, TT, this.worn); this.mark = up(Uint32Array, TT, this.mark); this.film = up(Int8Array, TT, this.film); this.born = up(Uint16Array, TT, this.born);
     this.mid = up(Int16Array, 2 * CC, this.mid);
     this.tx = up(Int32Array, 1, this.tx); this.tz = up(Int32Array, 1, this.tz); this.kind = up(Uint8Array, 1, this.kind); this.awake = up(Uint8Array, 1, this.awake);
     this.spot = up(Uint8Array, 4, this.spot); this.isSpot = up(Uint8Array, 1, this.isSpot);
@@ -123,8 +148,8 @@ export class Soil {
       if (this.old.size > 24000) this.old.delete(this.old.keys().next().value);
     }
     this.tx[s] = tx; this.tz[s] = tz;
-    const k = this.key(tx, tz), o = s * TT, was = this.old.get(k), { h, firm, crumb, worn, mark, film } = this;
-    h.fill(0, o, o + TT); firm.fill(0, o, o + TT); crumb.fill(0, o, o + TT); worn.fill(0, o, o + TT); mark.fill(0, o, o + TT); film.fill(0, o, o + TT);
+    const k = this.key(tx, tz), o = s * TT, was = this.old.get(k), { h, firm, crumb, worn, mark, film, born } = this;
+    born.fill(0, o, o + TT); h.fill(0, o, o + TT); firm.fill(0, o, o + TT); crumb.fill(0, o, o + TT); worn.fill(0, o, o + TT); mark.fill(0, o, o + TT); film.fill(0, o, o + TT);
     this.kind[s] = this.kindAt ? this.kindAt(tx + 0.5 - this.ox, tz + 0.5 - this.oz) : 0;
     if (was) {
       this.old.delete(k);
@@ -171,6 +196,14 @@ export class Soil {
     if (s >= 0) { this.midAt = s * 2 * CC; return this.mid; }
     this.midAt = 0;
     return this.old.get(this.key(tx, tz)) || null;
+  }
+
+  births(i0, j0, ni, nj, out) {
+    for (let i = 0; i < ni; i++) for (let j = 0, s = -2, b = 0; j < nj; j++) {
+      const gi = i0 + i, gj = j0 + j;
+      if (s === -2 || gj >> 5 !== b) { b = gj >> 5; s = this.slot(gi >> 5, b); }
+      out[i * nj + j] = s < 0 ? 0 : this.born[s * TT + (gi & 31) * SIDE + (gj & 31)];
+    }
   }
 
   marks(i0, j0, ni, nj, out) {
@@ -231,12 +264,13 @@ export class Soil {
           if (some) s = this.make(gi >> 5, gj >> 5);
         }
         if (s >= 0) {
-          const { h, firm, crumb, worn, mark, film } = this;
+          const { h, firm, crumb, worn, mark, film, born } = this, now = this.time;
           for (let a = 0; a < an; a++) {
             const from = (i + a) * nj + j;
             for (let f = from, t = s * TT + (a0 + a) * SIDE + b0; f < from + bn; f++, t++) {
               h[t] = B[f]; firm[t] = S[f]; crumb[t] = Q[f]; worn[t] = W[f]; film[t] = F[f];
               if (K[f] & 9) mark[t] = K[f] & 1 ? M[f] : 0;
+              if (K[f] & 2) born[t] = now;
             }
           }
           if (wake) this.rouse(s);
@@ -418,6 +452,8 @@ export class Soil {
   }
 
   step(h) {
+    this.time += h;
+    if (this.time > 7200) { this.time = 60; this.born.fill(0); }
     if (++this.tick % TICK) return;
     this.launch(); this.fly(h * TICK);
     if (this.held.size && this.tick % (TICK * 12) === 0) { for (const s of this.held) this.rouse(s); this.held.clear(); }
@@ -463,6 +499,13 @@ export class Soil {
     this.flying = n;
   }
 
+  gave(x, z) {
+    const fx = (x + this.ox) * CPM - this.pi, fz = (z + this.oz) * CPM - this.pj, i = Math.floor(fx), j = Math.floor(fz), n = this.pm, { K, Y } = this;
+    if (i < 0 || j < 0 || i > this.pn - 2 || j > n - 2) return 0;
+    const u = fx - i, v = fz - j, c = i * n + j, k0 = K[c] & 2 ? (1 - u) * (1 - v) : 0, k1 = K[c + 1] & 2 ? (1 - u) * v : 0, k2 = K[c + n] & 2 ? u * (1 - v) : 0, k3 = K[c + n + 1] & 2 ? u * v : 0, k = k0 + k1 + k2 + k3;
+    return k > 0.01 ? ((k0 && k0 * Y[c]) + (k1 && k1 * Y[c + 1]) + (k2 && k2 * Y[c + n]) + (k3 && k3 * Y[c + n + 1])) / k : 0;
+  }
+
   press(p) {
     const { id, x, y, z, hx, hy, hz, gx, gz, fw, sa, half, s0, s1, map, mapN, mapS, ring, NS, rows, press, soil: g, slip, slide, spin, roll, style, pitch, h, film } = p;
     const ax = fw.x + gx * fw.y, az = fw.z + gz * fw.y, bx = sa.x + gx * sa.y, bz = sa.z + gz * sa.y, det = ax * bz - az * bx;
@@ -479,8 +522,9 @@ export class Soil {
     const i0 = Math.floor((x0 + wx) * CPM) - 1, j0 = Math.floor((z0 + wz) * CPM) - 1;
     const ni = Math.min(BOX, Math.ceil((x1 + wx) * CPM) + 2 - i0), nj = Math.min(BOX, Math.ceil((z1 + wz) * CPM) + 2 - j0);
     this.load(i0, j0, ni, nj);
-    const { B, S, Q, G, W, M, K, F, side, sideW, under } = this;
-    const { z0: soft, n, deep, cut, sod, top, berm, ease, print, hard } = g;
+    const { B, S, Q, G, W, M, K, Y, F, side, sideW, under } = this;
+    this.pi = i0; this.pj = j0; this.pn = ni; this.pm = nj;
+    const { z0: soft, n, deep, cut, sod, top, berm, bow, thick, print, hard } = g, drag = thick / h, ahead = spin < 0 ? -1 : 1, lead = ahead > 0 ? s1 : -s0;
     const vs = Math.hypot(slip, slide), smear = Math.min(1, vs / 2.5), lean = clamp(slide / 0.6, -1, 1);
     const ang = Math.atan2(fw.z, fw.x), angB = Math.round((ang / (2 * Math.PI) + 1) * 256) & 255, rs = (rows - 1) / 0.9 / (2 * half), rate = FLOW * h, pack = hard ? 0 : PACK * h * Math.max(0, 1 - vs / 1.5);
     const cutK = vs > 0.25 && !hard ? cut * vs * h : 0, room = 1 / (deep * deep), law = lawOf(n || 1), stepS = az * CELL, stepL = bz * CELL, mapTop = map.length - 1, midR = (rows - 1) / 2;
@@ -505,7 +549,7 @@ export class Soil {
         }
         if (d > 0) {
           const lump = lumps[lumpRow + ((j0 + j) & NOISE - 1)], pr = press * Math.sqrt(d);
-          K[c] = 2; under[nC++] = c;
+          K[c] = 2; Y[c] = 0; under[nC++] = c;
           if (hard) {
             if (cov > 0.5) {
               const seen = Math.min(63, 40 + pr * 3e-4), ph = (roll + s) * phK, side8 = l * 400, f = (film > 0 ? film : film * Math.min(1, pr / NOMINAL)) * 127 | 0;
@@ -519,10 +563,8 @@ export class Soil {
           let b = B[c], sk = S[c], qk = Q[c];
           if (top > 0 && qk === 0 && sk === 0 && W[c] === 0) qk = top * (0.4 + 1.2 * lump);
           if (qk > 0 && pack > 0) { const f = Math.min(qk, pack * Math.min(1, pr * 4e-5) * cov); qk -= f; b -= 0.4 * f; vol += 0.16 * f; if (f > change) change = f; }
-          const down = b < 0 ? -b : 0, zr = sk / (soft * (0.7 + 0.6 * lump)) * LUT, zi = zr < LN ? zr | 0 : LN, zf = zr < LN ? zr - zi : 0;
-          let ps = law[zi] + (law[zi + 1] - law[zi]) * zf, ks = n * ps / Math.max(sk, 0.1 * soft);
-          const over = down - deep;
-          if (over > 0) { ps += NOMINAL * over * 60; ks += NOMINAL * 60; }
+          const down = b < 0 ? -b : 0, per = LUT / (soft * (0.7 + 0.6 * lump)), zr = sk * per, zi = zr < LN ? zr | 0 : LN, zf = zr < LN ? zr - zi : 0;
+          const over = down - deep, ps = law[zi] + (law[zi + 1] - law[zi]) * zf + (over > 0 ? NOMINAL * over * 60 : 0);
           if (cov > 0.5) {
             const seen = seenK * pr, ph = (roll + s) * phK, side8 = l * 400;
             K[c] = 3;
@@ -532,8 +574,16 @@ export class Soil {
             if (wn > W[c]) W[c] = wn;
           }
           if (pr > ps) {
-            const f = Math.min(rate, ease * (pr - ps) / (pr / (2 * d) + ks)) * cov;
-            b -= f; sk += f; vol += f; if (f > change) change = f;
+            const give = pr / (2 * d) + drag;
+            let y = Math.min(rate, (pr - ps) / give), ya = 0, ga = pr - ps, yb = y, gb = -1;
+            for (let t = 0; t < 5; t++) {
+              const z = (sk + y) * per, zj = z < LN ? z | 0 : LN, o = over + y;
+              const e = pr - give * y - law[zj] - (law[zj + 1] - law[zj]) * (z < LN ? z - zj : 0) - (o > 0 ? NOMINAL * o * 60 : 0);
+              if (e >= 0) { if (t === 0 || e < 0.04 * pr) break; ya = y; ga = e; y += (yb - y) * e / (e - gb); }
+              else { yb = y; gb = e; y = ya + (y - ya) * ga / (ga - e); ga *= 0.5; }
+            }
+            const f = y * cov;
+            Y[c] = y; b -= f; sk += f; vol += f; if (f > change) change = f;
           }
           if (cutK > 0) {
             const r = 1 - down * down * room;
@@ -545,6 +595,9 @@ export class Soil {
           }
           B[c] = b; S[c] = sk; Q[c] = qk;
           low -= b; loose += qk; lowW++;
+        } else if (bow > 0 && !hard && al < half && s * ahead > lead) {
+          const w = 1 - (s * ahead - lead) / WAKE, k = w > 0 ? bow * w * (0.4 + 1.2 * lumps[lumpRow + ((j0 + j) & NOISE - 1)]) : 0;
+          if (k > 0) { side[nS] = c; sideW[nS++] = k; sumS += k; }
         } else if (cov <= 0.5 && s > s0 && s < s1 && !hard) {
           const w = 1 - Math.max(0, al - half) / SKIRT, k = w * w * (0.35 + 1.3 * lumps[lumpRow + ((j0 + j) & NOISE - 1)]) * (1 + 0.9 * lean * (l > 0 ? 1 : -1));
           if (k > 0) { side[nS] = c; sideW[nS++] = k; sumS += k; }
@@ -555,7 +608,7 @@ export class Soil {
     if (!lowW) return 0;
     if (sumS > 0 && vol > 0) {
       const k = vol * berm / sumS;
-      for (let q = 0; q < nS; q++) { const c = side[q], f = Math.min(0.004, k * sideW[q]); if (f < 1e-7) continue; B[c] += f; Q[c] += f; const w = turned(Q[c]); if (w > W[c]) W[c] = w; if (!K[c]) K[c] = 4; }
+      for (let q = 0; q < nS; q++) { const c = side[q], f = Math.min(HEAP, k * sideW[q]); if (f < 1e-7) continue; B[c] += f; Q[c] += f; const w = turned(Q[c]); if (w > W[c]) W[c] = w; if (!K[c]) K[c] = 4; }
     }
     const go = Math.min(1, DRAGGED * vs * h * CPM);
     if (go > 1e-4) {

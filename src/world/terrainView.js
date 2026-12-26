@@ -15,7 +15,7 @@ import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import { SHADOWS } from '../render/quality.js';
 import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
 import { WHEEL_SHADE, WHEEL_SHADE_GLSL } from '../render/wheelShade.js';
-import { SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
+import { SOIL_POOL, SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
 const P = 32, MAX_CAST = 512, LAND_PUSH = 0.3;
@@ -85,6 +85,9 @@ vec3 transformed = vec3(mix(wxz, txz, morphK), mix(h0, h1, morphK)).xzy;
 const RUT_PARS = `
 uniform vec2 uRutMorph[3];
 uniform vec2 uPat;
+uniform float uWet;
+uniform sampler2D tNrm, tSplat, tNoise;
+${SOIL_POOL}
 float tFlat(vec2 xz) {
   vec2 f = (xz + uMap.x) / uMap.y, g = min(floor(f), vec2(uMap.z - 2.0)), t = f - g;
   ivec2 i = ivec2(g.yx);
@@ -92,15 +95,17 @@ float tFlat(vec2 xz) {
   float h = texelFetch(tHeight, i + ivec2(1, 1), 0).r;
   return h + (texelFetch(tHeight, i + ivec2(1, 0), 0).r - h) * (1.0 - t.x) + (texelFetch(tHeight, i + ivec2(0, 1), 0).r - h) * (1.0 - t.y);
 }
-float rutY(float lod, vec2 xz) { return tFlat(xz) + (lod < 1.5 ? soilNear(xz + uPat).r : lod < 2.5 ? soilMid(xz + uPat).r : 0.0); }
+float rutY(float lod, vec2 xz, float level) { return tFlat(xz) + (lod < 1.5 ? max(soilNear(xz + uPat).r, level) : lod < 2.5 ? max(soilMid(xz + uPat).r, level) : 0.0); }
 `;
 const RUT_AT = `
 if (aPatch.w > 15.5) {
   float lod = aPatch.w - 16.0, cells = floor(1.0 / aPatch.z + 0.5);
   vec2 rm = uRutMorph[int(lod + 0.5)], even = position.xz - frac2, w1 = aPatch.xy + even * aPatch.z;
   float k = clamp((distance(wxz, uCamXZ) - rm.x) * rm.y, 0.0, 1.0);
+  vec2 at01 = ((wxz + uMap.x) / uMap.y + 0.5) / uMap.z;
+  float mud = textureLod(tSplat, at01, 0.0).g, level = poolAt(wxz + uPat, textureLod(tNrm, at01, 0.0).rg * 2.0 - 1.0, mud, lod < 1.5 ? soilSkin(wxz + uPat).b : 0.0);
   vec2 lip = step(cells - 0.5, position.xz) - step(position.xz, vec2(0.5));
-  transformed = vec3(mix(wxz, w1, k) + lip * 0.008, mix(rutY(lod, wxz), rutY(lod + 1.0, w1), k) - 0.002 * max(abs(lip.x), abs(lip.y))).xzy;
+  transformed = vec3(mix(wxz, w1, k) + lip * 0.008, mix(rutY(lod, wxz, level), rutY(lod + 1.0, w1, level), k) - 0.002 * max(abs(lip.x), abs(lip.y))).xzy;
 }
 `;
 
@@ -212,7 +217,7 @@ uniform vec4 uStoneK;
 varying vec3 vWPos;
 varying vec3 vFarN;
 varying vec3 vFarLand;
-${SOIL_GLSL}${SOIL_FRAG_PARS}${WHEEL_SHADE_GLSL}
+${SOIL_GLSL}${SOIL_POOL}${SOIL_FRAG_PARS}${WHEEL_SHADE_GLSL}
 float gRough; float gAO; float gCav; vec3 gN; float gWet; float gPud = 0.0; float gPomSh = 1.0; float gPomAO = 1.0;
 #if defined(SSR) && NUM_SPOT_LIGHT_MAPS == 0
 #define SSR_STEPS 20

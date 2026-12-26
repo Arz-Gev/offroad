@@ -188,6 +188,7 @@ async function main() {
   soil.ox = ORIGIN.x; soil.oz = ORIGIN.z;
   soil.heightAt = (x, z) => terrain.heightAt(x, z);
   soil.kindAt = (x, z) => terrain.surfaceAt(x, z)?.soil?.id ?? HARD;
+  soil.noise = env.sky.noise.image.data;
   terrainView.setSoil(soil);
   const bend = new Bend((x, z) => terrain.surfaceHeight(x, z));
   const ground = { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), surfaceAt, water: { level: (x, z) => terrain.waterLevelAt(x, z), flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } };
