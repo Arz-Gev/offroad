@@ -8,7 +8,7 @@ export const NOMINAL = 57e3;
 export const FLY = 14;
 const CELL = 1 / CPM, AREA = CELL * CELL, TT = SIDE * SIDE, CC = COARSE * COARSE, BLK = SIDE / COARSE;
 const NEAR = 64, BOX = 72;
-const SKIRT = 0.13, WAKE = 0.1, HEAP = 0.012, FLOW = 12, PACK = 1.3, DRAGGED = 0.5, BULK = 1.22, LUG = 0.03, SOD = 0.045, TEAR = 45000;
+const SKIRT = 0.19, WAKE = 0.1, HEAP = 0.004, SPREAD = 0.42, CREST = 0.0022, FLOW = 12, PACK = 1.3, DRAGGED = 0.5, BULK = 1.22, LUG = 0.03, SOD = 0.045, TEAR = 45000;
 const NOISE = 64;
 const TICK = 4, SLUMPS = 14, AIR = 640, NEWS = 128, FEET = 16;
 
@@ -410,30 +410,67 @@ export class Soil {
     return false;
   }
 
+  settle(ni, nj, g, rounds) {
+    const { B, S, Q, W, K } = this, w = this.wet, limL = (g.loose[0] + (g.loose[1] - g.loose[0]) * w) * CELL, limF = (g.firm[0] + (g.firm[1] - g.firm[0]) * w) * CELL;
+    for (let t = 0; t < rounds; t++) {
+      const back = t & 1, last = (ni - 1) * nj - 2;
+      for (let k = 0; k <= last; k++) {
+        const c = back ? last - k : k;
+        if (c % nj === nj - 1) continue;
+        for (let q = 0; q < 2; q++) {
+          const e = q ? c + 1 : c + nj, d = B[c] - B[e], dd = d < 0 ? -d : d;
+          if (dd <= limL || (K[c] | K[e]) & 2) continue;
+          const hi = d > 0 ? c : e, lo = d > 0 ? e : c;
+          let m = Math.min(Q[hi], (dd - limL) * SPREAD);
+          if (dd - 2 * m > limF) { const y = (dd - limF) * SPREAD - m; if (y > 0) { S[hi] = S[hi] > 0.6 * y ? S[hi] - 0.6 * y : 0; Q[hi] += y; m += y; if (W[hi] < 190) W[hi] = 190; } }
+          if (m < 1e-6) continue;
+          B[hi] -= m; Q[hi] = Q[hi] > m ? Q[hi] - m : 0; B[lo] += m; Q[lo] += m;
+          const v = turned(Q[lo]); if (v > W[lo]) W[lo] = v;
+          if (!K[hi]) K[hi] = 4; if (!K[lo]) K[lo] = 4;
+        }
+      }
+    }
+  }
+
   slump(s) {
     const n = SIDE + 1, tx = this.tx[s], tz = this.tz[s], i0 = tx * SIDE, j0 = tz * SIDE, g = SOIL_LIST[this.kind[s]] || SOIL_LIST[0], w = this.wet, at = p => p[0] + (p[1] - p[0]) * w;
     const { B, S, Q, W, K } = this, limL = at(g.loose) * CELL, limF = at(g.firm) * CELL, ooze = at(g.ooze), flat = 0.14 * CELL, lim = ooze > 0 ? Math.min(flat + 1.2e-5 / ooze, limL) : limL;
     if (!this.steep(s, tx, tz, lim)) return 0;
     this.load(i0, j0, n, n); this.block(i0, j0, n, n);
     let most = 0, a0 = n, b0 = n, a1 = -1, b1 = -1, propped = false;
-    for (let i = 0; i < SIDE; i++) for (let j = 0, c = i * n; j < SIDE; j++, c++) for (let q = 0; q < 2; q++) {
-      const e = q ? c + 1 : c + n, d = B[c] - B[e], dd = d < 0 ? -d : d;
-      if (dd <= lim) continue;
-      const hi = d > 0 ? c : e, lo = d > 0 ? e : c;
-      if ((K[hi] | K[lo]) & 2) { propped = true; continue; }
-      let m = 0;
-      if (dd > limL) {
-        m = Math.min(Q[hi], (dd - limL) * 0.24);
-        if (dd > limF) { const y = Math.min(0.004, (dd - limF) * 0.24) - m; if (y > 0) { S[hi] = S[hi] > 0.6 * y ? S[hi] - 0.6 * y : 0; Q[hi] += y; m += y; if (W[hi] < 190) W[hi] = 190; } }
+    for (let t = 0, was = 1; t < 5 && was > 1.5e-4; t++) {
+      was = 0;
+      for (let i = 0; i < SIDE; i++) for (let j = 0, c = i * n; j < SIDE; j++, c++) for (let q = 0; q < 2; q++) {
+        const e = q ? c + 1 : c + n, d = B[c] - B[e], dd = d < 0 ? -d : d;
+        if (dd <= lim) continue;
+        const hi = d > 0 ? c : e, lo = d > 0 ? e : c;
+        if ((K[hi] | K[lo]) & 2) { propped = true; continue; }
+        let m = 0;
+        if (dd > limL) {
+          m = Math.min(Q[hi], (dd - limL) * SPREAD);
+          if (dd > limF) { const y = Math.min(0.02, (dd - limF) * SPREAD) - m; if (y > 0) { S[hi] = S[hi] > 0.6 * y ? S[hi] - 0.6 * y : 0; Q[hi] += y; m += y; if (W[hi] < 190) W[hi] = 190; } }
+        }
+        if (ooze > 0) { const x = t ? 0 : (dd - flat) * ooze - m; if (x > 0) { m += x; if (Q[hi] < m) Q[hi] = m; } }
+        if (m < 1e-7) continue;
+        B[hi] -= m; Q[hi] = Q[hi] > m ? Q[hi] - m : 0; B[lo] += m; Q[lo] += m;
+        if (m > 2e-6) { const t = turned(Q[lo]); if (t > W[lo]) W[lo] = t; }
+        K[hi] |= 4; K[lo] |= m > 1e-5 && Q[lo] > 0.004 ? 12 : 4;
+        if (m > was) was = m;
+        if (i < a0) a0 = i; if (j < b0) b0 = j;
+        if (q) { if (i > a1) a1 = i; if (j + 1 > b1) b1 = j + 1; } else { if (i + 1 > a1) a1 = i + 1; if (j > b1) b1 = j; }
       }
-      if (ooze > 0) { const x = (dd - flat) * ooze - m; if (x > 0) { m += x; if (Q[hi] < m) Q[hi] = m; } }
-      if (m < 1e-7) continue;
-      B[hi] -= m; Q[hi] = Q[hi] > m ? Q[hi] - m : 0; B[lo] += m; Q[lo] += m;
-      if (m > 2e-6) { const t = turned(Q[lo]); if (t > W[lo]) W[lo] = t; }
-      K[hi] |= 4; K[lo] |= m > 1e-5 && Q[lo] > 0.004 ? 12 : 4;
-      if (m > most) most = m;
-      if (i < a0) a0 = i; if (j < b0) b0 = j;
-      if (q) { if (i > a1) a1 = i; if (j + 1 > b1) b1 = j + 1; } else { if (i + 1 > a1) a1 = i + 1; if (j > b1) b1 = j; }
+      if (was > most) most = was;
+    }
+    if (w > 0.1 || g.mud) {
+      const round = 0.5 * Math.max(w, g.mud ? 0.8 : 0);
+      for (let i = 1; i < SIDE; i++) for (let j = 1, c = i * n + 1; j < SIDE; j++, c++) {
+        const bend = (B[c - 1] + B[c + 1] + B[c - n] + B[c + n]) * 0.25 - B[c], over = bend > CREST ? bend - CREST : bend < -CREST ? bend + CREST : 0;
+        if (over === 0 || (K[c] | K[c - 1] | K[c + 1] | K[c - n] | K[c + n]) & 2) continue;
+        const f = over * round;
+        B[c] += f; if (f < 0) Q[c] = Q[c] > -f ? Q[c] + f : 0; else Q[c] += f;
+        K[c] |= 4; if (over > most) most = over; else if (-over > most) most = -over;
+        if (i < a0) a0 = i; if (j < b0) b0 = j; if (i > a1) a1 = i; if (j > b1) b1 = j;
+      }
     }
     if (propped) this.held.add(s);
     if (!most) return 0;
@@ -595,16 +632,17 @@ export class Soil {
           const w = 1 - (s * ahead - lead) / WAKE, k = w > 0 ? bow * w * (0.4 + 1.2 * lumps[lumpRow + ((j0 + j) & NOISE - 1)]) : 0;
           if (k > 0) { side[nS] = c; sideW[nS++] = k; sumS += k; }
         } else if (cov <= 0.5 && s > s0 && s < s1 && !hard) {
-          const w = 1 - Math.max(0, al - half) / SKIRT, k = w * w * (0.35 + 1.3 * lumps[lumpRow + ((j0 + j) & NOISE - 1)]) * (1 + 0.9 * lean * (l > 0 ? 1 : -1));
+          const w = 1 - Math.max(0, al - half) / SKIRT, k = w * (1.3 - w) * (0.75 + 0.5 * lumps[lumpRow + ((j0 + j) & NOISE - 1)]) * (1 + 0.9 * lean * (l > 0 ? 1 : -1));
           if (k > 0) { side[nS] = c; sideW[nS++] = k; sumS += k; }
         }
       }
     }
     if (hard) { if (change) { this.store(i0, j0, ni, nj, false); this.touch(id, i0, j0, i0 + ni - 1, j0 + nj - 1); } return 0; }
     if (!lowW) return 0;
+    const ridge = Math.min(0.15, 0.025 + 0.6 * Math.max(0, low / lowW)), full = 1 / (0.6 * ridge);
     if (sumS > 0 && vol > 0) {
       const k = vol * berm / sumS;
-      for (let q = 0; q < nS; q++) { const c = side[q], f = Math.min(HEAP, k * sideW[q]); if (f < 1e-7) continue; B[c] += f; Q[c] += f; const w = turned(Q[c]); if (w > W[c]) W[c] = w; if (!K[c]) K[c] = 4; }
+      for (let q = 0; q < nS; q++) { const c = side[q], r = (ridge - B[c]) * full, f = r > 0 ? Math.min(HEAP, k * sideW[q]) * (r < 1 ? r : 1) : 0; if (f < 1e-7) continue; B[c] += f; Q[c] += f; const w = turned(Q[c]); if (w > W[c]) W[c] = w; if (!K[c]) K[c] = 4; }
     }
     const go = Math.min(1, DRAGGED * vs * h * CPM);
     if (go > 1e-4) {
@@ -621,12 +659,13 @@ export class Soil {
         if (m > most) most = m;
       }
       if (most > 0) {
-        for (let c = 0, e = ni * nj; c < e; c++) { const f = G[c]; if (f === 0) continue; G[c] = 0; B[c] += f; Q[c] += f; if (!(K[c] & 2)) { const w = turned(Q[c]); if (w > W[c]) W[c] = w; K[c] = Q[c] > 0.0025 ? 12 : 4; } }
+        for (let c = 0, e = ni * nj; c < e; c++) { let f = G[c]; if (f === 0) continue; G[c] = 0; if (!(K[c] & 2)) { const r = (ridge - B[c]) * full; if (r < 1) f *= r > 0 ? r : 0; } B[c] += f; Q[c] += f; if (!(K[c] & 2)) { const w = turned(Q[c]); if (w > W[c]) W[c] = w; K[c] = Q[c] > 0.0025 ? 12 : 4; } }
         if (most > change) change = most;
         const d = this.debt[id];
         if (d && flung > 0) { d.v += flung * AREA; d.x = x; d.y = y; d.z = z; d.fx = fw.x; d.fy = fw.y; d.fz = fw.z; d.sx = sa.x; d.sz = sa.z; d.T = spin; d.slip = slip; d.slide = slide; d.kind = g.id; d.half = half; d.R = Math.hypot(x - hx, y - hy, z - hz); }
       }
     }
+    if (change > 2e-5) this.settle(ni, nj, SOIL_LIST[g.id], 2);
     if (this.tick % TICK >= TICK - 2) { const f = this.feet[id]; if (f) { f.at = this.tick; f.i0 = i0; f.j0 = j0; f.ni = ni; f.nj = nj; f.K.set(K.subarray(0, ni * nj)); } }
     this.store(i0, j0, ni, nj, change > 2e-6);
     const s = this.slot(Math.floor(wx), Math.floor(wz));
