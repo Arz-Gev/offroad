@@ -10,6 +10,7 @@ import { Crush, zoneOf, coreBox } from './crush.js';
 import { Loose } from './loose.js';
 import { Hits } from './hits.js';
 import { Hydro } from './hydro.js';
+import { Air } from './air.js';
 
 const V3 = THREE.Vector3;
 const G = 9.81;
@@ -102,13 +103,14 @@ export class Vehicle {
         ring: new Float32Array(NR * NS).fill(-0.06), land: new Float32Array(NR * NS).fill(-0.06), roll: 0, slipX: 0, calm: 0, loose: 0,
         F0: 0, kEff: 0, pen0: 0, muRatio: 1, crrRatio: 1, ct: 0,
         sink: 0, ground: false,
-        c: ax.c, vz: 0, vMountU: 0, accS: 0, accD: 0, Qc: 0, camber: 0, out: 0, tank: 0, flat: 0, toe: 0, bend: 0, strike: 0,
+        c: ax.c, vz: 0, vMountU: 0, accS: 0, accD: 0, Qc: 0, camber: 0, out: 0, tank: 0, toe: 0, bend: 0, strike: 0, give: 0,
       });
     }
 
     world.forEachCollider(c => {
       if (c.shape.type === RAPIER.ShapeType.HeightField) c.setCollisionGroups(GROUP_GROUND);
     });
+    this.air = new Air(this);
     this.makeWheelColliders();
     this.gear = new Gear(this);
     this.contact = new Contact(this, opts.surfaceMix);
@@ -248,24 +250,18 @@ export class Vehicle {
     if (!this.mech) this.mendWheels();
   }
 
-  mendWheels() { for (const w of this.wheels) w.flat = w.toe = w.bend = w.strike = 0; }
+  mendWheels() { for (const w of this.wheels) w.toe = w.bend = w.strike = 0; this.air.mend(); }
 
   restOf(ax) { const p = ax.p; return Math.max(0, Math.min(p.travel * 0.9, this.P.bodyMass * G * axleShares(this.P)[ax.i] / 2 / p.k - p.preload)); }
 
-  psiOf(w) { return w.flat ? 3 : this.pressures[w.axle.front ? 0 : 1]; }
-
-  burst(w) {
-    if (w.flat || !this.mech || this.crush.lattice === null) return;
-    w.flat = 1;
-    this.loose.say('burst', null, w.P, w.i);
-  }
+  psiOf(w) { return w.gone ? 0 : w.psi; }
 
   wheelHit(w, over, n, at) {
     if (!this.mech || this.P.axles.length > 2) return;
     const s = Math.min(0.01, over), low = _v3.subVectors(w.hub, at).dot(this.up) > 0 ? 1 : -1;
     w.toe = Math.max(-0.15, Math.min(0.15, w.toe + w.side * n.z * s * 0.35));
     w.bend = Math.max(-0.13, Math.min(0.16, w.bend - n.x * w.side * low * s * 0.3));
-    if (over > 0.055) this.burst(w);
+    w.knock = Math.max(w.knock, over); w.struck = this.stepNo;
   }
 
   get pressure() { return (this.pressures[0] + this.pressures[1]) / 2; }
@@ -613,16 +609,18 @@ export class Vehicle {
     this.stops.refresh();
     this.updateGeometry();
 
-    const R0 = this.R;
+    this.air.fill(h);
+    const soak = 1 - Math.exp(-h / 0.03), ks = T.kScale ?? 1;
     for (const w of this.wheels) {
+      const psi = w.psi, side = w.Fn > 0 && !w.gone ? w.Fy / ((80000 + 4500 * psi) * (1 - 0.5 * w.limp) * ks) : 0;
+      w.give += (Math.max(-0.07, Math.min(0.07, side)) - w.give) * soak;
       this.contact.cast(w);
-      const psi = this.psiOf(w);
       tireCoefs(T, psi, w.surf, w.co, this.hydro && this.hydro.depth[w.i] > 0.03 ? 1 : this.wet);
-      w.ct = tireRadialDamping(T, psi, dt.w[2 + w.i] * R0);
-      if (w.flat) { w.co.mu *= 0.7; w.co.crr += 0.045; }
+      w.ct = w.gone ? 5000 : tireRadialDamping(T, psi, dt.w[2 + w.i] * w.R);
+      this.air.grip(w);
       if (w.muRatio !== 1) w.co.mu *= w.muRatio;
       if (w.crrRatio !== 1) w.co.crr *= w.crrRatio;
-      w.Re = R0 - Math.max(0, w.pen) * 0.33;
+      w.Re = w.R - Math.max(0, w.pen) * 0.33;
       if (w.contact) {
         const n = w.n;
         w.fc.copy(w.fwd).addScaledVector(n, -n.dot(w.fwd)).normalize();
@@ -684,8 +682,8 @@ export class Vehicle {
       for (const w of this.wheels) {
         this.hubPenDot(w);
         if (w.contact && (w.F0 > 0 || w.pen > 0)) {
-          const air = Math.max(0, w.F0 + w.kEff * (w.pen - w.pen0)), rimLim = (this.R - T.rimRadius * this.R / T.radius) * (w.flat ? 0.78 : 0.62), x = Math.max(0, w.pen - rimLim);
-          const el = 2.5e6 * x, kept = air * Math.max(0, w.pen) / 2.5 + 0.5 * el * x, s = kept > w.tank + SPARE ? (w.tank + SPARE) / kept : 1;
+          const air = Math.max(0, w.F0 + w.kEff * (w.pen - w.pen0)), x = Math.max(0, w.pen - w.stop);
+          const el = w.stopK * x, kept = air * Math.max(0, w.pen) / 2.5 + 0.5 * el * x, s = kept > w.tank + SPARE ? (w.tank + SPARE) / kept : 1;
           let Fn = s * air * (1 + Math.max(-T.lossOut, Math.min(T.lossIn, T.loss * w.penDot))) + w.ct * w.penDot;
           if (x > 0) {
             if (x > w.strike && s > 0.5) w.strike = x;
@@ -787,8 +785,8 @@ export class Vehicle {
       w.spin += dt.w[2 + i] * h;
       w.slipX = w.Fn > 0 ? dt.w[2 + i] * w.Re - w.vcx : 0;
       w.roll = (w.roll + dt.w[2 + i] * w.Re * h) % 6720;
-      if (w.strike) { if (w.strike > 0.03 && !w.surf.soft && nW < 5) this.burst(w); w.strike = 0; }
     }
+    this.air.wear(h);
     this.steerCompliance(h);
     this.hits.end(h);
     this.loose.step(h);
@@ -926,7 +924,7 @@ export class Vehicle {
     this.readBody();
   }
 
-  get hurt() { return !!this.crush.lattice?.bent || this.loose.parts.some(p => p.state) || this.loose.panes.some(g => g.level > 0) || this.wheels.some(w => w.flat || w.toe || w.bend); }
+  get hurt() { return !!this.crush.lattice?.bent || this.loose.parts.some(p => p.state) || this.loose.panes.some(g => g.level > 0) || this.wheels.some(w => w.hole || w.toe || w.bend); }
 
   repair() { this.crush.reset(); this.loose.reset(); this.mendWheels(); }
 

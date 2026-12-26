@@ -49,6 +49,8 @@ export function bendOf(chord) {
   return p;
 }
 
+const BOW = Array.from({ length: WALL + 1 }, (_, k) => 0.012 * Math.sin(Math.PI * k / WALL));
+
 export class Carcass {
   constructor(S) {
     this.S = S;
@@ -287,8 +289,9 @@ export class Carcass {
             if (k > 0) { w[o] += dx * c; w[o + 1] += dy * c; }
             if (k < WALL - 1) { w[o + 3] -= dx * c; w[o + 4] -= dy * c; }
           }
+          const x0 = w[at + 1], x1 = (w[at + WALL * 3 + 1] - x0) / WALL;
           for (let k = 1; k < WALL; k++) {
-            const o = at + k * 3, r = w[o], x = w[o + 1], t = w[o + 2];
+            const o = at + k * 3, r = w[o], out = x0 + x1 * k + BOW[k], x = w[o + 1] < out ? w[o + 1] = out : w[o + 1], t = w[o + 2];
             if (x < lipX && r < lipR) { if (lipR - r < lipX - x || k > 2) w[o] = lipR; else w[o + 1] = lipX; }
             if (cs < 0.05) continue;
             const g0 = clamp((r * sn + t * cs + REACH) * GS, 0, NG - 1.001), g = g0 | 0, f = g0 - g, h = s ? 4 * NG + g : g, y0 = H[h] + (H[h + 1] - H[h]) * f;

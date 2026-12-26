@@ -367,7 +367,7 @@ export class Multiplayer {
     s[S.flags] = ls.head | (ls.aux ? 4 : 0) | (ls.hazard ? 8 : 0) | (d.running ? 16 : 0) | (rev ? 32 : 0) | (d.range === 'low' ? 64 : 0);
     for (let i = 0; i < 2 * nA; i++) {
       const w = v.wheels[i], k = S.wheels + i * 3;
-      s[k] = r4(w.steer); s[k + 1] = r3(w.spin); s[k + 2] = r4(w.contact ? w.pen : -1);
+      s[k] = r4(w.steer); s[k + 1] = r3(w.spin); s[k + 2] = r4(w.contact ? w.pen + v.R - w.R : -1);
     }
     if (S.N > S.turret) { const T = v.turret; s[S.turret] = r4(T.yaw); s[S.turret + 1] = r4(T.pitch); s[S.turret + 2] = T.shots; }
     return s;

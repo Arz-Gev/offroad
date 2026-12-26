@@ -35,7 +35,7 @@ export const tyreRadius = inches => 0.42 * inches / 33;
 export const tyreWidth = inches => 0.27 * inches / 10.5;
 
 export function tireRadialStiffness(psi, kScale = 1) {
-  return (46000 + 6300 * psi) * kScale;
+  return (46000 * Math.min(1, 0.3 + 0.7 * psi / 6) + 6300 * psi) * kScale;
 }
 
 export function tireRadialDamping(tire, psi, treadSpeed) {
@@ -52,7 +52,6 @@ export function tireCoefs(tire, psi, surf, out, wet = 0) {
   out.crr = surf.crr * (hard * Math.sqrt(28 / Math.max(psi, 4)) + surf.soft * Math.pow(Math.max(psi, 4) / 28, 0.6));
   out.Lx = tire.relaxX * (1 + 0.6 * low);
   out.Ly = tire.relaxY * (1 + 0.7 * low);
-  out.kt = tireRadialStiffness(psi, tire.kScale ?? 1);
   out.fnRef = tire.fnRef ?? FN_REF;
   return out;
 }

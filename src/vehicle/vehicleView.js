@@ -40,7 +40,8 @@ export class VehicleView {
 
     for (let i = 0; i < m.wheels.length; i++) {
       const w = v.wheels[i], mw = m.wheels[i];
-      m.skin.bend(i, mw.tyre.material, w, v.R, mw.nativeR / v.R, w.spin, dt, v.psiOf ? v.psiOf(w) : P.tire.pressure);
+      if (mw.tyre.visible === !!w.gone) mw.tyre.visible = !w.gone;
+      if (!w.gone) m.skin.bend(i, mw.tyre.material, w, v.R, mw.nativeR / v.R, w.spin, dt, v.psiOf ? v.psiOf(w) : w.pen > 0.36 * v.R ? 0 : P.tire.pressure);
       if (v.coat) m.skin.coat(i, v.coat);
     }
     m.skin.flush();

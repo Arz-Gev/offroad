@@ -17,6 +17,7 @@ uniform highp sampler2D tSkin;
 uniform int uRow;
 uniform int uAt;
 uniform float uLow;
+uniform float uTorn;
 uniform vec4 uBead;
 uniform vec4 uTread;
 uniform float uSpin;
@@ -35,6 +36,11 @@ void tyShape(vec3 pos, vec3 nrm) {
   tyFill = tyCoat.x * (0.42 + 0.95 * lump);
   if (aLug >= 0.0) off += max(min(tyFill, 1.04) - aLug, 0.0) * uTread.y;
   else off += tyCoat.x * smoothstep(0.0, 0.4, tyCoat.w * 1.15 + aLug) * lump * lump * 0.0085 * uTread.x / 0.42;
+  if (uTorn > 0.0) {
+    float bite = smoothstep(0.0, 0.22, uTorn * 1.5 - 0.95 * tyLump(a * 2.0 + 1.0, pos.x * 0.7));
+    if (aLug >= 0.0) { off -= aLug * uTread.y * bite; tyFill *= 1.0 - bite; }
+    off += uTorn * uTorn * (lump - 0.45) * 0.05 * uTread.x / 0.42 * smoothstep(0.0, 0.3, 1.0 + min(aLug, 0.0));
+  }
   float cs = cos(uSpin), sn = sin(uSpin), c0 = cos(aSec.z), s0 = sin(aSec.z);
   vec2 h = pos.yz / max(r, 1e-4), g = vec2(cs * h.x + sn * h.y, cs * h.y - sn * h.x);
   float th = atan(-g.y, -g.x), at = (asinh(${WARP.toFixed(4)} * th) * ${(1 / SPAN).toFixed(8)} + 1.0) * ${(NA / 2).toFixed(1)}, i = floor(at), j = min(floor(aSec.x), ${(NB - 2).toFixed(1)});
@@ -75,6 +81,7 @@ uniform highp sampler2DArray tTyre;
 uniform vec4 uBead;
 uniform vec4 uTread;
 uniform float uPitch;
+uniform float uTorn;
 uniform vec4 uInk;
 uniform mat3 normalMatrix;
 float tyMud = 0.0, tyDust = 0.0, tyWet = 0.0, tyCave = 1.0, tyRough = 0.7;
@@ -96,6 +103,11 @@ const FACE = `
   #define TY_TAP(L, f, o) textureGrad(tTk, vec3(uv * f + o, L), ux * f, uy * f)
   vec4 big = TY_TAP(8.0, 1.7, 0.0), grit = TY_TAP(8.0, 6.3, 0.41), cake = TY_TAP(11.0, 2.6, 0.31), fleck = TY_TAP(9.0, 2.1, 0.13);
   float lug = max(vTyL.x, 0.0), low = max(-vTyL.x, 0.0), s = sign(q.x), wall = step(vTyL.x, -0.0005), crest = smoothstep(0.93, 0.985, lug) * smoothstep(0.5, 0.8, an.z);
+  if (uTorn > 0.3) {
+    float v = clamp((r - uBead.x) / (uBead.z - uBead.x), 0.0, 1.0), wave = 0.5 + 0.24 * sin(a * 7.0 + q.x * 17.0 + 1.7 * sin(a * 3.0 + q.x * 7.0)) + 0.17 * sin(a * 17.0 - q.x * 41.0 + 1.3 * sin(a * 5.0)) + 0.3 * (big.g - 0.5) + 0.25 * (grit.r - 0.5);
+    float hold = wave + 0.85 * smoothstep(0.42, 0.0, v) * step(vTyL.x, -0.0005) + 0.16 * step(0.0, vTyL.x);
+    if (hold < (uTorn - 0.3) * 1.25) discard;
+  }
   float mud = vTyC.x, wet = vTyC.y, dust = vTyC.z, climb = vTyC.w, paint = 0.0, recess;
   vec3 bend = vec3(0.0), rub = diffuseColor.rgb * (0.82 + 0.36 * big.g);
   tyRough = 0.62;
@@ -161,10 +173,10 @@ reflectedLight.indirectDiffuse *= tyCave * vTyS.a; reflectedLight.indirectSpecul
 export function createTyreMaterial(kind, skin, index) {
   const S = tyreGeometry(kind).userData.shape, ink = INK[kind];
   skin.seat(index, S);
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...RUBBER), roughness: 0.7, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...RUBBER), roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
   const u = {
     tWheel: { value: skin.texture }, uRow: { value: index * ROWS }, uSpin: { value: 0 },
-    tSkin: { value: skin.shape }, uAt: { value: index * NA }, uLow: { value: 0 },
+    tSkin: { value: skin.shape }, uAt: { value: index * NA }, uLow: { value: 0 }, uTorn: { value: 0 },
     uBead: { value: new THREE.Vector4(S.rb, S.xb, S.re, S.xe) },
     uTread: { value: new THREE.Vector4(S.R, S.depth, 0, S.half) },
     uPitch: { value: S.n / (4 * Math.PI) },
@@ -175,10 +187,10 @@ export function createTyreMaterial(kind, skin, index) {
   mat.userData.uniforms = u;
   mat.userData.shape = S;
   mat.onBeforeCompile = sh => patch(sh, u, false);
-  mat.customProgramCacheKey = () => 'tyre-v2';
+  mat.customProgramCacheKey = () => 'tyre-v3';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => patch(sh, u, true);
-  depth.customProgramCacheKey = () => 'tyre-depth-v2';
+  depth.customProgramCacheKey = () => 'tyre-depth-v3';
   mat.userData.depth = depth;
   return mat;
 }
@@ -228,7 +240,7 @@ export class TyreSkin {
 
   bend(i, mat, w, R, scale, spin, dt, psi) {
     const u = mat.userData.uniforms, m = this.state[i], C = this.body[i], on = w.contact && w.pen > -0.05, hold = on && w.pen > 0 ? 1 : 0, limp = psi < 3;
-    u.uSpin.value = spin;
+    u.uSpin.value = spin; u.uTorn.value = w.torn || 0;
     u.uLow.value = hold * w.pen * scale;
     const Fy = swing(m, 'x', hold * (w.Fy || 0), dt, limp ? 6 : 11, 0.24), Fx = swing(m, 't', hold * (w.Fx || 0), dt, limp ? 7 : 13, 0.26);
     if (!C.solve(on ? w.land || this.flatRing(R, w.pen) : NONE, scale, psi, Fx, Fy, Math.max(dt, 1e-3), on)) return;

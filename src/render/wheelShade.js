@@ -37,7 +37,7 @@ export function setWheelShade(model, vehicle) {
     if (l < 1e-3) continue;
     const up = w.contact ? Math.max(0, -w.pen) : Infinity, k = Number.isFinite(up) ? Math.exp(-up / 0.12) : 0;
     if (k < 0.02) continue;
-    P[n].set(_p.x, _p.y - R + Math.max(0, w.pen), _p.z, 0.9 * k);
+    P[n].set(_p.x, _p.y - (w.R ?? R) + Math.max(0, w.pen), _p.z, 0.9 * k);
     A[n].set(_x.x / l, _x.z / l, half, R);
     n++;
   }
