@@ -1,5 +1,6 @@
 import { SURFACES, HARD } from './tire.js';
 import { PRINTS } from '../world/soil.js';
+import { chainBump } from './chains.js';
 import { STATIONS, COAT } from './coat.js';
 import { earthly, newEarth } from '../world/earth.js';
 import { smoothstep as ramp } from '../world/noise.js';
@@ -271,6 +272,10 @@ export class Contact {
         if (over && d > -0.05) d += Math.max(0, -over * L[c]);
         raw[j] = d;
         if (d > 0) { if (j < lo) lo = j; hi = j; if (d > top) top = d; }
+      }
+      if (hi >= 0 && this.v.chains && !w.gone) {
+        chainBump(raw, w.spin, R, this.g.surf?.soft ?? 0.5, FAN0, DTH, NS);
+        for (let j = 0; j < NS; j++) if (raw[j] > 0) { if (j < lo) lo = j; if (j > hi) hi = j; if (raw[j] > top) top = raw[j]; }
       }
       for (let j = 0; j < NS; j++) w.land[at + j] = ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
       if (hi < 0) continue;

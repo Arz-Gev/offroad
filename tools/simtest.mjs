@@ -6,6 +6,7 @@ import { CAR_IDS, carDef } from '../src/cars/index.js';
 import '../src/vehicle/model/index.js';
 import * as tuning from '../src/vehicle/tuning.js';
 import { Turret, trajectory } from '../src/vehicle/turret.js';
+import { SURFACES } from '../src/vehicle/tire.js';
 import { frameTravel } from '../src/vehicle/gear.js';
 import { tyreRoom } from '../src/vehicle/tyreRoom.js';
 const { sanitize, applySetup, useCar } = tuning;
@@ -148,6 +149,32 @@ if (want('climb')) {
     if (mode === 'auto') check(`${label}: speed 4 s after lift-off`, v.speed * 3.6, -8, 10, { unit: ' km/h' });
     else console.log(`  info  ${label}: speed 4 s after lift-off: ${kmh(v.speed)} km/h (auto-clutch open, rolls back)`);
   }
+}
+
+if (want('chains')) {
+  console.log('--- tyre chains');
+  useCar('defender');
+  const stop = (chains, surf) => {
+    const world = makeWorld(), v = new Vehicle(RAPIER, world, applySetup(makeCarParams('defender'), tuning.STOCK), { position: { x: 0, y: 0.5, z: 500 } });
+    v.chains = chains; v.surfaceAt = () => surf;
+    run(v, world, 3, raw());
+    const load = v.wheels.reduce((a, w) => a + w.FnAvg, 0) / (v.totalMass * 9.81);
+    let t = 0, sum = 0, n = 0, was = 0, rip = 0;
+    while (v.speed < 50 / 3.6 && t < 20) { run(v, world, 0.1, raw({ throttle: 0.7 })); t += 0.1; }
+    run(v, world, 2, () => { const a = (v.vel.y - was) / H; was = v.vel.y; sum += a * a; rip += Math.abs(v.wheels[0].FnAvg / 6500 - 1); n++; return raw({ throttle: 0.25 }); });
+    const z0 = v.pos.z, v0 = v.speed;
+    t = 0;
+    while (v.speed > 0.3 && t < 12) { run(v, world, 0.05, raw({ brake: 1 })); t += 0.05; }
+    return { load, buzz: Math.sqrt(sum / n), rip: rip / n, d: (z0 - v.pos.z) * (13.9 / v0) ** 2, x: Math.abs(v.pos.x), up: v.up.y };
+  };
+  const bare = stop(false, SURFACES.dirt), on = stop(true, SURFACES.dirt), slick = stop(false, SURFACES.asphalt), loud = stop(true, SURFACES.asphalt), stuck = stop(false, SURFACES.mud), bites = stop(true, SURFACES.mud);
+  console.log('  info', JSON.stringify({ slick, loud, stuck, bites }));
+  check('chains: tyre load sum / weight', on.load, 0.97, 1.06, { baseline: false });
+  check('chains: stopping distance against bare tyres on dirt', on.d / bare.d, 0.8, 0.98);
+  check('chains: stopping distance against bare tyres in mud', bites.d / stuck.d, 0.55, 0.85);
+  check('chains: stopping distance against bare tyres on asphalt', loud.d / slick.d, 1.01, 1.5);
+  check('chains: body shake on asphalt against bare tyres', loud.buzz / slick.buzz, 1.5, 20);
+  check('chains: drift against bare tyres', Math.abs(loud.x - slick.x), 0, 0.5, { unit: ' m' });
 }
 
 if (want('turn')) {

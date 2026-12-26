@@ -57,7 +57,7 @@ export function buildGear(mats, body) {
     const pts = Array.from({ length: 19 }, (_, i) => [Math.max(0.0011, r * (1 - 0.72 * i / 18)), high * i / 18]);
     const geo = new THREE.LatheGeometry([...pts.map(([a, b]) => new THREE.Vector2(a, b)), new THREE.Vector2(0.0028, high), new THREE.Vector2(0.0028, high + 0.008), new THREE.Vector2(0.0001, high + 0.011)], 7);
     const o = mesh(geo, mats.black, x, y, z);
-    o.frustumCulled = false;
+    o.userData.dynamic = true;
     add(o);
     add(latheX([[0.0005, 0], [0.016, 0], [0.017, 0.012], [0.012, 0.03], [0.0105, 0.06], [0.006, 0.075]], 16, mats.zinc)).applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(x, y - 0.06, z));
     riders.push([swing.whip(o, { high }), part]);

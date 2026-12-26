@@ -45,6 +45,7 @@ export class VehicleView {
       if (v.coat) m.skin.coat(i, v.coat);
     }
     m.skin.flush();
+    m.chains?.update(v, m.skin, dt);
 
     if (m.cockpit) m.cockpit.update(this, v, dt);
     this.updateLights(dt, env, quat);

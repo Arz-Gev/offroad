@@ -1,8 +1,8 @@
 import { GONE } from '../vehicle/loose.js';
 import { SWAY, FALL } from '../world/timber.js';
 
-const TAKES = { crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, clod: 6, bolt: 4, roll: 5, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
-const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling', 'pour', 'drum', 'gale'];
+const TAKES = { chain: 4, crack: 5, creak: 4, thud: 3, crown: 3, bush: 6, rock: 3, stone: 4, glass: 3, lamp: 3, chip: 2, clang: 3, latch: 1, slam: 1, splash: 3, slosh: 4, clod: 6, bolt: 4, roll: 5, wipe: 2, ping: 5, tap: 4, burst: 1, rip: 1 };
+const LOOPS = ['rush', 'leaves', 'twigs', 'hiss', 'wade', 'gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling', 'pour', 'drum', 'gale', 'chains'];
 const VOICES = 30, G = 9.81;
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -35,7 +35,7 @@ export class WorldSounds {
     this.loops = { rush: this.loop('rush', this.air), brush: this.loop('leaves', this.shell), twigs: this.loop('twigs', this.shell), steam: this.loop('hiss', this.shell), leak: this.loop('hiss', this.shell), wade: this.loop('wade', this.shell), drag: this.loop('crunch', this.air) };
     for (const k of ['pour', 'gale']) this.loops[k] = this.loop(k, this.air);
     this.loops.drum = this.loop('drum', this.shell);
-    for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling']) this.loops[k] = this.loop(k, this.shell);
+    for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid', 'churn', 'sling', 'chains']) this.loops[k] = this.loop(k, this.shell);
     this.ready = true;
   }
 
@@ -280,6 +280,18 @@ export class WorldSounds {
     this.hum('skid', 1.1 * far * Math.min(1, U.spray * 1.2 + 0.25 * loose * U.skid), { rate: 0.72 + 0.35 * go, cut: 3500 + 5000 * dry, pan, tau });
   }
 
+  chained(v, slap, dt) {
+    const on = v.chains ? 1 : 0, sp = Math.abs(v.speed), roll = Math.max(sp, ...v.wheels.map(w => Math.abs(v.drivetrain.w[2 + w.i] * v.R))), at = this.spot(v.pos), far = this.inside ? 0.42 : at.far, k = this.lash = (this.lash || 0) + ((on ? Math.min(1, 0.7 * Math.min(1, roll / 9) + 0.9 * Math.sqrt(slap)) * Math.min(1, roll / 0.4 + 3 * slap) : 0) - (this.lash || 0)) * (1 - Math.exp(-dt / 0.05));
+    let hard = 0;
+    for (const w of v.wheels) if (w.contact) hard += (1 - w.surf.soft) / v.wheels.length;
+    const go = Math.min(1, sp / 12);
+    this.hum('chains', far * k * (0.2 + 0.32 * hard), { rate: 0.82 + 0.3 * go, cut: (this.inside ? 1300 : 3200) + (this.inside ? 1400 : 4800) * hard * (0.4 + 0.6 * go), pan: 0.4 * at.pan, tau: 0.05 });
+    if (k > 0.03 && Math.random() < dt * (2 + 10 * go)) {
+      const w = v.wheels[Math.floor(Math.random() * v.wheels.length)];
+      this.play('chain', (0.05 + 0.3 * k * Math.random()) * (this.inside ? 0.7 : 1) * (0.45 + 0.55 * hard), { at: this.spot(w.hub), bus: this.shell, rate: rand(0.75, 1.15), cut: this.inside ? 2200 : 7000, gap: 0.05, len: 0.25 });
+    }
+  }
+
   glass(lens, wipers) {
     const inside = this.inside, pane = inside && lens.glass, bus = pane ? this.shell : this.air;
     for (const e of lens.events) {
@@ -310,6 +322,7 @@ export class WorldSounds {
     this.ground(v, S.dust, S.splash, dt);
     if (U) this.roll(U, v, wet);
     this.cabin(v, dt);
+    this.chained(v, S.chains?.() ?? 0, dt);
     this.glass(S.lens, S.wipers);
     const go = S.wreck.leak && S.wreck.coolant > 0 ? S.wreck.leak * Math.sqrt(S.wreck.coolant) : 0, n = this.spot(v.pos);
     this.hum('steam', 0.3 * go * n.far * (inside ? 0.7 : 1), { rate: 0.8 + 0.25 * go, cut: 3000 + 5000 * go, pan: n.pan, tau: 0.3 });

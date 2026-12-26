@@ -338,7 +338,7 @@ async function main() {
       mp.changeCar(vehicle, view);
       setCarControls(missingControls(vehicle, model));
       touch.follow();
-      for (const key of ['gearbox', 'autoClutch', 'arcadeAuto', 'handbrake', 'steerAssist', 'damage', 'stability']) APPLY[key](settings.get(key), { silent: true }, key);
+      for (const key of ['gearbox', 'autoClutch', 'arcadeAuto', 'handbrake', 'steerAssist', 'damage', 'stability', 'chains']) APPLY[key](settings.get(key), { silent: true }, key);
       camModes = camModesFor(model);
       rig.dist = model.chaseDist || 7.6;
       if (!camModes.includes(rig.mode)) settings.set('camera', 'chase', { silent: true });
@@ -448,6 +448,10 @@ async function main() {
     stability(v, o) {
       vehicle.esc = v;
       if (!o.silent) say('esc', v ? 'Stability control on' : 'Stability control off: slides are yours to catch');
+    },
+    chains(v, o) {
+      vehicle.chains = v; mp.hello?.send(mp.helloData()); game.redraw = 3;
+      if (!o.silent) say('chains', v ? 'Tyre chains on: more bite in mud, wet grass and dirt' : 'Tyre chains off');
     },
     fov(v) { rig.fov = v; game.redraw = 3; },
     camMotion(v) { rig.motion = v; },
@@ -736,7 +740,7 @@ async function main() {
   }
 
   let lookUntil = 0, settle = 0;
-  const ears = { timber: trees.timber, movers, brush, dust, splash, lens: pipeline.lens, wipers, wreck }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
+  const ears = { timber: trees.timber, movers, brush, dust, splash, lens: pipeline.lens, wipers, wreck, chains: () => game.model.chains?.slap ?? 0 }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
   const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});

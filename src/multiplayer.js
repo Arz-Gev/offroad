@@ -150,7 +150,7 @@ export class Multiplayer {
 
   helloData() {
     const P = this.api.vehicle.P;
-    return { name: this.name, car: P.car, tw: P.tire.width, sr: P.steer.ratio, tr: P.tire.radius, li: P.lift || 0 };
+    return { name: this.name, car: P.car, tw: P.tire.width, sr: P.steer.ratio, tr: P.tire.radius, li: P.lift || 0, ch: this.api.vehicle.chains ? 1 : 0 };
   }
 
   peer(id) {
@@ -173,7 +173,7 @@ export class Multiplayer {
     const car = isCar(h.car) ? h.car : DEFAULT_CAR;
     p.lastHello = h;
     if (p.car !== car || !p.model) { p.car = car; p.S = layoutFor(makeCarParams(car)); p.snaps.length = 0; this.build(p, h); }
-    else if (p.proxy) { p.proxy.P.tire.width = +h.tw || p.proxy.P.tire.width; p.proxy.P.steer.ratio = +h.sr || p.proxy.P.steer.ratio; }
+    else if (p.proxy) { p.proxy.P.tire.width = +h.tw || p.proxy.P.tire.width; p.proxy.P.steer.ratio = +h.sr || p.proxy.P.steer.ratio; p.proxy.chains = !!h.ch; }
   }
 
   async build(p, h) {
@@ -190,7 +190,7 @@ export class Multiplayer {
       for (const L of [model.lights.head, ...model.lights.aux, model.lights.rear]) { L.parent?.remove(L); L.target.parent?.remove(L.target); }
       if (!this.peers.has(p.id)) return;
       this.removeModel(p);
-      const proxy = makeProxy(P), view = new VehicleView(model, proxy);
+      const proxy = Object.assign(makeProxy(P), { chains: !!h.ch }), view = new VehicleView(model, proxy);
       model.batch = batchByMaterial(model.root);
       Object.assign(p, { proxy, model, view });
       model.root.visible = p.ready = false;

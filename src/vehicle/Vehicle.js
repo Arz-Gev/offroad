@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Drivetrain } from './drivetrain.js';
+import { chainGrip } from './chains.js';
 import { HARD, SURFACES, tireCoefs, tireForces, tireRelax, tireRadialDamping } from './tire.js';
 import { Contact, NR, NS } from './contact.js';
 import { Soil } from '../world/soil.js';
@@ -621,6 +622,7 @@ export class Vehicle {
       tireCoefs(T, psi, w.surf, w.co, this.hydro && this.hydro.depth[w.i] > 0.03 ? 1 : this.wet);
       w.ct = w.gone ? 5000 : tireRadialDamping(T, psi, dt.w[2 + w.i] * w.R);
       this.air.grip(w);
+      if (this.chains && !w.gone) chainGrip(w.co, w.surf, this.wet, SURFACES);
       if (w.muRatio !== 1) w.co.mu *= w.muRatio;
       if (w.crrRatio !== 1) w.co.crr *= w.crrRatio;
       w.Re = w.R - Math.max(0, w.pen) * 0.33;

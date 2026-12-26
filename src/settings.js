@@ -13,6 +13,7 @@ export const DEFAULTS = {
   handbrake: 'auto',
   steerAssist: 'strong',
   stability: true,
+  chains: false,
   damage: 'full',
   camera: 'chase',
   fov: 62,

@@ -31,13 +31,13 @@ export class Dangle {
       if (e.seen < 2 || _p.distanceToSquared(e.p) > 9) { e.v.set(0, 0, 0); e.a.set(0, 0, 0); if (e.seen >= 2) e.seen = 0; } else {
         _a.subVectors(_p, e.p).divideScalar(dt);
         const vx = _a.x, vy = _a.y, vz = _a.z;
-        _a.sub(e.v).divideScalar(dt).clampLength(0, 60);
-        if (e.seen > 2) e.a.lerp(_a, 0.6);
+        _a.sub(e.v).divideScalar(dt).clampLength(0, 40);
+        if (e.seen > 2) e.a.lerp(_a, 0.4);
         e.v.set(vx, vy, vz);
       }
       e.p.copy(_p); e.seen++;
       _a.set(-e.a.x, -9.81 - e.a.y, -e.a.z).applyQuaternion(_q);
-      const push = fwd * Math.abs(fwd) * e.wind, flap = speed > 4 && e.wind ? Math.sin(this.time * (17 + speed) + e.len * 90) * Math.min(1, speed / 25) : 0;
+      const push = fwd * Math.abs(fwd) * e.wind, flap = speed > 4 && e.wind ? Math.sin(this.time * (17 + speed) + (e.len || e.high) * 90) * Math.min(1, speed / 25) : 0;
       if (e.whip) {
         const W = e.w * e.w, W2 = W * 14, gx = _a.x * 0.09 * W / 90, gz = (_a.z * 0.09 + push * 9) * W / 90 + flap * 0.6;
         for (let i = 0; i < n; i++) {
