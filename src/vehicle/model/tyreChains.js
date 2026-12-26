@@ -221,7 +221,7 @@ export class TyreChains {
     _g.set(-e.a.x, -9.81 - e.a.y, -e.a.z).applyQuaternion(_q.invert());
     let turn = w.spin - e.spin;
     if (Math.abs(turn) > 3) turn = 0;
-    const span = Math.min(dt, 0.04), steps = Math.max(1, Math.round(span / STEP)), h = span / steps, omega = clamp(turn / dt, -90, 90), alpha = clamp((omega - e.w) / dt, -400, 400);
+    const span = Math.min(dt, 0.04), steps = Math.max(1, Math.round(span / STEP * (this.wheels.length > 4 ? 0.6 : 1))), h = span / steps, omega = clamp(turn / dt, -90, 90), alpha = clamp((omega - e.w) / dt, -400, 400);
     C.calm = Math.abs(turn) < 2e-5 && e.a.lengthSq() < 0.04 && e.v.lengthSq() < 4e-4 ? C.calm + 1 : 0;
     e.spin = w.spin; e.w = omega;
     if (C.calm > 150) return false;

@@ -285,7 +285,7 @@ export class WorldSounds {
     let hard = 0;
     for (const w of v.wheels) if (w.contact) hard += (1 - w.surf.soft) / v.wheels.length;
     const go = Math.min(1, sp / 12);
-    this.hum('chains', far * k * (0.2 + 0.32 * hard), { rate: 0.82 + 0.3 * go, cut: (this.inside ? 1300 : 3200) + (this.inside ? 1400 : 4800) * hard * (0.4 + 0.6 * go), pan: 0.4 * at.pan, tau: 0.05 });
+    this.hum('chains', far * k * (0.36 + 0.58 * hard), { rate: 0.82 + 0.3 * go, cut: (this.inside ? 1300 : 3200) + (this.inside ? 1400 : 4800) * hard * (0.4 + 0.6 * go), pan: 0.4 * at.pan, tau: 0.05 });
     if (k > 0.03 && Math.random() < dt * (2 + 10 * go)) {
       const w = v.wheels[Math.floor(Math.random() * v.wheels.length)];
       this.play('chain', (0.05 + 0.3 * k * Math.random()) * (this.inside ? 0.7 : 1) * (0.45 + 0.55 * hard), { at: this.spot(w.hub), bus: this.shell, rate: rand(0.75, 1.15), cut: this.inside ? 2200 : 7000, gap: 0.05, len: 0.25 });
