@@ -17,7 +17,7 @@ export default {
     aero: { cdA: 2.15 },
     intake: [0.86, 1.12, -1.05],
     wheelbase: 2.794,
-    track: 1.56,
+    track: 1.64,
     archTop: 1.01,
 
     axles: [
@@ -89,7 +89,7 @@ export default {
       },
     ],
 
-    tire: { size: 33, widthIn: 10.5, rimRadius: 0.205, inertia: 3.3, pressure: 20 },
+    tire: { size: 33, widthIn: 10.5, rimRadius: 0.1865, inertia: 3.3, pressure: 20, print: 'claw' },
 
     steer: { maxAngle: 0.62, kingpinTrack: 1.38, ratio: 17 },
     brakes: { front: 2700, rear: 1350, handbrake: 3200 },
@@ -188,8 +188,15 @@ export default {
     load: { cargo: [0, 0.98, 1.45], roof: [0, 2.45, 0.75] },
   },
 
+  build: {
+    tyres: { size: 40, width: 14.5 },
+    suspension: { lift: 0.11 },
+    gearbox: { final: 4.27 },
+  },
+
   look: {
     body: 'defender',
+    wheel: { tyre: 'claw' },
     sheet: ['paint', 'chequer'],
     cabin: [[-0.87, 0.87, 0.77, 1.96, -0.71, 2.33]],
   },

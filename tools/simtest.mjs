@@ -197,7 +197,7 @@ if (want('cars') && !TUNED) {
     console.log(`--- ${id}: settle and 0-100`);
     const world = makeWorld();
     useCar(id);
-    const Pc = applySetup(makeCarParams(id), tuning.STOCK);
+    const Pc = applySetup(makeCarParams(id), tuning.PLAIN);
     const v = new Vehicle(RAPIER, world, Pc, { position: { x: 0, y: 0.1, z: 500 } });
     run(v, world, 3, raw(), 0.5, status);
     const sumFn = v.wheels.reduce((a, w) => a + w.FnAvg, 0);
@@ -207,6 +207,15 @@ if (want('cars') && !TUNED) {
     let t100 = null;
     run(v, world, 20, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 2, status);
     check(`${id}: 0-100 km/h`, t100, ...t100Band, { unit: ' s' });
+  }
+  {
+    useCar('defender');
+    const world = makeWorld(), P = applySetup(makeCarParams('defender'), tuning.STOCK), v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.5, z: 0 } }), up = tuning.rideRaise(P);
+    run(v, world, 3, raw());
+    check('defender as built: ride height error', Math.abs(v.pos.y - up) * 100, 0, 3, { unit: ' cm' });
+    let t100 = null;
+    run(v, world, 20, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 2, status);
+    check('defender as built: 0-100 km/h', t100, 8.2, 10, { unit: ' s' });
   }
   useCar('defender');
 }
@@ -246,7 +255,7 @@ if (want('layouts') && !TUNED) {
     console.log(`--- layout ${layout}: full throttle from rest`);
     const world = makeWorld();
     useCar('defender');
-    const Pl = applySetup(makeCarParams('defender'), tuning.STOCK);
+    const Pl = applySetup(makeCarParams('defender'), tuning.PLAIN);
     Pl.drive = { ...Pl.drive, layout };
     const v = new Vehicle(RAPIER, world, Pl, { position: { x: 0, y: 0.1, z: 500 } });
     run(v, world, 1, raw());
@@ -451,7 +460,7 @@ if (/^(btr\d?|all)$/.test(test) && !TUNED) {
 
 if (want('gear') && !TUNED) {
   useCar('defender');
-  const PG = () => applySetup(makeCarParams('defender'), tuning.STOCK);
+  const PG = () => applySetup(makeCarParams('defender'), tuning.PLAIN);
   const Yv = new THREE.Vector3(0, 1, 0);
   const shapeOf = p => {
     if (!p.b) return [new RAPIER.Ball(p.r), p.wA, { x: 0, y: 0, z: 0, w: 1 }];
@@ -610,7 +619,7 @@ if (want('gear') && !TUNED) {
   {
     const Pf = PG();
     const stockLimit = frameTravel(Pf, 0);
-    const s = JSON.parse(JSON.stringify(tuning.STOCK));
+    const s = JSON.parse(JSON.stringify(tuning.PLAIN));
     s.suspension.front.travel = 0.36;
     const Pl = applySetup(makeCarParams('defender'), sanitize(s));
     check('frame: front metal-to-metal travel (stock travel 0.24)', stockLimit, 0.241, 0.26, { unit: ' m' });
@@ -629,10 +638,10 @@ if (want('gear') && !TUNED) {
 if (want('tyres') && !TUNED) {
   useCar('defender');
   const DG = 180 / Math.PI;
-  const setup = ({ size, width, lift = 0, travel, lock } = {}) => {
-    const s = tuning.clone(tuning.STOCK);
+  const setup = ({ size, width, lift, travel, lock, built } = {}) => {
+    const s = tuning.clone(built ? tuning.STOCK : tuning.PLAIN);
     if (size) { s.tyres.size = size; s.tyres.width = width; }
-    s.suspension.lift = lift;
+    s.suspension.lift = lift ?? s.suspension.lift;
     if (travel) s.suspension.front.travel = s.suspension.rear.travel = travel;
     if (lock) s.steering.lock = lock;
     return applySetup(makeCarParams('defender'), sanitize(s));
@@ -656,7 +665,7 @@ if (want('tyres') && !TUNED) {
     const atBump = Math.min(-lim.lo, lim.hi) * DG;
     console.log(`  info  stock lock ${(P.steer.maxAngle * DG).toFixed(1)} deg, tyre-limited lock at ride ${atRide.toFixed(1)}, at full bump ${atBump.toFixed(1)}`);
     check('tyres: stock wheels clear of the body at ride height', worst * 1000, 0, 0, { unit: ' mm' });
-    check('tyres: stock lock at ride height', atRide, 34, 36, { unit: ' deg' });
+    check('tyres: stock lock at ride height', atRide, 34, 38, { unit: ' deg' });
     check('tyres: stock lock at full bump', atBump, 20, 32, { unit: ' deg' });
   }
 
@@ -700,7 +709,7 @@ if (want('tyres') && !TUNED) {
     check('tyres: lock held at the stop', (lim.hi - held) * DG, -0.01, 0.01, { unit: ' deg' });
   }
 
-  for (const [label, o] of [['stock', {}], ['35x12.5', { size: 35, width: 12.5 }]]) for (const side of [1, -1]) {
+  for (const [label, o] of [['stock', {}], ['35x12.5', { size: 35, width: 12.5 }], ['as built', { built: true }]]) for (const side of [1, -1]) {
     console.log(`--- tyres: ${label}, full lock ${side > 0 ? 'right' : 'left'} over bumps at 25 km/h`);
     const P = setup(o), size = 200, n = 400, N = n + 1, heights = new Float32Array(N * N);
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {

@@ -39,7 +39,7 @@ export async function buildModel(car, soft = true, calm = !soft) {
 
   let shell = null, hubY = 0, src = null;
   if (look.body === 'defender') {
-    src = defenderBody(mats, car, skin);
+    src = defenderBody(mats, car, skin, look);
     root.add(src.body);
     model.body = src.body;
     model.kits.push(...src.kits);
@@ -49,7 +49,7 @@ export async function buildModel(car, soft = true, calm = !soft) {
   }
   await rest();
 
-  const wheels = shell ? modelWheels(shell, P, look, skin, mats) : P.axles.flatMap((a, ai) => [-1, 1].map((s, k) => ({ ...steelWheel(mats, s, skin, ai * 2 + k), axle: ai })));
+  const wheels = shell ? modelWheels(shell, P, look, skin, mats) : P.axles.flatMap((a, ai) => [-1, 1].map((s, k) => ({ ...steelWheel(mats, s, skin, ai * 2 + k, look.wheel?.tyre), axle: ai })));
   model.wheels = wheels;
   if (shell) {
     hubY = placeShell(shell, P, ride, P.raise || 0);

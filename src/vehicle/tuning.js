@@ -25,7 +25,7 @@ function stockSetup() {
   const names = P.colliderNames;
   const axle = a => ({ k: a.k, bump: a.bump, rebound: a.rebound, arb: a.arb, travel: a.travel });
   return {
-    v: 4,
+    v: 5,
     engine: { preset: P.engine.preset, torque: 1, revs: 0 },
     gearbox: {
       auto: [...P.auto.ratios], autoRev: P.auto.reverse,
@@ -54,7 +54,7 @@ export const RANGES = {
 
 export const clone = o => JSON.parse(JSON.stringify(o));
 
-export let STOCK;
+export let STOCK, PLAIN;
 export let TYRE_SIZES, TYRE_WIDTHS;
 
 const WIDE = clone(RANGES);
@@ -64,13 +64,14 @@ export function useCar(id) {
   Object.assign(RANGES, clone(WIDE));
   BASE = makeCarParams();
   SPRUNG_COM = sprungCom();
-  STOCK = stockSetup();
+  PLAIN = stockSetup();
+  STOCK = built(clone(PLAIN), carDef(id).build);
   ENGINE_ORDER = BASE.engineChoices;
-  const s0 = stockSize(), w0 = stockWidth();
-  RANGES['tyres.size'] = [s0 - 4, s0 + 5, 0.5];
-  RANGES['tyres.width'] = [w0 - 1.5, w0 + 3, 0.5];
-  TYRE_SIZES = [s0 - 2, s0 - 1, s0, s0 + 1, s0 + 2, s0 + 4];
-  TYRE_WIDTHS = [w0 - 1, w0, w0 + 1, w0 + 2];
+  const s0 = stockSize(), w0 = stockWidth(), s1 = STOCK.tyres.size, w1 = STOCK.tyres.width;
+  RANGES['tyres.size'] = [s0 - 4, Math.max(s0 + 5, s1 + 2), 0.5];
+  RANGES['tyres.width'] = [w0 - 1.5, Math.max(w0 + 3, w1 + 1), 0.5];
+  TYRE_SIZES = s1 > s0 ? [s0, s0 + 2, s0 + 4, s1 - 2, s1, s1 + 2] : [s0 - 2, s0 - 1, s0, s0 + 1, s0 + 2, s0 + 4];
+  TYRE_WIDTHS = w1 > w0 ? [w0, w0 + 2, w1 - 1, w1] : [w0 - 1, w0, w0 + 1, w0 + 2];
   const T = BASE.tire, wid = (k, lo, hi) => { const r = RANGES[k]; RANGES[k] = [Math.min(r[0], lo), Math.max(r[1], hi), r[2]]; };
   wid('tyres.press', T.minPressure, T.maxPressure);
   wid('gearbox.ratio', 0.5, Math.max(...BASE.manual.ratios, ...BASE.auto.ratios, BASE.manual.reverse, BASE.auto.reverse) * 1.2);
@@ -82,6 +83,10 @@ export function useCar(id) {
   wid('suspension.rebound', 1500, Math.max(...BASE.axles.map(a => a.rebound)) * 1.8);
   wid('mass.cargo', 0, BASE.bodyMass * 0.25);
 }
+function built(s, kit = {}) {
+  for (const k in kit) Object.assign(s[k], clone(kit[k]));
+  return s;
+}
 export const sanitize = s => fill(STOCK, s);
 
 function fill(base, s) {
@@ -91,6 +96,11 @@ function fill(base, s) {
     const [a, b] = RANGES[key];
     return Number.isFinite(v) ? clamp(v, a, b) : def;
   };
+  if (!(s.v >= 5) && carDef(getCar()).build && (s.tyres?.size ?? stockSize()) === stockSize() && !s.suspension?.lift) {
+    s = clone(s);
+    delete s.tyres?.size; delete s.tyres?.width; delete s.suspension?.lift;
+    if (s.gearbox?.final === PLAIN.gearbox.final) delete s.gearbox.final;
+  }
   const e = s.engine || {};
   if (ENGINES[e.preset]) out.engine.preset = e.preset;
   out.engine.torque = num(e.torque, 'engine.torque', out.engine.torque);

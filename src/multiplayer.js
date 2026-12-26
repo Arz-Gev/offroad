@@ -150,7 +150,7 @@ export class Multiplayer {
 
   helloData() {
     const P = this.api.vehicle.P;
-    return { name: this.name, car: P.car, tw: P.tire.width, sr: P.steer.ratio, tr: P.tire.radius };
+    return { name: this.name, car: P.car, tw: P.tire.width, sr: P.steer.ratio, tr: P.tire.radius, li: P.lift || 0 };
   }
 
   peer(id) {
@@ -185,6 +185,7 @@ export class Multiplayer {
       if (+h.tw) P.tire.width = +h.tw;
       if (+h.sr) P.steer.ratio = +h.sr;
       if (+h.tr) P.tire.radius = +h.tr;
+      if (+h.li) for (const a of P.axles) a.droopY -= Math.min(0.2, Math.abs(+h.li));
       const model = await buildCarModel(car, false);
       for (const L of [model.lights.head, ...model.lights.aux, model.lights.rear]) { L.parent?.remove(L); L.target.parent?.remove(L.target); }
       if (!this.peers.has(p.id)) return;

@@ -7,13 +7,13 @@ import { buildInterior } from './interior.js';
 import { defenderAxle } from './axles.js';
 import { buildLoad } from './load.js';
 
-export function defenderBody(mats, { parts = [], panes = [] }, skin) {
+export function defenderBody(mats, { parts = [], panes = [] }, skin, look) {
   const body = new THREE.Group();
   const ext = buildExterior(mats, body);
   const cab = buildInterior(mats, body);
   const load = buildLoad(mats, body);
 
-  const spare = steelWheel(mats, 1, skin, skin.count);
+  const spare = steelWheel(mats, 1, skin, skin.count, look.wheel?.tyre);
   spare.steer.position.set(0, 1.17, 2.33 + 0.245);
   spare.steer.rotation.y = -Math.PI / 2;
   body.add(spare.steer);
@@ -42,8 +42,8 @@ export function defenderBody(mats, { parts = [], panes = [] }, skin) {
     axle: defenderAxle,
     kits: [{
       update(view, v) {
-        const P = v.P, sp = spare.steer, wx = P.tire.width / 0.27, spS = P.tire.radius / 0.42;
-        if (sp.scale.y !== spS || sp.scale.x !== wx) { sp.scale.set(wx, spS, spS); sp.position.z = 2.33 + 0.11 + 0.135 * wx; }
+        const P = v.P, sp = spare.steer, wx = P.tire.width / spare.nativeW, spS = P.tire.radius / spare.nativeR;
+        if (sp.scale.y !== spS || sp.scale.x !== wx) { sp.scale.set(wx, spS, spS); sp.position.set(0, 1.17 + Math.max(0, P.tire.radius - 0.42) * 0.75, 2.33 + 0.11 + P.tire.width / 2); }
       },
     }, load.kit],
   };

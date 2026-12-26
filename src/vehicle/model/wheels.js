@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tyreMesh } from './tyreMaterial.js';
+import { TREADS } from './treadData.js';
 import { mesh, grid, latheX, mergeStatic, mergeGeometries, weighNormals } from './geom.js';
 import { cornerName } from '../suspension.js';
 import { flatDirt } from './shell.js';
@@ -54,15 +55,16 @@ function rimGroup(mats) {
   return g;
 }
 
-export function steelWheel(mats, side, skin, index) {
+export function steelWheel(mats, side, skin, index, kind = 'mud') {
   const steer = new THREE.Group(), spin = new THREE.Group();
   steer.add(spin);
-  const tyre = tyreMesh('mud', skin, index), rim = rimGroup(mats);
+  const tyre = tyreMesh(kind, skin, index), rim = rimGroup(mats), { R, half, bead } = TREADS[kind];
   spin.add(tyre);
   mergeStatic(rim);
+  rim.scale.set(bead[1] / 0.112, bead[0] / 0.205, bead[0] / 0.205);
   if (side < 0) rim.rotation.y = Math.PI;
   spin.add(rim);
-  return { steer, spin, tyre, side, nativeR: 0.42, nativeW: 0.27 };
+  return { steer, spin, tyre, side, nativeR: R, nativeW: 2 * half };
 }
 
 export function modelWheels(shell, P, look, skin, mats) {

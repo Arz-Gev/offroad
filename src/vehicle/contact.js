@@ -402,7 +402,7 @@ export class Contact {
         wear = WEAR * Math.max(0, Math.min(1, (w.proud + v.soil.at(x, z)) / 0.28)) * (1 + 1.6 * v.wet) * Math.min(12, Math.abs(w.vcx)) * (slow ? 2 * v.dt : v.dt);
       }
     }
-    const [style, pitch] = PRINTS[v.P.tire.print] || PRINTS.mud;
+    const [style, pitch] = PRINTS[v.P.tire.print] || PRINTS.claw;
     const was = w.sink, reach = j => Math.min(w.R, T[mid + j]) * SIN[j];
     w.sink = v.soil.press({
       id: w.i + (v.soilId || 0), x, y: gy, z, hx: w.hub.x, hy: w.hub.y, hz: w.hub.z, gx: this.gx, gz: this.gz, fw: w.fwd, sa: w.spinAxis, half: width / 2,

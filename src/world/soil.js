@@ -12,7 +12,7 @@ const SKIRT = 0.19, WAKE = 0.1, HEAP = 0.004, SPREAD = 0.42, CREST = 0.0022, FLO
 const NOISE = 64;
 const TICK = 4, SLUMPS = 14, AIR = 640, NEWS = 128, FEET = 16;
 
-export const PRINTS = { mud: [0, 0.12], road: [1, 0.045], gravel: [2, 0.0565], chevron: [3, 0.163] };
+export const PRINTS = { claw: [0, 0.1775], road: [1, 0.045], gravel: [2, 0.0565], chevron: [3, 0.163] };
 
 const lumps = (() => {
   const a = new Float32Array(NOISE * NOISE), b = new Float32Array(NOISE * NOISE);
