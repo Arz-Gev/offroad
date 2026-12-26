@@ -3,6 +3,7 @@ import { makeSimplex2D, mulberry32, fbm, ridged, smoothstep, lerp, hyp } from '.
 import { Terrain, bankSpread, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../../terrain.js';
 import { roughen, slump, banks } from '../../relief.js';
 import { wallow, flood, Mire } from '../../mire.js';
+import { pave } from '../../pave.js';
 
 export const SPAWN = { x: 0, z: 46, yaw: 0 };
 export const PAD = { x0: -80, x1: -12, z0: -38, z1: 52 };
@@ -47,6 +48,9 @@ const YARD_TRACKS = [
 
 export const STREAM = [[437, -412], [429, -394], [428, -336], [348, -244], [312, -232], [280, -188], [260, -180],
   [252, -128], [260, -120], [260, -84], [288, -56], [276, -20], [288, 12], [292, 24]];
+
+const OLD_ROAD = [[8, -58, 74, 0.8], [44, -100, 40, 0.92], [398, -70, 150, 0.95], [408, 60, 110, 0.7], [-384, 90, 120, 0.88], [-60, 338, 130, 0.78], [-128, 70, 60, 0.58]];
+const oldRoad = (x, z) => { let w = 0; for (const [cx, cz, r, k] of OLD_ROAD) { const d = Math.hypot(x - cx, z - cz); if (d < r) w = Math.max(w, k * smoothstep(r, r * 0.45, d)); } return w; };
 
 const trailCurve = t => new THREE.CatmullRomCurve3(t.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), t.closed, 'centripetal');
 
@@ -235,6 +239,7 @@ export class ClassicTerrain extends Terrain {
       }
     }
     const pad = (x, z, r) => smoothstep(r, 0, Math.hypot(Math.max(PAD.x0 - x, 0, x - PAD.x1), Math.max(PAD.z0 - z, 0, z - PAD.z1)));
+    pave(this, oldRoad);
     wallow(this, { more: (x, z) => 0.12 * pad(x, z, 12), less: (x, z) => Math.max(1.2 * smoothstep(18, 7, Math.hypot(x - SPAWN.x, z - SPAWN.z)), 1.5 * smoothstep(24, 12, Math.hypot(x - POI.hut.x, z - POI.hut.z))) });
     roughen(this, (x, z) => 0.35 + 0.65 * smoothstep(46, 62, Math.hypot(x - HILL.x, z - HILL.z)));
     flood(this, { earth: (x, z) => pad(x, z, 14) });

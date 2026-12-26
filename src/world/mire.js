@@ -1,5 +1,6 @@
 import { makeSimplex2D, fbm, ridged, smoothstep, hyp } from './noise.js';
 import { MAP_SIZE, CELL, N, SURF } from './grid.js';
+import { earthKind } from './earth.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1, M = MAP_SIZE / 2 + 1;
 const wide = makeSimplex2D(7307), near = makeSimplex2D(7321), vein = makeSimplex2D(7333), hole = makeSimplex2D(7349), wood = makeSimplex2D(5);
@@ -57,7 +58,7 @@ export function wallow(t, { more = null, less = null } = {}) {
     if (a < 0.2 && b < 0.2 && c < 0.2 && d < 0.2) continue;
     for (let p = 0; p < 4; p++) for (let q = 0; q < 4; q++) {
       const u = p / 4, v = q / 4, o = (i * 4 + p) * NN + j * 4 + q, id = S[o];
-      if (id === SURF.rock || id === SURF.gravel) continue;
+      if (id === SURF.rock || id === SURF.gravel || id === SURF.asphalt) continue;
       const x = (i * 4 + p) * CELL - HALF, z = (j * 4 + q) * CELL - HALF, X = x + ox, Z = z + oz, td = D[o];
       const s = (a * (1 - u) + c * u) * (1 - v) + (b * (1 - u) + d * u) * v + 0.13 * near(X * 0.31, Z * 0.31) + 0.07 * near(X * 0.83, Z * 0.83);
       const m = smoothstep(0.3, 0.95, s);
@@ -105,7 +106,7 @@ export function flood(t, { earth = null } = {}) {
     }
     if (moved < 200) break;
   }
-  const leak = new Float32Array(6);
+  const leak = new Float32Array(7);
   leak[SURF.grass] = 0.05; leak[SURF.sand] = 0.3; leak[SURF.gravel] = 0.2; leak[SURF.rock] = 0.04;
   const L = new Float32Array(DN * DN).fill(-POOL_LOW), seen = [];
   for (let z = 1; z < DN - 1; z++) for (let x = 1; x < DN - 1; x++) {
@@ -128,7 +129,8 @@ export function flood(t, { earth = null } = {}) {
     out[k] = Math.round(255 * Math.max(0, Math.min(1, (L[i] + POOL_LOW) / POOL_SPAN)));
     out[k + 1] = Math.round(255 * Math.max(0, Math.min(1, 0.3 + 0.2 * near(X * 0.058, Z * 0.058) + 0.7 * raw[o] - (S[o] === SURF.sand ? 0.3 : 0))));
     out[k + 2] = Math.max(t.bank ? t.bank[o] : 0, earth ? Math.round(255 * earth(x - HALF, z - HALF)) : 0);
-    out[k + 3] = Math.round(255 * smoothstep(-0.7, 0.7, 0.75 * fbm(vein, X * 0.031 + 5, Z * 0.031, 3) + 0.35 * wide(X * 0.011, Z * 0.011 + 40)));
+    const e = earthKind(X, Z), s = S[o] === SURF.sand ? 1 : 0;
+    out[k + 3] = Math.round(255 * Math.min(1, (e + (0.25 - e) * 0.85 * s) + 0.28 * raw[o] * (1 - s) * smoothstep(0.4, 0.62, e)));
   }
   t.mireRaw = t.bank = null;
 }
@@ -142,6 +144,7 @@ export class Mire {
   }
 
   soft(x, z) { return this.tap(x, z, 1); }
+  kind(x, z) { return this.tap(x, z, 3); }
 
   pool(x, z, wet) {
     const l = this.tap(x, z, 0) * POOL_SPAN - POOL_LOW;

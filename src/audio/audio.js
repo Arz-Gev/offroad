@@ -4,7 +4,7 @@ import { WorldSounds, miry } from './worldSounds.js';
 import { soundSpec } from './engineSpecs.js';
 import { exhaustIR, bayIR, outdoorIR, engineMix } from './space.js';
 
-const KIND = { Dirt: 'gravel', Grass: 'grass', Mud: 'mud', Sand: 'sand', Rock: 'hard', Wood: 'hard', Concrete: 'hard' };
+const KIND = { Dirt: 'gravel', Grass: 'grass', Mud: 'mud', Sand: 'sand', Rock: 'hard', Wood: 'hard', Concrete: 'hard', Asphalt: 'hard' };
 const TREAD = 22;
 const OWN = { gravel: 0.5, mud: 0.45, grass: 0.4, sand: 0.4, spray: 0.45, wade: 0.7 };
 

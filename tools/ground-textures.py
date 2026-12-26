@@ -18,6 +18,8 @@ LOCAL = {
     'alpine': dict(mean=(0.118, 0.122, 0.052), flat=0.7, fine=40, sat=0.8, cap=0.6),
     'crag': dict(mean=(0.222, 0.217, 0.206), flat=0.45, fine=46, sat=0.9, cap=0.7),
     'clods': dict(mean=(0.226, 0.174, 0.124), flat=0.9, fine=44, sat=0.9, cap=0.5),
+    'tar': dict(mean=(0.128, 0.127, 0.122), flat=0.95, fine=30, sat=0.75, cap=0.4),
+    'craze': dict(mean=(0.128, 0.122, 0.111), flat=0.8, fine=44, sat=0.9, cap=0.6),
 }
 SIZE = 1024
 LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)

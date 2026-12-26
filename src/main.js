@@ -189,7 +189,7 @@ async function main() {
   soil.ox = ORIGIN.x; soil.oz = ORIGIN.z;
   soil.heightAt = (x, z) => terrain.heightAt(x, z);
   soil.kindAt = (x, z) => terrain.surfaceAt(x, z)?.soil?.id ?? HARD;
-  soil.land = { soft: (x, z) => terrain.wetland.soft(x, z), pool: (x, z, wet) => terrain.wetland.pool(x, z, wet) };
+  soil.land = { soft: (x, z) => terrain.wetland.soft(x, z), kind: (x, z) => terrain.wetland.kind(x, z), pool: (x, z, wet) => terrain.wetland.pool(x, z, wet) };
   const waterAt = (x, z) => Math.max(terrain.waterLevelAt(x, z), soil.floodAt(x, z));
   terrainView.setSoil(soil);
   const bend = new Bend((x, z) => terrain.surfaceHeight(x, z));

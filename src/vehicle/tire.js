@@ -6,11 +6,12 @@ export const SURFACES = {
   sand:     { name: 'Sand',     mu: 0.62, steel: 0.50, crr: 0.032, kPeak: 0.24, aPeak: 0.20, C: 1.15, soft: 1.0, dust: 1.2, color: [0.75, 0.66, 0.48] },
   gravel:   { name: 'Gravel',   mu: 0.62, steel: 0.45, crr: 0.030, kPeak: 0.22, aPeak: 0.19, C: 1.18, soft: 0.6, dust: 0.7, color: [0.47, 0.45, 0.42] },
   wood:     { name: 'Wood',     mu: 0.68, steel: 0.40, crr: 0.012, kPeak: 0.10, aPeak: 0.13, C: 1.50, soft: 0.0, dust: 0.0, color: [0.4, 0.3, 0.2] },
+  asphalt:  { name: 'Asphalt',  mu: 1.0,  steel: 0.42, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.60, soft: 0.0, dust: 0.12, color: [0.33, 0.33, 0.32] },
   concrete: { name: 'Concrete', mu: 0.98, steel: 0.50, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.60, soft: 0.0, dust: 0.2, color: [0.6, 0.6, 0.58] },
 };
 for (const s of Object.values(SURFACES)) s.B = Math.tan(Math.PI / (2 * s.C));
 
-const WET = { dirt: 0.76, grass: 0.72, rock: 0.8, mud: 0.95, sand: 1.04, gravel: 0.96, wood: 0.6, concrete: 0.82 };
+const WET = { dirt: 0.76, grass: 0.72, rock: 0.8, mud: 0.95, sand: 1.04, gravel: 0.96, wood: 0.6, asphalt: 0.8, concrete: 0.82 };
 const SOIL = {
   dirt: { z0: [0.002, 0.08], n: [1.4, 0.85], deep: [0.21, 0.3], cut: [0.0038, 0.011], sod: [1, 1], top: [0.006, 0.012], berm: [0.3, 0.7], bow: [0, 0.55], thick: [2e3, 9e3], print: [0.85, 1], firm: [1.6, 0.95], loose: [0.72, 0.55], ooze: [0, 0.0014], slick: 0.2 },
   grass: { z0: [0.002, 0.045], n: [1.3, 0.85], deep: [0.2, 0.28], cut: [0.0055, 0.012], sod: [0.55, 0.7], top: [0, 0], berm: [0.25, 0.55], bow: [0, 0.4], thick: [3e3, 9e3], print: [0.4, 0.6], firm: [2.2, 1.3], loose: [0.9, 0.7], ooze: [0, 0.0009], slick: 0.12 },

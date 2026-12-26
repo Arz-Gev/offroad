@@ -19,7 +19,9 @@ export class Grime {
       if (!w.contact) continue;
       const s = w.surf || {};
       const soft = s.mud ? 1 : Math.max(0.7 * (w.mire || 0), (s.soft || 0) * wet * 0.5);
-      mud += soft * (roll * 0.005 + slip * 0.014);
+      const got = soft * (roll * 0.005 + slip * 0.014) * (w.earth ? w.earth.cling : 1);
+      mud += got;
+      if (w.earth && s.soil && !s.soil.grain) { const k = Math.min(1, dt * (got * 9 + roll * 0.004 * (1 - wet))), E = shared.uEarth.value; E.x += (w.earth.rgb[0] - E.x) * k; E.y += (w.earth.rgb[1] - E.y) * k; E.z += (w.earth.rgb[2] - E.z) * k; }
       dust += (s.dust || 0) * (1 - wet) * roll * 0.0004;
     }
     let L = this.level + (mud - ford - rain * 0.006) * dt;

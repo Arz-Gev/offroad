@@ -247,7 +247,7 @@ export function buildDebris(terrain, terrainView, cull) {
       let forest = gd[o + 1] / 255, litter = ld[o + 2] / 255;
       const wet = gd[o + 2] / 255, grass = gd[o + 3] / 255, scree = ld[o + 1] / 255, kind = ld[o + 3] / 255;
       const [dStone, pBig] = stoneDensity(td, trail, rock, sand, mud, grass, wet, scree, L);
-      let n = Math.floor(dStone + rnd());
+      let n = Math.floor(dStone * (terrainView.paveData && td < 4 ? 1 - Math.min(1, terrainView.paveData[o] / 90) : 1) + rnd());
       for (let k = 0; k < n; k++) {
         const big = rnd() < pBig, s = big ? 0.1 + rnd() * (0.16 * (1 + scree) + 0.06 * trail) : 0.025 + rnd() * 0.07 + rnd() * rnd() * 0.05;
         const sx = x + rnd() - 0.5, sz = z + rnd() - 0.5;

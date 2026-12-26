@@ -1,6 +1,8 @@
 import { SURFACES, HARD } from './tire.js';
 import { PRINTS } from '../world/soil.js';
 import { STATIONS, COAT } from './coat.js';
+import { earthly, newEarth } from '../world/earth.js';
+import { smoothstep as ramp } from '../world/noise.js';
 
 export const ROWS = [-0.45, -0.225, 0, 0.225, 0.45];
 export const NR = ROWS.length, NS = 72;
@@ -201,11 +203,36 @@ export class Contact {
     p.x = w.hub.x - w.up.x * w.R * 0.9; p.y = w.hub.y - w.R * 0.9; p.z = w.hub.z - w.up.z * w.R * 0.9;
     let n = 1;
     if (this.mix) n = this.mix(p.x, p.z, list, share); else { list[0] = v.surfaceAt(col, p) || SURFACES.dirt; share[0] = 1; }
-    let best = 0;
+    const land = this.mix && v.soil?.land;
+    this.soft = 0.5;
+    if (land) {
+      this.soft = land.soft(p.x, p.z);
+      if (!w.earth) w.earth = earthly(land.kind(p.x, p.z), newEarth());
+      else if ((v.stepNo + w.i * 4) % 16 === 0) earthly(land.kind(p.x, p.z), w.earth);
+      n = this.between(n, this.soft, v.wet);
+    }
+    this.earth = w.earth;
+    let best = 0, own = 0;
     g.mu = g.crr = 0;
-    for (let i = 0; i < n; i++) { g.mu += list[i].mu * share[i]; g.crr += list[i].crr * share[i]; if (share[i] > share[best]) best = i; }
+    for (let i = 0; i < n; i++) { g.mu += list[i].mu * share[i]; g.crr += list[i].crr * share[i]; if (share[i] > share[best]) best = i; if (list[i].soil && !list[i].soil.grain) own += share[i] * (list[i] === SURFACES.grass ? 0.4 : 1); }
+    if (land) g.mu *= 1 + own * (w.earth.dry + (w.earth.wet - w.earth.dry) * v.wet - 1);
     g.surf = list[best]; g.n = n;
     if (w.loose > 0.006 && g.surf.soil) g.mu *= 1 - g.surf.soil.slick * Math.min(1, (w.loose - 0.006) * 40);
+  }
+
+  between(n, soft, wet) {
+    const { list, share } = this, { dirt, mud, grass } = SURFACES;
+    for (let i = 0, m = n; i < m; i++) {
+      const s = list[i], to = s === mud ? dirt : s === dirt || s === grass ? mud : null;
+      if (!to) continue;
+      const k = share[i] * (to === dirt ? (1 - ramp(0.38, 0.66, soft)) * (0.85 - 0.45 * wet) : ramp(0.42, 0.8, soft) * (0.15 + 0.75 * wet));
+      if (k <= 0.002) continue;
+      let q = 0;
+      while (q < n && list[q] !== to) q++;
+      if (q === n) { list[n] = to; share[n++] = 0; }
+      share[i] -= k; share[q] += k;
+    }
+    return n;
   }
 
   stone(w, i) {
@@ -299,7 +326,7 @@ export class Contact {
   }
 
   blend() {
-    const m = this.soilMix, { list, share, p } = this, wet = this.v.wet, mire = this.v.soil?.land ? this.v.soil.land.soft(p.x, p.z) : 0.5;
+    const m = this.soilMix, { list, share } = this, wet = this.v.wet, mire = this.soft;
     let sum = 0, most = 0;
     for (const q of BLEND) m[q] = 0;
     m.hard = false; m.id = HARD; m.mud = m.grain = 0;
@@ -312,6 +339,7 @@ export class Contact {
       for (const q of BLEND) m[q] += k * (s[q][0] + (s[q][1] - s[q][0]) * wet);
     }
     if (sum <= 0.02) { m.hard = true; return m; }
+    if (this.earth) m.z0 *= 1 + (this.earth.sink - 1) * (1 - m.grain / sum);
     m.n /= sum; m.deep /= sum; m.berm /= sum; m.bow /= sum; m.thick /= sum; m.z0 *= (1 + Math.max(wet, m.mud) * (0.9 * mire - 0.45)) * (m.grain > 0.5 ? 1 : Math.min(1, Math.pow(0.44 / this.v.R, 1.8))); m.deep *= 1 + m.mud * (0.55 * mire - 0.2); m.sod /= sum;
     return m;
   }

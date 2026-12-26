@@ -106,7 +106,7 @@ export class Wreck {
         if (hard) for (let k = times(Math.min(320, (roll * 11 + slip * 40) * load) * dt); k > 0; k--) B.spark(P.x + between(-0.05, 0.05), P.y + 0.01, P.z + between(-0.05, 0.05), _v.x + v.vel.x * between(-0.2, 0.5) - w.fc.x * slip * between(0, 0.5) + between(-1.2, 1.2), between(0.4, 3), _v.z + v.vel.z * between(-0.2, 0.5) - w.fc.z * slip * between(0, 0.5) + between(-1.2, 1.2), between(0.15, 0.55));
         else if (roll > 1.5) {
           const name = w.surf.name.toLowerCase(), wet = v.wet || 0, go = Math.min(roll, 14) * load;
-          this.splash.burst(name === 'mud' || rnd() < wet ? MUD : CRUMB, P.x, P.y + 0.03, P.z, go * 7 * dt, { speed: 0.8 + 0.1 * roll, up: 0.8 + 0.2 * roll, r: 0.013, col: colOf(name), vx: v.vel.x * between(0.2, 0.7), vz: v.vel.z * between(0.2, 0.7), wide: 0.2 });
+          this.splash.burst(name === 'mud' || rnd() < wet ? MUD : CRUMB, P.x, P.y + 0.03, P.z, go * 7 * dt, { speed: 0.8 + 0.1 * roll, up: 0.8 + 0.2 * roll, r: 0.013, col: colOf(name, w.earth?.e), vx: v.vel.x * between(0.2, 0.7), vz: v.vel.z * between(0.2, 0.7), wide: 0.2 });
         }
         continue;
       }

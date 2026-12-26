@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MAP_SIZE, CELL, N, FAR_SIZE, FAR_CELL } from './terrain.js';
 import { LAYER, LAYER_COUNT, LAYER_TILE } from './textures.js';
+import { EARTH_GLSL } from './earth.js';
 import { TRI_GLSL } from './materials.js';
 import { SHADOW_LAYER } from '../render/cascadeShadow.js';
 import { ROCK_LIGHT, ROCK_DARK } from './rocks.js';
@@ -148,10 +149,10 @@ function floatTex(data, n) {
   return t;
 }
 
-function groundTex(ground, land, mire, n) {
-  const data = new Uint8Array(n * n * 12);
-  data.set(ground, 0); data.set(land, n * n * 4); if (mire) data.set(mire, n * n * 8);
-  const t = new THREE.DataArrayTexture(data, n, n, 3);
+function groundTex(ground, land, mire, pave, n) {
+  const data = new Uint8Array(n * n * 16);
+  [ground, land, mire, pave].forEach((a, k) => a && data.set(a, n * n * 4 * k));
+  const t = new THREE.DataArrayTexture(data, n, n, 4);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
@@ -182,7 +183,7 @@ function windowTextureSteps(renderer, terrain, win, floatLinear, next) {
     },
     () => { next.splat = rgbaTex(win.splat, NN, true); renderer.initTexture(next.splat); },
     () => {
-      next.groundTex = groundTex(win.groundData, win.landData, win.mire, win.groundN); renderer.initTexture(next.groundTex);
+      next.groundTex = groundTex(win.groundData, win.landData, win.mire, win.pave, win.groundN); renderer.initTexture(next.groundTex);
     },
   ];
 }
@@ -516,7 +517,7 @@ void farAt(vec3 p, float y, vec3 n0, vec4 F, float hollow, vec3 grass, float kin
   float snow = smoothstep(0.0, 40.0, y - uSnow - 60.0 + br * 120.0 + hollow * 420.0 - dot(n0.xz, SUN_SIDE) * 60.0 + (aA.a - 0.5) * 60.0) * smoothstep(0.32, 0.18, slope);
   col = mix(col, vec3(0.56, 0.59, 0.63), snow); nW = normalize(mix(nW, n0, snow * 0.5)); cav = mix(cav, 1.0, snow); rough = mix(rough, 0.7, snow);
 }
-vec4 hash42(vec2 p) { vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
+${EARTH_GLSL}vec4 hash42(vec2 p) { vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
 float stoneDensOf(vec4 nt, vec4 sp, vec4 gd, vec4 ld, out float big, out float rutQ) {
   float td = nt.a * 6.0, trail = sp.r;
   float verge = smoothstep(1.05, 1.5, td) * (1.0 - smoothstep(2.4, 3.2, td));
@@ -789,6 +790,35 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
     #endif
     nn = mix(nn, vec4(0.5, 0.5, rrough, rcav), kRock); hgt = mix(hgt, rh, kRock);
   }
+  float kTar = 0.0;
+  if (inMap && td < 4.4 && dist < 900.0) {
+    vec4 tar = textureLod(tGround, vec3(uvD, 3.0), 0.0);
+    if (tar.b > 0.01) {
+      float px = max(length(gDx), length(gDy)), fineK = 1.0 - smoothstep(0.05, 0.3, px);
+      vec4 g0 = textureGrad(tNoise, p.xz / ${ppf(1.7)}, gDx / ${ppf(1.7)}, gDy / ${ppf(1.7)}), g1 = textureGrad(tNoise, p.zx / ${ppf(0.43)}, gDy / ${ppf(0.43)}, gDx / ${ppf(0.43)});
+      float q = tar.r + ((g0.r - 0.5) * 0.3 + (g1.g - 0.5) * 0.17) * fineK * (1.0 - smoothstep(0.88, 1.0, tar.r)), soft = 0.02 + min(px * 0.5, 0.3);
+      kTar = smoothstep(0.5 - soft, 0.5 + soft, q);
+      float shade = smoothstep(0.36, 0.5, q) * (1.0 - kTar) * fineK;
+      c *= 1.0 - 0.45 * shade; gPomAO *= 1.0 - 0.4 * shade;
+      if (kTar > 0.0) {
+        vec4 ta, tn, ka, kn;
+        layerAt(${LAYER.tar}.0, p.xz, false, ta, tn); layerAt(${LAYER.craze}.0, p.xz, false, ka, kn);
+        float broken = smoothstep(0.0, 1.0, clamp((1.02 - q) * 2.6 + (1.0 - tar.b) * 0.7 + (nzP.b - 0.5) * 1.5 + (nz0.a - 0.5) * 0.9 - 0.3 + (ka.a - 0.5) * 0.3, 0.0, 1.0));
+        vec3 tc = mix(ta.rgb, ka.rgb, broken); vec4 tnn = mix(tn, kn, broken); float th = mix(ta.a, ka.a, broken);
+        float tyre = exp(-pow((td - 0.85) / 0.42, 2.0)), seam = 1.0 - smoothstep(0.02, 0.05 + px, abs(td - 0.04));
+        tc *= mix(0.84, 1.2, mix(nzP.r, nz0.b, 0.4)) * (1.0 - 0.13 * tyre * tar.b);
+        float paint = (smoothstep(0.075 + px, 0.05, abs(td - 2.42)) * step(0.3, tar.b)) * smoothstep(0.42, 0.62, th * 0.5 + g0.a * 0.62 + (tar.b - 0.8) * 0.9) * (1.0 - broken);
+        tc = mix(tc, vec3(0.42, 0.41, 0.37), 0.8 * paint);
+        float dirt = smoothstep(0.5, 0.95, nz0.r * 0.55 + g0.b * 0.35 + 0.34 * (1.0 - tar.b) + 0.45 * smoothstep(1.7, 2.9, td) + 0.2 * (0.55 - th) - 0.1 * tyre);
+        tc = mix(tc, uAvg[1] * 0.9 * earthHue(soMud.a), dirt * (0.75 - 0.35 * th));
+        c = mix(c, tc, kTar); hgt = mix(hgt, th, kTar);
+        nW = normalize(mix(nW, onPlanar((tnn.xy * 2.0 - 1.0) * nk, nG), kTar));
+        nn = mix(nn, vec4(0.5, 0.5, mix(tnn.b, 0.93, dirt), tnn.a), kTar);
+        gPomSh = mix(gPomSh, 1.0, kTar); gPomAO = mix(gPomAO, 1.0, kTar);
+        wTrail *= 1.0 - kTar; wMud *= 1.0 - kTar; wSoil *= 1.0 - kTar; wGrass *= 1.0 - kTar; soMire *= 1.0 - kTar; soTurn *= 1.0 - kTar; rut *= 1.0 - kTar; kRock *= 1.0 - kTar;
+      }
+    }
+  }
   c *= 0.9 + 0.2 * mac2;
   if (farK > 0.0) {
     vec3 fc, fn; float fr, fv;
@@ -802,9 +832,15 @@ ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 
   c *= 1.0 - 0.42 * soak;
   c = max(mix(vec3(lum(c)), c, 1.0 + 0.3 * soak), 0.0);
   gRough = mix(nn.b, mix(0.42 - 0.12 * hgt, 0.3, kRock * (1.0 - rMoss)), gWet * (0.9 - 0.7 * soTurn * mix(1.0, smoothstep(-0.025, 0.0, so.r), uWet)));
+  if (kTar > 0.0) {
+    float film = kTar * rainWet, low = 1.0 - smoothstep(0.25, 0.8, hgt);
+    gRough = mix(gRough, mix(0.34, 0.1, low), film);
+    nW = normalize(mix(nW, nG, film * (0.35 + 0.5 * low)));
+    c *= 1.0 - 0.18 * film;
+  }
   float bareK = clamp(wTrail + wMud + wSoil, 0.0, 1.0) * (1.0 - kRock);
-  c *= mix(vec3(1.0), mix(vec3(1.2, 1.15, 1.07), vec3(0.7, 0.67, 0.65), soMud.a), bareK);
-  gRough = mix(gRough, gRough * mix(1.12, 0.72, soMud.a), bareK * gWet);
+  c *= mix(vec3(1.0), earthHue(soMud.a) * mix(1.16, 0.84, mix(nzP.g, nz0.b, 0.35)), bareK);
+  gRough = mix(gRough, gRough * mix(1.12, 0.72, smoothstep(0.3, 0.75, soMud.a)), bareK * gWet);
   float pud = 0.0;
   if (uWet > 0.0) {
     float blurK = smoothstep(5.0, 18.0, dist);
@@ -1032,7 +1068,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
   const view = {
     mesh, material, uniforms, layers, groundN: DN, floatLinear,
     splat: tex.splat, groundTex: tex.groundTex, heightTex: tex.hTex, normalTex: tex.nTex,
-    groundData: win.groundData, landData: win.landData,
+    groundData: win.groundData, landData: win.landData, paveData: win.pave,
     heightRange(x0, z0, x1, z1, out) {
       const n = L0, M = mins[0], X = maxs[0], c = v => Math.min(n - 1, Math.max(0, Math.floor((v + FAR_HALF) / 16)));
       let lo = Infinity, hi = -Infinity;
@@ -1053,7 +1089,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
       uniforms.tNrm.value = view.normalTex = next.nTex;
       uniforms.tSplat.value = view.splat = next.splat;
       uniforms.tGround.value = view.groundTex = next.groundTex;
-      view.groundData = next.win.groundData; view.landData = next.win.landData;
+      view.groundData = next.win.groundData; view.landData = next.win.landData; view.paveData = next.win.pave;
       setLightMap(renderer, next.win.light);
       applySkylineLand(next.sky);
       mins = next.win.pyramid.mins; maxs = next.win.pyramid.maxs; rocks = next.win.pyramid.rocks;
@@ -1104,7 +1140,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
       updateCast();
     },
     captureLod(k) { if (k !== lodK) { lodK = k; setRanges(); } },
-    groundDataChanged() { const d = view.groundTex.image.data; d.set(view.groundData, 0); d.set(view.landData, d.length / 3); view.groundTex.needsUpdate = true; },
+    groundDataChanged() { const d = view.groundTex.image.data; d.set(view.groundData, 0); d.set(view.landData, d.length / 4); view.groundTex.needsUpdate = true; },
     setGround({ grass, road, gravel, soft, wander }) {
       const t = uniforms.uTile.value;
       t[LAYER.grass] = 1 / pp(LAYER_TILE[LAYER.grass] * grass);

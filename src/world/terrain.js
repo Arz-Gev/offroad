@@ -3,11 +3,12 @@ import { SURFACES } from '../vehicle/tire.js';
 import { lakeShape, lakeE } from './worldgen.js';
 import { roughen, banks } from './relief.js';
 import { wallow, flood, Mire } from './mire.js';
+import { pave, oldRoads } from './pave.js';
 import { MAP_SIZE, CELL, N, SURF } from './grid.js';
 
 export { MAP_SIZE, CELL, N, SURF };
 export const LIGHT_N = MAP_SIZE / 4;
-export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand, SURFACES.gravel];
+export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand, SURFACES.gravel, SURFACES.asphalt];
 
 export const FAR_SIZE = 8192, FAR_CELL = 16, FAR_N = FAR_SIZE / FAR_CELL;
 export const WINDOW_STEP = 256;
@@ -95,7 +96,7 @@ export class Terrain {
     const t = Object.create(Terrain.prototype);
     Object.assign(t, {
       world: null, ox: win.ox, oz: win.oz, NN: N + 1, heights: win.heights, surface: win.surface, trailDist: win.trailDist,
-      mire: win.mire, far: win.far, water: win.water, sites: win.sites, muds: win.muds, lakes: win.lakes, lake: win.lakes[0] || null,
+      mire: win.mire, pave: win.pave, far: win.far, water: win.water, sites: win.sites, muds: win.muds, lakes: win.lakes, lake: win.lakes[0] || null,
     });
     t.roads = win.roads.map(r => ({ key: r.key, path: new Path(r.xs, r.zs), hs: r.hs, spur: r.spur }));
     t.trailCurves = t.roads.map(r => r.path);
@@ -203,6 +204,7 @@ export class Terrain {
       }
     }
     lap('surfaces');
+    pave(this, oldRoads);
     wallow(this, { less: (x, z) => this.sites.reduce((m, s) => Math.max(m, s.type === 'lake' ? 0 : 1.4 * smoothstep(26, 12, Math.hypot(x - s.x, z - s.z))), 0) });
     lap('mud');
     roughen(this);

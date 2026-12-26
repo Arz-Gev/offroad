@@ -167,7 +167,7 @@ export const SOIL_WATER = `
     soDeep = soLevel - so.r + wk.z - shoal * ((hgt - 0.5) * 0.034 * (1.0 - 0.6 * soMire) + (nzP.a - 0.5) * 0.02);
     soFlood = smoothstep(0.0, 0.009 + 0.02 * smoothstep(40.0, 200.0, dist), soDeep);
     float murk = 1.0 - exp(-24.0 * max(soDeep, 0.0));
-    vec3 brew = mix(vec3(0.135, 0.102, 0.068), vec3(0.1, 0.082, 0.058), soMud.a);
+    vec3 brew = vec3(0.122, 0.095, 0.064) * mix(vec3(1.0), earthHue(soMud.a), 0.85);
     c = mix(c, mix(c * 0.62, brew, murk), soFlood);
     pud = max(pud, soFlood);
     gPomAO = mix(gPomAO, 1.0, soFlood * murk); gPomSh = mix(gPomSh, 1.0, soFlood * murk);
