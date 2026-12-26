@@ -58,6 +58,7 @@ export function remesh({ attrs, sizes, at, index, limit }) {
     lim[nT++] = limit ? limit(t / 3) : 0;
   }
 
+  const before = tw.slice(0, nT * 3);
   const link = () => {
     const n = nT * 3, cap = 1 << Math.ceil(Math.log2(n * 2 + 16)), mask = cap - 1, tab = new Int32Array(cap).fill(-1);
     const hash = (a, b) => (Math.imul(a, 73856093) ^ Math.imul(b, 19349663)) & mask;
@@ -157,5 +158,5 @@ export function remesh({ attrs, sizes, at, index, limit }) {
   const out = {}, pos = new Float32Array(nO * 3), vert = new Int32Array(nO);
   for (const k of names) { const s = sizes[k], o = off[k], B = out[k] = new Float32Array(nO * s); for (let w = 0; w < nW; w++) if (use[w] >= 0) for (let i = 0; i < s; i++) B[use[w] * s + i] = A[w * W + o + i]; }
   for (let c = 0; c < nT * 3; c++) { const u = use[tw[c]], v = tv[c]; vert[u] = v; pos[u * 3] = V[v * 3]; pos[u * 3 + 1] = V[v * 3 + 1]; pos[u * 3 + 2] = V[v * 3 + 2]; }
-  return { index: idx, attrs: out, car: pos, vert };
+  return { index: idx, attrs: out, car: pos, vert, coarse: before.length < 0.75 * idx.length ? Uint32Array.from(before, w => use[w]) : null };
 }

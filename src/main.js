@@ -67,6 +67,7 @@ import { Splash } from './splash.js';
 import { SoilMap } from './render/soilMap.js';
 import { setWheelShade } from './render/wheelShade.js';
 import { Bend } from './world/bend.js';
+import { leanUniforms } from './render/leanUniforms.js';
 import { Wake } from './world/wake.js';
 import { Bits } from './bits.js';
 import { Wreck } from './wreck.js';
@@ -81,6 +82,10 @@ const MAX_STEPS = 16;
 async function main() {
   setLoading('Starting physics…', 0.08); await frame();
   const settings = new Settings();
+  const car = settings.get('car');
+  useCar(car);
+  const building = buildCarModel(car);
+  building.catch(() => {});
   const map = mapById(MAPS.some(m => m.id === mapFromURL()) ? mapFromURL() : settings.get('map'));
   const hooks = {};
   const land = map.open({ hooks, base: new URL(import.meta.env.BASE_URL, location.href).href });
@@ -101,6 +106,7 @@ async function main() {
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.extensions.has('WEBGL_multi_draw');
+  leanUniforms(renderer);
   initSkyline(renderer);
 
   const scene = new THREE.Scene();
@@ -108,16 +114,12 @@ async function main() {
   const pipeline = new RenderPipeline(renderer, scene, camera);
 
   const env = new Environment(renderer, scene, pipeline);
-  setLoading('Building the truck…', 0.15); await frame();
-  const car = settings.get('car');
-  useCar(car);
-  const model = await buildCarModel(car);
-  setLoading('Growing the forest…', 0.3); await frame();
+  setLoading('Growing the forest…', 0.2); await frame();
   const bark = makeBarkMaps(await barkPhotos);
   const treeModels = makeTreeModels(renderer, await leafPhoto, bark);
   const layers = bakeGroundLayers(renderer, 1024, 8, await groundPhotos);
 
-  setLoading('Generating terrain…', 0.45); await frame();
+  setLoading('Generating terrain…', 0.35); await frame();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = H;
   const { terrain, win: win0, spawn: spawnW, streamer, snow, edge, fallY } = await land;
@@ -127,7 +129,7 @@ async function main() {
   terrain.createCollider(RAPIER, world, GROUP_GROUND);
   const SPAWN = { x: spawnW.x - ORIGIN.x, z: spawnW.z - ORIGIN.z, yaw: spawnW.yaw };
   const scenery = { parts: [], configure(q) { for (const p of this.parts) p.configure?.(q); }, update(dt, cam, focus) { for (const p of this.parts) p.update?.(dt, cam, focus); } };
-  setLoading('Painting the ground…', 0.6); await frame();
+  setLoading('Painting the ground…', 0.5); await frame();
   const terrainView = buildTerrainView(terrain, renderer, win0, { noise: env.sky.noise, layers, snow });
   scene.add(terrainView.mesh);
   const cull = new ViewCull(terrain, terrainView);
@@ -140,7 +142,7 @@ async function main() {
   scene.add(water.group);
   scenery.parts.push(water);
 
-  setLoading('Placing rocks and trees…', 0.7); await frame();
+  setLoading('Placing rocks and trees…', 0.58); await frame();
   const colliderSurface = new Map();
   const movers = new Movers({ RAPIER, world, surfaces: colliderSurface });
   const props = buildProps(RAPIER, world, terrain, colliderSurface, makeRockMaterial(terrainView.layers, { noise: terrainView.uniforms.tNoise, wet: terrainView.uniforms.uWet }), win0, bark, movers);
@@ -185,6 +187,8 @@ async function main() {
   vehicle.pressures = [tuning.setup.tyres.pressF, tuning.setup.tyres.pressR];
   vehicle.stops.refresh()?.fill();
   world.step();
+  setLoading('Building the truck…', 0.68); await frame();
+  const model = await building;
   scene.add(model.root);
   const carBox = (b => ({ c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))(new THREE.Box3().setFromObject(model.root));
   pipeline.gi.screen.setCars([{ root: model.root, c: carBox.c, half: carBox.half, clear: 1.3 * vehicle.P.tire.radius }]);
@@ -192,6 +196,7 @@ async function main() {
   env.sun.shadow.setCar?.(model.root, camera);
   giSticky(model.root);
   model.batch = batchByMaterial(model.root);
+  model.flex?.ease();
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   const view = new VehicleView(model, vehicle);
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);

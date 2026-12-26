@@ -18,6 +18,7 @@ import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
 import { Flex, tagShell } from './flex.js';
 import { ORDER } from '../../render/order.js';
+import { twinOf } from './batched.js';
 import { bayFor } from './defender/bay.js';
 
 export async function buildCarModel(id, soft = true) {
@@ -131,5 +132,16 @@ export async function buildModel(car, soft = true) {
   }
   model.glazing = [];
   root.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.transparent)) { o.renderOrder = ORDER.glass; model.glazing.push(o); } });
+  for (const o of [...model.glazing]) {
+    const m = o.material;
+    if (Array.isArray(m) || m.side !== THREE.DoubleSide || m.forceSinglePass) continue;
+    const front = new THREE.Mesh(o.geometry, twinOf(m, { side: THREE.FrontSide }));
+    o.material = twinOf(m, { side: THREE.BackSide });
+    Object.assign(front, { renderOrder: o.renderOrder, frustumCulled: o.frustumCulled, receiveShadow: o.receiveShadow });
+    Object.assign(front.userData, o.userData, { dynamic: true });
+    front.layers.mask = o.layers.mask;
+    o.add(front);
+    model.glazing.push(front);
+  }
   return model;
 }

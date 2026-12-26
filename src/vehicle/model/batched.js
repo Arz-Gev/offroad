@@ -11,6 +11,13 @@ function fixed(o, root) {
   return !o.userData.moves && _w.elements.every((x, i) => Math.abs(x - ONE[i]) < 1e-6);
 }
 
+export function twinOf(m, own = {}) {
+  const t = Object.create(m, { _listeners: { value: undefined, writable: true } });
+  for (const k in own) Object.defineProperty(t, k, { value: own[k], writable: true, enumerable: true });
+  m.addEventListener('dispose', () => t.dispatchEvent({ type: 'dispose' }));
+  return t;
+}
+
 export function batchByMaterial(root) {
   root.updateMatrixWorld(true);
   const groups = new Map();
@@ -43,6 +50,16 @@ export function batchByMaterial(root) {
     batches.push({ b, parts, inst, last: new Float64Array(parts.length * 16).fill(NaN), shown: new Int8Array(parts.length).fill(-1) });
   }
 
+  const single = new Set(), twins = new Map();
+  root.traverse(o => { if (o.isMesh && !o.isBatchedMesh && o.layers.mask) single.add(o.material); });
+  for (const { b } of batches) if (single.has(b.material)) {
+    if (!twins.has(b.material)) twins.set(b.material, twinOf(b.material));
+    b.material = twins.get(b.material);
+  }
+
+  const cut = new Set();
+  for (const { parts } of batches) for (const o of parts) if (!o.children.length) { cut.add(o); o.parent.children.splice(o.parent.children.indexOf(o), 1); }
+
   const m = new THREE.Matrix4();
   const visible = o => { for (let c = o; c && c !== root; c = c.parent) if (!c.visible) return false; return true; };
   return {
@@ -53,12 +70,13 @@ export function batchByMaterial(root) {
         const o = parts[i], v = visible(o) ? 1 : 0;
         if (shown[i] !== v) { shown[i] = v; b.setVisibleAt(inst[i], v === 1); }
         if (!v) continue;
+        if (o.matrixAutoUpdate && cut.has(o)) o.updateMatrix();
         m.copy(o.matrix);
         for (let c = o.parent; c && c !== root; c = c.parent) m.premultiply(c.matrix);
         const e = m.elements, k0 = i * 16;
         let moved = false;
-        for (let k = 0; k < 16; k++) if (last[k0 + k] !== e[k]) { last[k0 + k] = e[k]; moved = true; }
-        if (moved) b.setMatrixAt(inst[i], m);
+        for (let k = 0; k < 16; k++) if (!(Math.abs(last[k0 + k] - e[k]) < 2e-5)) { moved = true; break; }
+        if (moved) { last.set(e, k0); b.setMatrixAt(inst[i], m); }
       }
     },
     dispose() { for (const { b } of batches) { b.removeFromParent(); b.dispose(); } },

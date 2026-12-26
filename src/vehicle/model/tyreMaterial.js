@@ -281,11 +281,20 @@ export class TyreSkin {
   flush() { this.texture.needsUpdate = true; }
 }
 
+const SMALL = 90, _at = new THREE.Vector3(), _eye = new THREE.Vector3();
 export function tyreMesh(kind, skin, index) {
   const mat = createTyreMaterial(kind, skin, index), o = new THREE.Mesh(tyreGeometry(kind), mat);
   o.customDepthMaterial = mat.userData.depth;
   o.castShadow = o.receiveShadow = true;
   o.name = 'tyre';
   o.userData.keep = true;
+  const show = (geo, k) => geo.setDrawRange(...geo.userData.levels[k]);
+  o.onBeforeRender = (r, scene, cam, geo) => {
+    const d = _at.setFromMatrixPosition(o.matrixWorld).distanceTo(_eye.setFromMatrixPosition(cam.matrixWorld)), h = r.getRenderTarget()?.height || r.domElement.height;
+    if (cam.projectionMatrix.elements[5] * h * geo.userData.shape.R < SMALL * d) show(geo, 1);
+  };
+  o.onAfterRender = (r, scene, cam, geo) => show(geo, 0);
+  o.onBeforeShadow = (r, q, cam, sun, geo) => show(geo, 1);
+  o.onAfterShadow = (r, q, cam, sun, geo) => show(geo, 0);
   return o;
 }

@@ -65,7 +65,7 @@ export class Warmup {
     const seen = new Set(), list = [];
     const add = o => {
       for (const m of [].concat(o.material || [])) {
-        const key = `${m.id}|${!!o.isBatchedMesh}|${!!o.isInstancedMesh}|${!!o.instanceColor}|${!!o.isSkinnedMesh}`;
+        const key = `${m.id}|${m.side}|${!!o.isBatchedMesh}|${!!o.isInstancedMesh}|${!!o.instanceColor}|${!!o.isSkinnedMesh}`;
         if (!seen.has(key)) { seen.add(key); list.push(Array.isArray(o.material) ? Object.create(o, { material: { value: m } }) : o); }
       }
     };

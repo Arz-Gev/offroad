@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { weld, pieces } from './remesh.js';
 import { CAP, WIDE, HIT } from './skin.js';
+import { stamped } from '../../render/leanUniforms.js';
 
 export const MAX_PARTS = 24, MAX_PANES = 28;
 export const STRIDE = 32;
@@ -373,8 +374,8 @@ export class Flex {
     const blank = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
     blank.format = THREE.RGBAFormat; blank.type = THREE.HalfFloatType; blank.needsUpdate = true;
     this.u = { uFx: { value: 0 }, tFx: { value: blank }, uFxLo: { value: new THREE.Vector3() }, uFxK: { value: new THREE.Vector3(1, 1, 1) }, tSkP: { value: dots(THREE.FloatType, n => new Float32Array(n)) }, tSkD: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkR: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) }, tSkW: { value: dots(THREE.HalfFloatType, n => new Uint16Array(n)) },
-      uPart: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4()) }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
-    this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0)) } };
+      uPart: { value: stamped(Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4())) }, uPane: { value: stamped(Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0))) } };
+    this.still = { ...this.u, uFx: { value: -1 }, uPane: { value: stamped(Array.from({ length: MAX_PANES }, () => new THREE.Vector4(0, 0, 0, 0))) } };
     this.lattice = null; this.shown = -1; this.stamp = 0; this.held = -1;
     this.depth = depthOf(this.u);
     this.depth.userData.twin = depthOf(this.u);
@@ -405,7 +406,8 @@ export class Flex {
     const skin = this.skin = new Skinner(), { meshes: done, rest, n } = await skin.build(meshes, soft, this.parts.flatMap((p, i) => (p.fold ? [{ part: i + 1, y0: p.hinge.at[1], z0: p.hinge.at[2], y1: p.latch[1], z1: p.latch[2], zf: p.fold }] : [])));
     if (!soft || !n) { skin.w.terminate(); this.skin = null; }
     list.forEach((o, i) => {
-      const { attrs, index, skin: s } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
+      const { attrs, index, coarse, skin: s } = done[i], was = o.geometry.attributes, g = new THREE.BufferGeometry();
+      g.userData.coarse = coarse;
       for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, new THREE.BufferAttribute(a, was[k]?.itemSize || 1));
       g.setAttribute('aSkin', new THREE.BufferAttribute(s || new Uint16Array(attrs.position.length / 3 * 4), 4));
       g.setIndex(new THREE.BufferAttribute(index, 1));
@@ -455,6 +457,25 @@ export class Flex {
     this.riders.push({ holder, at, P, I: P.clone().invert(), part: part ? this.parts.findIndex(p => p.name === part) + 1 : 0 });
   }
 
+  ease() {
+    this.eased = [];
+    for (const o of this.flexible) {
+      const g = o.geometry, { coarse } = g.userData;
+      if (!coarse || !o.layers.mask) continue;
+      const fine = g.index.array, both = new Uint32Array(coarse.length + fine.length);
+      both.set(coarse); both.set(fine, coarse.length);
+      g.setIndex(new THREE.BufferAttribute(both, 1));
+      this.eased.push([g, coarse.length, fine.length]);
+    }
+    this.fine = true; this.detail(false);
+  }
+
+  detail(on) {
+    if (on === this.fine || !this.eased) return;
+    this.fine = on;
+    for (const [g, a, b] of this.eased) g.setDrawRange(on ? a : 0, on ? b : a);
+  }
+
   attach(lattice) {
     this.lattice = lattice; this.shown = -1; this.stamp++;
     if (!lattice) { this.u.uFx.value = 0; return; }
@@ -481,9 +502,9 @@ export class Flex {
       if (S.got) { this.show(S.got); S.w.postMessage({ type: 'spare', pack: S.got }, [S.got.buffer]); S.got = null; }
       if (!S.busy) { const n = crush.marks(S.hits, MOST); if (this.due || S.live > 0 || n && crush.rub > 60) { this.due = false; S.step(this.full, n); } }
     }
-    if (loose && (loose.wild || loose.stamp !== this.held)) { this.held = loose.stamp; this.stamp++; loose.write(this.u.uPart.value, this.u.uPane.value, pos, quat, k); }
+    if (loose && (loose.wild || loose.stamp !== this.held)) { this.held = loose.stamp; this.stamp++; loose.write(this.u.uPart.value, this.u.uPane.value, pos, quat, k); this.u.uPart.value.rev++; this.u.uPane.value.rev++; }
     if (this.stamp === this.sent) return;
-    this.sent = this.stamp;
+    this.sent = this.stamp; this.detail(this.u.uFx.value > 0);
     for (const r of this.riders) {
       this.moved(r.at, _v);
       _m.makeTranslation(_v.x, _v.y, _v.z);

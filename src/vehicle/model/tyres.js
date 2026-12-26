@@ -48,11 +48,24 @@ function outline(poly, round) {
   return out;
 }
 
-function fill(ring) {
+function corners(poly, round, edge) {
+  let area = 0;
+  poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length]; area += a[0] * b[1] - b[0] * a[1]; });
+  const P = area > 0 ? poly : poly.slice().reverse(), n = P.length, out = [];
+  P.forEach((p, i) => {
+    const a = P[(i + n - 1) % n], b = P[(i + 1) % n], l = Math.hypot(p[0] - a[0], p[1] - a[1]), m = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const x = (p[1] - a[1]) / l + (b[1] - p[1]) / m, y = -(p[0] - a[0]) / l - (b[0] - p[0]) / m, k = Math.hypot(x, y) || 1, q = 0.6 * round * Math.min(1, 2 / k - 1);
+    out.push([p[0] - x / k * q, p[1] - y / k * q, x / k, y / k]);
+    for (let c = 1, cuts = Math.ceil(m / edge); c < cuts; c++) out.push([lerp(p[0], b[0], c / cuts), lerp(p[1], b[1], c / cuts), (b[1] - p[1]) / m, -(b[0] - p[0]) / m]);
+  });
+  return out;
+}
+
+function fill(ring, edge) {
   const pts = ring.map(p => new THREE.Vector2(p[0], p[1])), tris = THREE.ShapeUtils.triangulateShape(pts, []);
   for (let guard = 0; guard < 400; guard++) {
     const at = new Map();
-    let far = EDGE * EDGE * 1.7, cut = null;
+    let far = edge * edge * 1.7, cut = null;
     tris.forEach((t, k) => { for (let c = 0; c < 3; c++) { const a = t[c], b = t[(c + 1) % 3], key = a < b ? a * 4096 + b : b * 4096 + a; (at.get(key) || at.set(key, []).get(key)).push([k, c]); } });
     for (const [key, uses] of at) if (uses.length === 2) { const a = Math.floor(key / 4096), b = key % 4096, l = pts[a].distanceToSquared(pts[b]); if (l > far) { far = l; cut = [a, b, uses]; } }
     if (!cut) break;
@@ -64,16 +77,17 @@ function fill(ring) {
 }
 
 class Mesh {
-  constructor() { this.p = []; this.lug = []; this.t = []; this.g = []; }
+  constructor(fine) { this.fine = fine; this.p = []; this.lug = []; this.t = []; this.g = []; }
   add(v, lug) { this.p.push(v); this.lug.push(lug); return this.p.length - 1; }
   tri(a, b, c, g) { this.t.push([a, b, c]); this.g.push(g); }
 }
 
-function solid(M, poly, round, rings, place, lugOf, g, flip) {
-  const O = outline(poly, round), n = O.length, rows = rings.map(([h, off]) => O.map(([x, y, nx, ny]) => { const a = x + nx * off, b = y + ny * off; return M.add(place(a, b, h), lugOf(h, a)); }));
+function solid(M, poly, round, all, place, lugOf, g, flip, edge = 1e3) {
+  const { fine } = M, rings = fine ? all : all.length > 3 ? [all[0], ...all.slice(-2)] : [all[0], all.at(-1)];
+  const O = fine ? outline(poly, round) : corners(poly, round, edge), n = O.length, rows = rings.map(([h, off]) => O.map(([x, y, nx, ny]) => { const a = x + nx * off, b = y + ny * off; return M.add(place(a, b, h), lugOf(h, a)); }));
   const tri = (a, b, c, s) => (flip ? M.tri(a, c, b, s) : M.tri(a, b, c, s));
   for (let k = 0; k + 1 < rows.length; k++) for (let i = 0; i < n; i++) { const j = (i + 1) % n; tri(rows[k][i], rows[k][j], rows[k + 1][j], g); tri(rows[k][i], rows[k + 1][j], rows[k + 1][i], g); }
-  const [h, off] = rings.at(-1), { pts, tris } = fill(O.map(([x, y, nx, ny]) => [x + nx * off, y + ny * off])), top = rows.at(-1);
+  const [h, off] = rings.at(-1), { pts, tris } = fill(O.map(([x, y, nx, ny]) => [x + nx * off, y + ny * off]), fine ? EDGE : edge), top = rows.at(-1);
   const id = pts.map((p, i) => (i < n ? top[i] : M.add(place(p.x, p.y, h), lugOf(h, p.x))));
   for (const [a, b, c] of tris) tri(id[a], id[b], id[c], g);
 }
@@ -97,10 +111,8 @@ function normals(M, crease) {
   return { pos, nrm, lug, idx };
 }
 
-const made = new Map();
-export function tyreGeometry(kind) {
-  if (made.has(kind)) return made.get(kind);
-  const S = tyreShape(kind), step = Math.PI * 2 / S.n, M = new Mesh();
+function pitchOf(S, fine) {
+  const step = Math.PI * 2 / S.n, M = new Mesh(fine);
   const at = (x, r, a) => new THREE.Vector3(x, r * Math.cos(a), r * Math.sin(a));
   const top = x => S.R - S.crown(x);
   const turn = side => (S.vee ? 1 : side), front = side => S.vee && side < 0;
@@ -117,29 +129,39 @@ export function tyreGeometry(kind) {
     for (const b of S.bars) block(b, LOW, b.h, side, 1);
     for (const b of S.biters) {
       const mid = (b.off + (side < 0 ? 0.5 : 0)) * step, H = S.re - S.rb;
-      solid(M, b.poly.map(([t, q]) => [S.rb + H * t, q]), b.round, [[-0.5, 0.0012], [0.55, 0.0004], [0.86, -0.0006], [1, -0.002]], (r, q, h) => at(side * (S.wallX(r) + b.high * h), r, mid + turn(side) * q / S.R), (h, r) => -Math.max(0.001, (S.re - r) / H), 1, front(side));
+      solid(M, b.poly.map(([t, q]) => [S.rb + H * t, q]), b.round, [[-0.5, 0.0012], [0.55, 0.0004], [0.86, -0.0006], [1, -0.002]], (r, q, h) => at(side * (S.wallX(r) + b.high * h), r, mid + turn(side) * q / S.R), (h, r) => -Math.max(0.001, (S.re - r) / H), 1, front(side), EDGE * 0.8);
     }
   }
-  const pitch = normals(M, 0.7), seg = S.n * S.around, ring = [];
+  return normals(M, 0.7);
+}
+
+const made = new Map();
+export function tyreGeometry(kind) {
+  if (made.has(kind)) return made.get(kind);
+  const S = tyreShape(kind), step = Math.PI * 2 / S.n, full = pitchOf(S, true), plain = pitchOf(S, false), seg = S.n * S.around, ring = [];
   const half = [...S.wall.map(([r, x]) => [r, x, -(S.re - r) / (S.re - S.rb)])];
   half[half.length - 1][2] = -0.001;
   for (const k of [1, 0.82, 0.62, 0.42, 0.21, 0]) half.push([S.floorAt(S.edge * k), S.edge * k, 0]);
   for (const [r, x, l] of half) ring.push([r, -x, l]);
   for (const [r, x, l] of half.slice(0, -1).reverse()) ring.push([r, x, l]);
   const rn = ring.map((_, i) => { const a = ring[Math.max(0, i - 1)], b = ring[Math.min(ring.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
-  const nP = pitch.lug.length, nC = ring.length * seg, pos = new Float32Array((nP * S.n + nC) * 3), nrm = new Float32Array(pos.length), lug = new Float32Array(nP * S.n + nC);
-  const idx = new (nP * S.n + nC > 65535 ? Uint32Array : Uint16Array)(pitch.idx.length * S.n + (ring.length - 1) * seg * 6);
+  const nC = ring.length * seg, nV = (full.lug.length + plain.lug.length) * S.n + nC, pos = new Float32Array(nV * 3), nrm = new Float32Array(nV * 3), lug = new Float32Array(nV);
+  const many = full.idx.length * S.n, wall = (ring.length - 1) * seg * 6, few = plain.idx.length * S.n, idx = new (nV > 65535 ? Uint32Array : Uint16Array)(many + wall + few);
   let v = 0, f = 0;
-  for (let k = 0; k < S.n; k++) {
-    const c = Math.cos(k * step), s = Math.sin(k * step), base = v;
-    for (let i = 0; i < nP; i++, v++) {
-      const o = i * 3, y = pitch.pos[o + 1], z = pitch.pos[o + 2], ny = pitch.nrm[o + 1], nz = pitch.nrm[o + 2];
-      pos[v * 3] = pitch.pos[o]; pos[v * 3 + 1] = y * c - z * s; pos[v * 3 + 2] = y * s + z * c;
-      nrm[v * 3] = pitch.nrm[o]; nrm[v * 3 + 1] = ny * c - nz * s; nrm[v * 3 + 2] = ny * s + nz * c;
-      lug[v] = pitch.lug[i];
+  const blocks = pitch => {
+    const nP = pitch.lug.length;
+    for (let k = 0; k < S.n; k++) {
+      const c = Math.cos(k * step), s = Math.sin(k * step), base = v;
+      for (let i = 0; i < nP; i++, v++) {
+        const o = i * 3, y = pitch.pos[o + 1], z = pitch.pos[o + 2], ny = pitch.nrm[o + 1], nz = pitch.nrm[o + 2];
+        pos[v * 3] = pitch.pos[o]; pos[v * 3 + 1] = y * c - z * s; pos[v * 3 + 2] = y * s + z * c;
+        nrm[v * 3] = pitch.nrm[o]; nrm[v * 3 + 1] = ny * c - nz * s; nrm[v * 3 + 2] = ny * s + nz * c;
+        lug[v] = pitch.lug[i];
+      }
+      for (const i of pitch.idx) idx[f++] = base + i;
     }
-    for (const i of pitch.idx) idx[f++] = base + i;
-  }
+  };
+  blocks(full);
   const base = v;
   for (let k = 0; k < seg; k++) {
     const a = k / seg * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
@@ -149,6 +171,7 @@ export function tyreGeometry(kind) {
     const a = base + k * ring.length + i, b = base + (k + 1) % seg * ring.length + i;
     idx[f++] = a; idx[f++] = b; idx[f++] = b + 1; idx[f++] = a; idx[f++] = b + 1; idx[f++] = a + 1;
   }
+  blocks(plain);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
@@ -157,6 +180,8 @@ export function tyreGeometry(kind) {
   geo.computeBoundingSphere();
   geo.boundingSphere.radius *= 1.12;
   geo.userData.shape = S;
+  geo.userData.levels = [[0, many + wall], [many, wall + few]];
+  geo.setDrawRange(0, many + wall);
   made.set(kind, geo);
   return geo;
 }

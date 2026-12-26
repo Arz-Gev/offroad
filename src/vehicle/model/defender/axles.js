@@ -46,7 +46,11 @@ function springMesh(mat, R, turns) {
   return { mesh, R, turns, seg, n, h: -1, wire: -1 };
 }
 
-const _qa = new THREE.Quaternion(), _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _nb = new THREE.Vector3(), _nt = new THREE.Vector3();
+const springTable = (n, seg, da) => {
+  const ring = (count, span) => { const t = new Float64Array((count + 1) * 2); for (let i = 0; i <= count; i++) { t[i * 2] = Math.cos(i / count * span); t[i * 2 + 1] = Math.sin(i / count * span); } return t; };
+  return { a: ring(n, da), b: ring(seg, Math.PI * 2) };
+};
+const _nb = new THREE.Vector3(), _nt = new THREE.Vector3();
 function shapeSpring(sp, h, wire, tb, tt) {
   if (Math.abs(sp.h - h) < 3e-4 && Math.abs(sp.wire - wire) < 1e-5 && sp.tb && Math.abs(sp.tb.dot(tb)) > 1 - 2e-7 && Math.abs(sp.tt.dot(tt)) > 1 - 2e-7) return;
   sp.h = h; sp.wire = wire;
@@ -54,26 +58,29 @@ function shapeSpring(sp, h, wire, tb, tt) {
   (sp.tt ??= new THREE.Quaternion()).copy(tt);
   _nb.set(0, 1, 0).applyQuaternion(tb);
   _nt.set(0, 1, 0).applyQuaternion(tt);
-  const { R, turns, seg, n } = sp, f = 0.85 / turns, da = turns * Math.PI * 2, act = h - 2 * wire;
+  const { R, turns, seg, n } = sp, f = 0.85 / turns, da = turns * Math.PI * 2, act = h - 2 * wire, S = sp.table ||= springTable(n, seg, da);
   const pos = sp.mesh.geometry.attributes.position, nor = sp.mesh.geometry.attributes.normal, P = pos.array, N = nor.array;
+  const flip = tb.dot(tt) < 0 ? -1 : 1, rise = act / (1 - 2 * f);
   for (let i = 0, k = 0; i <= n; i++) {
-    const t = i / n, a = t * da, ca = Math.cos(a), sa = Math.sin(a);
-    const u = Math.min(1, Math.max(0, (t - f) / (1 - 2 * f))), y = wire + u * act;
-    const dy = t > f && t < 1 - f ? act / (1 - 2 * f) : 0;
-    const tx = -R * sa * da, tz = R * ca * da;
-    let bx = -dy * sa, by = tx * sa - tz * ca, bz = dy * ca;
-    const bl = Math.hypot(bx, by, bz) || 1;
+    const t = i / n, ca = S.a[i * 2], sa = S.a[i * 2 + 1], u = Math.min(1, Math.max(0, (t - f) / (1 - 2 * f))), y = wire + u * act, dy = t > f && t < 1 - f ? rise : 0;
+    let bx = -dy * sa, by = -R * da, bz = dy * ca;
+    const bl = Math.sqrt(bx * bx + by * by + bz * bz) || 1;
     bx /= bl; by /= bl; bz /= bl;
-    const q = y / h, q2 = q * q, e0 = h * (q2 * q - 2 * q2 + q), e1 = h * (q2 * q - q2);
-    const ox = e0 * _nb.x + e1 * _nt.x, oz = e0 * _nb.z + e1 * _nt.z;
-    _qa.slerpQuaternions(tb, tt, q2 * (3 - 2 * q));
+    const q = y / h, q2 = q * q, e0 = h * (q2 * q - 2 * q2 + q), e1 = h * (q2 * q - q2), ox = e0 * _nb.x + e1 * _nt.x, oz = e0 * _nb.z + e1 * _nt.z;
+    const m = q2 * (3 - 2 * q), g = m * flip, l = 1 - m;
+    let qx = tb.x * l + tt.x * g, qy = tb.y * l + tt.y * g, qz = tb.z * l + tt.z * g, qw = tb.w * l + tt.w * g;
+    const ql = 1 / Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+    qx *= ql; qy *= ql; qz *= ql; qw *= ql;
+    const m0 = 1 - 2 * (qy * qy + qz * qz), m1 = 2 * (qx * qy - qz * qw), m2 = 2 * (qx * qz + qy * qw);
+    const m3 = 2 * (qx * qy + qz * qw), m4 = 1 - 2 * (qx * qx + qz * qz), m5 = 2 * (qy * qz - qx * qw);
+    const m6 = 2 * (qx * qz - qy * qw), m7 = 2 * (qy * qz + qx * qw), m8 = 1 - 2 * (qx * qx + qy * qy);
+    const cx = R * (m0 * ca + m2 * sa) + ox, cy = R * (m3 * ca + m5 * sa) + y, cz = R * (m6 * ca + m8 * sa) + oz;
+    const ux = -(m0 * ca + m2 * sa), uy = -(m3 * ca + m5 * sa), uz = -(m6 * ca + m8 * sa);
+    const vx = m0 * bx + m1 * by + m2 * bz, vy = m3 * bx + m4 * by + m5 * bz, vz = m6 * bx + m7 * by + m8 * bz;
     for (let j = 0; j <= seg; j++, k += 3) {
-      const th = j / seg * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
-      const nx = -c * ca + s * bx, ny = s * by, nz = -c * sa + s * bz;
-      _va.set(R * ca + wire * nx, wire * ny, R * sa + wire * nz).applyQuaternion(_qa);
-      _vb.set(nx, ny, nz).applyQuaternion(_qa);
-      P[k] = ox + _va.x; P[k + 1] = y + _va.y; P[k + 2] = oz + _va.z;
-      N[k] = _vb.x; N[k + 1] = _vb.y; N[k + 2] = _vb.z;
+      const c = S.b[j * 2], s = S.b[j * 2 + 1], nx = c * ux + s * vx, ny = c * uy + s * vy, nz = c * uz + s * vz;
+      P[k] = cx + wire * nx; P[k + 1] = cy + wire * ny; P[k + 2] = cz + wire * nz;
+      N[k] = nx; N[k + 1] = ny; N[k + 2] = nz;
     }
   }
   pos.needsUpdate = true; nor.needsUpdate = true;

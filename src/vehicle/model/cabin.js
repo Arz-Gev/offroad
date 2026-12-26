@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { STRIDE } from './flex.js';
+import { stamped } from '../../render/leanUniforms.js';
 
 const MOST = 8, CELL = 0.12, VOX = 0.04, V3 = THREE.Vector3;
 
@@ -75,9 +76,9 @@ export class Cabin {
   constructor(car) {
     this.boxes = car.look.cabin || null;
     this.panes = new Map((car.panes || []).map((p, i) => [i + 1, p]).filter(([, p]) => !p.lamp));
-    const list = () => ({ value: Array.from({ length: MOST }, () => new V3()) }), v = () => ({ value: new V3(1, 1, 1) });
+    const list = () => ({ value: stamped(Array.from({ length: MOST }, () => new V3())) }), v = () => ({ value: new V3(1, 1, 1) });
     this.uniforms = { tCab: { value: DARK }, uCabM: { value: new THREE.Matrix4() }, uCabO: list(), uCabU: list(), uCabV: list(), uCabW: list(),
-      uCabLo: v(), uCabK: v(), uCabS: v(), uCabBox: { value: Array.from({ length: 4 }, () => new V3()) }, uCabN: { value: 0 } };
+      uCabLo: v(), uCabK: v(), uCabS: v(), uCabBox: { value: stamped(Array.from({ length: 4 }, () => new V3())) }, uCabN: { value: 0 } };
   }
 
   place(root) { if (this.uniforms.uCabN.value) this.uniforms.uCabM.value.copy(root.matrixWorld).invert(); }
@@ -184,6 +185,7 @@ export class Cabin {
     [B[0], B[1] || B[0]].forEach((b, i) => { U.uCabBox.value[i * 2].set(b[0], b[2], b[4]); U.uCabBox.value[i * 2 + 1].set(b[1], b[3], b[5]); });
     W.forEach((w, i) => { U.uCabO.value[i].copy(w.O); U.uCabU.value[i].copy(w.U); U.uCabV.value[i].copy(w.V); U.uCabW.value[i].copy(w.W); });
     U.uCabN.value = W.length;
+    for (const k of ['uCabBox', 'uCabO', 'uCabU', 'uCabV', 'uCabW']) U[k].value.rev++;
     this.air = { data, c, lo, size, W };
   }
 
