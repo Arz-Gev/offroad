@@ -16,7 +16,7 @@ import { turretRig } from './turretRig.js';
 import { cockpitKit, pivotFromNode } from './cockpit.js';
 import { defenderBody } from './defender/index.js';
 import { lightBar, searchlight } from './accessories.js';
-import { Flex, tagShell } from './flex.js';
+import { Flex, tagMeshes, tagShell } from './flex.js';
 import { ORDER } from '../../render/order.js';
 import { twinOf } from './batched.js';
 import { bayFor } from './defender/bay.js';
@@ -117,10 +117,11 @@ export async function buildModel(car, soft = true) {
   if (!look.rigid) {
     const { parts = [], panes = [] } = car;
     if (shell) {
-      tagShell(shell, root, parts, panes, new Set(Object.values(model.lenses).flat()));
+      const lens = new Set(Object.values(model.lenses).flat());
+      tagShell(shell, root, parts, panes, lens);
       if (look.bay) {
         const inv = shell.matrixWorld.clone().invert().multiply(root.matrixWorld);
-        for (const o of bayFor(mats, look.bay)) { inv.decompose(o.position, o.quaternion, o.scale); shell.add(o); }
+        for (const o of bayFor(mats, look.bay, g => tagMeshes(g, parts, panes, lens))) { inv.decompose(o.position, o.quaternion, o.scale); shell.add(o); }
       }
     }
     const names = new Map(Object.entries(mats).map(([k, m]) => [m, k]));

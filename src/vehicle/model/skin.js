@@ -9,7 +9,7 @@ export const KINDS = {
   glass: { r: [9], gap: [9], bend: [Infinity], most: 240, space: 0.12, slip: 0.028, hold: 0.004 },
 };
 const ROOM = 1400, NIGH = 0.075;
-const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, LINED = 0.09, LOOSE = 0.15, SMALL = 0.17, LEAST = 4e-6, SPARE = 26, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
+const SPACE = 0.042, NEAR = 0.045, REACH = 0.11, LINED = 0.09, LOOSE = 0.15, SMALL = 0.17, CLUMP = 0.23, LEAST = 4e-6, SPARE = 26, COLS = 17, SLACK = 0.015, WHOLE = 0.4;
 
 class Cells {
   constructor(size) { this.s = 1 / size; this.m = new Map(); }
@@ -168,14 +168,44 @@ export class Skin {
       A[i * 4] = q[0] | (u & 3) << 14; A[i * 4 + 1] = q[1] | (u >> 2 & 3) << 14; A[i * 4 + 2] = q[2] | (u >> 4 & 3) << 14;
       A[i * 4 + 3] = a | b << 8;
     };
+    const todo = new Map(), clumps = new Map();
     for (const m of meshes) {
-      const n = m.car.length / 3, A = m.skin = new Uint16Array(n * 4), C = m.car;
-      if (m.at !== undefined) for (let i = 0; i < n; i++) if (m.thin[i]) { const l = label[id[m.at + i]]; if (l >= 0) { onto(C[i * 3], C[i * 3 + 1], C[i * 3 + 2], l); put(A, i, 1); } }
       if (m.sheet && m.thin.every(q => q)) continue;
+      const n = m.car.length / 3, C = m.car;
       const w = weld(C, n, 2000), nV = w.first.length, tv = new Int32Array(m.index.length);
       for (let i = 0; i < tv.length; i++) tv[i] = w.id[m.index[i]];
       const find = pieces(tv, tv.length / 3, nV), box = new Map();
       for (let i = 0; i < nV; i++) { const r = find(i), o = w.first[i] * 3; let b = box.get(r); if (!b) box.set(r, b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 0, null]); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], C[o + k]); b[k + 3] = Math.max(b[k + 3], C[o + k]); } }
+      todo.set(m, { w, find, box });
+      if (this.groups.size) for (let i = 0; i < n; i++) {
+        const k = of(m.part[i]);
+        if (m.thin[i] || !this.groups.has(k)) continue;
+        const b = box.get(find(w.id[i]));
+        if (b[8]) continue;
+        b[8] = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
+        if (Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) < CLUMP) { const l = clumps.get(k); if (l) l.push(b); else clumps.set(k, [b]); }
+      }
+    }
+    for (const l of clumps.values()) {
+      const span = b => Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]), sets = [];
+      l.sort((a, b) => span(b) - span(a));
+      for (const b of l) {
+        let to = null;
+        for (const c of sets) {
+          let ok = true;
+          for (let k = 0; k < 3 && ok; k++) ok = b[k] < c[k + 3] + 0.005 && b[k + 3] > c[k] - 0.005 && Math.max(b[k + 3], c[k + 3]) - Math.min(b[k], c[k]) < CLUMP + 0.02;
+          if (ok) { to = c; break; }
+        }
+        if (!to) { sets.push([...b.slice(0, 6), b[8]]); continue; }
+        for (let k = 0; k < 3; k++) { to[k] = Math.min(to[k], b[k]); to[k + 3] = Math.max(to[k + 3], b[k + 3]); }
+        b[8] = to[6];
+      }
+    }
+    for (const m of meshes) {
+      const n = m.car.length / 3, A = m.skin = new Uint16Array(n * 4), C = m.car;
+      if (m.at !== undefined) for (let i = 0; i < n; i++) if (m.thin[i]) { const l = label[id[m.at + i]]; if (l >= 0) { onto(C[i * 3], C[i * 3 + 1], C[i * 3 + 2], l); put(A, i, 1); } }
+      if (m.sheet && m.thin.every(q => q)) continue;
+      const { w, find, box } = todo.get(m);
       const close = (x, y, z, at, r) => { let best = r * r, l = -1; (r > 0.13 ? far : cells).near(x, y, z, r, k => { if (part[k] !== at) return; const d = (p[k * 3] - x) ** 2 + (p[k * 3 + 1] - y) ** 2 + (p[k * 3 + 2] - z) ** 2; if (d < best) { best = d; l = k; } }); return [l, Math.sqrt(best)]; };
       const fade = (d, s) => 1 - Math.max(0, Math.min(1, (d - NEAR - s * LINED) / (REACH - NEAR + s * (LOOSE - LINED)))), seen = new Map();
       for (let i = 0; i < n; i++) {
@@ -183,7 +213,8 @@ export class Skin {
         const b = box.get(find(w.id[i])), size = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]), own = of(m.part[i]), G = this.groups.get(own);
         if (G) { this.stick(G, C, i, b, size, A, m); continue; }
         const at = Math.round(m.part[i]) % 32, all = this.tented.has(at);
-        if (size < SMALL) {
+        const slim = Math.min(b[3] - b[0], b[4] - b[1], b[5] - b[2]) < 0.012 && size > 0.03;
+        if (size < SMALL && !(all && slim)) {
           if (!b[7]) { const x = (b[0] + b[3]) / 2, y = (b[1] + b[4]) / 2, z = (b[2] + b[5]) / 2, half = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2, s = m.clear ? 0 : lined(x, y, z), [l, d] = close(x, y, z, at, all ? WHOLE : REACH + s * LOOSE + half * 0.7); b[7] = [l, l < 0 ? 0 : all ? 1 : fade(d - half * 0.7, s)]; }
           if (b[7][0] >= 0) { q[0] = q[1] = q[2] = b[7][0]; q[3] = 1; q[4] = 0; put(A, i, b[7][1]); }
           continue;
@@ -226,7 +257,7 @@ export class Skin {
 
   stick(G, C, i, b, size, A, m) {
     if (G.kind === 'glass') (m.rim ||= new Uint8Array(m.car.length / 3).fill(255))[i] = Math.round(Math.min(1, this.rim(G, C[i * 3], C[i * 3 + 1], C[i * 3 + 2]) / 0.16) * 255);
-    const small = size < 0.13, x = small ? (b[0] + b[3]) / 2 : C[i * 3], y = small ? (b[1] + b[4]) / 2 : C[i * 3 + 1], z = small ? (b[2] + b[5]) / 2 : C[i * 3 + 2];
+    const small = size < CLUMP, [x, y, z] = small ? b[8] : [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]];
     let a = -1, c = -1, e = -1, da = 1e9, dc = 1e9, de = 1e9;
     for (let k = 0; k < G.n; k++) {
       const o = G.at[k], d = (o[0] - x) ** 2 + (o[1] - y) ** 2 + (o[2] - z) ** 2;

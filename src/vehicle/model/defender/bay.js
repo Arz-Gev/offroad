@@ -12,13 +12,14 @@ export function buildBay(mats, body, block) {
   fillBay(mats, body);
 }
 
-export function bayFor(mats, [x0, x1, y0, y1, z0, z1]) {
+export function bayFor(mats, [x0, x1, y0, y1, z0, z1], tag) {
   const g = new THREE.Group(), R = ROOM;
   fillBay({ ...mats, paint: mats.blackMetal }, g);
   g.scale.set((x1 - x0) / (R[1] - R[0]), (y1 - y0) / (R[3] - R[2]), (z1 - z0) / (R[5] - R[4]));
   g.position.set((x0 + x1) / 2, y0 - R[2] * g.scale.y, z0 - R[4] * g.scale.z);
   const out = new THREE.Group();
   out.add(g);
+  tag(out);
   mergeStatic(out);
   return out.children.filter(o => o.isMesh);
 }

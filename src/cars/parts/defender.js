@@ -21,6 +21,11 @@ const flare = (s, z, end) => ({
   mounts: [[s * 0.9, 0.95, z]], tear: 1.15, snap: 5200, light: true, brittle: true, stuff: 'plastic',
 });
 
+const lampPanel = s => ({
+  name: `Lamp panel ${side(s)}`, kg: 2.6, in: [mx(s, [-0.89, -0.46, 0.9, 1.33, -2.1, -1.97])], box: [s * 0.675, 1.118, -2.02, 0.2, 0.2, 0.03],
+  mounts: [[s * 0.55, 1.0, -1.98], [s * 0.82, 1.22, -1.98]], tear: 1.9, snap: 52000, stuff: 'plastic',
+});
+
 export const parts = [
   { name: 'Bonnet', kg: 19, in: [[-0.66, 0.66, 1.30, 1.46, -2.05, -0.73]], box: [0, 1.385, -1.39, 0.64, 0.035, 0.64], face: [0, 1, 0],
     hinge: { at: [0, 1.39, -0.748], axis: [1, 0, 0], to: 1.72, hold: 3 }, latch: [0, 1.36, -1.98], mounts: [[-0.5, 1.36, -0.78], [0.5, 1.36, -0.78]],
@@ -37,6 +42,8 @@ export const parts = [
   { name: 'Rack', kg: 48, in: [[-1.02, 1.02, 2.045, 2.8, -0.78, 2.46]], box: [0, 2.2, 0.85, 0.8, 0.1, 1.42], mounts: [[-0.8, 1.95, -0.3], [0.8, 1.95, -0.3], [-0.8, 1.95, 2.1], [0.8, 1.95, 2.1]], tear: 2.4, snap: 40000, shear: true, light: true, stuff: 'steel' },
   { name: 'Ladder', kg: 5, in: [[0.5, 0.82, 0.92, 2.15, 2.05, 2.46]], box: [0.67, 1.53, 2.39, 0.12, 0.58, 0.03], mounts: [[0.67, 1.0, 2.33], [0.67, 1.9, 2.33]], tear: 1.0, snap: 6500, light: true, brittle: true, stuff: 'steel' },
   flare(L, -1.397, 'F'), flare(R, -1.397, 'F'), flare(L, 1.397, 'R'), flare(R, 1.397, 'R'),
+  { name: 'Grille', kg: 3.2, in: [[-0.47, 0.47, 0.87, 1.31, -2.06, -1.985], [-0.5, 0.5, 0.8, 1.36, -1.95, -1.73]], box: [0, 1.09, -2.02, 0.45, 0.2, 0.025], mounts: [], tear: Infinity, snap: Infinity, stuff: 'plastic' },
+  lampPanel(L), lampPanel(R),
   { name: 'Windscreen', kg: 15, in: [], box: [0, 1.66, -0.6, 0.78, 0.31, 0.014], tilt: 0.55, mounts: [], light: true },
 ];
 
@@ -52,8 +59,8 @@ export const panes = [
   { name: 'Windscreen', on: 'Windscreen', layered: true, in: [[-0.86, 0.86, 1.38, 1.95, -0.82, -0.40]], at: [0, 1.66, -0.62] },
   ...sideGlass(L), ...sideGlass(R),
   { name: 'Back window', on: 'Tailgate', in: [[-0.47, 0.47, 1.38, 1.91, 2.27, 2.36]], at: [0, 1.65, 2.32] },
-  lamp('Headlight L', null, [-0.80, -0.50, 1.0, 1.25, -2.14, -1.94]), lamp('Headlight R', null, [0.50, 0.80, 1.0, 1.25, -2.14, -1.94]),
-  lamp('Side lamps L', null, [-0.88, -0.75, 0.98, 1.25, -2.08, -1.96]), lamp('Side lamps R', null, [0.75, 0.88, 0.98, 1.25, -2.08, -1.96]),
+  lamp('Headlight L', 'Lamp panel L', [-0.80, -0.50, 1.0, 1.25, -2.14, -1.94]), lamp('Headlight R', 'Lamp panel R', [0.50, 0.80, 1.0, 1.25, -2.14, -1.94]),
+  lamp('Side lamps L', 'Lamp panel L', [-0.88, -0.75, 0.98, 1.25, -2.08, -1.96]), lamp('Side lamps R', 'Lamp panel R', [0.75, 0.88, 0.98, 1.25, -2.08, -1.96]),
   lamp('Driving lamp L', 'Front bumper', [-0.34, -0.10, 1.03, 1.2, -2.32, -2.05]), lamp('Driving lamp R', 'Front bumper', [0.10, 0.34, 1.03, 1.2, -2.32, -2.05]),
   lamp('Fog lamp L', 'Front bumper', [-0.70, -0.57, 0.6, 0.73, -2.32, -2.15]), lamp('Fog lamp R', 'Front bumper', [0.57, 0.70, 0.6, 0.73, -2.32, -2.15]),
   lamp('Roof lamp 1', 'Rack', [-0.66, -0.46, 2.08, 2.30, -0.75, -0.55]), lamp('Roof lamp 2', 'Rack', [-0.38, -0.18, 2.08, 2.30, -0.75, -0.55]),

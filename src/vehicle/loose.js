@@ -105,7 +105,7 @@ export class Loose {
       if (p.state === GONE) continue;
       const d = p.d, up = p.up >= 0 ? this.parts[p.up] : null;
       if (up?.state === GONE) { this.follow(p, up); continue; }
-      const strain = hurt ? this.strain(d.mounts) : 0, over = p.load / d.snap, clips = d.stuff === 'plastic' && this.felt?.find(f => f[0] === p.i + 1);
+      const strain = hurt ? this.strain(d.mounts) : 0, over = p.load / d.snap, clips = d.stuff === 'plastic' && d.mounts.length && this.felt?.find(f => f[0] === p.i + 1);
       p.load = 0;
       if (this.enabled && (over > 1 || clips && clips[1] > 0.55 || strain > d.tear + (d.hang && p.state === FIXED ? 0 : d.hang ? 0.5 : 0))) {
         if (d.hang && p.state === FIXED && over <= 1) this.hang(p);
