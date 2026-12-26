@@ -190,7 +190,7 @@ export class Gear {
     const hfs = this.hfs, others = this.others;
     const cb = this.cb || (this.cb = c => {
       const pb = c.parent();
-      if (pb && pb.handle === this.v.body.handle) return true;
+      if (pb && (pb.handle === this.v.body.handle || this.v.crush.kin(c))) return true;
       if (c.shape.type === this.HF) hfs.push(this.hfData(c)); else others.push(c);
       return true;
     });

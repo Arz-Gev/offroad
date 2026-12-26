@@ -169,15 +169,11 @@ class Fx {
 export class Gunnery {
   constructor(api) {
     Object.assign(this, api);
-    this.v = api.vehicle;
-    this.T = this.v.turret;
-    this.spec = this.v.P.turret;
+    this.mount(api.vehicle, api.model);
     this.ray = new api.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     this.rounds = [];
     this.hits = 0;
     this.lastHit = null;
-    const D = [200, 400, 600, 800, 1000, 1200, 1500, 2000];
-    this.marks = this.spec.weapons.map(w => trajectory(w, D).map(r => ({ d: r.d, a: Math.atan2(r.drop, r.d) })));
     const S = this.scene;
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
     this.tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 1.3, 0.22), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false });
@@ -189,10 +185,20 @@ export class Gunnery {
     const warm = new THREE.Color(1, 0.62, 0.32);
     this.light = new THREE.SpotLight(warm, 0, FLASH_RANGE, FLASH_ANGLE, 0.5, 2);
     this.glow = new THREE.PointLight(warm, 0, GLOW_RANGE, 2);
-    S.add(this.light, this.light.target, this.glow);
+    this.lights = [this.light, this.glow];
     this.sparks = new Fx(S);
     this.recoilForce = 0;
   }
+
+  mount(vehicle, model) {
+    this.v = vehicle; this.model = model; this.T = vehicle.turret;
+    if (this.spec === vehicle.P.turret) return;
+    this.spec = vehicle.P.turret;
+    const D = [200, 400, 600, 800, 1000, 1200, 1500, 2000];
+    this.marks = this.spec.weapons.map(w => trajectory(w, D).map(r => ({ d: r.d, a: Math.atan2(r.drop, r.d) })));
+  }
+
+  show(on) { if (on) this.scene.add(this.light, this.light.target, this.glow); else for (const o of [this.light, this.light.target, this.glow]) o.removeFromParent(); }
 
   setViewport(h) { this.sparks.mat.uniforms.uHalfH.value = h / 2; }
 
@@ -213,7 +219,6 @@ export class Gunnery {
     const T = this.T, v = this.v;
     T.step(h, fire);
     for (const e of T.events) this.fire(e);
-    this.fly(h);
   }
 
   fire(e) {

@@ -21,12 +21,12 @@ import { ORDER } from '../../render/order.js';
 import { twinOf } from './batched.js';
 import { bayFor } from './defender/bay.js';
 
-export async function buildCarModel(id, soft = true) {
-  return buildModel(carDef(id), soft);
+export async function buildCarModel(id, soft = true, calm = !soft) {
+  return buildModel(carDef(id), soft, calm);
 }
 
-export async function buildModel(car, soft = true) {
-  const look = car.look, rest = () => (soft ? null : new Promise(r => setTimeout(r)));
+export async function buildModel(car, soft = true, calm = !soft) {
+  const look = car.look, rest = () => (calm ? new Promise(r => setTimeout(r)) : null);
   const P = paramsFromDef(car);
   const ride = staticRide(P);
   const nA = P.axles.length;

@@ -31,6 +31,10 @@ export const SECTIONS = [
     { type: 'pick', key: 'car', label: 'Vehicle', find: 'car truck change pick', items: () => CAR_LIST.map(c => ({ id: c.id, label: c.label, note: ENGINES[c.physics.engine.preset]?.label || '' })),
       now: l => `Driving the ${l}`, restart: l => `Restart with the ${l}`,
       info: `Each car has its own engine, weight, gearbox, tyres and suspension, and its own setups in Tuning. Picking another car restarts the game. Models from Sketchfab (CC BY 4.0): ${MODEL_CREDITS}.` },
+    group('More cars', 'more cars park spawn beside'),
+    { type: 'buttons', key: 'park', label: 'Park next to you', find: 'spawn add another car side by side', buttons: CAR_LIST.map(c => ['park:' + c.id, c.short || c.label]), status: 'parkNote', info: 'Puts one more car beside yours, up to five. They are real cars: push them, crash into them, shoot them with the BTR-80\'s guns. They stay until you remove them or reload the game.' },
+    { type: 'buttons', key: 'parked', label: 'Parked cars', hot: ['swap'], find: 'switch drive get in repair remove', buttons: [['swap', 'Drive the next'], ['parkRepair', 'Repair'], ['parkClear', 'Remove']], show: api => api.get('parked') > 0 },
+    group('This car'),
     sw('engine', 'Engine', { hot: ['engineStart', 'engineStop'], find: 'start stop ignition' }),
     group('Lights'),
     seg('headlights', 'Headlights', [[0, ic('beamOff', 'Off')], [1, ic('lowBeam', 'Low beam')], [2, ic('highBeam', 'High beam')]], { hot: ['headlights'], find: 'lamps low beam high beam', info: 'They switch on by themselves at dusk.' }),
@@ -396,6 +400,14 @@ export class Menu {
     b.dataset.tip = p ? 'Resume' : 'Pause';
     b.setAttribute('aria-label', b.dataset.tip);
     b.classList.toggle('on', p);
+  }
+
+  carChanged() {
+    this.ctlTouch = undefined;
+    this.renderDevice();
+    for (const el of this.el.querySelectorAll('.pr.locks')) el._built = el._v = undefined;
+    for (const p of Object.values(this.panes)) p._tidy = false;
+    this.refresh();
   }
 
   refresh() {

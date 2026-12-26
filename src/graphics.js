@@ -17,7 +17,7 @@ export function startQuality(renderer, settings) {
 }
 
 export function createGraphics(ctx) {
-  const { renderer, pipeline, env, scenery, settings, dust, life, weather, gunnery, game, say } = ctx;
+  const { renderer, pipeline, env, scenery, settings, dust, life, weather, game, say } = ctx;
   const gfx = { auto: autoQuality(renderer), preset: null, q: null, dyn: 1 };
   const _db = new THREE.Vector2();
   const outDpr = q => q.dynamicDpr ? Math.min(gfx.dyn, densityOf(q)) : densityOf(q);
@@ -91,7 +91,7 @@ export function createGraphics(ctx) {
     const h = pipeline.height;
     life?.setViewport(h);
     weather?.setViewport(h);
-    gunnery?.setViewport(h);
+    game.guns?.setViewport(h);
     game.redraw = 3;
   }
 

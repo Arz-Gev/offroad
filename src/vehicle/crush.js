@@ -56,6 +56,7 @@ function beamsOf(list, parts) {
   return out;
 }
 
+const _mq = new THREE.Quaternion(), _mr = new THREE.Quaternion(), _mo = new V3(), _mv = new V3(), _me = new V3(), _mm = new THREE.Matrix4();
 const _c = new V3(), _n = new V3(), _p = new V3(), _r = new V3(), _v = new V3(), _f = new V3(), _t = new V3(), _q = new THREE.Quaternion();
 
 function boxPoints([cx, cy, cz, hx, hy, hz, r], all = false) {
@@ -137,7 +138,10 @@ export class Crush {
     this.lattice = null;
     this.off = new Uint8Array(32); this.sum = new Float64Array(32);
     this.jobs = []; this.vel = new V3(); this.ang = new V3();
+    this.peers = []; this.blows = []; this.armour = false;
   }
+
+  kin(c) { const b = c.parent(); if (!b) return false; for (const o of this.peers) if (o.body.handle === b.handle) return true; return false; }
 
   setBoxes(list, frame) {
     const { RoundCuboid } = this.v.RAPIER, P = this.v.P, lo = new V3(Infinity, Infinity, Infinity), hi = new V3(-Infinity, -Infinity, -Infinity);
@@ -156,7 +160,7 @@ export class Crush {
       });
       if (best >= 0) bins[best].push(x, y, z);
     }
-    this.zoned = null;
+    this.zoned = null; this.armour = list.some(b => b.zone.armour);
     this.boxes = list.map(({ i, box, zone }, b) => {
       const pts = Float64Array.from(bins[b].length > 30 ? bins[b] : boxPoints(box, zone.frame)), n = pts.length / 3, [cx, cy, cz, hx, hy, hz, r] = box;
       lo.min(_p.set(cx - hx, cy - hy, cz - hz)); hi.max(_p.set(cx + hx, cy + hy, cz + hz));
@@ -169,7 +173,8 @@ export class Crush {
         part[k] = this.v.loose.partAt(x, y, z); pane[k] = this.v.loose.paneAt(x, y, z);
         give[k] = zone.yield * (cy + hy > 1.2 && !zone.armour ? 1 + 0.7 * THREE.MathUtils.smoothstep(cy + hy - y, 0.45, 0.85) : 1);
       }
-      return { i, box, zone, pts, cur: Float64Array.from(pts), idx, wgt, give, part, pane, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
+      const own = part[0], owner = own >= 0 && part.every(q => q === own) ? own : -1;
+      return { i, box, zone, owner, pts, cur: Float64Array.from(pts), idx, wgt, give, part, pane, reach, depth: new Float32Array(n), wc: new V3(), sum: 0, scale: 1,
         shape: new RoundCuboid(Math.max(0.01, hx - r), Math.max(0.01, hy - r), Math.max(0.01, hz - r), r), u: new Float64Array(pts.length), seen: new Int32Array(n).fill(-9) };
     });
     const wide = P.track / 2 + P.tire.width / 2 + 0.05;
@@ -180,7 +185,7 @@ export class Crush {
     this.follow();
   }
 
-  still() { this.n = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.lattice?.sleep(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
+  still() { this.n = 0; this.blows.length = 0; this.load = 0; this.crushed = 0; this.worst = 0; this.grips.clear(); this.lattice?.sleep(); for (const b of this.boxes) b.seen.fill(-9); this.follow(); }
 
   reset() { this.off.fill(0); this.lattice?.reset(); this.still(); }
 
@@ -214,7 +219,7 @@ export class Crush {
   hit(box, key, x, P, n, col) {
     const h = this.hits[this.n] || (this.hits[this.n] = { P: new V3(), n: new V3(), u: null, o: 0, k: 0, x: 0, mu: 0, soft: 0, box: null, other: null, mat: 'soft', vn: 0, vt: 0, fn: 0, fe: 0, stiff: 0 });
     this.n++;
-    h.box = box; h.x = x; h.P.copy(P); h.n.copy(n); h.other = null;
+    h.box = box; h.x = x; h.P.copy(P); h.n.copy(n); h.other = null; h.half = 1; h.tyre = null;
     const surf = this.v.surfaceAt(col, P);
     h.c = col; h.mu = (surf?.steel ?? MU) + (surf?.soft ? DIG * Math.min(1, surf.soft) : 0); h.soft = Math.min(1, surf?.soft || 0);
     h.mat = this.v.hits.material(col, surf);
@@ -244,7 +249,7 @@ export class Crush {
       Math.abs(R.z) * H.x + Math.abs(U.z) * H.y + Math.abs(B.z) * H.z);
     v.world.collidersWithAabbIntersectingAabb(_c, _r, this.near || (this.near = c => {
       const pb = c.parent();
-      if (pb && pb.handle === this.v.body.handle || c.isSensor() || this.v.loose.skip.has(c.handle)) return true;
+      if (pb && pb.handle === this.v.body.handle || c.isSensor() || this.v.loose.skip.has(c.handle) || this.kin(c)) return true;
       if (c.shape.type === this.HF) hfs.push(gear.hfData(c)); else others.push(c);
       return true;
     }));
@@ -318,7 +323,74 @@ export class Crush {
       }
     }
     if (others.length || hfs.length) this.wheels(others, hfs);
+    for (const o of this.peers) if (o !== v) this.meet(o);
     if (this.grips.size) for (const [k, g] of this.grips) if (g.seen !== this.stepNo) this.grips.delete(k);
+  }
+
+  meet(o) {
+    const v = this.v, C = o.crush, reach = this.half.length() + C.half.length();
+    if (!C.boxes.length || Math.abs(v.pos.x - o.pos.x) > reach || Math.abs(v.pos.z - o.pos.z) > reach || Math.abs(v.pos.y - o.pos.y) > reach) return;
+    const inv = _mr.copy(o.quat).invert(), M = _mm.makeRotationFromQuaternion(_mq.copy(inv).multiply(v.quat)).elements, off = _mo.subVectors(v.pos, o.pos).applyQuaternion(inv);
+    const span = (cx, cy, cz, E, H, mid, m) => {
+      const x = off.x + M[0] * cx + M[4] * cy + M[8] * cz - mid.x, y = off.y + M[1] * cx + M[5] * cy + M[9] * cz - mid.y, z = off.z + M[2] * cx + M[6] * cy + M[10] * cz - mid.z;
+      return Math.abs(x) < H.x + m + Math.abs(M[0]) * E.x + Math.abs(M[4]) * E.y + Math.abs(M[8]) * E.z && Math.abs(y) < H.y + m + Math.abs(M[1]) * E.x + Math.abs(M[5]) * E.y + Math.abs(M[9]) * E.z && Math.abs(z) < H.z + m + Math.abs(M[2]) * E.x + Math.abs(M[6]) * E.y + Math.abs(M[10]) * E.z;
+    };
+    if (!span(this.mid.x, this.mid.y, this.mid.z, this.half, C.half, C.mid, 0.1)) return;
+    if (o.body.isSleeping() && v.vel.lengthSq() + v.angVel.lengthSq() > 0.004) o.body.wakeUp();
+    const share = this.armour === C.armour ? 0.5 : this.armour ? 0 : 1, H = C.half, mid = C.mid, col = o.chassisColliders[0], gone = this.off;
+    const put = (b, i, s, x, y, z, half) => {
+      const p = b.cur, q = i * 3;
+      _p.set(p[q], p[q + 1], p[q + 2]).applyQuaternion(v.quat).add(v.pos); _mv.set(x, y, z).applyQuaternion(o.quat);
+      const h = this.hit(b, i, s, _p, _mv, col);
+      h.mu = 0.45; h.soft = 0; h.mat = 'metal'; h.other = o.body; h.half = half;
+      return h;
+    };
+    for (const b of this.boxes) {
+      const [cx, cy, cz] = b.box;
+      if (!span(cx, cy, cz, b.reach, H, mid, 0.05)) continue;
+      const P = b.cur, part = b.part;
+      for (let i = 0, k = 0; k < P.length; i++, k += 3) {
+        if (part[i] >= 0 && gone[part[i]]) continue;
+        const x = off.x + M[0] * P[k] + M[4] * P[k + 1] + M[8] * P[k + 2], y = off.y + M[1] * P[k] + M[5] * P[k + 1] + M[9] * P[k + 2], z = off.z + M[2] * P[k] + M[6] * P[k + 1] + M[10] * P[k + 2];
+        if (Math.abs(x - mid.x) > H.x || Math.abs(y - mid.y) > H.y || Math.abs(z - mid.z) > H.z) continue;
+        let s = share ? C.within(x, y, z, _me) : 0;
+        if (s > 0) { put(b, i, s * share, _me.x, _me.y, _me.z, share); continue; }
+        for (const w of o.wheels) {
+          const R = w.R * 0.97, wide = o.P.tire.width * 0.46;
+          _p.copy(w.hub).sub(o.pos).applyQuaternion(inv); const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z;
+          if (dx * dx + dy * dy + dz * dz > R * R + wide * wide) continue;
+          _p.copy(w.spinAxis).applyQuaternion(inv);
+          const a = dx * _p.x + dy * _p.y + dz * _p.z, rx = dx - _p.x * a, ry = dy - _p.y * a, rz = dz - _p.z * a, r = Math.hypot(rx, ry, rz) || 1e-4, e = wide - Math.abs(a);
+          s = R - r;
+          if (e <= 0 || s <= 0) continue;
+          const g = Math.sign(a) || 1, h = s < e ? put(b, i, s * 0.8, rx / r, ry / r, rz / r, 1) : put(b, i, e * 0.8, _p.x * g, _p.y * g, _p.z * g, 1);
+          h.tyre = w; h.peer = o; h.mu = 0.7;
+          break;
+        }
+      }
+    }
+  }
+
+  within(x, y, z, out) {
+    const L = this.lattice;
+    if (L?.bent) for (let k = 0, a = x, b = y, c = z; k < 2; k++) { L.moved(x, y, z, _mv); x = a - _mv.x; y = b - _mv.y; z = c - _mv.z; }
+    const has = (px, py, pz) => { for (const b of this.boxes) { if (b.owner >= 0 && this.off[b.owner]) continue; const B = b.box; if (Math.abs(px - B[0]) < B[3] && Math.abs(py - B[1]) < B[4] && Math.abs(pz - B[2]) < B[5]) return B; } return null; };
+    const first = has(x, y, z);
+    if (!first) return 0;
+    let best = Infinity;
+    for (let k = 0; k < 6; k++) {
+      const axis = k >> 1, g = k & 1 ? 1 : -1, p = [x, y, z];
+      let B = first, d = 0;
+      for (let n = 0; B && n < 4 && d < best; n++) { const s = B[axis + 3] - g * (p[axis] - B[axis]) + 0.004; d += s; p[axis] += g * s; B = has(p[0], p[1], p[2]); }
+      if (d < best) { best = d; out.set(axis === 0 ? g : 0, axis === 1 ? g : 0, axis === 2 ? g : 0); }
+    }
+    return best;
+  }
+
+  blow(x, y, z, dir, over, steps = 3) {
+    if (!this.lattice || !this.soft || this.armour || this.blows.length > 40) return;
+    const j = { idx: new Int32Array(8), wgt: new Float32Array(8), at: 0, x: dir.x, y: dir.y, z: dir.z, over: over / steps, p: 0, g: 0, left: steps };
+    if (this.lattice.locate(x, y, z, j.idx, j.wgt, 0) > 0) { this.blows.push(j); this.lattice.wake(); }
   }
 
   wheels(others, hfs) {
@@ -356,7 +428,7 @@ export class Crush {
     this.load = 0; this.crushed = 0;
     const L = this.lattice;
     if (L) this.swing(h, L);
-    if (!this.n) { if (L?.live) { L.step(h, this.jobs, 0); this.follow(); } return; }
+    if (!this.n) { if (L?.live) { this.stepped(h, L, 0); } return; }
     let jobs = 0;
     const v = this.v, m = v.totalMass, I = v.P.bodyInertia, F = this.F.set(0, 0, 0), T = this.T.set(0, 0, 0);
     const share = 1 / Math.sqrt(this.n), iMin = Math.min(I[0], I[1], I[2]), inv = _q.copy(v.quat).invert();
@@ -387,7 +459,7 @@ export class Crush {
       const back = 1 - (1 - BACK) * Math.max(0, Math.min(1, vn * 6));
       c.fe = k * c.x; c.stiff = k; c.lim = give * (vn < 0 ? 1 + Math.min(0.5, -vn * 0.05) : 1);
       c.fn = Math.max(0, Math.min(c.lim, imO > 0 ? (c.fe * back - (C + k * h) * vn) / (1 + C * h * im * this.n + (C + k * h) * h * imO) : (c.fe * back - C * vn) / (1 + C * h * im * this.n)));
-      c.vn = -vn; c.vx = _v.x; c.vy = _v.y; c.vz = _v.z;
+      c.fn *= c.half; c.vn = -vn; c.vx = _v.x; c.vy = _v.y; c.vz = _v.z;
       B.sum += c.fn; B.touch++;
       if (dep > B.deep) B.deep = dep;
     }
@@ -412,7 +484,7 @@ export class Crush {
       if (c.k >= 0 && B.pane[c.k] >= 0 && fn > 300) loose.bang(B.pane[c.k], fn, c.P);
       if (pi >= 0) sum[pi] += defs[pi].d.shear ? fn * Math.sqrt(Math.max(0, 1 - n.dot(v.up) ** 2)) + Math.min(ft, lim) : fn;
       if (this.soft && !B.zone.wheel && !B.zone.armour && !(pi >= 0 && defs[pi].d.brittle)) {
-        const over = c.x - Math.max(fn, c.lim * B.scale) / c.stiff;
+        const over = c.x - Math.max(fn / c.half, c.lim * B.scale) / c.stiff;
         if (over > 0.0005 || L.live && fn > 200) {
           _t.copy(n).addScaledVector(_f, 0.35 / Math.max(fn, 1)).normalize().applyQuaternion(inv);
           this.lay(jobs++, c, Math.max(0, Math.min(0.09, over)), _t);
@@ -424,6 +496,7 @@ export class Crush {
       F.add(_f);
       T.add(_t.crossVectors(_r, _f));
       this.load += fn;
+      if (c.tyre && fn > WHEEL.yield) c.peer.crush.onWheel?.(c.tyre, Math.min(0.01, (fn - WHEEL.yield) / 1.2e6), _mv.copy(n).negate().applyQuaternion(_mr.copy(c.peer.quat).invert()), c.P);
       if (!b) this.onStill?.(c.c, -_f.x, -_f.y, -_f.z, c.P);
       if (b && b.isDynamic()) b.applyImpulseAtPoint({ x: -_f.x * h, y: -_f.y * h, z: -_f.z * h }, c.P, true);
     }
@@ -431,7 +504,17 @@ export class Crush {
     v.body.addTorque(T, true);
     for (let i = 0; i < defs.length; i++) if (sum[i] > 0) loose.pound(i, sum[i]);
     if (pushed) L.wake();
-    if (L.live) { L.step(h, this.jobs, jobs); this.follow(); }
+    if (L.live) this.stepped(h, L, jobs);
+  }
+
+  stepped(h, L, n) {
+    if (this.blows.length) {
+      for (const j of this.blows) { this.spare ||= []; if (this.jobs[n]) this.spare[n] = this.jobs[n]; this.jobs[n++] = j; j.left--; }
+      L.step(h, this.jobs, n);
+      for (let k = n - this.blows.length; k < n; k++) { if (this.spare[k]) this.jobs[k] = this.spare[k]; else delete this.jobs[k]; this.spare[k] = null; }
+      this.blows = this.blows.filter(j => j.left > 0);
+    } else L.step(h, this.jobs, n);
+    this.follow();
   }
 
   lay(q, c, over, dir) {

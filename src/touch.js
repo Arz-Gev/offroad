@@ -32,7 +32,6 @@ export class TouchControls {
     this.steerMode = 'stick';
     this.visible = false;
     this.c = {};
-    this.drawerIds = DRAWER.filter(hasControl);
     this.pedals = {};
     this.stick = { id: null, x0: 0, y0: 0, v: 0 };
     this.looks = new Map();
@@ -90,13 +89,12 @@ export class TouchControls {
     const drawer = document.createElement('div');
     drawer.className = 'tc-drawer';
     drawer.hidden = true;
-    drawer.innerHTML = `<div class="tc-dh">4×4 · engine · lights · tyres</div>
-      <div class="tc-grid">${this.drawerIds.map(id => btn(id, 'tc-chip', `<b>${label(id)}</b><small>&nbsp;</small>`, BINDING[id].label)).join('')}</div>`;
+    drawer.innerHTML = '<div class="tc-dh">4×4 · engine · lights · tyres</div><div class="tc-grid"></div>';
     hud.root.querySelector('.tl-row').after(drawer);
     this.tools = tools;
     this.drawer = drawer;
     this.drawerBtn = tools.querySelector('[data-drawer]');
-    this.chips = Object.fromEntries([...drawer.querySelectorAll('[data-act]')].map(b => [b.dataset.act, { el: b, state: b.querySelector('small') }]));
+    this.follow();
 
     this.steerEl = el.querySelector('.tc-steer');
     this.stickEl = el.querySelector('.tc-stick');
@@ -115,6 +113,13 @@ export class TouchControls {
       root.addEventListener('contextmenu', e => e.preventDefault());
       root.addEventListener('click', e => e.preventDefault());
     }
+  }
+
+  follow() {
+    this.drawerIds = DRAWER.filter(hasControl);
+    this.drawer.querySelector('.tc-grid').innerHTML = this.drawerIds.map(id => `<button type="button" class="tc-btn tc-chip" data-act="${id}" aria-label="${BINDING[id].label}"><b>${label(id)}</b><small>&nbsp;</small></button>`).join('');
+    this.chips = Object.fromEntries([...this.drawer.querySelectorAll('[data-act]')].map(b => [b.dataset.act, { el: b, state: b.querySelector('small') }]));
+    this.c = {};
   }
 
   configure({ mode, steer }) {

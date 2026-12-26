@@ -25,6 +25,7 @@ export const BINDINGS = [
   { id: 'headlights', group: 'Vehicle', label: 'Headlights off / low / high', codes: ['KeyL'], keys: ['L'], pad: 'D-pad ↑', button: PAD.UP, touch: 'Lights' },
   { id: 'auxLights', group: 'Vehicle', label: 'Extra lamps: a roof light bar, driving lamps or searchlights', codes: ['KeyJ'], keys: ['J'] },
   { id: 'hazards', group: 'Vehicle', label: 'Hazard lights', codes: ['KeyG'], keys: ['G'] },
+  { id: 'swap', group: 'Vehicle', label: 'Get into the next parked car (park some in the menu: Car)', codes: ['Digit2'], keys: ['2'] },
   { id: 'recover', group: 'Vehicle', label: 'Recover: put the truck back on its wheels', codes: ['KeyR'], keys: ['R'], pad: 'B', button: PAD.B, touch: 'Recover', hold: 'repair' },
   { id: 'repair', group: 'Vehicle', label: 'Recover and repair (hold)', keys: ['R'], pad: 'B', touch: 'Recover' },
 

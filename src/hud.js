@@ -403,6 +403,8 @@ export class HUD {
     }
   }
 
+  follow() { this.c = {}; this.teleN = 0; this.dialScale = null; this.suspKey = null; }
+
   updateDiffs(v) {
     const d = v.drivetrain, e = this.e, c = this.c;
     const nA = v.axles.length;

@@ -57,8 +57,11 @@ export const clone = o => JSON.parse(JSON.stringify(o));
 export let STOCK;
 export let TYRE_SIZES, TYRE_WIDTHS;
 
+const WIDE = clone(RANGES);
+
 export function useCar(id) {
   setCar(id);
+  Object.assign(RANGES, clone(WIDE));
   BASE = makeCarParams();
   SPRUNG_COM = sprungCom();
   STOCK = stockSetup();

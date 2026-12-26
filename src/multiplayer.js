@@ -146,6 +146,8 @@ export class Multiplayer {
     this.api.placeNear(s[S.pos] + right.x * 4.5, s[S.pos + 2] + right.z * 4.5, Math.atan2(-fwd.x, -fwd.z));
   }
 
+  changeCar(vehicle, view) { Object.assign(this.api, { vehicle, view }); this.S = null; this.hello?.send(this.helloData()); }
+
   helloData() {
     const P = this.api.vehicle.P;
     return { name: this.name, car: P.car, tw: P.tire.width, sr: P.steer.ratio, tr: P.tire.radius };

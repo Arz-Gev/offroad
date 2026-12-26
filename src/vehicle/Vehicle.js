@@ -20,11 +20,12 @@ const _q2 = new THREE.Quaternion();
 const _v = new V3(), _v2 = new V3(), _v3 = new V3();
 const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1);
 
-const GROUND_BIT = 0x0001, WHEEL_BIT = 0x0002;
+const GROUND_BIT = 0x0001, WHEEL_BIT = 0x0002, BODY_BIT = 0x0020;
 const RIM_GIVE_BACK = 0.15, RIM_YIELD = 36;
 const MOST = { spin: 14, speed: 95, axle: 40, roll: 60, lean: 0.55, wheel: 420, g: 170, twist: 2600 };
 const SAFE = 12, SPARE = 500, SEEP = 3000;
 export const GROUP_GROUND = (GROUND_BIT << 16) | 0xffff;
+export const GROUP_BODY = (BODY_BIT << 16) | 0xffff, NOT_BODY = (0xffff << 16) | (0xffff & ~(BODY_BIT | WHEEL_BIT));
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
 export const STEER_ASSIST = {
@@ -176,7 +177,7 @@ export class Vehicle {
     const zones = list.map((b, i) => zoneOf(this.P.colliderNames?.[i]));
     this.chassisColliders = list.map((b, i) => {
       const core = coreBox(b, zones[i]);
-      return world.createCollider(core ? box(core) : box(b).setSensor(true), this.body);
+      return world.createCollider((core ? box(core) : box(b).setSensor(true)).setCollisionGroups(GROUP_BODY), this.body);
     });
     this.crush.setBoxes(list.map((box, i) => ({ i, box, zone: zones[i] })), (this.P.frame || []).map((box, i) => ({ box, name: this.P.frameNames?.[i] || '' })));
     this.hydro?.setBoxes(list);
@@ -792,7 +793,7 @@ export class Vehicle {
     this.loose.step(h);
     this.soil.wet = this.wet;
     if (this.stepNo % 4 === 0 && (this.crush.n || this.gear.n)) this.plough(4 * h);
-    this.soil.step(h);
+    if (!this.guest) this.soil.step(h);
     if (this.mech && this.loose.shock > 42 && this.crush.lattice?.bent && dt.running && nW < 5) { dt.stopEngine(); dt.stalled = dt.crashed = true; dt.cough = 1.4; this.loose.say('stall', null, this.pos); }
   }
 
