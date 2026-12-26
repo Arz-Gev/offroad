@@ -98,6 +98,7 @@ export async function buildModel(car, soft = true) {
   model.lights.pairs = lampPairs(root, model.lights, model.lenses);
 
   model.driverEye = new THREE.Vector3(...(look.eye || src.eye.toArray()));
+  model.headliner = look.cabin ? Math.max(...look.cabin.map(b => b[3])) : 0;
   model.hoodEye = look.hoodEye ? new THREE.Vector3(...look.hoodEye) : null;
   if (look.chase) { model.chaseDist = look.chase.dist; model.chaseTarget = look.chase.target; }
   let cockpit = src?.cockpit;

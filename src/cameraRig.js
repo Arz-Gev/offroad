@@ -147,6 +147,9 @@ export class CameraRig {
         this.headVel.addScaledVector(acc, Math.min(dt, 0.033));
         this.head.addScaledVector(this.headVel, Math.min(dt, 0.033));
         eye = model.driverEye.clone().add(this.head);
+        const L = vehicle.crush.lattice, low = L?.bent && model.headliner ? Math.max(-0.42, Math.min(0, model.headliner + L.moved(eye.x, model.headliner, eye.z, _v).y - 0.14 - eye.y)) : 0;
+        this.duck = this.first ? low : (this.duck || 0) + (low - (this.duck || 0)) * (1 - Math.exp(-dt * 9));
+        eye.y += this.duck;
         near = 0.03; fov += 0.5 * MOTION.fov * mo * this.speedK;
       } else {
         eye = model.hoodEye ? model.hoodEye.clone() : new THREE.Vector3(0, 1.8, -1.0);

@@ -263,8 +263,9 @@ gl_FragColor = vec4( totalDiffuse * tkVeil`);
   } else if (kind === 'pane') {
     at('#include <common>', '#include <common>\nvarying vec3 vFxRest;\nvarying vec3 vFxN;\n' + PANE_PARS);
     at('#include <roughnessmap_fragment>', 'fxShatter(vFxRest, normalize(vFxN));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.8), fxCrack);\n#include <roughnessmap_fragment>');
-    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);');
-    at('#include <opaque_fragment>', 'diffuseColor.a = max(diffuseColor.a, fxCrack * 0.8);\n#include <opaque_fragment>');
+    at('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - fxCrack;');
+    at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);\nvec3 fxOut = normalize(vNormal) * (dot(vFxN, vFxRest - vec3(0.0, 1.2, 0.4)) < 0.0 ? -1.0 : 1.0);\nbool fxIn = dot(fxOut, vViewPosition) < 0.0;\nif (fxIn) normal = fxOut;');
+    at('#include <opaque_fragment>', 'if (fxIn) outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * 3.0 * fxCrack;\ndiffuseColor.a = max(gl_FrontFacing ? diffuseColor.a : 0.0, fxCrack * 0.8);\n#include <opaque_fragment>');
   } else if (kind === 'lens') {
     at('#include <common>', `#include <common>\nflat varying float vPane;\nuniform vec4 uPane[${MAX_PANES}];`);
     at('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uPane[int(vPane + 0.5)].w > 0.5) { totalEmissiveRadiance *= 0.0; diffuseColor.rgb *= 0.25; }');
@@ -453,8 +454,9 @@ export class Flex {
     const kindOf = m => (lens.has(m) ? 'lens' : /^glass(Clear)?$/.test(names.get(m) || '') ? 'glass' : m.transparent ? 'pane' : this.sheets.has(names.get(m) || m.name) ? 'metal' : m.userData.bodyDirt || SHEET.has(names.get(m)) ? 'sheet' : 'solid');
     const weaveIn = (m, u, kind) => {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
+      if (kind === 'pane') { m.side = THREE.DoubleSide; m.forceSinglePass = true; }
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx9-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx12-${kind}`;
       return m;
     };
     for (const o of flexible) {
