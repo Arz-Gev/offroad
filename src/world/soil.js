@@ -1,5 +1,5 @@
 import { SOIL_LIST } from '../vehicle/tire.js';
-import { pp } from './origin.js';
+import { SEEP } from './mire.js';
 
 export const CPM = 32;
 export const SIDE = 32;
@@ -38,8 +38,6 @@ function lawOf(n) {
   return t;
 }
 
-const NEAR_HOLLOW = pp(4.5), WIDE_HOLLOW = pp(97);
-export const SEEP = { deep: 0.24, secs: 9 };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const turned = q => { if (q < 0.0015) return q * 12000; const t = 18 + (q - 0.0015) * 20000; return t > 255 ? 255 : t; };
 
@@ -59,7 +57,7 @@ export class Soil {
     this.version = 0; this.wide = 0;
     this.cx = 0; this.cz = 0;
     this.wet = 0; this.time = 60; this.tick = 0; this.seed = 1;
-    this.heightAt = null; this.kindAt = null; this.noise = null;
+    this.heightAt = null; this.kindAt = null; this.land = null;
     this.queue = new Int32Array(this.max); this.qh = 0; this.qn = 0; this.held = new Set();
     this.feet = Array.from({ length: FEET }, () => ({ at: -99, i0: 0, j0: 0, ni: 0, nj: 0, K: new Uint8Array(BOX * BOX) }));
     this.debt = Array.from({ length: FEET }, () => ({ v: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, sx: 0, sz: 0, T: 0, slip: 0, slide: 0, kind: 0, half: 0, R: 0 }));
@@ -69,26 +67,23 @@ export class Soil {
     this.loose = 0; this.dug = 0;
   }
 
-  hum(x, z, c) {
-    const D = this.noise, n = Math.sqrt(D.length / 4), fx = x * n - 0.5, fz = z * n - 0.5, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, at = (a, b) => D[(((b % n + n) % n) * n + (a % n + n) % n) * 4 + c];
-    return ((at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v) / 255;
-  }
-
-  mireAt(x, z) {
-    if (!this.noise) return 0.5;
-    const wx = x + this.ox, wz = z + this.oz, t = clamp((this.hum(wx / NEAR_HOLLOW + 0.71, wz / NEAR_HOLLOW + 0.71, 2) + (0.5 - this.hum(wx / WIDE_HOLLOW + 0.3, wz / WIDE_HOLLOW + 0.3, 1)) * 0.2 - 0.42) / 0.32, 0, 1);
-    return t * t * (3 - 2 * t);
+  tableAt(x, z) {
+    const g = SOIL_LIST[this.kindAt ? this.kindAt(x, z) : 0];
+    if (!g || g.grain) return -1;
+    const i = Math.round((x + this.ox) * CPM), j = Math.round((z + this.oz) * CPM), s = this.slot(i >> 5, j >> 5), age = s < 0 ? 99 : this.time - this.born[s * TT + (i & 31) * SIDE + (j & 31)];
+    const mud = g.mud ? 1 : 0, e = 0.5, gx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e), gz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+    return -0.02 - SEEP.deep * Math.exp(-age / SEEP.secs) - 0.075 * (1 - this.land.soft(x, z)) * (1 - 0.3 * mud) - 0.26 * (1 - Math.min(1, this.wet + 0.45 * mud)) - 3.5 * Math.max(0, 0.99 - 1 / Math.sqrt(1 + gx * gx + gz * gz));
   }
 
   poolAt(x, z) {
-    if (!this.heightAt) return 0;
-    const h = this.at(x, z);
-    if (h > -0.02) return 0;
-    const g = SOIL_LIST[this.kindAt ? this.kindAt(x, z) : 0];
-    if (!g || g.grain) return 0;
-    const i = Math.round((x + this.ox) * CPM), j = Math.round((z + this.oz) * CPM), s = this.slot(i >> 5, j >> 5), age = s < 0 ? 99 : this.time - this.born[s * TT + (i & 31) * SIDE + (j & 31)];
-    const mud = g.mud ? 1 : 0, e = 0.5, gx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e), gz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
-    return Math.max(0, -0.02 - SEEP.deep * Math.exp(-age / SEEP.secs) - 0.075 * (1 - this.mireAt(x, z)) * (1 - 0.3 * mud) - 0.26 * (1 - Math.min(1, this.wet + 0.45 * mud)) - 3.5 * Math.max(0, 0.99 - 1 / Math.sqrt(1 + gx * gx + gz * gz)) - h);
+    if (!this.land) return 0;
+    const h = this.at(x, z), l = this.land.pool(x, z, this.wet), d = (h < -0.02 ? Math.max(l, this.tableAt(x, z)) : l) - h;
+    return d > 0.008 ? d : 0;
+  }
+
+  floodAt(x, z) {
+    const d = this.poolAt(x, z);
+    return d > 0 ? this.heightAt(x, z) + this.at(x, z) + d : -Infinity;
   }
 
   rnd() { let s = this.seed = this.seed + 0x6d2b79f5 | 0; s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); return ((s ^ s >>> 14) >>> 0) / 4294967296; }

@@ -1,19 +1,39 @@
 import { ppf } from './origin.js';
 import { LAYER } from './textures.js';
-import { SEEP } from './soil.js';
+import { SEEP, POOL_SPAN, POOL_LOW, DRY_DROP } from './mire.js';
+import { WAKE_LAND } from './wake.js';
 
 const LUMP = ppf(0.9);
 
 export const SOIL_POOL = `
-float mireAt(vec2 p) { return smoothstep(0.42, 0.74, textureLod(tNoise, p / ${ppf(4.5)} + 0.71, 0.0).b + (0.5 - textureLod(tNoise, p / ${ppf(97)} + 0.3, 0.0).g) * 0.2); }
-float poolAt(vec2 p, vec2 slant, float mud, float born) {
+vec4 mireTap(vec2 xz) { return textureLod(tGround, vec3((xz + uMap.x + 0.5) / (uMap.w + 1.0), 2.0), 0.0); }
+float poolOf(vec4 t) { float l = t.r * ${POOL_SPAN.toFixed(3)} - ${POOL_LOW.toFixed(3)}; return l <= -0.3 ? -1.0 : l - ${DRY_DROP.toFixed(3)} * (1.0 - min(1.0, uWet * 1.18 + 0.6 * t.g * t.g)); }
+float tableOf(vec4 t, vec2 slant, float mud, float born) {
   float damp = clamp(uWet * 1.18 + 0.45 * mud, 0.0, 1.0), slope = 1.0 - sqrt(max(1.0 - dot(slant, slant), 0.0));
-  return -0.02 - ${SEEP.deep.toFixed(3)} * exp(-max(uSoilC.w - born, 0.0) / ${SEEP.secs.toFixed(1)}) - 0.075 * (1.0 - mireAt(p)) * (1.0 - 0.3 * mud) - 0.26 * (1.0 - damp) - 3.5 * max(slope - 0.01, 0.0);
+  return -0.02 - ${SEEP.deep.toFixed(3)} * exp(-max(uSoilC.w - born, 0.0) / ${SEEP.secs.toFixed(1)}) - 0.075 * (1.0 - t.g) * (1.0 - 0.3 * mud) - 0.26 * (1.0 - damp) - 3.5 * max(slope - 0.01, 0.0);
+}
+`;
+
+export const RAIN_RINGS = `
+vec2 rainRings(vec2 xz, float time) {
+  vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 cell = ri + vec2(float(i), float(j));
+    vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+    float t = fract(time * (0.9 + 0.4 * h.z) + h.z * 7.0);
+    vec2 d = rp - (cell + 0.15 + 0.7 * h.xy);
+    float r = length(d), x = r - t * 1.4;
+    float wave = sin(x * 26.0) * exp(-x * x * 40.0) * (1.0 - t) * (1.0 - t);
+    sl += d / max(r, 1e-3) * wave;
+  }
+  return sl;
 }
 `;
 
 export const SOIL_FRAG_PARS = `
-float soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0;
+${WAKE_LAND}${RAIN_RINGS}uniform vec2 uRainT;
+vec2 soWave = vec2(0.0);
+float soScum = 0.0, soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0;
 vec4 soSkin = vec4(0.0);
 vec3 soHue = vec3(1.0), soTone = vec3(1.0);
 const vec2 LUG[4] = vec2[4](vec2(0.12, 0.133), vec2(0.045, 0.14), vec2(0.0565, 0.12), vec2(0.163, 0.195));
@@ -42,12 +62,11 @@ vec3 treadAt(vec2 xz, float px, out float seen) {
 `;
 
 export const SOIL_WEIGHTS = `
+  vec4 soMud = inMap ? mireTap(pL.xz) : vec4(0.0, 0.3, 0.0, 0.5);
+  float soLevel = poolOf(soMud);
   float soAny = so.a + abs(so.r);
   if (soAny > 0.002) {
-    if (so.r < -0.008) {
-      soDeep = max(poolAt(p.xz, nG.xz, sp.g, max(abs(pL.x - uSoilC.x), abs(pL.z - uSoilC.y)) < 14.5 ? soilSkin(p.xz).b : 0.0) - so.r, 0.0) * (1.0 - wSand);
-      soFlood = smoothstep(0.0, 0.007, soDeep); so.yz *= 1.0 - soFlood;
-    }
+    if (so.r < -0.008 && wSand < 0.9) soLevel = max(soLevel, tableOf(soMud, nG.xz, sp.g, max(abs(pL.x - uSoilC.x), abs(pL.z - uSoilC.y)) < 14.5 ? soilSkin(p.xz).b : 0.0));
     vec2 soD = abs(pL.xz - uSoilC.xy);
     float soK = 1.0 - smoothstep(11.5, 14.5, max(soD.x, soD.y));
     if (soK > 0.0) {
@@ -135,11 +154,23 @@ export const SOIL_SURFACE = `
 
 export const SOIL_WATER = `
   gRough = mix(gRough, soSheen, soMire * (1.0 - smoothstep(34.0, 54.0, dist)));
-  pud = mix(pud, 0.0, smoothstep(0.003, 0.012, abs(so.r)) * (1.0 - soFlood));
-  if (soFlood > 0.0) {
-    float thick = 1.0 - exp(-38.0 * soDeep);
-    c = mix(c, (0.35 * c + 0.65 * vec3(0.12, 0.092, 0.062)), thick * soFlood);
-    pud = max(pud, soFlood * (1.0 - kRock));
-    gPomAO = mix(gPomAO, 1.0, soFlood); gPomSh = mix(gPomSh, 1.0, soFlood * thick);
+  float soRim = smoothstep(-0.13, -0.015, soLevel - so.r) * (1.0 - kRock);
+  c *= 1.0 - 0.3 * soRim * (1.0 - gWet); gRough = mix(gRough, 0.3 + 0.25 * hgt, soRim * 0.8);
+  if (soLevel - so.r > -0.03) {
+    vec3 wk = wakeLand(pL.xz);
+    float shoal = 1.0 - smoothstep(26.0, 70.0, dist);
+    soDeep = soLevel - so.r + wk.z - shoal * ((hgt - 0.5) * 0.034 * (1.0 - 0.6 * soMire) + (nzP.a - 0.5) * 0.02);
+    soFlood = smoothstep(0.0, 0.009 + 0.02 * smoothstep(40.0, 200.0, dist), soDeep);
+    float murk = 1.0 - exp(-24.0 * max(soDeep, 0.0));
+    vec3 brew = mix(vec3(0.135, 0.102, 0.068), vec3(0.1, 0.082, 0.058), soMud.a);
+    c = mix(c, mix(c * 0.62, brew, murk), soFlood);
+    pud = max(pud, soFlood);
+    gPomAO = mix(gPomAO, 1.0, soFlood * murk); gPomSh = mix(gPomSh, 1.0, soFlood * murk);
+    soWave = wk.xy;
+    if (uRainT.y > 0.01 && dist < 34.0) soWave += rainRings(p.xz * 1.9, uRainT.x) * 0.22 * uRainT.y * (1.0 - smoothstep(14.0, 34.0, dist));
+    vec4 b0 = textureGrad(tNoise, p.xz / ${ppf(2.3)} + uRainT.x * vec2(0.021, 0.013), gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)}), b1 = textureGrad(tNoise, p.zx / ${ppf(0.9)} - uRainT.x * vec2(0.03, 0.017), gDy / ${ppf(0.9)}, gDx / ${ppf(0.9)});
+    soWave += ((b0.rg - 0.5) * 0.05 + (b1.gb - 0.5) * 0.035) * smoothstep(0.01, 0.08, soDeep);
+    float scum = wakeFoam(pL.xz) * soFlood;
+    if (scum > 0.01) { float lace = b1.a * 0.6 + b0.b * 0.4; scum = smoothstep(0.95 - 0.8 * scum, 1.2 - 0.8 * scum, lace) * 0.8; c = mix(c, vec3(0.36, 0.3, 0.23), scum); soScum = scum; }
   }
 `;

@@ -207,6 +207,7 @@ export class Weather {
     if (Math.abs(this.s - (e.appliedWeather?.s ?? -1)) > 0.004 || Math.abs(this.bow - (e.appliedWeather?.bow ?? -1)) > 0.004) { e.soften?.(); e.dirty = true; }
 
     this.terrainView.uniforms.uWet.value = this.wet * 0.85;
+    this.terrainView.uniforms.uRainT.value.set(this.time % 4096, this.rain);
     const h = e.hour, ss = THREE.MathUtils.smoothstep;
     this.terrainView.uniforms.uDew.value = Math.max(ss(h, 4.8, 6.3) * (1 - ss(h, 8.5, 10.5)), this.wet * (1 - this.rain) * 0.7);
     if (this.dust) this.dust.wet = this.wet;

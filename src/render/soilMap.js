@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SIDE, COARSE } from '../world/soil.js';
+import { WAKE_LAYER } from '../world/wake.js';
 
 const N = 1024, B = 32, CC = COARSE * COARSE;
 const NONE = 0, SPOTS = 14;
@@ -30,7 +31,7 @@ vec4 soilShape(vec2 xz, vec2 pat) {
 export class SoilMap {
   constructor(renderer, soil) {
     this.renderer = renderer; this.soil = soil;
-    this.target = new THREE.WebGLArrayRenderTarget(N, N, 6, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+    this.target = new THREE.WebGLArrayRenderTarget(N, N, 7, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
     this.target.texture.colorSpace = THREE.NoColorSpace;
     renderer.initRenderTarget(this.target);
     SOIL.tSoil.value = this.target.texture;
@@ -136,6 +137,12 @@ export class SoilMap {
       else if (was !== NONE) this.send(k === 0 ? 0 : k + 2, (a & B - 1) * B, (b & B - 1) * B, B, B, this.zero, k === 0 ? 3 : 1);
     }
     at.v = version();
+  }
+
+  wake(from, n) {
+    this.renderer.setRenderTarget(from);
+    this.begin();
+    this.gl.copyTexSubImage3D(this.gl.TEXTURE_2D_ARRAY, 0, 0, 0, WAKE_LAYER, 0, 0, n, n);
   }
 
   sway(blocks) {

@@ -188,10 +188,11 @@ async function main() {
   soil.ox = ORIGIN.x; soil.oz = ORIGIN.z;
   soil.heightAt = (x, z) => terrain.heightAt(x, z);
   soil.kindAt = (x, z) => terrain.surfaceAt(x, z)?.soil?.id ?? HARD;
-  soil.noise = env.sky.noise.image.data;
+  soil.land = { soft: (x, z) => terrain.wetland.soft(x, z), pool: (x, z, wet) => terrain.wetland.pool(x, z, wet) };
+  const waterAt = (x, z) => Math.max(terrain.waterLevelAt(x, z), soil.floodAt(x, z));
   terrainView.setSoil(soil);
   const bend = new Bend((x, z) => terrain.surfaceHeight(x, z));
-  const ground = { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), surfaceAt, water: { level: (x, z) => terrain.waterLevelAt(x, z), flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } };
+  const ground = { soil, surfaceMix: (x, z, list, share) => terrain.surfaceMix(x, z, list, share), surfaceAt, water: { level: waterAt, flow: (x, z, out) => terrain.waterFlowAt(x, z, out) } };
   let vehicle = new Vehicle(RAPIER, world, P, { ...ground, position: { x: SPAWN.x, y: spawnY, z: SPAWN.z }, yaw: SPAWN.yaw });
   vehicle.pressures = [tuning.setup.tyres.pressF, tuning.setup.tyres.pressR];
   vehicle.stops.refresh()?.fill();
@@ -228,15 +229,15 @@ async function main() {
   const touch = new TouchControls({ input, canvas, hud, action: (id, by) => input.act(id, 'touch', by) });
   hud.setDevice(input.device);
   const audio = new GameAudio();
-  const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt });
   dust.wind = grass.shared.uWind.value;
   const grime = new Grime();
-  const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
   bits.wind = grass.shared.uWind.value;
   dust.bits = bits;
-  const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
   const plume = new Plume(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value });
-  const splash = new Splash({ spray, plume, dust, bits, soil, movers, waterAt: (x, z) => terrain.waterLevelAt(x, z) });
+  const splash = new Splash({ spray, plume, dust, bits, soil, movers, waterAt });
   scenery.parts.push({ configure: q => { const k = SPRAY[q.spray] ?? 1; spray.setAmount(k); plume.setAmount(k); } });
   Object.assign(trees.timber, { soil, bits, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
@@ -253,6 +254,7 @@ async function main() {
   let camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
+  wake.land = soilMap;
 
 
   const prevPos = new THREE.Vector3().copy(vehicle.pos), curPos = new THREE.Vector3().copy(vehicle.pos);

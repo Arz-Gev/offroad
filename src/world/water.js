@@ -6,6 +6,7 @@ import { MAP_SIZE, streamSpeed } from './terrain.js';
 import { REFLECT, SSR_GLSL } from '../render/reflect.js';
 import { LOCAL_ENV } from '../render/carEnv.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
+import { RAIN_RINGS } from './soilLook.js';
 import { ORDER } from '../render/order.js';
 
 const HALF = MAP_SIZE / 2;
@@ -63,20 +64,7 @@ varying vec3 vFlow;
 varying vec2 vDir;
 varying vec3 vWPos;
 float wDepth, wFoam, wMilk;
-vec2 rainRings(vec2 xz) {
-  vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 cell = ri + vec2(float(i), float(j));
-    vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
-    float t = fract(uTime * (0.9 + 0.4 * h.z) + h.z * 7.0);
-    vec2 d = rp - (cell + 0.15 + 0.7 * h.xy);
-    float r = length(d), x = r - t * 1.4;
-    float wave = sin(x * 26.0) * exp(-x * x * 40.0) * (1.0 - t) * (1.0 - t);
-    sl += d / max(r, 1e-3) * wave;
-  }
-  return sl;
-}
-float wHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
+${RAIN_RINGS}float wHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
 float wGround(vec2 xz) {
   vec2 f = (xz + uMap.x) / uMap.y;
   ivec2 i = ivec2(floor(f)); vec2 t = f - vec2(i);
@@ -139,7 +127,7 @@ sl *= mix(mix(0.3, 1.2, smoothstep(0.42, 0.58, breeze)), 1.0, uStream);
 roughnessFactor = sqrt(roughnessFactor * roughnessFactor + 0.05 * uRipple * uRipple * smoothstep(0.015, 0.7, length(fwidth(vWPos.xz))) * mix(0.4, 1.3, smoothstep(0.42, 0.58, breeze)));
 vec2 across = vec2(vDir.y, -vDir.x);
 vec2 slW = across * sl.x + vDir * sl.y;
-if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat) * 0.35 * uRain * (1.0 - smoothstep(25.0, 70.0, dist));
+if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat, uTime) * 0.35 * uRain * (1.0 - smoothstep(25.0, 70.0, dist));
 vec3 wk = wakeAt(vWPos.xz);
 slW += wk.xy;
 vec3 nW = normalize(vec3(-slW.x, 1.0, -slW.y));

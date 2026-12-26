@@ -111,6 +111,28 @@ export function roughen(t, ease = null) {
   }
 }
 
+export function slump(t, x0, x1, z0, z1) {
+  const { heights: H, NN } = t, half = MAP_SIZE / 2, S2 = Math.SQRT2 * CELL, a0 = Math.round((x0 + half) / CELL), a1 = Math.round((x1 + half) / CELL), b0 = Math.round((z0 + half) / CELL), b1 = Math.round((z1 + half) / CELL);
+  const lean = (ix, iz) => 0.72 + 0.14 * rib(ix * 0.09, iz * 0.09) + 0.1 * tuft(ix * 0.31, iz * 0.31), was = new Float32Array((a1 - a0 + 1) * (b1 - b0 + 1)), W = b1 - b0 + 1;
+  for (let i = a0; i <= a1; i++) for (let j = b0; j <= b1; j++) was[(i - a0) * W + j - b0] = H[i * NN + j];
+  for (let round = 0; round < 2; round++) for (const w of [1, -1]) for (let i = w > 0 ? a0 + 1 : a1 - 1; w > 0 ? i < a1 : i > a0; i += w) for (let j = w > 0 ? b0 + 1 : b1 - 1; w > 0 ? j < b1 : j > b0; j += w) {
+    const o = i * NN + j, s = lean(i, j), m = Math.max(H[o - NN * w] - s * CELL, H[o - w] - s * CELL, H[o - (NN + 1) * w] - s * S2, H[o - (NN - 1) * w] - s * S2);
+    if (m > H[o]) H[o] = m;
+  }
+  const next = new Float32Array(was.length);
+  for (let pass = 0; pass < 5; pass++) {
+    for (let i = a0 + 1; i < a1; i++) for (let j = b0 + 1; j < b1; j++) {
+      const o = i * NN + j, h = H[o], bend = (H[o - 1] + H[o + 1] + H[o - NN] + H[o + NN]) / 4 - h, soft = smoothstep(0.03, 0.12, Math.abs(bend));
+      next[(i - a0) * W + j - b0] = h + bend * 0.8 * soft;
+    }
+    for (let i = a0 + 1; i < a1; i++) for (let j = b0 + 1; j < b1; j++) H[i * NN + j] = next[(i - a0) * W + j - b0];
+  }
+  for (let i = a0 + 1; i < a1; i++) for (let j = b0 + 1; j < b1; j++) {
+    const up = H[i * NN + j] - was[(i - a0) * W + j - b0];
+    if (up > 0.02) H[i * NN + j] += Math.min(1, up * 1.5) * (0.1 * rib(i * 0.16, j * 0.16) + 0.05 * tuft(i * 0.42, j * 0.42));
+  }
+}
+
 export function footing(t, x, z) {
   const h = t.surfaceHeight(x, z), r = 0.4;
   if (h === t.before.surfaceHeight(x, z)) return h;

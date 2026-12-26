@@ -33,7 +33,7 @@ export function buildWindow(world, dims, ox, oz) {
   const b = bakeWindow(t, dims);
   const win = windowData(t, b);
   win.times = { ...t.times, ...b.bakeTimes, total: Math.round(performance.now() - t0) };
-  const transfer = [win.trailByte.buffer, win.light.buffer, t.heights.buffer, t.surface.buffer, t.trailDist.buffer, t.far.heights.buffer, b.splat.buffer, b.groundData.buffer, b.landData.buffer,
+  const transfer = [win.trailByte.buffer, win.light.buffer, t.heights.buffer, t.surface.buffer, t.trailDist.buffer, t.mire.buffer, t.far.heights.buffer, b.splat.buffer, b.groundData.buffer, b.landData.buffer,
     b.trees.buffer, b.farTrees.buffer, b.farLand.buffer, b.logs.buffer, ...[b.rocks.near, b.rocks.far].flatMap(r => [r.pos.buffer, r.nrm.buffer, r.col.buffer, r.idx.buffer]),
     ...b.pyramid.mins.map(a => a.buffer), ...b.pyramid.maxs.map(a => a.buffer), ...b.pyramid.rocks.map(a => a.buffer), ...b.grassDens.map(l => l.a.buffer)];
   return { win, transfer };

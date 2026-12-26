@@ -88,7 +88,7 @@ void main() {
   float up = d.y;
 
   #ifndef NO_SUN
-  col = mix(col, mix(lut(normalize(vec3(d.x, 0.0, d.z))) * 0.92 + uGround * 0.2, uBounce, uDeep), smoothstep(0.0, -0.08, up));
+  col = mix(col, mix(mix(lut(normalize(vec3(d.x, 0.0, d.z))), uHazeCol, uOvercast) * 0.92 + uGround * 0.2, uBounce, uDeep), smoothstep(0.0, -0.08, up));
   #endif
   if (uOvercast > 0.0) col = mix(col, mix(uHazeCol, uOvercastCol * (0.6 + 0.4 * max(up, 0.0)), smoothstep(0.0, 0.3, up)), uOvercast * smoothstep(-0.12, 0.0, up));
   #ifdef NO_SUN
@@ -96,7 +96,7 @@ void main() {
   float hzA = fract(atan(d.x, d.z) / 6.2831853) * 32.0;
   int hz0 = int(hzA) % 32;
   float hz = mix(uHoriz[hz0], uHoriz[(hz0 + 1) % 32], hzA - floor(hzA));
-  col = mix(col, uBounce + lut(normalize(vec3(d.x, 0.0, d.z))) * uLowFill, smoothstep(0.0, -0.05, up - hz));
+  col = mix(col, uBounce + mix(lut(normalize(vec3(d.x, 0.0, d.z))), uHazeCol, uOvercast) * uLowFill, smoothstep(0.0, -0.05, up - hz));
   #endif
 
   if (uStars > 0.001 && up > -0.02) {

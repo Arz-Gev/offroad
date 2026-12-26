@@ -618,7 +618,7 @@ export function windowData(t, b) {
     trailByte,
     ox: t.ox, oz: t.oz,
     heights: t.heights, surface: t.surface, trailDist: t.trailDist, far: t.far,
-    water: t.water, sites: t.sites, muds: t.muds, lakes: t.lakes,
+    mire: t.mire, water: t.water, sites: t.sites, muds: t.muds, lakes: t.lakes,
     roads: (t.roads || []).map(r => ({ key: r.key, xs: r.path.xs, zs: r.path.zs, hs: Float64Array.from(r.hs), spur: r.spur })),
     light: makeLightMap(b.splat, b.groundData, b.landData),
     ...b,

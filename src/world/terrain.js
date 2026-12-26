@@ -2,12 +2,11 @@ import { smoothstep, lerp, fbm, hyp } from './noise.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { lakeShape, lakeE } from './worldgen.js';
 import { roughen } from './relief.js';
+import { wallow, flood, Mire } from './mire.js';
+import { MAP_SIZE, CELL, N, SURF } from './grid.js';
 
-export const MAP_SIZE = 1024;
-export const CELL = 0.5;
+export { MAP_SIZE, CELL, N, SURF };
 export const LIGHT_N = MAP_SIZE / 4;
-export const N = Math.round(MAP_SIZE / CELL);
-export const SURF = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, gravel: 5 };
 export const SURF_LIST = [SURFACES.grass, SURFACES.dirt, SURFACES.rock, SURFACES.mud, SURFACES.sand, SURFACES.gravel];
 
 export const FAR_SIZE = 8192, FAR_CELL = 16, FAR_N = FAR_SIZE / FAR_CELL;
@@ -96,10 +95,11 @@ export class Terrain {
     const t = Object.create(Terrain.prototype);
     Object.assign(t, {
       world: null, ox: win.ox, oz: win.oz, NN: N + 1, heights: win.heights, surface: win.surface, trailDist: win.trailDist,
-      far: win.far, water: win.water, sites: win.sites, muds: win.muds, lakes: win.lakes, lake: win.lakes[0] || null,
+      mire: win.mire, far: win.far, water: win.water, sites: win.sites, muds: win.muds, lakes: win.lakes, lake: win.lakes[0] || null,
     });
     t.roads = win.roads.map(r => ({ key: r.key, path: new Path(r.xs, r.zs), hs: r.hs, spur: r.spur }));
     t.trailCurves = t.roads.map(r => r.path);
+    t.wetland = new Mire(t.mire);
     return t;
   }
 
@@ -181,6 +181,7 @@ export class Terrain {
     for (const e of roads) for (const m of e.muds) if (inBox(m.x, m.z, 20)) muds.push({ ...m, x: m.x - ox, z: m.z - oz });
     this.muds = muds;
     for (const m of muds) this.stampEllipse(m.x, m.z, m.rx, m.rz, (x, z, i, e) => {
+      e += 0.24 * W.n1((x + ox) * 0.16, (z + oz) * 0.16) + 0.1 * W.n1((x + ox) * 0.47, (z + oz) * 0.47);
       const w = smoothstep(1.3, 0.6, e);
       H[i] -= m.depth * w * (0.8 + 0.2 * W.n1((x + ox) * 0.3, (z + oz) * 0.3));
       if (e < 1.0) this.surface[i] = SURF.mud;
@@ -190,14 +191,6 @@ export class Terrain {
     for (let q = 0; q < this.seals.length; q += 2) { const i = this.seals[q]; H[i] = Math.max(H[i], this.seals[q + 1]); }
     this.seals = null;
     lap('streams+smooth');
-
-    for (const m of muds) {
-      let lo = 1e9, rim = 1e9;
-      this.stampEllipse(m.x, m.z, m.rx, m.rz, (x, z, i, e) => { if (e < 0.7) lo = Math.min(lo, H[i]); });
-      for (let a = 0; a < 48; a++) { const t = a / 48 * Math.PI * 2; for (const f of [0.8, 0.875, 0.95]) rim = Math.min(rim, this.heightAt(m.x + Math.cos(t) * m.rx * f, m.z + Math.sin(t) * m.rz * f)); }
-      const level = Math.min(lo + 0.12, rim - 0.03);
-      if (level > lo + 0.03 && Math.abs(m.x) < half - 15 && Math.abs(m.z) < half - 15) this.water.push({ type: 'pool', x: m.x, z: m.z, rx: m.rx * 0.95, rz: m.rz * 0.95, level, muddy: true });
-    }
 
     for (let ix = 1; ix < N; ix++) {
       for (let iz = 1; iz < N; iz++) {
@@ -209,8 +202,12 @@ export class Terrain {
       }
     }
     lap('surfaces');
+    wallow(this, { less: (x, z) => this.sites.reduce((m, s) => Math.max(m, s.type === 'lake' ? 0 : 1.4 * smoothstep(26, 12, Math.hypot(x - s.x, z - s.z))), 0) });
+    lap('mud');
     roughen(this);
     lap('relief');
+    flood(this);
+    lap('puddles');
   }
 
   setFar(fh, reach = Infinity) {

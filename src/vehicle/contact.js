@@ -299,7 +299,7 @@ export class Contact {
   }
 
   blend() {
-    const m = this.soilMix, { list, share, p } = this, wet = this.v.wet, mire = wet > 0.02 ? this.v.soil.mireAt(p.x, p.z) : 0.5;
+    const m = this.soilMix, { list, share, p } = this, wet = this.v.wet, mire = this.v.soil?.land ? this.v.soil.land.soft(p.x, p.z) : 0.5;
     let sum = 0, most = 0;
     for (const q of BLEND) m[q] = 0;
     m.hard = false; m.id = HARD;
