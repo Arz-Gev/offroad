@@ -21,7 +21,7 @@ import { makeRockMaterial, makeEarthMaterial } from './world/materials.js';
 import { buildProps } from './world/props.js';
 import { Environment, QUICK_HOURS, QUICK_ORDER, PROBE } from './world/environment.js';
 import { applySetup, rideRaise, useCar } from './vehicle/tuning.js';
-import { CarPark, boxOf, lampsOf } from './carpark.js';
+import { CarPark, boxOf } from './carpark.js';
 import { MAP_SIZE } from './world/terrain.js';
 import { ColliderView } from './vehicle/colliderView.js';
 import { TuningPanel, savedSetup } from './tuningPanel.js';
@@ -34,7 +34,7 @@ import { VehicleView } from './vehicle/vehicleView.js';
 import { missingControls } from './vehicle/controls.js';
 import { CameraRig, CAM_NAMES, camModesFor } from './cameraRig.js';
 import { Turret } from './vehicle/turret.js';
-import { Gunnery } from './weapons.js';
+import { Gunnery, muzzleLights } from './weapons.js';
 import { Input, setCarControls, hasControl, capsHTML } from './input.js';
 import { TouchControls } from './touch.js';
 import { HUD, fmtPressure, escapeHTML } from './hud.js';
@@ -48,7 +48,7 @@ import { Brush } from './world/brush.js';
 import { Wipers } from './vehicle/wipers.js';
 import { Uploader } from './render/uploader.js';
 import { Warmup, BLANK, draft } from './render/warmup.js';
-import { lampStandIns } from './vehicle/model/lamps.js';
+import { LampSet, everyLamp } from './vehicle/model/lampSet.js';
 import { SKYLINE, initSkyline } from './render/skyline.js';
 import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
@@ -117,9 +117,10 @@ async function main() {
   const pipeline = new RenderPipeline(renderer, scene, camera);
 
   const env = new Environment(renderer, scene, pipeline);
-  const firstLook = startQuality(renderer, settings), muzzles = makeCarParams().turret ? [new THREE.SpotLight(), new THREE.PointLight()] : [];
+  const firstLook = startQuality(renderer, settings), muzzles = muzzleLights(), lampSet = new LampSet(scene);
+  scene.add(...muzzles, muzzles[0].target);
   env.sun.castShadow = !!SHADOWS[firstLook.shadows];
-  const dropDrafts = draft({ renderer, scene, camera, target: pipeline.hdr, probe: PROBE }, draftGround(firstLook), env.nightAt(settings.get('time')) ? [...muzzles, ...lampStandIns(carDef(car))] : muzzles);
+  const dropDrafts = draft({ renderer, scene, camera, target: pipeline.hdr, probe: PROBE }, draftGround(firstLook), env.nightAt(settings.get('time')) ? everyLamp() : []);
   setLoading('Growing the forest…', 0.2); await frame();
   const bark = makeBarkMaps(await barkPhotos);
   const treeModels = makeTreeModels(renderer, await leafPhoto, bark);
@@ -202,14 +203,14 @@ async function main() {
   pipeline.gi.screen.setCars([giCar(model, carBox, vehicle)]);
   pipeline.taa.setCar(model.root);
   env.sun.shadow.setCar?.(model.root, camera, carBox);
-  giSticky(model.root);
+  giSticky(model.root, model.own = { value: 1 });
   model.batch = batchByMaterial(model.root);
   model.flex?.ease();
   if (P.turret && model.turret) vehicle.turret = new Turret(P.turret);
   let view = new VehicleView(model, vehicle);
   const carEnv = pipeline.carEnv = new CarEnv(renderer, scene);
   carEnv.setCar(model.root, carBox.c); carEnv.also(model.root);
-  if (model.mirrors?.length) carEnv.setMirrors(new Mirrors(model.mirrors));
+  if (model.mirrors?.length) carEnv.setMirrors(new Mirrors(model.mirrors, model.own));
   carEnv.sunDisc = env.sky.uniforms.uSunDisc; carEnv.deep = env.sky.uniforms.uDeep; carEnv.sun = env.sun;
   env.fog.setLamp(model.lights.head);
   const colliderView = new ColliderView(scene, model, vehicle);
@@ -247,7 +248,7 @@ async function main() {
   carEnv.onDone = () => { trees.asPictures(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
   let guns = null;
-  const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume, cars: () => park.targets() }); guns.setViewport(pipeline.height || 720); };
+  const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
   let camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
@@ -272,7 +273,7 @@ async function main() {
 
   const game = { wipers, brush, movers, map, hooks, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
-  if (vehicle.turret) { needGuns(vehicle, model); guns.show(true); }
+  if (vehicle.turret) needGuns(vehicle, model);
 
   const mp = new Multiplayer({
     map: map.id,
@@ -297,8 +298,7 @@ async function main() {
       try { const setup = savedSetup(); return { P: applySetup(makeCarParams(id), setup), pressures: [setup.tyres.pressF, setup.tyres.pressR], setup: JSON.stringify(setup) }; } finally { if (id !== now) useCar(now); }
     },
     prepare: ready => warm.join(ready),
-    drop: commit => warm.drop(commit),
-    guns: needGuns, gunLights: () => guns.lights,
+    guns: needGuns,
     changed: () => { game.redraw = 3; if (menu.isOpen) menu.refresh(); },
     sit(u, old) {
       const seat = pipeline.seated;
@@ -320,10 +320,9 @@ async function main() {
       env.sun.shadow.setCar(model.root, camera, carBox);
       carEnv.setCar(model.root, carBox.c); carEnv.setMirrors(u.mirrors || null);
       env.fog.setLamp(model.lights.head);
-      warm.lamps = lampsOf(model);
+      warm.lamps = lampSet.follow(model);
       old.view.lampGate = null; view.lampGate = want => warm.lampGate(!!want);
       if (vehicle.turret) guns.mount(vehicle, model);
-      guns?.show(!!vehicle.turret);
       colliderView.follow(model, vehicle);
       placeCar(vehicle); brush.vehicle = vehicle;
       mp.changeCar(vehicle, view);
@@ -788,6 +787,7 @@ async function main() {
       rPos.lerpVectors(prevPos, curPos, alpha);
       rQ.slerpQuaternions(prevQ, curQ, alpha);
       view.update(rPos, rQ, paused ? 0 : dt, { night: env.night, darkness: env.darkness, shadows: true, inside: rig.mode === 'cockpit', alpha });
+      lampSet.sync();
       setWheelShade(model, vehicle);
       colliderView.update();
       rig.update(dt, input, rPos, rQ, vehicle, model);
@@ -872,7 +872,7 @@ async function main() {
   settings.applyAll({ startup: true });
   refreshSound();
 
-  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampsOf(model) });
+  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
     tick(1 / 60, false);
@@ -919,7 +919,7 @@ async function main() {
     last = now;
     if (dt > 0.1) dt = 0.1;
     if (dt <= 0 || game.holdLoop) return;
-    park.pump(warm);
+    park.pump();
     if (warm.job) {
       warm.step(game.paused);
       if (warm.part < 1 && now - warm.job.t0 > 400 && now - told > 250) { told = now; say('quality', `Preparing graphics… ${Math.round(warm.part * 100)}%`, '', 1.2); }

@@ -9,7 +9,8 @@ import { Turret } from './vehicle/turret.js';
 import { Wreck } from './wreck.js';
 import { Target } from './vehicle/shots.js';
 import { Mirrors } from './render/mirrors.js';
-import { BLANK } from './render/warmup.js';
+import { giSticky } from './render/gi.js';
+import { lampsOf } from './vehicle/model/lampSet.js';
 import { carDef } from './cars/index.js';
 
 export const MOST_CARS = 5;
@@ -20,18 +21,13 @@ const rest = (b, bed) => { b.resetForces(false); b.resetTorques(false); if (bed)
 const _a = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
 
 const halfWidth = P => Math.max(P.track / 2 + P.tire.width / 2, ...P.colliders.map(c => Math.abs(c[0]) + c[3]));
-export const lampsOf = m => [m.lights.head, ...m.lights.aux, m.lights.rear];
 export const boxOf = root => { const b = new THREE.Box3().setFromObject(root); return { c: b.getCenter(new THREE.Vector3()), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }; };
-const matsOf = root => { const s = new Set(); root.traverse(o => { for (const m of [].concat(o.material || [])) if (m.defines) s.add(m); }); return [...s]; };
-const sticky = (m, on) => { const { GI_STICKY, ENV_LOCAL, ...d } = m.defines; if (on) d.GI_STICKY = ''; if (ENV_LOCAL !== undefined) d.ENV_LOCAL = ''; return d; };
 
 export class CarPark {
   constructor(api) {
     Object.assign(this, api);
-    this.units = []; this.all = []; this.asks = []; this.coming = 0;
-    this.events = []; this.me = null;
-    this.stand = new THREE.Group();
-    this.scene.add(this.stand);
+    this.units = []; this.all = []; this.coming = 0;
+    this.events = []; this.me = null; this.want = null;
   }
 
   get awake() { return this.units.some(u => !u.asleep); }
@@ -61,19 +57,20 @@ export class CarPark {
       if (P.turret && model.turret) { v.turret = new Turret(P.turret); this.guns(v, model); }
       const u = { id, v, model, box, lamps, setup, ready: false, view: new VehicleView(model, v) };
       this.unhook(u);
+      giSticky(model.root, model.own = { value: 0 });
       this.carEnv.also(model.root);
       model.batch = batchByMaterial(model.root);
       model.flex?.ease();
       v.shots.target = target;
-      u.mirrors = model.mirrors?.length ? new Mirrors(model.mirrors) : null;
+      u.mirrors = model.mirrors?.length ? new Mirrors(model.mirrors, model.own) : null;
       this.enter(u);
       model.root.visible = false;
       this.scene.add(model.root);
       for (const c of Object.values(model.lights.cookies)) this.renderer.initTexture(c);
       this.prepare(() => {
+        if (!this.units.includes(u)) return;
         u.ready = true; u.hot = AFTER;
         this.say('park', `${name} is here · ${this.key('swap')} to drive it`, 'good', 5); this.changed();
-        this.learn();
       });
       return u;
     } catch (e) { console.warn('car park', e); this.say('park', `Could not bring the ${name}`, 'warn'); return null; }
@@ -100,63 +97,25 @@ export class CarPark {
   hook(u) { for (const [L, at, T, on] of u.lamps) { at.add(L); on.add(T); } }
   unhook(u) { for (const [L, , T] of u.lamps) { L.visible = false; L.removeFromParent(); T.removeFromParent(); } }
 
-  lights(u) { return [...u.lamps.map(l => l[0]), ...(u.v.turret ? this.gunLights() : [])]; }
-
-  look(u) {
-    const me = this.me, stand = this.stand.children, old = this.lights(me), next = this.lights(u), bare = next.filter(l => l.castShadow && !l.shadow.map), lost = old.filter(l => !next.includes(l));
-    const turns = [...matsOf(me.model.root).map(m => [m, false]), ...matsOf(u.model.root).map(m => [m, true])].map(([m, on]) => [m, m.defines, sticky(m, on)]);
-    let seen;
-    return { passes: [], parts: [{
-      enter: () => {
-        const lit = me.lamps[0][0].visible;
-        seen = [...new Set([...old, ...next])].map(l => [l, l.visible]);
-        for (const l of lost) l.visible = false;
-        for (const l of next) if (!old.includes(l)) { l.visible = u.v.turret && this.gunLights().includes(l) || lit; stand.push(l); }
-        for (const l of bare) l.shadow.map = BLANK;
-        for (const t of turns) t[0].defines = t[2];
-      },
-      leave: () => {
-        stand.length = 0;
-        for (const [l, on] of seen) l.visible = on;
-        for (const l of bare) l.shadow.map = null;
-        for (const t of turns) t[0].defines = t[1];
-      },
-    }] };
-  }
-
-  learn() {
-    this.asks = this.asks.filter(a => a.sent || a.drive);
-    for (const u of this.units) if (u.ready && !this.asks.some(a => a.u === u && !a.sent)) this.asks.push({ u, look: () => this.look(u), commit: () => {}, quiet: true });
-  }
-
   next() {
-    if (this.asks.some(a => a.drive)) return;
     const u = this.units.find(x => x.ready);
     if (!u) { this.say('swap', this.units.length || this.coming ? 'The other car is still on its way' : 'No other car here · park one next to you in the menu', 'warn'); return; }
     this.drive(u);
   }
 
-  drive(u) {
-    if (!u.ready || this.asks.some(a => a.drive)) return;
-    this.asks.unshift({ u, drive: true, look: () => this.look(u), commit: () => this.take(u), quiet: true });
-  }
+  drive(u) { if (u.ready) this.want = u; }
 
-  pump(warm) {
-    const a = this.asks[0];
-    if (!a) return;
-    if (a.sent && warm.job?.commit === a.sent) { if (a.drive) { warm.job.hurry = true; if (!a.told && performance.now() - a.t0 > 700) { a.told = true; this.say('swap', `Getting into the ${carDef(a.u.id).label}…`, '', 6); } } return; }
-    if (warm.job?.commit && !(a.drive && warm.job.commit === this.asks[1]?.sent)) return;
-    a.t0 ??= performance.now();
-    a.sent = () => { this.asks.splice(this.asks.indexOf(a), 1); a.commit(); };
-    warm.change(a.look(), a.sent, a.quiet, a.drive);
+  pump() {
+    const u = this.want;
+    this.want = null;
+    if (u && this.units.includes(u)) this.take(u);
   }
 
   take(u) {
     const old = this.me, light = { ...old.view.lights };
     this.units.splice(this.units.indexOf(u), 1);
     this.unhook(old); this.hook(u);
-    for (const m of matsOf(old.model.root)) { m.defines = sticky(m, false); m.needsUpdate = true; }
-    for (const m of matsOf(u.model.root)) { m.defines = sticky(m, true); m.needsUpdate = true; }
+    old.model.own.value = 0; u.model.own.value = 1;
     u.v.guest = false; u.asleep = false; u.v.body.wakeUp(); u.v.readBody();
     this.me = u; this.lead = u.v;
     this.enter(old); old.ready = true; this.aim(old);
@@ -164,7 +123,6 @@ export class CarPark {
     u.model.root.visible = true;
     this.sit(u, old);
     this.changed();
-    this.learn();
   }
 
   spot(P) {
@@ -182,7 +140,6 @@ export class CarPark {
     const i = this.units.indexOf(u);
     if (i < 0) return;
     this.units.splice(i, 1);
-    this.asks = this.asks.filter(a => { if (a.u === u && a.sent) this.drop(a.sent); return a.u !== u; });
     this.kin();
     u.v.loose.clear();
     u.mirrors?.configure(0);

@@ -97,7 +97,7 @@ export class Warmup {
       for (const [get, stage] of [...objects.map(o => [() => o, full]), ...casters.map(c => [c, bare])]) {
         const e = { p: null, draw: () => this.draw(get(), stage) };
         J.prime.push(e);
-        J.todo.push(() => { e.p = this.build(get, stage); if (J.lean && J.known.has(e.p)) J.prime.splice(J.prime.indexOf(e), 1); return e.p; });
+        J.todo.push(() => { e.p = this.build(get, stage); return e.p; });
       }
     });
     J.all = J.todo.length;
@@ -171,9 +171,7 @@ export class Warmup {
     return !want;
   }
 
-  change(look, commit, quiet = false, lean = false) { this.job = this.plan(this.lit, look, commit, quiet); this.job.lean = lean; }
-
-  drop(commit) { if (this.job?.commit === commit) { this.guests.push(...this.job.guests); this.next(); if (this.guests.length) this.join(); } }
+  change(look, commit, quiet = false) { this.job = this.plan(this.lit, look, commit, quiet); }
 
   join(ready) {
     if (ready) this.guests.push(ready);
@@ -206,7 +204,7 @@ export class Warmup {
   step(rush = false) {
     const J = this.job;
     if (!J) return;
-    const r = this.renderer, t0 = performance.now(), hurry = rush || J.hurry, ms = rush ? 24 : hurry ? 5 : 3;
+    const r = this.renderer, t0 = performance.now(), hurry = rush || J.hurry || J.guests.length > 0 || this.guests.length > 0, ms = rush ? 24 : hurry ? 5 : 3;
     const inTime = () => performance.now() - t0 < ms;
     if (J.todo.length) {
       if (J.fresh.filter(p => !p.isReady()).length < (rush ? 12 : hurry ? 6 : 4)) {

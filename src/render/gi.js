@@ -29,9 +29,11 @@ export const GI_TRACED = {
   giTouch: { value: new THREE.Vector4(0, 0, 0.7, 0.35) },
 };
 
-export function giSticky(root) {
+export const LIT = [GI_TRACED];
+
+export function giSticky(root, own) {
   root.traverse(o => {
-    for (const m of [].concat(o.material || [])) if (m.defines && !('GI_STICKY' in m.defines)) { m.defines.GI_STICKY = ''; m.needsUpdate = true; }
+    for (const m of [].concat(o.material || [])) if (m.defines && !('GI_STICKY' in m.defines)) { m.defines.GI_STICKY = ''; m.giOwn = own; m.needsUpdate = true; }
   });
 }
 
@@ -103,15 +105,17 @@ const GI_DIFFUSE = `
 				#endif
 				vec3 giP = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
 				#ifdef GI_STICKY
-				vec3 giPp = ( giCarMove * vec4( giP, 1.0 ) ).xyz;
-				float giMine = 1.0;
+				float giMine = giOwn;
 				#else
-				vec3 giQ = giP - giCarAt.xyz;
-				giQ -= giCarDir * clamp( dot( giQ, giCarDir ), - giCarAt.w, giCarAt.w );
-				float giNear = giCarAt.w > 0.0 ? 1.0 - smoothstep( 1.4, 3.0, length( giQ ) ) : 0.0;
-				vec3 giPp = giNear > 0.0 ? mix( giP, ( giCarMove * vec4( giP, 1.0 ) ).xyz, giNear ) : giP;
-				float giMine = 0.0;
+				const float giMine = 0.0;
 				#endif
+				float giNear = giMine;
+				if ( giMine < 0.5 && giCarAt.w > 0.0 ) {
+					vec3 giQ = giP - giCarAt.xyz;
+					giQ -= giCarDir * clamp( dot( giQ, giCarDir ), - giCarAt.w, giCarAt.w );
+					giNear = 1.0 - smoothstep( 1.4, 3.0, length( giQ ) );
+				}
+				vec3 giPp = giNear > 0.0 ? mix( giP, ( giCarMove * vec4( giP, 1.0 ) ).xyz, giNear ) : giP;
 				vec4 giC = giPrevVP * vec4( giPp, 1.0 );
 				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : giAtlas.x > 1.5 ? vec2( 0.5, 0.3 ) : gl_FragCoord.xy * giAtlas.zw;
 				float giZ = giC.w;
@@ -219,8 +223,8 @@ if ( cabK > 0.0 ) {
 #endif
 `;
   C.lights_pars_begin = GI_PARS + C.lights_pars_begin;
-  C.opaque_fragment += '\n#ifdef GI_PARS\nif ( giAtlas.x > 1.5 ) gl_FragColor.rgb *= min( 1.0, 4.0 / max( max( gl_FragColor.r, gl_FragColor.g ), max( gl_FragColor.b, 1e-4 ) ) );\n#endif\n#if defined( GI_STICKY ) && defined( OPAQUE )\ngl_FragColor.a = - 1.0;\n#endif\n';
-  C.common += '\nuniform float giLod;\n';
+  C.opaque_fragment += '\n#ifdef GI_PARS\nif ( giAtlas.x > 1.5 ) gl_FragColor.rgb *= min( 1.0, 4.0 / max( max( gl_FragColor.r, gl_FragColor.g ), max( gl_FragColor.b, 1e-4 ) ) );\n#endif\n#if defined( GI_STICKY ) && defined( OPAQUE )\nif ( giOwn > 0.5 ) gl_FragColor.a = - 1.0;\n#endif\n';
+  C.common += '\nuniform float giLod;\n#ifdef GI_STICKY\nuniform float giOwn;\n#endif\n';
   C.map_fragment = C.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, giLod )');
   C.normal_fragment_maps = C.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv, giLod )');
   for (const k in THREE.ShaderLib) {
@@ -234,7 +238,7 @@ if ( cabK > 0.0 ) {
     get() {
       if (!this._giHook) {
         const user = this._giUser || base;
-        this._giHook = function (sh, r) { user.call(this, sh, r); if (sh.uniforms && 'directionalLights' in sh.uniforms) Object.assign(sh.uniforms, GI_TRACED); };
+        this._giHook = function (sh, r) { user.call(this, sh, r); if (this.giOwn && sh.uniforms) sh.uniforms.giOwn = this.giOwn; if (sh.uniforms && 'directionalLights' in sh.uniforms) Object.assign(sh.uniforms, ...LIT); };
       }
       return this._giHook;
     },
