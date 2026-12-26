@@ -15,6 +15,8 @@ How to add a car: `src/cars/README.md`. Every car is a file in `src/cars/`, list
 - The BTR-82A the player asked for has no downloadable model; that's why the game has the BTR-80.
 - **Rejected model, don't download again**: Toyota Land Cruiser J200 (David_Holiday): SketchUp-style export, no textures, most surfaces doubled with a dark see-through copy, tyres in hundreds of pieces.
 
+- **What a part is made of** (`stuff` in `cars/parts/`): `steel` stays a beam, `plastic` snaps off its clips, nothing means sheet metal. Grilles, lamps and badges need it, or they fold with the metal. At most 23 parts a car.
+
 ## BTR-80
 
 - **Model** (`public/models/btr80.glb`; prep config and commands in `assets-src/btr80/`): `tools/prepcar.mjs` handles N wheels (corners `<axle><L|R>`), holder node at each measured hub, tyre material split out (`tire_<k>`), suspension parts split out of the hull by bounding boxes. The physics hub path follows design curves, so the arms stretch a few cm over the travel.

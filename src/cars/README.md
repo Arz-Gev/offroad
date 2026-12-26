@@ -40,7 +40,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `drive` | drive layout, see below |
 | `colliders` | `[name, [cx, cy, cz, hx, hy, hz, rounding]]`, body frame at static ride (ground y 0); `colliderFrame: 'hub'` measures y from the static hub height |
 | `frame` | optional: `[name, [cx, cy, cz, hx, hy, hz]]` body-frame boxes of the metal over the beam axles (sump, rails, floor): an axle's `gear` stops against them |
-| `parts`, `panes` | optional, from `src/cars/parts/<id>.js`: what opens, bends and falls off (`in` boxes that pick the model's pieces, `cut` boxes left out, `box` its collider, `mounts`, `hinge` + `latch`, `up` the part it hangs on, strain limits `give`, `tear`, blow `snap`) and the glass that breaks. Without them the body only dents |
+| `parts`, `panes` | optional, from `src/cars/parts/<id>.js`: what opens, bends and falls off (`in` boxes that pick the model's pieces, `cut` boxes left out, `box` its collider, `mounts`, `hinge` + `latch`, `up` the part it hangs on, strain limits `give`, `tear`, blow `snap`, `stuff`: `steel` or `plastic`, else sheet metal) and the glass that breaks. Without them the body only dents |
 | `load` | `{ cargo, roof }`: where the tuning panel's cargo and roof load sit (body frame) |
 | `turret` | optional: turret drives and weapons (`turret.js`, `weapons.js`) |
 | `intake` | `[x, y, z]` (body frame) where the engine breathes: held under water it drowns. Not set: it never does |
