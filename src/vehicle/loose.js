@@ -212,7 +212,7 @@ export class Loose {
     const out = _b.copy(p.c).sub(_u.set(0, 1.1, 0.2)).normalize().applyQuaternion(v.quat), s = Math.sin(this.tick * 1.7 + p.i * 2.3), k = (0.8 + 1.6 * kick) * Math.min(1.4, 0.4 + v.vel.length() * 0.09);
     p.body.setLinvel({ x: _c.x + out.x * k, y: _c.y + out.y * k + 0.9 * k, z: _c.z + out.z * k }, true);
     p.body.setAngvel({ x: 2.4 * k * s, y: 2.1 * k * Math.cos(s * 9), z: 2.6 * k * Math.sin(s * 5) }, true);
-    p.state = GONE; p.age = 0; p.a = 0;
+    p.state = GONE; p.age = 0; p.a = 0; p.fast = v.vel.length() + 6;
     p.pos.copy(_a); p.quat.copy(_q); p.was.copy(_a); p.wasQ.copy(_q);
     this.busy = true; this.wild++; this.stamp++;
     this.say('tear', p, _a, kick);
@@ -277,7 +277,9 @@ export class Loose {
     for (const p of this.parts) {
       if (p.state !== GONE || !p.body) continue;
       p.age += dt;
-      const t = p.body.translation();
+      const t = p.body.translation(), u = p.body.linvel(), s = Math.hypot(u.x, u.y, u.z), most = 5 + 1.15 * v.vel.length();
+      if (p.age > 0.3 && s > most && s > p.fast + 1) { const k = Math.max(most, p.fast) / s; p.body.setLinvel({ x: u.x * k, y: u.y * k, z: u.z * k }, true); }
+      p.fast = Math.min(s, Math.max(most, p.fast));
       _a.set(t.x, t.y, t.z);
       if (p.col && this.skip.has(p.col.handle) && p.age > 0.5) {
         if (_a.distanceTo(v.pos) > 3.4 || p.age > 3) this.skip.delete(p.col.handle);
