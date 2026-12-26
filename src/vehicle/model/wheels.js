@@ -65,7 +65,7 @@ export function steelWheel(mats, side, skin, index) {
   return { steer, spin, tyre, side, nativeR: 0.42, nativeW: 0.27 };
 }
 
-export function modelWheels(shell, P, look, skin) {
+export function modelWheels(shell, P, look, skin, mats) {
   const W = look.wheel, nA = P.axles.length, out = [];
   shell.updateMatrixWorld(true);
   for (let a = 0; a < nA; a++) for (const side of [-1, 1]) {
@@ -91,6 +91,7 @@ export function modelWheels(shell, P, look, skin) {
     }
     const tyre = tyreMesh(W.tyre, skin, out.length);
     spin.add(tyre);
+    if (W.barrel) { const [r, h] = W.barrel; spin.add(latheX([[r, -h], [r - 0.004, 0.006 - h], [r - 0.014, 0.012 - h], [r - 0.017, 0.035 - h], [r - 0.036, 0.055 - h], [r - 0.036, h - 0.07], [r - 0.017, h - 0.05], [r - 0.014, h - 0.012], [r - 0.004, h - 0.006], [r, h]], 56, barrelMat(mats.steel))); }
     out.push({ steer, spin, tyre, side, axle: a, nativeR: W.R, nativeW: W.width });
   }
   return out;

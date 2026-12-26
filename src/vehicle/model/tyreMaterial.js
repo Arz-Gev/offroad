@@ -1,18 +1,23 @@
 import * as THREE from 'three';
 import { NR, NS, FAN0, DTH } from '../contact.js';
+import { Carcass, NA, NB, WARP, SPAN } from './carcass.js';
 import { STATIONS, COAT } from '../coat.js';
 import { surfaces, tyreSkins } from './surface.js';
 import { tyreGeometry } from './tyres.js';
 
-const NA = NS / 2 + 1, STEP = 2 * DTH, ROWS = 4;
+const ROWS = 2;
 const RUBBER = [0.0255, 0.0252, 0.025];
 const INK = { gravel: [0.62, 0.6, 0.55] };
 
 const SHAPE = `
 attribute float aLug;
+attribute vec3 aSec;
 uniform highp sampler2D tWheel;
+uniform highp sampler2D tSkin;
 uniform int uRow;
-uniform vec4 uLean;
+uniform int uAt;
+uniform float uLow;
+uniform float uTorn;
 uniform vec4 uBead;
 uniform vec4 uTread;
 uniform float uSpin;
@@ -20,70 +25,42 @@ vec3 tyPos, tyNrm;
 vec4 tyCoat, tySoil;
 float tyFill = 0.0, tyShade = 1.0;
 float tyLump(float a, float x) { return 0.5 + 0.27 * sin(a * 9.0 + x * 43.0 + 1.4 * sin(a * 4.0 + x * 9.0)) + 0.23 * sin(a * 23.0 - x * 67.0 + 1.9 * sin(a * 7.0 + x * 31.0)); }
-vec2 cordAt(vec2 a, vec2 b, float ph, float u, out float ang) {
-  vec2 c = b - a;
-  float l = length(c), sp = sin(ph), t = ph * (2.0 * u - 1.0), k = 0.5 * l / sp;
-  c /= l;
-  ang = atan(c.y, c.x) - t;
-  return a + c * k * (sin(t) + sp) + vec2(-c.y, c.x) * k * (cos(t) - cos(ph));
-}
-vec2 section(vec2 ro, float s, vec4 a, vec4 b, float shift, out float ang) {
-  vec2 e = s < 0.0 ? a.yx : a.zw;
-  float ph = s < 0.0 ? b.y : b.z, side = s * shift, u = clamp((ro.x - uBead.x) / (uBead.z - uBead.x), 0.0, 1.0), a0, a1;
-  vec2 p0 = cordAt(uBead.xy, uBead.zw, uTread.z, u, a0), p1 = cordAt(uBead.xy, vec2(uBead.z - e.y, uBead.w + side), ph, u, a1), o = ro - p0;
-  float d = a1 - a0, c = cos(d), n = sin(d);
-  vec2 S = p1 + vec2(o.x * c - o.y * n, o.x * n + o.y * c);
-  float over = max(S.x - uTread.x + max(e.y, 0.0), 0.0) * step(0.001, e.y);
-  S += vec2(-over, 0.45 * over);
-  float half5 = uTread.w * 0.45, x = min(ro.y / half5, 2.0);
-  float D = x < 1.0 ? mix(b.x, e.x, x) : mix(e.x, e.y, x - 1.0), q = (x < 1.0 ? e.x - b.x : e.y - e.x) / half5;
-  vec2 T = vec2(ro.x - D, ro.y + side);
-  float w = smoothstep(uBead.z - 0.13 * (uBead.z - uBead.x), uBead.z + 0.35 * uTread.y, ro.x);
-  ang = mix(d, atan(q), w);
-  return mix(S, T, w);
-}
-float tyNear(float th) { return exp(-1.25 * th * th) * (1.0 - smoothstep(1.05, 1.39, abs(th))); }
+vec4 tyW(float t) { float t2 = t * t, t3 = t2 * t; return 0.5 * vec4(2.0 * t2 - t - t3, 2.0 - 5.0 * t2 + 3.0 * t3, t + 4.0 * t2 - 3.0 * t3, t3 - t2); }
+vec4 tyD(float t) { float t2 = t * t; return 0.5 * vec4(4.0 * t - 1.0 - 3.0 * t2, 9.0 * t2 - 10.0 * t, 1.0 + 8.0 * t - 9.0 * t2, 3.0 * t2 - 2.0 * t); }
 void tyShape(vec3 pos, vec3 nrm) {
   float r = length(pos.yz), a = atan(pos.z, pos.y), f = a * ${(STATIONS / (2 * Math.PI)).toFixed(6)}, k0 = floor(f);
   int i0 = (int(k0) + ${STATIONS * 2}) % ${STATIONS}, i1 = (i0 + 1) % ${STATIONS};
-  tyCoat = mix(texelFetch(tWheel, ivec2(i0, uRow + 2), 0), texelFetch(tWheel, ivec2(i1, uRow + 2), 0), f - k0);
-  tySoil = mix(texelFetch(tWheel, ivec2(i0, uRow + 3), 0), texelFetch(tWheel, ivec2(i1, uRow + 3), 0), f - k0);
-  float lump = tyLump(a, pos.x), H = uBead.z - uBead.x;
+  tyCoat = mix(texelFetch(tWheel, ivec2(i0, uRow), 0), texelFetch(tWheel, ivec2(i1, uRow), 0), f - k0);
+  tySoil = mix(texelFetch(tWheel, ivec2(i0, uRow + 1), 0), texelFetch(tWheel, ivec2(i1, uRow + 1), 0), f - k0);
+  float lump = tyLump(a, pos.x), off = aSec.y;
   tyFill = tyCoat.x * (0.42 + 0.95 * lump);
-  vec3 p = pos;
-  if (aLug >= 0.0) { float up = max(min(tyFill, 1.04) - aLug, 0.0) * uTread.y; p.yz *= 1.0 + up / max(r, 1e-3); r += up; }
-  else { float cake = tyCoat.x * smoothstep(0.0, 0.4, tyCoat.w * 1.15 + aLug) * lump * lump * 0.0085 * uTread.x / 0.42; p += nrm * cake; r = length(p.yz); }
-  float cs = cos(uSpin), sn = sin(uSpin);
-  vec3 q = vec3(p.x, cs * p.y + sn * p.z, -sn * p.y + cs * p.z), n = vec3(nrm.x, cs * nrm.y + sn * nrm.z, -sn * nrm.y + cs * nrm.z);
-  if (uLean.w > 0.5 && r > uBead.x) {
-    float s = q.x < 0.0 ? -1.0 : 1.0, th = atan(-q.z, -q.y), g = (th - ${FAN0.toFixed(6)}) / ${STEP.toFixed(6)};
-    vec4 A = vec4(0.0), B = vec4(0.0, uTread.z, uTread.z, 0.0), A1 = vec4(0.0), B1 = vec4(0.0);
-    if (g > 0.0 && g < ${(NA - 1).toFixed(1)}) {
-      int k = int(g);
-      float t = g - float(k), t2 = t * t, t3 = t2 * t;
-      vec4 w = vec4(t2 - 0.5 * (t + t3), 1.0 - 2.5 * t2 + 1.5 * t3, 0.5 * t + 2.0 * t2 - 1.5 * t3, 0.5 * (t3 - t2));
-      vec4 v = vec4(2.0 * t - 0.5 - 1.5 * t2, -5.0 * t + 4.5 * t2, 0.5 + 4.0 * t - 4.5 * t2, 1.5 * t2 - t) / ${STEP.toFixed(6)};
-      A = B = vec4(0.0);
-      for (int i = 0; i < 4; i++) {
-        int j = clamp(k - 1 + i, 0, ${NA - 1});
-        vec4 x = texelFetch(tWheel, ivec2(j, uRow), 0), y = texelFetch(tWheel, ivec2(j, uRow + 1), 0);
-        A += x * w[i]; B += y * w[i]; A1 += x * v[i]; B1 += y * v[i];
-      }
-    }
-    float ang, a2, near = tyNear(th), dh = 0.02;
-    vec2 ro = vec2(r, abs(q.x)), m = section(ro, s, A, B, uLean.x * near, ang);
-    vec2 m2 = section(ro, s, A + A1 * dh, B + B1 * dh, uLean.x * tyNear(th + dh), a2);
-    vec2 rh = vec2(-cos(th), -sin(th)), tg = vec2(-rh.y, rh.x);
-    float nr = dot(n.yz, rh), nt = dot(n.yz, tg), no = n.x * s, c1 = cos(ang), s1 = sin(ang);
-    vec2 nm = vec2(nr * c1 - no * s1, nr * s1 + no * c1);
-    nt -= dot((m2 - m) / (dh * m.x), nm);
-    float bite = clamp((r - uBead.x) / H, 0.0, 1.0), t2 = th + uLean.y * near * bite * bite * (1.5 - 0.5 * bite);
-    rh = vec2(-cos(t2), -sin(t2)); tg = vec2(-rh.y, rh.x);
-    q = vec3(s * m.y, m.x * rh);
-    n = normalize(vec3(s * nm.y, nm.x * rh + nt * tg));
-    float gap = max(q.y + uTread.x - uLean.z, 0.0);
-    tyShade = 1.0 - (0.5 - 0.5 * n.y) * 0.92 * exp(-gap / (0.16 * uTread.x)) - 0.22 * exp(-gap / (0.4 * uTread.x));
+  if (aLug >= 0.0) off += max(min(tyFill, 1.04) - aLug, 0.0) * uTread.y;
+  else off += tyCoat.x * smoothstep(0.0, 0.4, tyCoat.w * 1.15 + aLug) * lump * lump * 0.0085 * uTread.x / 0.42;
+  if (uTorn > 0.0) {
+    float bite = smoothstep(0.0, 0.22, uTorn * 1.5 - 0.95 * tyLump(a * 2.0 + 1.0, pos.x * 0.7));
+    if (aLug >= 0.0) { off -= aLug * uTread.y * bite; tyFill *= 1.0 - bite; }
+    off += uTorn * uTorn * (lump - 0.45) * 0.05 * uTread.x / 0.42 * smoothstep(0.0, 0.3, 1.0 + min(aLug, 0.0));
   }
+  float cs = cos(uSpin), sn = sin(uSpin), c0 = cos(aSec.z), s0 = sin(aSec.z);
+  vec2 h = pos.yz / max(r, 1e-4), g = vec2(cs * h.x + sn * h.y, cs * h.y - sn * h.x);
+  float th = atan(-g.y, -g.x), at = (asinh(${WARP.toFixed(4)} * th) * ${(1 / SPAN).toFixed(8)} + 1.0) * ${(NA / 2).toFixed(1)}, i = floor(at), j = min(floor(aSec.x), ${(NB - 2).toFixed(1)});
+  vec4 wi = tyW(at - i), di = tyD(at - i), wj = tyW(aSec.x - j), dj = tyD(aSec.x - j);
+  int col = int(j), row = int(i) + ${NA - 1};
+  if (col == 0) { wj.yz += vec2(2.0, -1.0) * wj.x; dj.yz += vec2(2.0, -1.0) * dj.x; wj.x = dj.x = 0.0; }
+  if (col == ${NB - 2}) { wj.yz += vec2(-1.0, 2.0) * wj.w; dj.yz += vec2(-1.0, 2.0) * dj.w; wj.w = dj.w = 0.0; }
+  vec3 P = vec3(0.0), Su = vec3(0.0), St = vec3(0.0);
+  for (int k = 0; k < 4; k++) {
+    int y = uAt + (row + k) % ${NA};
+    vec3 A = texelFetch(tSkin, ivec2(max(col - 1, 0), y), 0).xyz, B = texelFetch(tSkin, ivec2(col, y), 0).xyz, C = texelFetch(tSkin, ivec2(col + 1, y), 0).xyz, D = texelFetch(tSkin, ivec2(min(col + 2, ${NB - 1}), y), 0).xyz;
+    vec3 v = A * wj.x + B * wj.y + C * wj.z + D * wj.w;
+    P += v * wi[k]; St += v * di[k];
+    Su += (A * dj.x + B * dj.y + C * dj.z + D * dj.w) * wi[k];
+  }
+  vec3 N = normalize(cross(St, Su)), T = normalize(Su), E = cross(T, N);
+  vec2 nr = vec2(dot(nrm.yz, h), nrm.x);
+  vec3 q = P + N * off, n = N * (nr.x * c0 + nr.y * s0) + T * (nr.y * c0 - nr.x * s0) + E * dot(nrm.yz, vec2(-h.y, h.x));
+  float gap = max(q.y + uTread.x - uLow, 0.0);
+  tyShade = 1.0 - (0.5 - 0.5 * n.y) * 0.92 * exp(-gap / (0.16 * uTread.x)) - 0.22 * exp(-gap / (0.4 * uTread.x));
   tyPos = vec3(q.x, cs * q.y - sn * q.z, sn * q.y + cs * q.z);
   tyNrm = vec3(n.x, cs * n.y - sn * n.z, sn * n.y + cs * n.z);
 }
@@ -104,6 +81,7 @@ uniform highp sampler2DArray tTyre;
 uniform vec4 uBead;
 uniform vec4 uTread;
 uniform float uPitch;
+uniform float uTorn;
 uniform vec4 uInk;
 uniform mat3 normalMatrix;
 float tyMud = 0.0, tyDust = 0.0, tyWet = 0.0, tyCave = 1.0, tyRough = 0.7;
@@ -125,6 +103,11 @@ const FACE = `
   #define TY_TAP(L, f, o) textureGrad(tTk, vec3(uv * f + o, L), ux * f, uy * f)
   vec4 big = TY_TAP(8.0, 1.7, 0.0), grit = TY_TAP(8.0, 6.3, 0.41), cake = TY_TAP(11.0, 2.6, 0.31), fleck = TY_TAP(9.0, 2.1, 0.13);
   float lug = max(vTyL.x, 0.0), low = max(-vTyL.x, 0.0), s = sign(q.x), wall = step(vTyL.x, -0.0005), crest = smoothstep(0.93, 0.985, lug) * smoothstep(0.5, 0.8, an.z);
+  if (uTorn > 0.3) {
+    float v = clamp((r - uBead.x) / (uBead.z - uBead.x), 0.0, 1.0), wave = 0.5 + 0.24 * sin(a * 7.0 + q.x * 17.0 + 1.7 * sin(a * 3.0 + q.x * 7.0)) + 0.17 * sin(a * 17.0 - q.x * 41.0 + 1.3 * sin(a * 5.0)) + 0.3 * (big.g - 0.5) + 0.25 * (grit.r - 0.5);
+    float hold = wave + 0.85 * smoothstep(0.42, 0.0, v) * step(vTyL.x, -0.0005) + 0.16 * step(0.0, vTyL.x);
+    if (hold < (uTorn - 0.3) * 1.25) discard;
+  }
   float mud = vTyC.x, wet = vTyC.y, dust = vTyC.z, climb = vTyC.w, paint = 0.0, recess;
   vec3 bend = vec3(0.0), rub = diffuseColor.rgb * (0.82 + 0.36 * big.g);
   tyRough = 0.62;
@@ -189,12 +172,13 @@ reflectedLight.indirectDiffuse *= tyCave * vTyS.a; reflectedLight.indirectSpecul
 
 export function createTyreMaterial(kind, skin, index) {
   const S = tyreGeometry(kind).userData.shape, ink = INK[kind];
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...RUBBER), roughness: 0.7, metalness: 0 });
+  skin.seat(index, S);
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...RUBBER), roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
   const u = {
     tWheel: { value: skin.texture }, uRow: { value: index * ROWS }, uSpin: { value: 0 },
-    uLean: { value: new THREE.Vector4(0, 0, 0, 0) },
+    tSkin: { value: skin.shape }, uAt: { value: index * NA }, uLow: { value: 0 }, uTorn: { value: 0 },
     uBead: { value: new THREE.Vector4(S.rb, S.xb, S.re, S.xe) },
-    uTread: { value: new THREE.Vector4(S.R, S.depth, S.bend, S.half) },
+    uTread: { value: new THREE.Vector4(S.R, S.depth, 0, S.half) },
     uPitch: { value: S.n / (4 * Math.PI) },
     uInk: { value: ink ? new THREE.Vector4(...ink, 1) : new THREE.Vector4(0, 0, 0, 0) },
     tTk: surfaces.tTk, tTyre: tyreSkins[kind],
@@ -203,22 +187,12 @@ export function createTyreMaterial(kind, skin, index) {
   mat.userData.uniforms = u;
   mat.userData.shape = S;
   mat.onBeforeCompile = sh => patch(sh, u, false);
-  mat.customProgramCacheKey = () => 'tyre-v1';
+  mat.customProgramCacheKey = () => 'tyre-v3';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => patch(sh, u, true);
-  depth.customProgramCacheKey = () => 'tyre-depth-v1';
+  depth.customProgramCacheKey = () => 'tyre-depth-v3';
   mat.userData.depth = depth;
   return mat;
-}
-
-const SPREAD = [5, 3, 1], row = Array.from({ length: NR }, () => new Float32Array(NA));
-
-function bendOf(q) {
-  if (q > 0.9976) return 0.12;
-  const x = 6 * (1 - Math.max(0.05, q));
-  let p = Math.sqrt(x) * (1 + 0.03 * x);
-  for (let i = 0; i < 3; i++) p -= (Math.sin(p) - q * p) / Math.min(-0.02, Math.cos(p) - q);
-  return p;
 }
 
 function swing(o, k, target, dt, hz, damp) {
@@ -234,13 +208,23 @@ export class TyreSkin {
     this.count = count;
     this.data = new Float32Array(STATIONS * ROWS * (count + 1) * 4);
     this.texture = new THREE.DataTexture(this.data, STATIONS, ROWS * (count + 1), THREE.RGBAFormat, THREE.FloatType);
-    this.texture.needsUpdate = true;
-    this.state = Array.from({ length: count }, () => ({ x: 0, xV: 0, t: 0, tV: 0 }));
+    this.points = new Float32Array(NB * NA * (count + 1) * 4);
+    this.shape = new THREE.DataTexture(this.points, NB, NA * (count + 1), THREE.RGBAFormat, THREE.FloatType);
+    this.texture.needsUpdate = this.shape.needsUpdate = true;
+    this.state = Array.from({ length: count + 1 }, () => ({ x: 0, xV: 0, t: 0, tV: 0 }));
+    this.body = []; this.turn = 0;
     for (let i = 0; i <= count; i++) this.coat(i, null);
   }
 
+  seat(i, S) {
+    const C = this.body[i] = new Carcass(S);
+    C.solve(NONE, 1, 20, 0, 0, 0.016, false);
+    C.write(this.points, i * NA * NB * 4);
+    this.shape.needsUpdate = true;
+  }
+
   coat(i, coat, level = 0.6, wet = 0) {
-    const { data } = this, at = (i * ROWS + 2) * STATIONS * 4, up = STATIONS * 4;
+    const { data } = this, at = i * ROWS * STATIONS * 4, up = STATIONS * 4;
     for (let k = 0; k < STATIONS; k++) {
       const o = at + k * 4;
       if (coat) { const c = (i * STATIONS + k) * COAT; for (let q = 0; q < 4; q++) { data[o + q] = coat.a[c + q]; data[o + up + q] = coat.a[c + 4 + q]; } }
@@ -248,38 +232,25 @@ export class TyreSkin {
     }
   }
 
-  bend(i, mat, w, R, scale, spin, dt, stiff) {
-    const u = mat.userData.uniforms, S = mat.userData.shape, lean = u.uLean.value, m = this.state[i];
-    u.uSpin.value = spin;
-    const on = w.contact && w.pen > 0, lim = 0.4 * (S.re - S.rb), soft = on ? 1 / (0.8 * stiff) : 0;
-    lean.x = swing(m, 'x', Math.max(-lim, Math.min(lim, (w.Fy || 0) * soft * scale)), dt, 13, 0.2);
-    lean.y = swing(m, 't', Math.max(-0.13, Math.min(0.13, (w.Fx || 0) * soft * 0.55 / R)), dt, 15, 0.22);
-    lean.z = on ? w.pen * scale : 0;
-    lean.w = on || Math.abs(lean.x) + Math.abs(lean.y) > 2e-4 ? 1 : 0;
-    if (!lean.w) return;
-    for (let r = 0; r < NR; r++) for (let k = 0; k < NA; k++) {
-      let d = 0;
-      if (on) {
-        if (w.ring) { const j = r * NS + 2 * k; d = k === 0 ? w.ring[j] : k === NA - 1 ? w.ring[j - 1] : (w.ring[j - 1] + w.ring[j]) / 2; }
-        else { const c = Math.cos(FAN0 + k * STEP); d = c > 0.05 ? R - (R - w.pen) / c : 0; }
-      }
-      row[r][k] = d > 0 ? Math.min(d * scale, 0.9 * (S.re - S.rb)) : 0;
-    }
-    const out = this.data, at = i * ROWS * STATIONS * 4, up = STATIONS * 4;
-    for (let k = 0; k < NA; k++) {
-      const o = at + k * 4, th = FAN0 + k * STEP, near = Math.exp(-1.25 * th * th) * (1 - THREE.MathUtils.smoothstep(Math.abs(th), 1.05, 1.39));
-      let l = 0, r = 0, n = 0;
-      for (let q = -2; q <= 2; q++) { const j = k + q, g = SPREAD[q < 0 ? -q : q]; if (j >= 0 && j < NA) { l += g * row[0][j]; r += g * row[4][j]; } n += g; }
-      l /= n; r /= n;
-      out[o] = l; out[o + 1] = row[1][k]; out[o + 2] = row[3][k]; out[o + 3] = r;
-      out[o + up] = row[2][k];
-      out[o + up + 1] = bendOf(Math.hypot(S.re - l - S.rb, S.xe - lean.x * near - S.xb) / S.cord);
-      out[o + up + 2] = bendOf(Math.hypot(S.re - r - S.rb, S.xe + lean.x * near - S.xb) / S.cord);
-    }
+  flatRing(R, pen) {
+    const f = this.ring ||= new Float32Array(NR * NS);
+    for (let j = 0; j < NS; j++) { const c = Math.cos(FAN0 + (j + 0.5) * DTH), d = Math.max(-0.06, R - (R - pen) / c); for (let r = 0; r < NR; r++) f[r * NS + j] = d; }
+    return f;
+  }
+
+  bend(i, mat, w, R, scale, spin, dt, psi) {
+    const u = mat.userData.uniforms, m = this.state[i], C = this.body[i], on = w.contact && w.pen > -0.05, hold = on && w.pen > 0 ? 1 : 0, limp = psi < 3;
+    u.uSpin.value = spin; u.uTorn.value = w.torn || 0;
+    u.uLow.value = hold * w.pen * scale;
+    const Fy = swing(m, 'x', hold * (w.Fy || 0), dt, limp ? 6 : 11, 0.24), Fx = swing(m, 't', hold * (w.Fx || 0), dt, limp ? 7 : 13, 0.26);
+    if (!C.solve(on ? w.land || this.flatRing(R, w.pen) : NONE, scale, psi, Fx, Fy, Math.max(dt, 1e-3), on)) return;
+    C.write(this.points, i * NA * NB * 4);
+    this.shape.needsUpdate = true;
   }
 
   flush() { this.texture.needsUpdate = true; }
 }
+const NONE = new Float32Array(NR * NS).fill(-0.06);
 
 const SMALL = 90, _at = new THREE.Vector3(), _eye = new THREE.Vector3();
 export function tyreMesh(kind, skin, index) {

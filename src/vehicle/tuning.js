@@ -168,6 +168,7 @@ export function applySetup(P, s) {
   P.tire.size = t.size; P.tire.widthIn = t.width;
   P.tire.radius = R;
   P.tire.rimRadius = B.tire.rimRadius * sc;
+  if (B.tire.flange) P.tire.flange = B.tire.flange * sc;
   P.tire.width = tyreWidth(t.width);
   P.tire.inertia = B.tire.inertia * (wm / wm0) * sc * sc;
   P.tire.grip = t.grip;

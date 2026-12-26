@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TREADS } from './treadData.js';
+import { sectionMap, WALL } from './carcass.js';
 
-const EDGE = 0.034;
+const EDGE = 0.034, WALLS = 22;
 const RINGS = [[-0.14, 0.0048], [0.03, 0.0026], [0.17, 0.0008], [0.85, -0.0004], [0.955, -0.0011], [1, -0.0028]];
 const LOW = [[-0.3, 0.0022], [0.5, 0.0006], [1, -0.0012]];
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -138,34 +139,33 @@ function pitchOf(S, fine) {
 const made = new Map();
 export function tyreGeometry(kind) {
   if (made.has(kind)) return made.get(kind);
-  const S = tyreShape(kind), step = Math.PI * 2 / S.n, full = pitchOf(S, true), plain = pitchOf(S, false), seg = S.n * S.around, ring = [];
-  const half = [...S.wall.map(([r, x]) => [r, x, -(S.re - r) / (S.re - S.rb)])];
-  half[half.length - 1][2] = -0.001;
+  const S = tyreShape(kind), step = Math.PI * 2 / S.n, full = pitchOf(S, true), plain = pitchOf(S, false), map = sectionMap(S), seg = S.n * Math.ceil(170 / S.n), ring = [];
+  const half = Array.from({ length: WALLS + 1 }, (_, k) => { const [r, x] = k ? map.at(WALL * k / WALLS) : S.wall[0]; return [r, Math.abs(x), k === WALLS ? -0.001 : Math.min(-0.001, -(S.re - r) / (S.re - S.rb))]; });
   for (const k of [1, 0.82, 0.62, 0.42, 0.21, 0]) half.push([S.floorAt(S.edge * k), S.edge * k, 0]);
   for (const [r, x, l] of half) ring.push([r, -x, l]);
   for (const [r, x, l] of half.slice(0, -1).reverse()) ring.push([r, x, l]);
   const rn = ring.map((_, i) => { const a = ring[Math.max(0, i - 1)], b = ring[Math.min(ring.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
-  const nC = ring.length * seg, nV = (full.lug.length + plain.lug.length) * S.n + nC, pos = new Float32Array(nV * 3), nrm = new Float32Array(nV * 3), lug = new Float32Array(nV);
+  const nC = ring.length * seg, nV = (full.lug.length + plain.lug.length) * S.n + nC, pos = new Float32Array(nV * 3), nrm = new Float32Array(nV * 3), lug = new Float32Array(nV), sec = new Float32Array(nV * 3);
   const many = full.idx.length * S.n, wall = (ring.length - 1) * seg * 6, few = plain.idx.length * S.n, idx = new (nV > 65535 ? Uint32Array : Uint16Array)(many + wall + few);
   let v = 0, f = 0;
   const blocks = pitch => {
-    const nP = pitch.lug.length;
+    const nP = pitch.lug.length, at = Array.from({ length: nP }, (_, i) => map.find(Math.hypot(pitch.pos[i * 3 + 1], pitch.pos[i * 3 + 2]), pitch.pos[i * 3]));
     for (let k = 0; k < S.n; k++) {
       const c = Math.cos(k * step), s = Math.sin(k * step), base = v;
       for (let i = 0; i < nP; i++, v++) {
         const o = i * 3, y = pitch.pos[o + 1], z = pitch.pos[o + 2], ny = pitch.nrm[o + 1], nz = pitch.nrm[o + 2];
         pos[v * 3] = pitch.pos[o]; pos[v * 3 + 1] = y * c - z * s; pos[v * 3 + 2] = y * s + z * c;
         nrm[v * 3] = pitch.nrm[o]; nrm[v * 3 + 1] = ny * c - nz * s; nrm[v * 3 + 2] = ny * s + nz * c;
-        lug[v] = pitch.lug[i];
+        lug[v] = pitch.lug[i]; sec.set(at[i], v * 3);
       }
       for (const i of pitch.idx) idx[f++] = base + i;
     }
   };
   blocks(full);
-  const base = v;
+  const base = v, where = ring.map(([r, x]) => map.find(r, x));
   for (let k = 0; k < seg; k++) {
     const a = k / seg * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-    ring.forEach(([r, x, l], i) => { pos[v * 3] = x; pos[v * 3 + 1] = r * c; pos[v * 3 + 2] = r * s; nrm[v * 3] = rn[i][1]; nrm[v * 3 + 1] = rn[i][0] * c; nrm[v * 3 + 2] = rn[i][0] * s; lug[v++] = l; });
+    ring.forEach(([r, x, l], i) => { pos[v * 3] = x; pos[v * 3 + 1] = r * c; pos[v * 3 + 2] = r * s; nrm[v * 3] = rn[i][1]; nrm[v * 3 + 1] = rn[i][0] * c; nrm[v * 3 + 2] = rn[i][0] * s; sec.set(where[i], v * 3); lug[v++] = l; });
   }
   for (let k = 0; k < seg; k++) for (let i = 0; i + 1 < ring.length; i++) {
     const a = base + k * ring.length + i, b = base + (k + 1) % seg * ring.length + i;
@@ -176,6 +176,7 @@ export function tyreGeometry(kind) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   geo.setAttribute('aLug', new THREE.BufferAttribute(lug, 1));
+  geo.setAttribute('aSec', new THREE.BufferAttribute(sec, 3));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeBoundingSphere();
   geo.boundingSphere.radius *= 1.12;

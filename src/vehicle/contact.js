@@ -1,4 +1,4 @@
-import { SURFACES, HARD, TIRE_BELT, tireRadialStiffness } from './tire.js';
+import { SURFACES, HARD } from './tire.js';
 import { PRINTS } from '../world/soil.js';
 import { STATIONS, COAT } from './coat.js';
 
@@ -54,7 +54,7 @@ export class Contact {
   }
 
   cast(w) {
-    const v = this.v, tyre = v.P.tire, R = v.R, far = R + MARGIN, { T, L, C, half } = this;
+    const v = this.v, R = w.R, width = v.P.tire.width * (w.gone ? 0.82 : 1), far = R + MARGIN, { T, L, C, half } = this;
     this.land = null; this.rocks = false;
     half.x = half.y = half.z = far;
     v.world.collidersWithAabbIntersectingAabb(w.hub, half, this.look);
@@ -67,17 +67,16 @@ export class Contact {
       flat = w.up.y - this.gx * w.up.x - this.gz * w.up.z > UPRIGHT * l;
       this.low = w.spinAxis.y - this.gx * w.spinAxis.x - this.gz * w.spinAxis.z > 0 ? 1 : -1;
     }
-    if (flat) any = this.landFan(w, R, far, tyre.width);
-    if (!flat && this.land || this.rocks) any = this.rayFan(w, far, tyre.width, flat) || any;
-    if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; w.ring.fill(-MARGIN); return; }
+    if (flat) any = this.landFan(w, R, far, width);
+    if (!flat && this.land || this.rocks) any = this.rayFan(w, far, width, flat) || any;
+    if (!any) { w.contact = false; w.pen = -1; w.collider = null; w.F0 = 0; w.ring.fill(-MARGIN); w.land.fill(-MARGIN); return; }
     this.under(w, flat ? this.land.c : null);
-    const kt = tireRadialStiffness(v.psiOf(w), tyre.kScale ?? 1) * (w.flat ? 0.5 : 1);
-    const K = kt * Math.sqrt(R / (2 * (1 + TIRE_BELT))) * (2 / Math.PI);
-    const r0 = this.integrate(w, K);
+    const kt = w.kt, K = kt * Math.sqrt(R / (2 * (1 + w.belt))) * (2 / Math.PI), r0 = this.integrate(w, K, width);
     if (r0 > 0) {
       w.kEff = Math.max(0.2 * kt, Math.min(4 * kt, this.stiffness(w, K)));
       w.F0 = r0;
-      if (w.ground) this.sink(w, K / (tyre.width * R));
+      if (w.give) w.P.addScaledVector(w.spinAxis, w.give);
+      if (w.ground) this.sink(w, K / (width * R) * (w.gone ? 4 : 1), width);
     } else {
       let nx = 0, ny = 0, nz = 0, most = -1e9, jm = 0;
       const up = w.up, fw = w.fwd;
@@ -107,7 +106,7 @@ export class Contact {
     w.pen = w.pen0 = 0.6 * R; w.latOff = 0; w.kEff = 0; w.F0 = this.v.rimMax;
     w.muRatio = w.crrRatio = 1; w.sink = 0;
     w.collider = this.land.c; w.surf = this.g.surf; w.contact = w.ground = true;
-    w.ring.fill(0.2 * R);
+    w.ring.fill(0.2 * R); w.land.fill(0.2 * R);
   }
 
   landFan(w, R, far, width) {
@@ -197,7 +196,7 @@ export class Contact {
 
   under(w, col) {
     const g = this.g, v = this.v, p = this.p, { list, share } = this;
-    p.x = w.hub.x - w.up.x * v.R * 0.9; p.y = w.hub.y - v.R * 0.9; p.z = w.hub.z - w.up.z * v.R * 0.9;
+    p.x = w.hub.x - w.up.x * w.R * 0.9; p.y = w.hub.y - w.R * 0.9; p.z = w.hub.z - w.up.z * w.R * 0.9;
     let n = 1;
     if (this.mix) n = this.mix(p.x, p.z, list, share); else { list[0] = v.surfaceAt(col, p) || SURFACES.dirt; share[0] = 1; }
     let best = 0;
@@ -230,9 +229,9 @@ export class Contact {
     return F * K * DTH / e;
   }
 
-  integrate(w, K) {
-    const v = this.v, R = v.R, width = v.P.tire.width, { T, L, C, raw, env } = this, ring = w.ring, up = w.up, fw = w.fwd, sa = w.spinAxis;
-    const a = R / (2 * TIRE_BELT);
+  integrate(w, K, width) {
+    const v = this.v, R = w.R, { T, L, C, raw, env } = this, ring = w.ring, up = w.up, fw = w.fwd, sa = w.spinAxis;
+    const a = R / (2 * w.belt);
     let fx = 0, fy = 0, fz = 0, sq = 0, cx = 0, cy = 0, cz = 0, lat = 0, snl = 0, dMax = -1e9, jMax = -1, mu = 0, crr = 0;
     this.dLo = NS; this.dHi = -1;
     for (let r = 0; r < NR; r++) {
@@ -246,7 +245,7 @@ export class Contact {
         raw[j] = d;
         if (d > 0) { if (j < lo) lo = j; hi = j; if (d > top) top = d; }
       }
-      for (let j = 0; j < NS; j++) ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
+      for (let j = 0; j < NS; j++) w.land[at + j] = ring[at + j] = raw[j] > -MARGIN ? raw[j] : -MARGIN;
       if (hi < 0) continue;
       const reach = Math.ceil(Math.sqrt(top / a) / DTH), j0 = Math.max(0, lo - reach), j1 = Math.min(NS - 1, hi + reach);
       for (let j = j0; j <= j1; j++) {
@@ -314,14 +313,14 @@ export class Contact {
     return w.slipVel > 1.5 && v.wet < 0.4 ? -Math.min(1, (w.slipVel - 1) / 6) : 0;
   }
 
-  sink(w, press) {
+  sink(w, press, width) {
     const v = this.v, m = this.blend(), film = m.hard ? this.smear(w) : 0;
     if (m.hard ? !film : m.z0 < 5e-4) { w.sink = w.loose = 0; return; }
     const { T, C, bins, land } = this, slow = w.vcx * w.vcx + w.vcy * w.vcy < 100;
     if (!land || land.rot || slow && (v.stepNo + w.i) & 1) return;
     const still = Math.abs(w.vcx) < 0.03 && Math.abs(w.vcy) < 0.03 && w.slipVel < 0.05;
     if (still && w.calm > 20 && (v.stepNo + w.i) % 16) { v.soil.stand(w.i + (v.soilId || 0)); return; }
-    const mid = 2 * NS, S = v.R + 0.02, k = (BINS - 1) / (2 * S);
+    const mid = 2 * NS, S = w.R + 0.02, k = (BINS - 1) / (2 * S);
     bins.fill(-1);
     let last = -1, s0 = 0;
     for (let j = 0; j < NS; j++) {
@@ -331,7 +330,7 @@ export class Contact {
       else bins[Math.round(b)] = j;
       last = b;
     }
-    let y = -v.R + Math.max(0, w.pen);
+    let y = -w.R + Math.max(0, w.pen);
     const at = T[mid + (NS >> 1)];
     if (C[mid + (NS >> 1)] === -1) y = -at * COS[NS >> 1];
     const x = w.hub.x + w.up.x * y, z = w.hub.z + w.up.z * y, gy = w.hub.y + w.up.y * y;
@@ -340,9 +339,9 @@ export class Contact {
     for (let r = 0; r < NR; r++) for (let j = this.dLo; j <= this.dHi; j++) if (w.ring[r * NS + j] > 0 && C[r * NS + j] === -1) { if (j < lo) lo = j; if (j > hi) hi = j; }
     if (hi < 0) return;
     const [style, pitch] = PRINTS[v.P.tire.print] || PRINTS.mud;
-    const was = w.sink, reach = j => Math.min(v.R, T[mid + j]) * SIN[j];
+    const was = w.sink, reach = j => Math.min(w.R, T[mid + j]) * SIN[j];
     w.sink = v.soil.press({
-      id: w.i + (v.soilId || 0), x, y: gy, z, hx: w.hub.x, hy: w.hub.y, hz: w.hub.z, gx: this.gx, gz: this.gz, fw: w.fwd, sa: w.spinAxis, half: v.P.tire.width / 2,
+      id: w.i + (v.soilId || 0), x, y: gy, z, hx: w.hub.x, hy: w.hub.y, hz: w.hub.z, gx: this.gx, gz: this.gz, fw: w.fwd, sa: w.spinAxis, half: width / 2,
       s0: reach(lo) - 0.01, s1: reach(hi) + 0.01, map: bins, mapN: k, mapS: S, ring: w.ring, NS, rows: NR, press, soil: m,
       slip: w.slipX || 0, slide: w.vcy, spin: (w.slipX || 0) + w.vcx, roll: w.roll, style, pitch, h: slow ? 2 * v.dt : v.dt, film,
     });

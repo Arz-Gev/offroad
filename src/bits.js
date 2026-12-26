@@ -62,7 +62,7 @@ float rn(vec3 p) {
     this.k = new Float32Array(SPARKS * Q); this.m = 0;
     const sg = new THREE.InstancedBufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3));
-    sg.setIndex([0, 1, 2, 0, 2, 3]);
+    sg.setIndex([0, 2, 1, 0, 3, 2]);
     this.sbuf = new THREE.InstancedInterleavedBuffer(new Float32Array(SPARKS * 8), 8).setUsage(THREE.DynamicDrawUsage);
     sg.setAttribute('iA', new THREE.InterleavedBufferAttribute(this.sbuf, 4, 0));
     sg.setAttribute('iB', new THREE.InterleavedBufferAttribute(this.sbuf, 4, 4));

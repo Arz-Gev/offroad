@@ -31,7 +31,7 @@ export class WorldSounds {
     await Promise.all(names.map(async n => {
       try { this.buffers[n] = await this.ctx.decodeAudioData(await (await fetch(`${base}sfx/world/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('sounds: no', n, e); }
     }));
-    this.loops = { rush: this.loop('rush', this.air), brush: this.loop('leaves', this.shell), twigs: this.loop('twigs', this.shell), steam: this.loop('hiss', this.shell), wade: this.loop('wade', this.shell), drag: this.loop('crunch', this.air) };
+    this.loops = { rush: this.loop('rush', this.air), brush: this.loop('leaves', this.shell), twigs: this.loop('twigs', this.shell), steam: this.loop('hiss', this.shell), leak: this.loop('hiss', this.shell), wade: this.loop('wade', this.shell), drag: this.loop('crunch', this.air) };
     for (const k of ['gravel', 'crunch', 'sand', 'grass', 'skid']) this.loops[k] = this.loop(k, this.shell);
     this.ready = true;
   }
@@ -103,6 +103,8 @@ export class WorldSounds {
     else if (e.type === 'slam') this.play('slam', clamp(0.25 + e.power, 0.2, 1), { at, bus, rate: e.kg > 20 ? 0.9 : 1.1, gap: 0.12 });
     else if (e.type === 'tear') { this.play('rip', clamp(0.35 + e.kg / 40, 0.35, 0.95), { at, bus, rate: clamp(1.25 - e.kg / 90, 0.8, 1.25) }); this.play('lamp', 0.3, { at, bus, rate: 0.7, delay: 0.03 }); }
     else if (e.type === 'burst') { this.play('burst', 1.15, { at, bus }); this.boom(0.8, at, 44, 0.3); }
+    else if (e.type === 'bead') { this.play('burst', 0.8, { at, bus, rate: 0.8, cut: 5200 }); this.boom(0.45, at, 40, 0.3); }
+    else if (e.type === 'shred') { this.play('rip', 0.8, { at, bus, rate: 0.75, cut: 3800 }); this.play('thud', 0.5, { at, bus, rate: 1.1, delay: 0.08 }); this.play('clang', 0.4, { at, bus, rate: 0.9, delay: 0.14 }); }
   }
 
   trees(T) {
@@ -188,7 +190,7 @@ export class WorldSounds {
       if (p.k > 0.25) { this.play('slosh', 0.3 + 0.6 * p.k, { at, rate: rand(0.7, 0.9), delay: rand(0.12, 0.4), gap: 0.2 }); this.boom(0.35 * p.k * p.r, at, 60, 0.22); }
     }
     const H = v.hydro;
-    let wet = 0, mud = 0;
+    let wet = 0, mud = 0, air = 0, airAt = null;
     for (const w of v.wheels) {
       const deep = H ? H.depth[w.i] : 0, roll = Math.abs(v.drivetrain.w[2 + w.i] * v.R), go = Math.min(1, roll / 5);
       if (deep > 0.03) wet += Math.min(1, 0.3 + deep * 2);
@@ -196,11 +198,21 @@ export class WorldSounds {
       if (w.contact && w.surf.mud && r > 0.55) {
         this.rolled[w.i] = rand(-0.5, 0.2); mud++;
         if (mud < 3) this.play(Math.random() < 0.7 ? 'suck' : 'splat', 0.55 * (1.1 - 0.5 * go) + 0.2, { at: this.spot(w.P), bus, rate: rand(0.55, 0.9) + 0.2 * go, cut: 5200 });
-      } else if (w.contact && w.flat && r > 1.15) {
+      } else if (w.contact && w.gone && r > 0.5) {
+        this.rolled[w.i] = rand(-0.35, 0.1) * (0.6 + go);
+        if (!w.surf.soft) this.play('clang', 0.07 + 0.2 * go, { at: this.spot(w.P), bus, rate: rand(1.05, 1.7), cut: 2600 + 3500 * go, len: 0.12, gap: 0.05 });
+        else this.play('tap', 0.12 + 0.2 * go, { at: this.spot(w.P), bus, rate: rand(0.4, 0.6), cut: 1500, gap: 0.05 });
+      } else if (w.contact && w.flat && !w.gone && r > 1.15) {
         this.rolled[w.i] = r - 2 * Math.PI * v.R * 0.5;
-        this.play('rock', 0.16 + 0.4 * go, { at: this.spot(w.P), bus, rate: rand(0.85, 1), cut: 420 + 60 * roll, len: 0.12 });
+        this.play('rock', 0.16 + 0.4 * go, { at: this.spot(w.P), bus, rate: rand(0.85, 1), cut: 420 + 60 * roll + 500 * w.torn, len: 0.12 });
+        if (w.torn > 0.25) this.play('wipe', (0.12 + 0.3 * go) * w.torn, { at: this.spot(w.P), bus, rate: rand(1.5, 2), cut: 2400, len: 0.1 });
+      }
+      if (w.hole && w.psi > 0.3) {
+        const at = this.spot(w.hub), k = at.far * Math.min(1, Math.sqrt(w.psi / 18)) * Math.min(0.85, 0.2 + 1.6 * Math.sqrt(w.hole));
+        if (k > air) { air = k; airAt = at; }
       }
     }
+    this.hum('leak', air, { rate: 1.35 + 0.3 * air, cut: 5000 + 6000 * air, pan: airAt?.pan ?? 0, tau: 0.04 });
     const sp = Math.hypot(v.vel.x, v.vel.z);
     this.hum('wade', 0.75 * Math.min(1, wet / v.wheels.length) * Math.min(1, 0.12 + sp / 7), { rate: 0.78 + 0.3 * Math.min(1.2, sp / 11), cut: 1600 + 900 * sp });
   }

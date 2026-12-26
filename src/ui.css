@@ -186,6 +186,7 @@ kbd.cap.touch { border-radius: 999px; padding: 0 0.6em; border-color: rgba(255, 
 .chip.on { background: #fff; border-color: #fff; color: #000; }
 .kv { display: flex; align-items: center; gap: calc(5 * var(--u)); font: 600 calc(12 * var(--u))/1 var(--sans); color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .kv .ic { width: calc(16 * var(--u)); height: calc(16 * var(--u)); color: var(--ink-3); }
+.kv.bad, .kv.bad .ic, .kv.bad small { color: var(--red); }
 .kv small { font: 600 calc(10 * var(--u))/1 var(--sans); color: var(--ink-3); }
 #h-surf { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
 .grip { display: inline-flex; align-items: flex-end; gap: calc(2 * var(--u)); margin-left: auto; }

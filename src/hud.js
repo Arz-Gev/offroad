@@ -341,8 +341,10 @@ export class HUD {
     this.bar(e.clu, 'clu', manual ? clamp(d.clutchPedal / 0.8, 0, 1) : 0);
 
     const pf = v.pressures[0], pr = v.pressures[1], u = o.pressureUnit;
-    const psi = Math.abs(pf - pr) < 0.5 ? fmtPressureNum((pf + pr) / 2, u) : `${fmtPressureNum(pf, u)}·${fmtPressureNum(pr, u)}`;
-    if (psi !== c.psi || u !== c.psiUnit) { c.psi = psi; c.psiUnit = u; e.psi.textContent = psi; e.psiU.textContent = u; }
+    let weak = null;
+    for (const w of v.wheels) if (w.hole && (!weak || w.psi < weak.psi)) weak = w;
+    const psi = weak ? `${wheelName(weak.i, v.axles.length)} ${fmtPressureNum(weak.psi, u)}` : Math.abs(pf - pr) < 0.5 ? fmtPressureNum((pf + pr) / 2, u) : `${fmtPressureNum(pf, u)}·${fmtPressureNum(pr, u)}`;
+    if (psi !== c.psi || u !== c.psiUnit) { c.psi = psi; c.psiUnit = u; e.psi.textContent = psi; e.psiU.textContent = u; e.psi.parentNode.classList.toggle('bad', !!weak); }
     let surf = 'Air', contact = false;
     for (const w of v.wheels) if (w.contact) { surf = w.surf?.name || 'Ground'; contact = true; break; }
     if (surf !== c.surf) { c.surf = surf; e.surf.textContent = surf; }
@@ -601,7 +603,7 @@ export class HUD {
   }
 
   drawSuspension(v) {
-    const nW = v.wheels.length, nA = v.axles.length, nq = nW * 6 + nA + 2;
+    const nW = v.wheels.length, nA = v.axles.length, nq = nW * 7 + nA + 2;
     if (!this.suspKey || this.suspKey.length !== nq) { this.suspKey = new Int32Array(nq); this.suspPrev = new Int32Array(nq).fill(-1); }
     const q = this.suspKey, prev = this.suspPrev;
     const compOf = w => w.axle.ind ? w.c : w.axle.c + w.side * (w.axle.p.springTrack / 2) * Math.sin(w.axle.phi);
@@ -614,6 +616,7 @@ export class HUD {
       q[i * 6 + 3] = !w.contact ? 3 : slip > 0.95 ? 2 : slip > 0.7 ? 1 : 0;
       q[i * 6 + 4] = Math.round(w.steer * 100);
       q[i * 6 + 5] = Math.round(Math.min(1, (w.FnAvg || 0) / 12000) * 20);
+      q[nW * 6 + nA + 2 + i] = w.hole ? -1 - Math.round(w.psi * 10) : Math.round(w.psi);
     }
     for (let a = 0; a < nA; a++) q[nW * 6 + a] = Math.round(v.axles[a].phi * 573);
     const roll = Math.asin(clamp(v.right.y, -1, 1)) * DEG, pitch = Math.asin(clamp(v.fwd.y, -1, 1)) * DEG;
@@ -664,7 +667,7 @@ export class HUD {
       if (nA === 2) {
         const ty = i < 2 ? y - 38 : y + 34;
         g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillText(`${kg} kg`, x, ty);
-        g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillText(`${sq} cm`, x, ty + 13);
+        g.fillStyle = w.hole ? RED : 'rgba(255,255,255,0.5)'; g.fillText(w.gone ? 'rim' : `${sq} cm · ${fmtPressureNum(w.psi, this.opts.pressureUnit)}`, x, ty + 13);
       } else {
         const tx = x + (w.side < 0 ? -48 : 48);
         g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillText(kg, tx, y - 6);

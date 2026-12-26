@@ -5,14 +5,14 @@ import { colOf } from './splash.js';
 import { GLASS, SHARD, FLAKE, CHIP, SPLINTER, CLOD } from './bits.js';
 
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd(), times = x => Math.floor(x) + (rnd() < x % 1 ? 1 : 0);
-const CLEAR = [0.5, 0.62, 0.6], LENS = [0.42, 0.45, 0.45], RED = [0.45, 0.03, 0.02], AMBER = [0.6, 0.22, 0.02], TRIM = [0.03, 0.03, 0.032], WOOD = [0.5, 0.36, 0.2], BARK = [0.12, 0.085, 0.06], STONE = [0.34, 0.33, 0.3], STEAM = [0.86, 0.88, 0.9];
+const CLEAR = [0.5, 0.62, 0.6], LENS = [0.42, 0.45, 0.45], RED = [0.45, 0.03, 0.02], AMBER = [0.6, 0.22, 0.02], TRIM = [0.03, 0.03, 0.032], RUBBER = [0.022, 0.021, 0.021], REEK = [0.5, 0.5, 0.52], WOOD = [0.5, 0.36, 0.2], BARK = [0.12, 0.085, 0.06], STONE = [0.34, 0.33, 0.3], STEAM = [0.86, 0.88, 0.9];
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _v = new THREE.Vector3();
 const WHEEL = i => `${['Front', 'Rear'][i >> 1] || 'Middle'} ${i & 1 ? 'right' : 'left'}`;
 
 export class Wreck {
   constructor({ vehicle, dust, splash, bits, paint = [0.3, 0.02, 0.02], say }) {
     Object.assign(this, { v: vehicle, dust, splash, bits, paint, say });
-    this.coolant = 1; this.leak = 0; this.told = 0; this.events = [];
+    this.coolant = 1; this.leak = 0; this.told = 0; this.events = []; this.shed = vehicle.wheels.map(() => 0);
     const bonnet = (vehicle.P.parts || []).find(p => p.name === 'Bonnet');
     this.nose = bonnet ? [0, bonnet.latch[1] - 0.24, bonnet.latch[2] + 0.12] : null;
   }
@@ -48,12 +48,53 @@ export class Wreck {
       if (e.kg > 4) this.say('part', `${e.name} came off`, 'warn');
     } else if (e.type === 'burst') {
       for (let k = 0; k < 16; k++) this.dust.emit(e.x, e.y + 0.15, e.z, vel.x * 0.4 + between(-2.5, 2.5), between(0.3, 1.8), vel.z * 0.4 + between(-2.5, 2.5), between(0.3, 0.6), between(0.9, 1.8), TINT.dirt, 0.3, 1.4, 1.6, -0.004, e.y - 0.1);
+      this.rubber(v.wheels[e.power], 14, 0.012, 0.05);
       this.say('tyre', `${WHEEL(e.power)} tyre burst`, 'warn');
+    } else if (e.type === 'leak') this.say('tyre', `${WHEEL(e.power)} tyre is losing air`, 'warn');
+    else if (e.type === 'hot') this.say('tyre', `${WHEEL(e.power)} tyre is overheating: slow down or add air`, 'warn');
+    else if (e.type === 'bead') {
+      for (let k = 0; k < 10; k++) this.dust.emit(e.x, e.y + 0.1, e.z, vel.x * 0.5 + between(-2, 2), between(0.2, 1.4), vel.z * 0.5 + between(-2, 2), between(0.25, 0.5), between(0.8, 1.5), TINT.dirt, 0.26, 1.3, 1.6, -0.004, e.y - 0.1);
+      this.say('tyre', `${WHEEL(e.power)} tyre came off its rim`, 'warn');
+    } else if (e.type === 'shred') {
+      this.rubber(v.wheels[e.power], 46, 0.02, 0.11);
+      this.say('tyre', `${WHEEL(e.power)} tyre is gone, you are on the bare rim`, 'warn');
     } else if (e.type === 'stall') this.say('engine', 'The crash stopped the engine', 'warn');
+  }
+
+  rubber(w, n, lo, hi) {
+    const v = this.v, om = v.drivetrain.w[2 + w.i] * v.R, f = w.fwd, u = w.up, a = w.spinAxis;
+    for (; n > 0; n--) {
+      const t = between(-2.6, 0.4), cs = Math.cos(t), sn = Math.sin(t), r = v.R * between(0.75, 1), s = om * between(0.25, 0.8), o = between(-0.12, 0.12), k = rnd(), size = lo + (hi - lo) * k * k * k;
+      this.bits.add(rnd() < 0.45 ? SPLINTER : rnd() < 0.7 ? CHIP : SHARD, w.hub.x + (f.x * sn + u.x * cs) * r + a.x * o, w.hub.y + (f.y * sn + u.y * cs) * r + a.y * o, w.hub.z + (f.z * sn + u.z * cs) * r + a.z * o,
+        v.vel.x + (f.x * cs - u.x * sn) * s + a.x * between(-1.5, 1.5), v.vel.y + (f.y * cs - u.y * sn) * s + between(0, 1.6), v.vel.z + (f.z * cs - u.z * sn) * s + a.z * between(-1.5, 1.5), size, RUBBER, 90);
+    }
+  }
+
+  tyres(dt) {
+    const v = this.v, D = this.dust, B = this.bits;
+    for (const w of v.wheels) {
+      const lost = w.torn - this.shed[w.i];
+      this.shed[w.i] = w.torn;
+      if (!w.flat || !w.contact || w.FnAvg < 300) continue;
+      const roll = Math.abs(v.drivetrain.w[2 + w.i] * w.R), slip = Math.min(w.slipVel || 0, 14), P = w.P, load = Math.min(2, w.FnAvg / 5200), hard = !w.surf.soft;
+      v.pointVel(P, _v);
+      if (w.gone) {
+        if (hard) for (let k = times(Math.min(320, (roll * 11 + slip * 40) * load) * dt); k > 0; k--) B.spark(P.x + between(-0.05, 0.05), P.y + 0.01, P.z + between(-0.05, 0.05), _v.x + v.vel.x * between(-0.2, 0.5) - w.fc.x * slip * between(0, 0.5) + between(-1.2, 1.2), between(0.4, 3), _v.z + v.vel.z * between(-0.2, 0.5) - w.fc.z * slip * between(0, 0.5) + between(-1.2, 1.2), between(0.15, 0.55));
+        else if (roll > 1.5) {
+          const name = w.surf.name.toLowerCase(), wet = v.wet || 0, go = Math.min(roll, 14) * load;
+          this.splash.burst(name === 'mud' || rnd() < wet ? MUD : CRUMB, P.x, P.y + 0.03, P.z, go * 7 * dt, { speed: 0.8 + 0.1 * roll, up: 0.8 + 0.2 * roll, r: 0.013, col: colOf(name), vx: v.vel.x * between(0.2, 0.7), vz: v.vel.z * between(0.2, 0.7), wide: 0.2 });
+        }
+        continue;
+      }
+      if (lost > 0) this.rubber(w, times(lost * (w.torn > 0.25 ? 230 : 90)), 0.008, 0.02 + 0.07 * w.torn);
+      const reek = Math.min(1, w.heat / 45) * Math.min(1, roll / 9) + 0.5 * Math.min(1, slip / 5) * (hard ? 1 : 0.3);
+      if (reek > 0.12) for (let k = times(9 * reek * dt); k > 0; k--) D.emit(P.x + between(-0.12, 0.12), P.y + between(0.08, 0.3), P.z + between(-0.12, 0.12), v.vel.x * between(0.3, 0.6), between(0.3, 1), v.vel.z * between(0.3, 0.6), between(0.18, 0.36), between(0.9, 1.9), REEK, 0.06 + 0.12 * reek, 1.1, 1.1, -0.02, P.y - 0.05);
+    }
   }
 
   update(dt) {
     const v = this.v, T = v.loose, C = v.crush, D = this.dust, B = this.bits;
+    this.tyres(dt);
     for (const e of T.take()) this.event(e);
     for (const e of v.hits.news.splice(0)) this.thump(e);
     if (C.n) {

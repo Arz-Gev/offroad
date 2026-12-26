@@ -322,14 +322,14 @@ export class Crush {
   }
 
   wheels(others, hfs) {
-    const v = this.v, gear = v.gear, r = v.R - 0.1 * v.R / 0.42, half = v.P.tire.width * 0.42;
+    const v = this.v, gear = v.gear, half = v.P.tire.width * 0.42;
     if (!this.rims) this.rims = v.wheels.map(w => ({ i: 'r' + w.i, w, box: null, zone: WHEEL, depth: [0], sum: 0, scale: 1, deep: 0, touch: 0 }));
     for (const Z of this.rims) {
-      const w = Z.w, A = w.spinAxis, U = w.up, D = w.fwd, H = w.hub;
+      const w = Z.w, A = w.spinAxis, U = w.up, D = w.fwd, H = w.hub, r = w.R - 0.1 * v.R / 0.42;
       for (const d of hfs) {
         const g = gear.hfGap(d, H, _n);
-        if (!(g < v.R + 0.1) || _n.dot(U) > 0.45) continue;
-        const rg = v.R - 0.02, hg = v.P.tire.width * 0.48;
+        if (!(g < w.R + 0.1) || _n.dot(U) > 0.45) continue;
+        const rg = w.R - 0.02, hg = v.P.tire.width * 0.48;
         for (let k = 0; k < 24; k++) {
           const a = (k >> 1) * Math.PI / 6, cs = Math.cos(a) * rg, sn = Math.sin(a) * rg, o = k & 1 ? hg : -hg;
           _p.set(H.x + A.x * o + U.x * cs + D.x * sn, H.y + A.y * o + U.y * cs + D.y * sn, H.z + A.z * o + U.z * cs + D.z * sn);
