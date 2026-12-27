@@ -258,6 +258,7 @@ async function main() {
   let guns = null;
   const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, soil, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
   let camModes = camModesFor(model);
+  const freeMouse = () => { if (document.pointerLockElement) document.exitPointerLock?.(); };
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
   wake.land = soilMap;
@@ -474,7 +475,7 @@ async function main() {
       pipeline.resetExposure = true;
       if (pipeline.gi) pipeline.gi.screen.cut = true;
       applyDof(); applyMotionBlur();
-      if (v !== 'gunner' && document.pointerLockElement) document.exitPointerLock?.();
+      if (v !== 'gunner') freeMouse();
       if (!o.silent) say('camera', v === 'gunner' && input.device !== 'touch' && input.device !== 'pad' ? `${CAM_NAMES[v]} · click in it to aim with the mouse` : CAM_NAMES[v]);
     },
     time(v, o) {
@@ -594,6 +595,7 @@ async function main() {
     menuHold = false;
     if (game.paused === p) return;
     game.paused = p;
+    if (p) freeMouse();
     document.body.classList.toggle('paused', p);
     audio.setPaused(p);
     input.reset();
@@ -687,6 +689,7 @@ async function main() {
     },
     onOpen(open) {
       input.uiHandler = open ? ev => menu.handle(ev) : null;
+      if (open) freeMouse();
       if (open && started && settings.get('menuPause') && !game.paused) { setPaused(true); menuHold = true; }
       else if (!open && menuHold) setPaused(false);
       game.redraw = 3;
@@ -770,7 +773,7 @@ async function main() {
     memory.watch(paused ? 1 : dt, vehicle);
     const now = performance.now() / 1000;
     if (gunnerView && !paused) {
-      const k = (rig.gunnerFov * Math.PI / 180) / window.innerHeight;
+      const k = (rig.gunnerFov * Math.PI / 180) / Math.max(1, window.innerHeight);
       vehicle.turret.aim(input.mouse.dx * k, -input.mouse.dy * k, 0, 0, 0);
     }
 
