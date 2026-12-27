@@ -545,7 +545,7 @@ giLift = vImpLift;
 vec3 nObj = texture2D(tImpN, vImpUv).xyz * 2.0 - 1.0;
 float cy = cos(vImpYaw), sy = sin(vImpYaw);
 vec3 nW = normalize(vec3(cy * nObj.x + sy * nObj.z, nObj.y, -sy * nObj.x + cy * nObj.z));
-nW = normalize(mix(nW, normalize(vImpRound), 0.55 * vImpSoft));
+nW = normalize(mix(nW, normalize(vImpRound), 0.3 * vImpSoft));
 vec3 normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 vec3 nonPerturbedNormal = normal;`)
         .replace('#include <lights_fragment_begin>', `{
@@ -558,7 +558,7 @@ vec3 nonPerturbedNormal = normal;`)
 ` + leafLightsBegin())
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(1.0, ${(LEAF_SKY * 0.9).toFixed(2)}, leafK);`);
     };
-    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v15';
+    m.customProgramCacheKey = () => 'impostor-' + (depth ? 'd' : 'c') + '-v16';
   };
   patchImp(impMat, false);
   const impDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: imp.albedo, alphaTest: 0.45, side: THREE.DoubleSide });
