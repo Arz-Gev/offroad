@@ -55,13 +55,11 @@ const PLANT_LIGHT = {
   flowers: { bulge: 0.7, sigma: 0.5, through: 0.9, foot: 0.55 },
   meadow: { bulge: 0.7, sigma: 0.4, through: 1.0, foot: 0.55 },
   willow: { bulge: 1.8, sigma: 0.8, through: 0.7, foot: 0.6 },
-  tuft: { bulge: 0.7, sigma: 0.7, through: 0.9, foot: 0.45 },
   rockgrass: { bulge: 0.7, sigma: 0.7, through: 0.9, foot: 0.5 },
   lavender: { bulge: 0.8, sigma: 0.7, through: 0.6, foot: 0.55 },
   poppy: { bulge: 0.7, sigma: 0.4, through: 1.0, foot: 0.55 },
   yarrow: { bulge: 0.7, sigma: 0.5, through: 0.8, foot: 0.55 },
   juniper: { bulge: 1.6, sigma: 1.0, through: 0.4, foot: 0.6 },
-  seedgrass: { bulge: 0.6, sigma: 0.4, through: 1.0, foot: 0.5 },
   herb: { bulge: 1.0, sigma: 0.7, through: 0.9, foot: 0.6 },
 };
 const LIGHT_PARS = `
@@ -222,19 +220,17 @@ vSunPush = plPush;
   };
 
   const kinds = [
-    makeKind('fern', buildPlant('fern', 11), 1.6, 44, [0.75, 1.35, 0.8, 3.1], [1, 0, 0, 0]),
+    makeKind('fern', buildPlant('fern', 11), 1.6, 44, [0.55, 1.05, 0.7, 3.1], [1, 0, 0, 0]),
     makeKind('shrub', buildPlant('bush', 12), 3.6, 72, [0.45, 1.13, 0.55, 7.7], [0, 0, 1, 0], undefined, 0, { casts: true }),
     makeKind('willow', buildPlant('willow', 22), 5.8, 72, [0.7, 1.5, 0.4, 67.9], [0, 0, 1, 0.1], undefined, 0, { casts: true, maxGrow: 1.6 }),
-    makeKind('flowers', buildPlant('flowers', 13), 1.25, 36, [0.7, 1.15, 0.42, 11.3], [0, 1, 0, 0]),
-    makeKind('meadow', buildPlant('meadow', 23), 1.05, 38, [0.7, 1.2, 0.5, 71.3], [0, 1, 0, 0.35]),
-    makeKind('tuft', buildPlant('tuft', 14), 1.0, 32, [0.7, 1.4, 0.45, 19.9], [0.25, 0, 0, 1]),
+    makeKind('flowers', buildPlant('flowers', 13), 1.25, 36, [0.55, 0.9, 0.12, 11.3], [0, 1, 0, 0]),
+    makeKind('meadow', buildPlant('meadow', 23), 1.05, 38, [0.6, 0.95, 0.16, 71.3], [0, 1, 0, 0.35]),
     makeKind('rockgrass', buildPlant('tuft', 21), 0.4, 14, [0.14, 0.56, 1.0, 37.1], [0, 0, 0, 0], undefined, 1, { maxRadius: 45, color: [0.72, 0.73, 0.62] }),
-    makeKind('yarrow', buildPlant('yarrow', 17), 1.9, 38, [0.7, 1.2, 0.45, 41.9], [0, 0.6, 0, 0.8], undefined, 0, { maxGrow: 1.6 }),
-    makeKind('seedgrass', buildPlant('seedgrass', 18), 1.6, 40, [0.7, 1.3, 0.42, 47.3], [0.1, 0.5, 0, 0.9], undefined, 0, { maxGrow: 1.6 }),
+    makeKind('yarrow', buildPlant('yarrow', 17), 1.9, 38, [0.6, 0.95, 0.12, 41.9], [0, 0.6, 0, 0.8], undefined, 0, { maxGrow: 1.6 }),
     makeKind('juniper', buildPlant('juniper', 19), 5.2, 72, [0.45, 1.05, 0.45, 53.1], [0, 0, 1, 0.15], undefined, 0, { casts: true, maxGrow: 1.6 }),
-    makeKind('herb', buildPlant('herb', 20), 2.3, 34, [0.55, 1.0, 0.4, 59.7], [0.45, 0, 0, 0.6], undefined, 0, { maxGrow: 1.6 }),
-    makeKind('lavender', buildPlant('lavender', 15), 0.85, 46, [0.75, 1.15, 1.0, 23.7], [0, 0, 0, 0], FIELDS.lavender.value.toArray()),
-    makeKind('poppy', buildPlant('poppy', 16), 0.7, 40, [0.7, 1.1, 1.0, 29.3], [0, 0.12, 0, 0], FIELDS.poppy.value.toArray()),
+    makeKind('herb', buildPlant('herb', 20), 2.3, 34, [0.4, 0.75, 0.22, 59.7], [0.45, 0, 0, 0.6], undefined, 0, { maxGrow: 1.6 }),
+    makeKind('lavender', buildPlant('lavender', 15), 0.85, 46, [0.6, 0.9, 0.5, 23.7], [0, 0, 0, 0], FIELDS.lavender.value.toArray()),
+    makeKind('poppy', buildPlant('poppy', 16), 0.7, 40, [0.55, 0.85, 0.35, 29.3], [0, 0.12, 0, 0], FIELDS.poppy.value.toArray()),
   ];
 
   const noise = U.tNoise.value.image, hA = [0, 0], hB = [0, 0], gd = [0, 0, 0, 0], sp = [0, 0, 0, 0], nz = [0, 0, 0, 0], ld = [0, 0, 0, 0];

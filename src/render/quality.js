@@ -1,26 +1,19 @@
+const SWARD = { height: [[0, 80], [28, 80], [60, 86], [297, 100]], width: [[0, 72], [13, 80], [60, 120], [130, 190], [300, 320]] };
 const GRASS_ULTRA = {
-  end: 300, smooth: false,
-  density: [[0, 0.3], [0.5, 15], [1.6, 43], [3.6, 46], [11, 15], [28, 8.9], [57, 12], [108, 13], [172, 5.4], [299, 1.3]],
-  height: [[0, 141], [3.4, 123], [8.4, 150], [28, 135], [297, 124]],
-  width: [[0, 8.5], [12, 12], [87, 38], [130, 63], [189, 97], [300, 200]],
+  end: 300, smooth: false, ...SWARD,
+  density: [[0, 1.5], [0.5, 10], [1.6, 18], [3.6, 18], [11, 14], [28, 9], [57, 6], [108, 4], [172, 2.5], [299, 1]],
 };
 const GRASS_LOW = {
-  end: 124, smooth: true,
-  density: [[0, 13], [3.1, 8], [14, 3], [24, 1.9], [50, 1.6], [99, 1.3], [150, 1.2], [300, 0.8]],
-  height: [[0, 133], [8.9, 129], [23, 127], [46, 150], [69, 180], [95, 213], [146, 148], [201, 349], [295, 333]],
-  width: [[0, 13], [25, 26], [55, 43], [90, 59], [128, 71], [173, 120], [207, 140], [247, 143], [288, 127]],
+  end: 90, smooth: true, ...SWARD,
+  density: [[0, 2], [3.1, 5], [14, 3], [24, 2], [50, 1.4], [99, 0.8], [300, 0.5]],
 };
 const GRASS_MEDIUM = {
-  end: 120, smooth: true,
-  density: [[0, 0.6], [0.5, 7.1], [1.6, 21], [3.6, 21], [11, 7.1], [28, 4.2], [53, 2.5], [112, 1.8], [172, 1.2], [299, 0.6]],
-  height: [[0, 100], [5, 109], [44, 119], [120, 142]],
-  width: [[0, 8.2], [37, 21], [77, 40], [156, 131], [189, 76], [289, 55]],
+  end: 110, smooth: true, ...SWARD,
+  density: [[0, 1], [0.5, 5], [1.6, 8], [3.6, 8], [11, 6], [28, 3.8], [53, 2.6], [112, 1.5], [299, 0.5]],
 };
 const GRASS_HIGH = {
-  end: 115, smooth: false,
-  density: [[0, 0.82], [0.5, 9.6], [1.6, 28], [3.6, 29], [11, 9.6], [28, 5.7], [57, 7.7], [108, 5.6], [172, 1.7], [299, 0.82]],
-  height: [[0, 144], [3.4, 125], [8.3, 141], [28, 136], [297, 126]],
-  width: [[0, 8.2], [13, 14], [60, 25], [130, 63], [189, 97], [300, 200]],
+  end: 140, smooth: false, ...SWARD,
+  density: [[0, 1.2], [0.5, 8], [1.6, 13], [3.6, 13], [11, 10], [28, 6.5], [57, 4.5], [108, 2.8], [172, 1.4], [299, 0.8]],
 };
 const grass = c => JSON.parse(JSON.stringify(c));
 
@@ -34,25 +27,25 @@ export const QUALITY = {
     label: 'Low', dpr: 1, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'low', impostorShadows: false, contact: false, gi: 'off',
     water: false, carReflect: 'off', clouds: 'low', fog: 'off', rain: 'low', spray: 'low', bloom: true, glow: true, rays: true, dof: 'off',
     terrainDetail: 0, lodScale: 0.7, treeNear: 40, veg: 'low', stones: 'normal',
-    grassCurve: grass(GRASS_LOW), bushes: 0.31, bushHeight: 2.6, bushDist: 3.5,
+    grassCurve: grass(GRASS_LOW), bushes: 0.4, bushHeight: 1, bushDist: 1.2,
   },
   medium: {
     label: 'Medium', dpr: 1.25, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'medium', impostorShadows: false, contact: false, gi: 'low',
     water: true, carReflect: 'low', clouds: 'medium', fog: 'low', rain: 'high', spray: 'medium', bloom: true, glow: true, rays: true, dof: 'low',
     terrainDetail: 1, lodScale: 0.85, treeNear: 40, veg: 'medium', stones: 'normal',
-    grassCurve: grass(GRASS_MEDIUM), bushes: 0.45, bushHeight: 1.6, bushDist: 2.0,
+    grassCurve: grass(GRASS_MEDIUM), bushes: 0.6, bushHeight: 1, bushDist: 1.6,
   },
   high: {
     label: 'High', dpr: 1.5, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'high', impostorShadows: true, contact: false, gi: 'medium',
     water: true, carReflect: 'high', clouds: 'high', fog: 'medium', rain: 'high', spray: 'high', bloom: true, glow: true, rays: true, dof: 'medium',
     terrainDetail: 2, lodScale: 0.85, treeNear: 40, veg: 'high', stones: 'normal',
-    grassCurve: grass(GRASS_HIGH), bushes: 2, bushHeight: 1.5, bushDist: 2.2,
+    grassCurve: grass(GRASS_HIGH), bushes: 1, bushHeight: 1, bushDist: 2.2,
   },
   ultra: {
     label: 'Ultra', dpr: 1.5, upscale: 'off', msaa: 0, fxaa: false, taa: false, shadows: 'ultra', impostorShadows: true, contact: false, gi: 'high',
     water: true, carReflect: 'high', clouds: 'ultra', fog: 'high', rain: 'high', spray: 'ultra', bloom: true, glow: true, rays: true, dof: 'high',
     terrainDetail: 3, lodScale: 1.3, treeNear: 50, veg: 'ultra', stones: 'dense',
-    grassCurve: grass(GRASS_ULTRA), bushes: 0.92, bushHeight: 1.4, bushDist: 4,
+    grassCurve: grass(GRASS_ULTRA), bushes: 1.2, bushHeight: 1, bushDist: 3,
   },
 };
 
