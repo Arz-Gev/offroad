@@ -256,7 +256,7 @@ async function main() {
   weather.leaves = grass.shared.uWind.value; grass.gale = dt => dt * (0.8 + 0.2 * weather.wind);
   weather.lightning.ground = (x, z) => Math.max(terrain.heightAt(x, z), 0);
   let guns = null;
-  const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
+  const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, soil, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
   let camModes = camModesFor(model);
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
@@ -290,7 +290,8 @@ async function main() {
     say: (key, html, kind) => hud.toast(html, { kind, key }),
     prepare: ready => warm.join(ready),
     placeNear: (x, z, yaw) => placeWorld(x, z, yaw),
-    friendShots: (p, n) => guns?.friendShots(p.model, p.proxy, n),
+    arm: needGuns,
+    friendShots: (p, n) => guns?.friendShots(p, n),
     changed: () => { if (menu.isOpen) menu.refresh(); },
   });
   game.mp = mp;
