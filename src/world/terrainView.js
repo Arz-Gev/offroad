@@ -616,14 +616,15 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float tough = inMap ? 1.0 - mireTap(pL.xz).b : 1.0, broad = inMap ? 1.0 - sqrt(max(0.0, 1.0 - dot(textureLod(tNrm, uvN, 2.6).rg * 2.0 - 1.0, textureLod(tNrm, uvN, 2.6).rg * 2.0 - 1.0))) : slope;
   float wRock = max(sp.b, smoothstep(0.2, 0.4, mix(slope, broad, 0.45) + (mac2 - 0.5) * 0.08 + (nz0.g - 0.5) * 0.16)) * tough;
   if (dist < 90.0 && inMap && wRock < 1.0 && so.a < 0.01 && tough > 0.5 && poolOf(mireTap(pL.xz)) < -0.05) { vec3 gn = cross(gDpx, gDpy); wRock = max(wRock, smoothstep(0.38, 0.5, 1.0 - abs(gn.y) / max(length(gn), 1e-12)) * (1.0 - smoothstep(60.0, 90.0, dist))); }
-  float wMud = sp.g, wTrail = sp.r;
-  float wScree = ld.g * (1.0 - wTrail) * (1.0 - wMud);
+  float wMud = sp.g, wTrail = sp.r, turf = smoothstep(0.08, 0.4, gd.a) * (1.0 - wTrail) * (1.0 - smoothstep(60.0, 110.0, dist));
+  wRock *= 1.0 - 0.9 * turf;
+  float wScree = ld.g * (1.0 - wTrail) * (1.0 - wMud) * (1.0 - 0.85 * turf);
   float wSand = max(sp.a, wScree), kScree = wScree / max(wSand, 1e-3);
   float rut = exp(-pow((td - 0.8) / 0.3, 2.0)) * wTrail;
   float verge = smoothstep(1.2, 2.3, td + (nz0.r - 0.5) * 0.8) * (1.0 - smoothstep(2.6, 3.2, td));
   float crown = smoothstep(0.5, 0.2, td) * smoothstep(0.05, 0.4, gd.a);
   float wDirt = wTrail * (1.0 - 0.8 * verge) * (1.0 - 0.85 * crown);
-  float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree);
+  float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree) * (1.0 - 0.8 * turf);
   float wForest = gd.g * (1.0 - wTrail) * (1.0 - wMud);
 ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil - soClod);
   #define TINT(L) (tintOf(L, lush, nzP, mac2, kind, kScree, ld.b) * (L > 13.5 ? soHue : vec3(1.0)))
@@ -896,7 +897,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts4' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
+    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts5' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
     return m;
   };
   return { defines, material: makeMaterial(false), materialLite: makeMaterial(true) };
