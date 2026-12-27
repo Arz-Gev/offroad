@@ -102,8 +102,8 @@ void main() {
   if (uStars > 0.001 && up > -0.02) {
     float hz = smoothstep(-0.02, 0.25, up);
     vec3 gal = normalize(vec3(0.35, 0.55, -0.76));
-    float band = exp(-pow(dot(d, gal) / 0.16, 2.0));
-    vec2 bp = vec2(atan(d.x, d.z), asin(d.y)) * 2.0;
+    float across = dot(d, gal) / 0.16, band = exp(-across * across);
+    vec2 bp = vec2(atan(d.x, d.z), asin(clamp(d.y, -1.0, 1.0))) * 2.0;
     float mw = band * (0.45 + 0.55 * texture2D(tNoise, bp * 0.35).g) * (0.6 + 0.4 * texture2D(tNoise, bp * 1.3).r);
     col += vec3(0.55, 0.6, 0.8) * mw * 0.0016 * uStars * hz;
     col += vec3(0.85, 0.9, 1.0) * stars(d) * 0.012 * uStars * hz;
