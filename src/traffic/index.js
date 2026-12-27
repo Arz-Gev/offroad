@@ -18,15 +18,15 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), between = (a, b) => a + 
 const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _r = {};
 
 export class Traffic {
-  static async open({ base, net, source, ...api }) {
-    if (!net && !source) return null;
-    try { return new Traffic({ net, source, fleet: await loadFleet(base), ...api }); } catch (e) { console.warn('no traffic', e); return null; }
+  static async open({ base, net, ...api }) {
+    if (!net) return null;
+    try { return new Traffic({ net, fleet: await loadFleet(base), ...api }); } catch (e) { console.warn('no traffic', e); return null; }
   }
 
-  constructor({ scene, fleet, net = null, source = null, RAPIER, world, terrain, origin, dust, vehicle, seed = 1 }) {
+  constructor({ scene, fleet, net, RAPIER, world, terrain, origin, dust, vehicle, seed = 1 }) {
     Object.assign(this, { terrain, origin, dust, vehicle });
     installBeams();
-    this.graph = new RoadGraph().sync(source || fromNet(net));
+    this.graph = new RoadGraph().sync(fromNet(net));
     this.sim = new TrafficSim(this.graph, { seed, most: MOST.normal });
     this.bodies = new Bodies({ RAPIER, world, origin, ground: (x, z, y, c) => this.floor(x, z, y, c), grip: (x, z, c) => this.grip(x, z, c), blocked: null });
     this.crashes = new Crashes(this.sim, this.bodies);
