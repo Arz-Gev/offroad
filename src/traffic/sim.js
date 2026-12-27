@@ -273,7 +273,7 @@ export class TrafficSim {
 
   tryPass(c, ob, gap, lat, vob, wideOb, stopped) {
     const path = c.plan[0];
-    if (path.link || path.len - c.s < 12 + c.half && c.plan[1]?.node.busy) return false;
+    if (path.link || path.dead && path.len - c.s < 70 || path.len - c.s < 12 + c.half && c.plan[1]?.node.busy) return false;
     const need = (c.wide + wideOb) / 2 + MARGIN, right = path.right + SHOULDER * (stopped ? 1 : 0) - c.wide / 2;
     if (stopped && lat + need < right) { c.pass = { ob, d: lat + need, stopped, t: 0 }; return true; }
     if (path.edge.oneway) return false;
@@ -407,6 +407,7 @@ export class TrafficSim {
       const slow = lead.v < c.want * 0.74 && c.leadGap < 12 + c.v * 2.2;
       if (slow) c.tail += this.dt; else c.tail = Math.max(0, c.tail - 2 * this.dt);
       const dead = lead.state !== DRIVE && lead.v < 0.3;
+      if (dead && P[0].dead && c.state === DRIVE && P[0].len - c.s < 70 && c.v < 0.2 && c.leadGap < 12) { c.state = HOME; c.hazard = false; }
       if (dead && c.leadGap < 18 && c.v < 3) c.blocked += this.dt;
       if (!c.pass) {
         if (dead && c.leadGap < 20 && c.blocked > 0.6) this.tryPass(c, lead, c.leadGap, lead.d, 0, lead.wide, true);
