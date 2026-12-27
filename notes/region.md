@@ -4,6 +4,7 @@ Files: `src/world/region/` (`index.js` the map entry, `data.js` the shipped file
 
 - **A designed place that streams like Endless.** 7.2 × 7.2 km to drive (52 km², Classic is 1), windows of 1024 m, swaps in 256 m steps, `Streamer` with its own worker and `RegionTerrain`. The coarse land is shipped (8 m cells, `land.bin`), not computed, so that every machine has the same land; the window adds the fine shape.
 - **The land is made offline**: `tools/region/*.py`, in this order: `land shape1 shape2 roads finish export places picture`, with `REGION_WORK` set to a scratch folder. `places` alone is enough for houses, lamps, rails, climbs and rock gardens (6 s). A road moved means `roads` onward.
+- **Roads never cross without a node**: `shut` in `roads.py` closes the land under roads already laid to the next one; a real crossing (Garden street over Main street) needs its own node in `NODES`. Moving one node moves the houses, signs, climbs and `spots.js` distances along it.
 - **Roads carry their own heights** (`roads.json`, 2 m steps) and the land is fitted to them, not the other way round. Grades hold by class: main 9 %, side 11 %, gravel 14 %, tracks 20 %. Right-hand traffic; lane middles, stop lines, limits and turn paths come from `RoadNet`, for traffic too.
 - `trailDist` is scaled so that 2.85 is the edge of any road, whatever its width: shaders and the grip lookup know one road width.
 - **`pave` alpha is "town street"**: no painted edge line, less dirt along the kerb, tar running under the pavement. 0 on the other maps.
