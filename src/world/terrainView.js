@@ -17,6 +17,7 @@ import { SHADOWS } from '../render/quality.js';
 import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
 import { WHEEL_SHADE, WHEEL_SHADE_GLSL } from '../render/wheelShade.js';
 import { WAKE, WAKE_LAND } from './wake.js';
+import { overGLSL } from './region/overlay.js';
 import { SOIL_POOL, SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
@@ -149,10 +150,10 @@ function floatTex(data, n) {
   return t;
 }
 
-function groundTex(ground, land, mire, pave, n) {
-  const data = new Uint8Array(n * n * 16);
-  [ground, land, mire, pave].forEach((a, k) => a && data.set(a, n * n * 4 * k));
-  const t = new THREE.DataArrayTexture(data, n, n, 4);
+function groundTex(ground, land, mire, pave, n, over) {
+  const parts = over ? [ground, land, mire, pave, over] : [ground, land, mire, pave], data = new Uint8Array(n * n * 4 * parts.length);
+  parts.forEach((a, k) => a && data.set(a, n * n * 4 * k));
+  const t = new THREE.DataArrayTexture(data, n, n, parts.length);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
@@ -183,12 +184,12 @@ function windowTextureSteps(renderer, terrain, win, floatLinear, next) {
     },
     () => { next.splat = rgbaTex(win.splat, NN, true); renderer.initTexture(next.splat); },
     () => {
-      next.groundTex = groundTex(win.groundData, win.landData, win.mire, win.pave, win.groundN); renderer.initTexture(next.groundTex);
+      next.groundTex = groundTex(win.groundData, win.landData, win.mire, win.pave, win.groundN, win.over); renderer.initTexture(next.groundTex);
     },
   ];
 }
 
-function groundMaterials(uniforms, now) {
+function groundMaterials(uniforms, now, over = false) {
   const onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, REFLECT);
     sh.vertexShader = sh.vertexShader
@@ -517,6 +518,8 @@ void farAt(vec3 p, float y, vec3 n0, vec4 F, float hollow, vec3 grass, float kin
   float snow = smoothstep(0.0, 40.0, y - uSnow - 60.0 + br * 120.0 + hollow * 420.0 - dot(n0.xz, SUN_SIDE) * 60.0 + (aA.a - 0.5) * 60.0) * smoothstep(0.32, 0.18, slope);
   col = mix(col, vec3(0.56, 0.59, 0.63), snow); nW = normalize(mix(nW, n0, snow * 0.5)); cav = mix(cav, 1.0, snow); rough = mix(rough, 0.7, snow);
 }
+#ifdef OVERLAY
+${overGLSL(LAYER.tar)}#endif
 ${EARTH_GLSL}vec4 hash42(vec2 p) { vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
 float stoneDensOf(vec4 nt, vec4 sp, vec4 gd, vec4 ld, out float big, out float rutQ) {
   float td = nt.a * 6.0, trail = sp.r;
@@ -823,6 +826,9 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
   if (farK > 0.0) {
     vec3 fc, fn; float fr, fv;
     farAt(p, pL.y, nFar, F, F.r, uAvg[0] * TINT(0.0), kind, m4, dz1, dz2, nzP, fc, fn, fr, fv);
+    #ifdef OVERLAY
+    overAt(pL.xz, max(length(gDx), length(gDy)), slope, fc, fn, fr);
+    #endif
     c = mix(c, fc, farK); nW = normalize(mix(nW, fn, farK)); nn.ba = mix(nn.ba, vec2(fr, fv), farK); hgt = mix(hgt, 0.5, farK); kRock *= 1.0 - farK;
   }
 ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 * wMud + 0.25 * gd.g - 0.45 * kRock - 0.8 * slope + (nz0.g - 0.5) * 0.6, 0.0, 1.0);
@@ -890,13 +896,13 @@ reflectedLight.indirectSpecular *= gAO;
 }
 #endif`);
   };
-  const defines = (lite, [ultra, ssr] = now()) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
+  const defines = (lite, [ultra, ssr] = now()) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(over ? { OVERLAY: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
   const makeMaterial = (lite) => {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts4' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
+    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts4' + (over ? '-over' : '') + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
     return m;
   };
   return { defines, material: makeMaterial(false), materialLite: makeMaterial(true) };
@@ -904,8 +910,8 @@ reflectedLight.indirectSpecular *= gAO;
 
 const lookOf = q => [(q.terrainDetail ?? 2) >= 3, q.water];
 
-export function draftGround(q) {
-  const look = lookOf(q), geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), { material, materialLite } = groundMaterials({}, () => look);
+export function draftGround(q, over) {
+  const look = lookOf(q), geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), { material, materialLite } = groundMaterials({}, () => look, over);
   return [material, materialLite].map(m => new THREE.Mesh(geo, m));
 }
 
@@ -951,11 +957,11 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
     uRainT: { value: new THREE.Vector2() }, uWake: WAKE.uWake, uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, ...WHEEL_SHADE, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
     uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
-    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
+    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 }, uOver: { value: new THREE.Vector2(ORIGIN.x, ORIGIN.z) },
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
   };
   let ultra = false, ssr = true;
-  const { defines, material, materialLite } = groundMaterials(uniforms, () => [ultra, ssr]);
+  const { defines, material, materialLite } = groundMaterials(uniforms, () => [ultra, ssr], !!win.over);
   const mesh = new THREE.Group();
   for (let l = 0; l < lists.length; l++) {
     const m = new THREE.Mesh(lists[l].geo, l === 1 || l >= 2 + RUT_CELLS.length ? materialLite : material);
@@ -1093,7 +1099,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
       setLightMap(renderer, next.win.light);
       applySkylineLand(next.sky);
       mins = next.win.pyramid.mins; maxs = next.win.pyramid.maxs; rocks = next.win.pyramid.rocks;
-      uniforms.uDipOff.value = ORIGIN.x * 0.035 - ORIGIN.z * 0.02;
+      uniforms.uDipOff.value = ORIGIN.x * 0.035 - ORIGIN.z * 0.02; uniforms.uOver.value.set(ORIGIN.x, ORIGIN.z);
       for (const L of lists) L.sent.fill(NaN);
       cast.x = NaN;
       return old.map(t => () => (t.userData.rt || t).dispose());

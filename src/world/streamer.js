@@ -5,9 +5,10 @@ import { runAll } from './slices.js';
 const TRIGGER = 150;
 
 export class Streamer {
-  constructor(seed, hooks) {
+  constructor(seed, hooks, { worker, Land = Terrain, init = {} } = {}) {
     this.hooks = hooks;
-    this.worker = new Worker(new URL('./windowWorker.js', import.meta.url), { type: 'module' });
+    this.Land = Land;
+    this.worker = worker || new Worker(new URL('./windowWorker.js', import.meta.url), { type: 'module' });
     this.calls = new Map();
     this.nextId = 1;
     this.worker.onmessage = (e) => {
@@ -17,7 +18,7 @@ export class Streamer {
       if (m.type === 'error') c.reject(new Error(m.message)); else c.resolve(m);
     };
     this.worker.onerror = (e) => { for (const c of this.calls.values()) c.reject(e); this.calls.clear(); };
-    this.spawn = this.call({ type: 'init', seed }, 'spawn').then(m => m.spawn);
+    this.spawn = this.call({ type: 'init', seed, ...init }, 'spawn').then(m => m.spawn);
     this.inFlight = null;
     this.job = null;
     this.trash = [];
@@ -56,7 +57,7 @@ export class Streamer {
     this.build(ox, oz).then(win => {
       this.inFlight = null;
       if (gen !== this.gen) return;
-      const terrain = Terrain.fromData(win);
+      const terrain = this.Land.fromData(win);
       this.job = { terrain, win, steps: this.hooks.prepare(terrain, win), k: 0, gen, ms: [] };
     }, err => { console.warn('window', err); this.inFlight = null; });
   }
@@ -97,7 +98,7 @@ export class Streamer {
     try {
       const win = await this.build(Streamer.snap(x), Streamer.snap(z));
       if (gen !== this.gen) return null;
-      const terrain = Terrain.fromData(win);
+      const terrain = this.Land.fromData(win);
       runAll(this.hooks.prepare(terrain, win));
       this.swap(terrain, win);
     } finally { if (gen === this.gen) this.travelling = false; }
