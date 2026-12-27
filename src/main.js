@@ -916,7 +916,7 @@ async function main() {
     info.autoReset = ar;
   };
 
-  const traffic = game.traffic = await Traffic.open({ base: import.meta.env.BASE_URL, net: (await land).region?.net, scene, RAPIER, world, terrain, origin: ORIGIN, dust, vehicle });
+  const traffic = game.traffic = await Traffic.open({ base: import.meta.env.BASE_URL, net: region?.net, scene, RAPIER, world, terrain, origin: ORIGIN, dust, vehicle });
   if (traffic) carEnv.hide.push(traffic.group);
   settings.applyAll({ startup: true });
   refreshSound();

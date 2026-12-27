@@ -27,9 +27,17 @@ function crossings(edges) {
 const over = (e, s) => (e.bridges || []).some(b => s > b.s0 - 4 && s < b.s1 + 4);
 const total = e => e.at[e.at.length - 1];
 
+function spot(e, s) {
+  const { at, xs, ys, zs } = e;
+  let i = 0, j = at.length - 1;
+  while (j - i > 1) { const m = (i + j) >> 1; if (at[m] <= s) i = m; else j = m; }
+  const f = (s - at[i]) / (at[j] - at[i] || 1);
+  return { x: xs[i] + (xs[j] - xs[i]) * f, y: ys[i] + (ys[j] - ys[i]) * f, z: zs[i] + (zs[j] - zs[i]) * f };
+}
+
 function part(e, s0, s1, id, a, b, first, last, gives) {
-  const { at, xs, ys, zs } = e, X = [], Y = [], Z = [], n = at.length;
-  const put = s => { let i = 0, j = n - 1; while (j - i > 1) { const m = (i + j) >> 1; if (at[m] <= s) i = m; else j = m; } const f = (s - at[i]) / (at[j] - at[i] || 1); X.push(xs[i] + (xs[j] - xs[i]) * f); Y.push(ys[i] + (ys[j] - ys[i]) * f); Z.push(zs[i] + (zs[j] - zs[i]) * f); };
+  const { at, xs, ys, zs } = e, n = at.length, X = [], Y = [], Z = [];
+  const put = s => { const p = spot(e, s); X.push(p.x); Y.push(p.y); Z.push(p.z); };
   put(s0);
   for (let i = 0; i < n; i++) if (at[i] > s0 + 0.5 && at[i] < s1 - 0.5) { X.push(xs[i]); Y.push(ys[i]); Z.push(zs[i]); }
   put(s1);
@@ -43,35 +51,48 @@ function part(e, s0, s1, id, a, b, first, last, gives) {
   };
 }
 
+function shared(minor, major, s, r, close) {
+  const far = total(minor) - STUB, walk = way => {
+    let u = s, w = r, end = s, side = r;
+    for (let n = 0; n < 200 && Math.abs(u - end) < 130; n++) {
+      const v = Math.max(STUB, Math.min(far, u + way * 2)), p = spot(minor, v);
+      let least = 1e9, best = w;
+      for (let k = -4; k <= 4; k++) { const t = Math.max(STUB, Math.min(total(major) - STUB, w + k)), o = spot(major, t), d = Math.hypot(o.x - p.x, o.z - p.z); if (d < least) { least = d; best = t; } }
+      if (least > 3 * close || v === u) break;
+      u = v; w = best;
+      if (least < close) { end = u; side = w; }
+    }
+    const o = spot(major, side);
+    return { s: end, r: side, x: o.x, z: o.z };
+  };
+  return { lo: walk(-1), hi: walk(1) };
+}
+
 export function knit(src) {
   const { nodes, edges } = src, pairs = new Map(), holes = new Map();
   for (const c of crossings(edges)) {
     if (c.drop > UNDER && (over(c.e, c.s) || over(c.q, c.r))) continue;
-    const E = total(c.e), Q = total(c.q), shared = [[c.e.a, c.s], [c.e.b, E - c.s]].some(([n, d]) => d < SHARED && [[c.q.a, c.r], [c.q.b, Q - c.r]].some(([m, g]) => m === n && g < SHARED));
-    if (shared || c.s < STUB || E - c.s < STUB || c.r < STUB || Q - c.r < STUB) continue;
+    const E = total(c.e), Q = total(c.q), same = [[c.e.a, c.s], [c.e.b, E - c.s]].some(([n, d]) => d < SHARED && [[c.q.a, c.r], [c.q.b, Q - c.r]].some(([m, g]) => m === n && g < SHARED));
+    if (same || c.s < STUB || E - c.s < STUB || c.r < STUB || Q - c.r < STUB) continue;
     const key = `${c.e.id}|${c.q.id}`;
     if (!pairs.has(key)) pairs.set(key, []);
     pairs.get(key).push(c);
   }
   const hole = (e, s0, s1, a, b, give) => { if (!holes.has(e)) holes.set(e, []); holes.get(e).push({ s0, s1, a, b, give }); };
   let made = 0;
+  const pin = p => { const id = `x${++made}`; nodes.push({ id, x: p.x, z: p.z, exit: false }); return id; };
   for (const list of pairs.values()) {
-    list.sort((a, b) => a.s - b.s);
-    const { e, q } = list[0], minor = q.rank <= e.rank ? q : e;
-    const pin = g => { const id = `x${++made}`, x = g.reduce((s, c) => s + c.x, 0) / g.length, z = g.reduce((s, c) => s + c.z, 0) / g.length; nodes.push({ id, x, z, exit: false }); return id; };
-    const groups = [];
-    for (const c of list) { const g = groups[groups.length - 1], l = g?.[g.length - 1]; if (l && c.s - l.s < ONE && Math.abs(c.r - l.r) < ONE) g.push(c); else groups.push([c]); }
-    const ends = groups.map(g => ({ id: pin(g), s0: g[0].s, s1: g[g.length - 1].s, r0: Math.min(...g.map(c => c.r)), r1: Math.max(...g.map(c => c.r)) }));
-    for (let i = 0; i < ends.length; i++) {
-      const p = ends[i], n = ends[i + 1], twin = n && n.s0 - p.s1 < TWIN && Math.abs(n.r0 - p.r0) < TWIN + ONE;
-      const [m0, m1] = minor === e ? ['s0', 's1'] : ['r0', 'r1'], [k0, k1] = minor === e ? ['r0', 'r1'] : ['s0', 's1'], major = minor === e ? q : e;
-      hole(major, p[k0], p[k1], p.id, p.id, false);
-      if (twin) {
-        const [u, w] = p[m0] < n[m0] ? [p, n] : [n, p];
-        hole(major, n[k0], n[k1], n.id, n.id, false);
-        hole(minor, u[m0], w[m1], u.id, w.id, true);
-        i++;
-      } else hole(minor, p[m0], p[m1], p.id, p.id, true);
+    const { e, q } = list[0], swap = q.rank > e.rank, minor = swap ? e : q, major = swap ? q : e, close = (e.laneW + q.laneW) / 2 + 2.5;
+    const spans = list.map(c => shared(minor, major, swap ? c.s : c.r, swap ? c.r : c.s, close)).sort((a, b) => a.lo.s - b.lo.s), runs = [];
+    for (const p of spans) { const l = runs[runs.length - 1]; if (l && p.lo.s - l.hi.s < TWIN) { if (p.hi.s > l.hi.s) l.hi = p.hi; } else runs.push({ ...p }); }
+    for (const { lo, hi } of runs) {
+      if (hi.s - lo.s < ONE) {
+        const id = pin({ x: (lo.x + hi.x) / 2, z: (lo.z + hi.z) / 2 });
+        hole(minor, lo.s, hi.s, id, id, true); hole(major, Math.min(lo.r, hi.r), Math.max(lo.r, hi.r), id, id, false);
+      } else {
+        const a = pin(lo), b = pin(hi);
+        hole(minor, lo.s, hi.s, a, b, true); hole(major, lo.r, lo.r, a, a, false); hole(major, hi.r, hi.r, b, b, false);
+      }
     }
   }
   const out = [];
