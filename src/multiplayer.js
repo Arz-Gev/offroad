@@ -29,7 +29,7 @@ const layoutFor = P => layout(P.axles.length, !!P.turret);
 const S = layout(2, false);
 
 const between = (v, lo, hi) => (Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : 0);
-const sane = (s, S) => Math.abs(s[S.pos]) < 1e8 && Math.abs(s[S.pos + 1]) < 1e4 && Math.abs(s[S.pos + 2]) < 1e8 && Math.hypot(s[S.vel], s[S.vel + 1], s[S.vel + 2]) < 300 && s[S.R] > 0.1 && s[S.R] < 2;
+const sane = (s, S) => Math.abs(s[S.pos]) < 1e8 && Math.abs(s[S.pos + 1]) < 1e4 && Math.abs(s[S.pos + 2]) < 1e8 && Math.hypot(s[S.vel], s[S.vel + 1], s[S.vel + 2]) < 300 && s[S.R] > 0.1 && s[S.R] < 2 && Math.abs(Math.hypot(s[S.quat], s[S.quat + 1], s[S.quat + 2], s[S.quat + 3]) - 1) < 0.1;
 const r3 = x => Math.round(x * 1000) / 1000;
 const r4 = x => Math.round(x * 10000) / 10000;
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -86,9 +86,12 @@ export class Multiplayer {
     if (this.roomId) return;
     this.roomId = id;
     this.follow = follow;
-    const { joinRoom } = await import('trystero').catch(e => { if (this.roomId === id) this.roomId = null; throw e; });
-    if (this.room || this.roomId !== id) return;
-    const room = this.room = joinRoom({ appId: APP_ID }, this.api.map === 'classic' ? id : `${id}.${this.api.map}`);
+    let room;
+    try {
+      const { joinRoom } = await import('trystero');
+      if (this.room || this.roomId !== id) return;
+      room = this.room = joinRoom({ appId: APP_ID }, this.api.map === 'classic' ? id : `${id}.${this.api.map}`);
+    } catch (e) { if (this.roomId === id && !this.room) this.roomId = null; throw e; }
     this.hello = room.makeAction('hello');
     this.state = room.makeAction('st');
     room.onPeerJoin = peerId => { this.peer(peerId); this.hello.send(this.helloData(), { target: peerId }); };
@@ -101,8 +104,8 @@ export class Multiplayer {
   async invite() {
     if (!this.roomId) {
       const id = newRoomId();
-      history.replaceState(null, '', roomQuery(id, this.api.map));
-      await this.join(id);
+      try { await this.join(id); } catch (e) { console.warn(e); this.api.say('mp', 'Could not open a room', 'warn'); return; }
+      if (this.roomId === id) history.replaceState(null, '', roomQuery(id, this.api.map));
     }
     if (!this.roomId) return;
     const url = inviteURL(this.roomId, this.api.map);

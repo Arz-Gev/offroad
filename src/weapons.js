@@ -284,7 +284,7 @@ export class Gunnery {
       const surf = this.surfaceAt(hit.collider, p) || SURFACES.dirt;
       const speed = Math.hypot(b.v.x, b.v.y, b.v.z);
       const rb = hit.collider.parent();
-      if (rb && rb.isDynamic()) {
+      if (rb && rb.isDynamic() && !b.ghost) {
         const m = b.w.mass;
         rb.applyImpulseAtPoint({ x: b.v.x * m, y: b.v.y * m, z: b.v.z * m }, { x: p.x, y: p.y, z: p.z }, true);
       }
