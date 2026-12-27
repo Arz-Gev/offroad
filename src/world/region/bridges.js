@@ -1,6 +1,6 @@
 import { mat } from './mesher.js';
 
-const stoneTint = [0.92, 0.9, 0.86];
+const stoneTint = [0.66, 0.65, 0.62], ringTint = [0.86, 0.83, 0.76];
 export const crownAt = (r, off) => 0.05 * (1 - Math.min(1, Math.abs(off) / r.half * 2.85 / 3) ** 2);
 
 function frames(net, r, s0, s1, step) {
@@ -68,7 +68,12 @@ export function buildBridge(net, r, b, M, solids, groundAt) {
       const y0 = open && ya < -1e8 ? yc : ya, y1 = open && yc < -1e8 ? ya : yc;
       M.quad(P(a, out, y0), P(c, out, y1), P(c, out, c.y + 0.95), P(a, out, a.y + 0.95), rock, [a.s, y0 - a.y, c.s, 0.95, y1 - c.y]);
       M.quad(P(c, -out, y1), P(a, -out, y0), P(a, -out, a.y + 0.95), P(c, -out, c.y + 0.95), rock, [-c.s, y1 - c.y, -a.s, 0.95, y0 - a.y]);
-      if (open) M.quad(P(a, -out, y0), P(c, -out, y1), P(c, out, y1), P(a, out, y0), mat('stone', stoneTint, 0.55), [a.s, 0, c.s, out * 2]);
+      if (open) {
+        M.quad(P(a, -out, y0), P(c, -out, y1), P(c, out, y1), P(a, out, y0), mat('stone', stoneTint, 0.55), [a.s, 0, c.s, out * 2]);
+        const t = ringTint.map(v => v * (0.82 + 0.36 * ((k * 7919 % 13) / 13))), m = mat('concrete', t), e = out + 0.07, g = 0.42;
+        M.quad(P(a, e, y0), P(c, e, y1), P(c, e, y1 + g), P(a, e, y0 + g), m); M.quad(P(c, -e, y1), P(a, -e, y0), P(a, -e, y0 + g), P(c, -e, y1 + g), m);
+        M.quad(P(a, e, y0 + g), P(c, e, y1 + g), P(c, out, y1 + g), P(a, out, y0 + g), m); M.quad(P(c, -e, y1 + g), P(a, -e, y0 + g), P(a, -out, y0 + g), P(c, -out, y1 + g), m);
+      }
     }
     for (let c = 0; c <= cells; c++) {
       const s = Math.max(b.s0 - 0.6, Math.min(b.s1 + 0.6, b.s0 + c * w)), f = net.at(r, s, {}), foot = Math.min(low, groundAt(f.x, f.z) - 1.5), hy = f.y - deep - rise + 0.5, yaw = Math.atan2(f.tx, f.tz);

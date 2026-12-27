@@ -182,7 +182,7 @@ def climbs(T, want=7):
 
 def gardens(T):
     out = []
-    for q, u, L, w, n in (('GT1', 1080, 110, 30, 150), ('OT1', 1500, 90, 26, 120), ('MT1', 5200, 80, 24, 90)):
+    for q, u, L, w, n in (('GT1', 1080, 110, 19, 330), ('OT1', 1500, 90, 17, 260), ('MT1', 5200, 80, 17, 210)):
         p, t, y = T.at(T.roads[q], u); out.append([*(round(float(v), 1) for v in p), round(float(np.arctan2(t[0], t[1])), 3), L, w, n])
     return out
 
