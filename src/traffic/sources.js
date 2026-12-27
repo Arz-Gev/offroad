@@ -2,6 +2,15 @@ import { knit } from './knit.js';
 
 const KMH = 1 / 3.6;
 
+function parapets(net) {
+  const out = [], q = {};
+  for (const r of net.roads) for (const b of r.bridges) for (let s = b.s0 - 0.8; s <= b.s1 + 0.8; s += 1) {
+    net.at(r, s, q);
+    for (const e of [-1, 1]) out.push([q.x - q.tz * (r.half + 0.6) * e, q.y, q.z + q.tx * (r.half + 0.6) * e]);
+  }
+  return out;
+}
+
 export function fromNet(net) {
   const nodes = net.nodes.map(n => ({ id: n.id, x: n.x, z: n.z, exit: n.kind === 'edge' })), edges = [];
   for (const r of net.roads) {
@@ -14,7 +23,7 @@ export function fromNet(net) {
       cuts: [a?.stop ?? 0, b?.stop ?? 0], gives: [!!a?.yield, !!b?.yield],
     });
   }
-  return knit({ nodes, edges });
+  return Object.assign(knit({ nodes, edges }), { walls: parapets(net) });
 }
 
 export function fromTrails(roads, ox, oz) {

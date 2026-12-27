@@ -1,5 +1,5 @@
 export const STEP = 2;
-const LINK_STEP = 1, TOUCH = 2.7, GRAZE = 4.1, SPREAD = 44, SWEEP = 3.7, GRID = 128;
+const LINK_STEP = 1, TOUCH = 2.7, GRAZE = 4.1, SPREAD = 44, SWEEP = 3.7, WALL = 1.35, GRID = 128;
 
 export const LIMITS = { 5: 25, 4: 22, 3: 16.5, 2: 11.5, 1: 8, 0: 5.5 };
 
@@ -104,6 +104,10 @@ export class RoadGraph {
 
   sync(src) {
     const keep = new Set(src.edges.map(e => e.id)), touched = new Set();
+    if (src.walls) {
+      this.walls = new Map();
+      for (const q of src.walls) { const k = `${Math.floor(q[0] / 4)},${Math.floor(q[2] / 4)}`, l = this.walls.get(k); if (l) l.push(q); else this.walls.set(k, [q]); }
+    }
     for (const [id, e] of this.edges) if (!keep.has(id)) {
       this.edges.delete(id);
       for (const n of [e.a, e.b]) { n.edges = n.edges.filter(q => q !== e); touched.add(n); }
@@ -138,7 +142,7 @@ export class RoadGraph {
     const vs = new Float32Array(n).fill(limit), deck = q.bridges?.length ? new Uint8Array(n) : null, scale = r.len / (q.len || r.len);
     for (const [s0, s1, v] of q.zones || []) for (let i = 0; i < n; i++) { const s = r.len * i / (n - 1); if (s >= s0 * scale && s <= s1 * scale) vs[i] = v; }
     for (const { s0, s1 } of q.bridges || []) for (let i = 0; i < n; i++) { const s = r.len * i / (n - 1); if (s >= s0 * scale - 3 && s <= s1 * scale + 3) deck[i] = 1; }
-    return { id: q.id, a, b, X: r.X, Y: r.Y, Z: r.Z, n, len: r.len, wide, rank, limit, vs, deck, count: lanes, laneW, single: !!q.single, paved: q.paved ?? rank > 1, town: q.town ?? (rank === 2 || rank === 3), out: [end(0), end(1)], cut: [0, 0], cuts: q.cuts || null, gives: q.gives || null, lanes: [] };
+    return { id: q.id, road: q.road ?? q.id, a, b, X: r.X, Y: r.Y, Z: r.Z, n, len: r.len, wide, rank, limit, vs, deck, count: lanes, laneW, single: !!q.single, paved: q.paved ?? rank > 1, town: q.town ?? (rank === 2 || rank === 3), out: [end(0), end(1)], cut: [0, 0], cuts: q.cuts || null, gives: q.gives || null, lanes: [] };
   }
 
   trim(n) {
@@ -217,6 +221,7 @@ export class RoadGraph {
       for (const b of outs) {
         if (b.edge === a.edge || b.i !== Math.min(a.i, b.edge.count[b.dir > 0 ? 0 : 1] - 1)) continue;
         const l = this.connect(n, a, b);
+        if (a.edge.road !== b.edge.road && this.barred(l)) continue;
         a.next.push(l); n.links.push(l);
       }
       a.dead = !a.next.length;
@@ -235,6 +240,16 @@ export class RoadGraph {
       p.yields = p.crosses.filter(q => this.before(q, p));
       p.sweeps = n.busy ? ins.filter(a => a !== p.a && this.brushes(p, a)) : [];
     }
+  }
+
+  barred(p) {
+    const W = this.walls;
+    if (!W) return false;
+    for (let i = 0; i < p.n; i++) {
+      const cx = Math.floor(p.xs[i] / 4), cz = Math.floor(p.zs[i] / 4);
+      for (let u = -1; u <= 1; u++) for (let w = -1; w <= 1; w++) for (const [x, y, z] of W.get(`${cx + u},${cz + w}`) || []) if (Math.abs(y - p.ys[i]) < 2 && (x - p.xs[i]) ** 2 + (z - p.zs[i]) ** 2 < WALL * WALL) return true;
+    }
+    return false;
   }
 
   brushes(p, a) {

@@ -43,7 +43,7 @@ function part(e, s0, s1, id, a, b, first, last, gives) {
   put(s1);
   const cut = list => (list || []).filter(b => (b.s1 ?? b[1]) > s0 && (b.s0 ?? b[0]) < s1);
   return {
-    ...e, id, a, b, xs: X, ys: Y, zs: Z, len: s1 - s0,
+    ...e, id, road: e.id, a, b, xs: X, ys: Y, zs: Z, len: s1 - s0,
     zones: cut(e.zones).map(([p, q, v]) => [Math.max(0, p - s0), Math.min(s1, q) - s0, v]),
     bridges: cut(e.bridges).map(b => ({ ...b, s0: Math.max(0, b.s0 - s0), s1: Math.min(s1, b.s1) - s0 })),
     cuts: [first ? e.cuts?.[0] : null, last ? e.cuts?.[1] : null],
