@@ -78,7 +78,7 @@ export class TrafficSim {
       const b = l.b, end = b.to;
       let w = b.rank >= lane.rank ? (b.rank > lane.rank ? 2.2 : 5) : 0.5 + 0.28 * b.rank;
       if (b.rank === lane.rank && l.turn) w *= 0.35;
-      w *= 0.15 + (c.K.share[b.rank] || 0);
+      w *= c.K.dual && !c.K.share[b.rank] ? 0.004 : 0.15 + (c.K.share[b.rank] || 0);
       if (wide > b.laneW - 0.25 || b.edge.single && wide > 1.95) w *= 0.001;
       if (end.edges.length === 1 && !end.exit) w *= b.len < 60 ? 0.02 : 0.25;
       if (from && b.edge === from.edge) w *= 0.05;
@@ -181,7 +181,11 @@ export class TrafficSim {
     const node = l.node, clearT = this.timeTo(c, dist + l.len + c.half * 1.6, Math.min(Math.max(c.v, 9), Math.sqrt(c.lat * l.tight))), mean = c.wait > 14 + 8 * c.temper;
     for (const o of node.claims) if (o !== c && o.claim && o.claim !== l && (l.crosses.includes(o.claim) || (c.K.big || o.K.big) && l.grazes.includes(o.claim))) return false;
     if (!this.roomAfter(c, l)) return false;
-    if (c.K.big && c.wait < 9 + 7 * c.temper) for (const a of l.sweeps) for (let i = a.cars.length - 1; i >= 0; i--) { const o = a.cars[i], to = a.len - o.s - o.half; if (to > 5 + o.v * o.v / 5) break; if (o.claim || to < 5) return false; }
+    if ((c.K.big || l.tight < 9) && c.wait < (c.K.big ? 22 : 8) + 10 * c.temper) for (const a of l.sweeps) {
+      const own = a.edge === l.b.edge, near = own && Math.abs(l.bend) > 0.5 ? 12 : 5;
+      if (own && Math.abs(l.bend) < 0.5) continue;
+      for (let i = a.cars.length - 1; i >= 0; i--) { const o = a.cars[i], to = a.len - o.s - o.half; if (to > near + o.v * o.v / 5) break; if ((c.K.big || o.K.big) && (o.claim || to < near)) return false; }
+    }
     const care = Math.max(0.6, 1.7 - c.wait * 0.05 + (c.K.dual ? 0.8 : 0));
     if (!mean) for (const o of l.yields) {
       const cars = o.a.cars;
@@ -214,13 +218,17 @@ export class TrafficSim {
       if (n?.link && n.node.busy) { l = n; break; }
     }
     if (!l || c.claim === l) return 1e9;
-    let back = 0.4;
-    const give = o => { if (back < 1 && o.K.big && o !== c && (o.claim || o.plan[1])?.sweeps?.includes(l.a)) back = Math.max(back, Math.min(5.6, at - c.half - 0.3)); };
+    let back = l.a.hold;
+    const give = o => {
+      if (back > 6 || !o.K.big || o === c) return;
+      const q = o.claim || o.plan[1];
+      if (q?.sweeps?.includes(l.a)) back = Math.max(back, Math.min(q.b.edge === l.a.edge && Math.abs(q.bend) > 0.5 ? 10 : 5.6, at - c.half - 0.3));
+    };
     for (const o of l.node.claims) give(o);
-    if (back < 1) for (const a of l.node.ins) if (a !== l.a && a.cars.length) { const o = a.cars[a.cars.length - 1]; if (a.len - o.s < 40) give(o); }
+    if (back < 6) for (const a of l.node.ins) if (a !== l.a && a.cars.length) { const o = a.cars[a.cars.length - 1]; if (a.len - o.s < 40) give(o); }
     const dist = at - c.half - back, v = c.v, reach = v * v / (2 * c.K.brake) + 14;
     if (dist > reach + 30) return 1e9;
-    if (dist < -2.5) { if (!c.claim) this.claim(c, l); return 1e9; }
+    if (dist < -2.5 - back) { if (!c.claim) this.claim(c, l); return 1e9; }
     if (l.a.halt && !c.halted) {
       if (v < 0.25 && dist < 3.2) { c.dwell = (c.dwell ?? 0.5 + 1.2 * this.rnd()) - this.dt; if (c.dwell < 0) { c.halted = true; c.dwell = undefined; } }
       return dist;
@@ -361,6 +369,14 @@ export class TrafficSim {
       const gap = n.along - c.half - n.halfL, clear = c.wide / 2 + n.halfW + 0.2;
       if (gap < -1.5 || Math.abs(n.lat - c.d) > clear) continue;
       if (c.pass?.ob === o && c.pass.beside) continue;
+      const ob = o.pass?.stopped && o.hx * c.hx + o.hz * c.hz < 0 ? o.pass.ob : null;
+      if (ob) {
+        const { va, lat, halfW, along: ahead } = n, long = o.K.len + 7;
+        w.x = ob.x; w.z = ob.z; w.hx = ob.hx; w.hz = ob.hz; w.vx = w.vz = 0; w.long = ob.K?.len ?? ob.long; w.wide = ob.wide;
+        const m = this.along(c, w), room = m ? m.along - m.halfL - long - c.half : -1;
+        if (room > -3) { acc = Math.min(acc, this.idm(c, Math.max(0.1, room), 0, c.want)); if (gap > 4) continue; }
+        n.va = va; n.lat = lat; n.halfW = halfW; n.along = ahead;
+      }
       if (n.va < -0.5) {
         const ttc = gap / Math.max(0.5, c.v - n.va);
         if (ttc > 6) continue;
@@ -398,7 +414,7 @@ export class TrafficSim {
     if (!last.link && last.dead) {
       let left = P[0].len - c.s;
       for (let i = 1; i < P.length; i++) left += P[i].len;
-      if (!last.to.exit) { const h = this.halt(c, left - c.half - 1); if (h < acc) { acc = h; c.why = 'end'; } if (left < c.half + 3 && c.v < 0.2) { c.state = HOME; c.hazard = false; } }
+      if (!last.to.exit || left < 90 && Math.hypot(c.x - this.eye.x, c.z - this.eye.z) < 220) { const h = this.halt(c, left - c.half - 1); if (h < acc) { acc = h; c.why = 'end'; } if (left < c.half + 3 && c.v < 0.2) { c.state = HOME; c.hazard = false; } }
     }
     const lead = this.ahead(c);
     if (lead) {
@@ -419,12 +435,12 @@ export class TrafficSim {
     if (this.stray.length) { const a = this.strays(c); if (a < acc) { acc = a; c.why = 'stray'; } }
     if (this.others.length) { const a = this.watch(c); if (a < acc) { acc = a; c.why ||= 'you'; } }
     if (c.pass) this.passing(c);
-    if (c.evade) c.dT = c.evade;
+    if (c.evade && !(c.pass?.beside && c.pass.stopped)) c.dT = c.evade;
     else if (c.pass) c.dT = c.pass.d;
     else if (c.state === PULLED) c.dT = P[0].right + SHOULDER * 1.3 - c.wide / 2;
     else {
       const k = P[0].k[clamp(Math.round((c.s + 6) / P[0].step), 0, P[0].n - 1)], cut = clamp(k * 22, -0.28, 0.28), room = Math.max(0, P[0].laneW / 2 - c.wide / 2 - 0.12);
-      c.dT = P[0].link ? 0 : clamp((c.K.dual ? Math.max(0.1, room * 0.8) : c.bias) + cut, -room * 0.6, Math.max(0.05, Math.min(room + 0.2, P[0].right - c.wide / 2 - 0.05)));
+      c.dT = P[0].link ? 0 : clamp((c.K.dual ? Math.max(0.1, room * 0.8) : c.bias) + cut + (P[0].hold > 1 && P[0].len - c.s < 34 || P[0].back?.hold > 1 && c.s < 16 ? 0.4 : 0), -room * 0.6, Math.max(0.05, Math.min(room + 0.2, P[0].right - c.wide / 2 - 0.05)));
     }
     if (c.pass && !c.pass.beside && c.pass.stopped) acc = Math.min(acc, (6 - c.v) * 0.8);
     if (c.v < 0.5) c.still += this.dt; else { c.still = 0; if (c.v > 2) c.blocked = Math.max(0, c.blocked - this.dt); }
@@ -477,7 +493,7 @@ export class TrafficSim {
       if (!P.stopped && on < c.v * t + 22 * t * 0.6 && along > c.half + halfL + 0.8) { c.pass = null; c.tail = -4; return; }
       if (P.stopped && !P.beside && on < 28) c.pass = null;
     }
-    if (P.t > 40) c.pass = null;
+    if (P.t > 40 && Math.abs(along) > c.half + halfL + 0.5) c.pass = null;
   }
 
   place(c) {
@@ -599,8 +615,8 @@ export class TrafficSim {
       this.fillIn = 0.2;
       for (const c of [...this.cars]) {
         const d = Math.hypot(c.x - E.x, c.z - E.z), out = d > Math.max(r, 300) * 1.12 + 40;
-        c.away = out || (c.state === HOME || c.state === WRECK) && d > 170 ? c.away + 0.2 : 0;
-        if (d > this.reach * 1.25 || c.away > (out ? 0.8 : 25) && !this.seen?.(c.x, c.y + 1, c.z, d)) this.remove(c);
+        c.idle = out || (c.state === HOME || c.state === WRECK) && d > 170 ? (c.idle || 0) + 0.2 : 0;
+        if (d > this.reach * 1.25 || c.idle > (out ? 0.8 : 25) && !this.seen?.(c.x, c.y + 1, c.z, d)) this.remove(c);
       }
     }
     const pool = list.filter(b => b.r <= r && (start ? b.r > 45 : b.r > 130)), { share } = this.now;

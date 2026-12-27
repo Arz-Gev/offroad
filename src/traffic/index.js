@@ -54,11 +54,8 @@ export class Traffic {
   within(x, z) { return Math.abs(x) < EDGE && Math.abs(z) < EDGE; }
 
   floor(x, z, y, c) {
-    if (c.deck || !this.within(x, z)) {
-      const O = this.origin, P = c.plan[0], ahead = (x + O.x - c.x) * c.hx + (z + O.z - c.z) * c.hz;
-      return P.at(clamp(c.s + ahead, 0, P.len), _r).y;
-    }
-    return this.terrain.surfaceHeight(x, z);
+    const O = this.origin, P = c.plan[0], s = c.s + (x + O.x - c.x) * c.hx + (z + O.z - c.z) * c.hz;
+    return P.onDeck(s) || !this.within(x, z) ? P.at(clamp(s, 0, P.len), _r).y : this.terrain.surfaceHeight(x, z);
   }
 
   grip(x, z, c) {

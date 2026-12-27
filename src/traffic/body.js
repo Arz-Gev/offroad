@@ -1,6 +1,6 @@
 import { RAIL, BODY, DRIVE, WRECK, PULLED } from './sim.js';
 
-const G = 9.81, GROUP = (0x0008 << 16) | 0xffff;
+const G = 9.81, GROUND = 0x0001, GROUP = (0x0008 << 16) | 0xffff, ROLLING = (0x0008 << 16) | (0xffff & ~GROUND);
 const HOT = 40, COLD = 68, MOST = 9, SAG = 0.115, STIFF = G / SAG, ZETA = 0.36, BUMP = 0.075;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -39,11 +39,11 @@ export class Bodies {
     const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, mid, z).setRotation(q).setCanSleep(false).setCcdEnabled(true).setAngularDamping(0.15).setLinearDamping(0.01)
       .setAdditionalMassProperties(m, { x: 0, y: K.cg, z: K.id === 'timber' || K.id === 'lorry' ? 0.3 : -0.12 }, { x: I[0], y: I[1], z: I[2] }, { x: 0, y: 0, z: 0, w: 1 }));
     c.cols = boxesOf(K).map(([bx, by, bz, hx, hy, hz, r]) => world.createCollider(RAPIER.ColliderDesc.roundCuboid(hx - r, hy - r, hz - r, r).setTranslation(bx, by, bz).setDensity(0).setFriction(0.42).setRestitution(0.05)
-      .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(GROUP), b));
+      .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(ROLLING), b));
     const up = Math.sin(pitch) * vs;
     b.setLinvel({ x: c.hx * vs * Math.cos(pitch) - c.hz * c.dv, y: up, z: c.hz * vs * Math.cos(pitch) + c.hx * c.dv }, true);
     b.setAngvel({ x: 0, y: -vs * (c.k || 0), z: 0 }, true);
-    Object.assign(c, { body: b, mode: BODY, wheels, I, ref: c.d, refV: c.dv, loose: 0, blow: 0, blowT: 0, want0: null, drop: 0, px: 0, py: 0, pz: 0, tipped: 0, steerNow: c.steer });
+    Object.assign(c, { body: b, mode: BODY, wheels, I, ref: c.d, refV: c.dv, loose: 0, blow: 0, blowT: 0, want0: null, drop: 0, px: 0, py: 0, pz: 0, tipped: 0, rolls: true, steerNow: c.steer });
     c.now = { x, y: mid, z, qx: q.x, qy: q.y, qz: q.z, qw: q.w }; c.old = { ...c.now };
     this.byHandle.set(b.handle, c);
     this.live.push(c);
@@ -139,6 +139,8 @@ export class Bodies {
     b.applyImpulse({ x: Fx * h, y: Fy * h, z: Fz * h }, true);
     b.applyTorqueImpulse({ x: Tx * h, y: Ty * h, z: Tz * h }, true);
     c.tipped = U1 < 0.75 ? c.tipped + h : 0;
+    const rolls = U1 > 0.8;
+    if (rolls !== c.rolls) { c.rolls = rolls; for (const q of c.cols) q.setCollisionGroups(rolls ? ROLLING : GROUP); }
     c.spin += speed * h / K.R * (c.locked || dead ? 0.1 : 1);
   }
 
@@ -146,9 +148,9 @@ export class Bodies {
     const O = this.origin, l = Math.hypot(fx, fz) || 1, hx = fx / l, hz = fz / l, K = c.K, look = clamp(2 + 0.55 * Math.max(0, speed), 3, 17), P = c.plan;
     let s = c.s + K.base / 2 + look - K.base * 0.5, i = 0;
     while (s > P[i].len && i + 1 < P.length) { s -= P[i].len; i++; }
-    const p = P[i].at(s, this._p ||= {}), off = c.ref + clamp(c.refV * look / Math.max(3, speed), -0.5, 0.5), x = p.x - p.hz * off - O.x, z = p.z + p.hx * off - O.z;
+    const p = P[i].at(s, this._p ||= {}), off = c.ref + clamp(c.refV * look / Math.max(3, speed), -0.5, 0.5) + clamp(p.k * K.base * K.base * 0.17, -0.75, 0.75), x = p.x - p.hz * off - O.x, z = p.z + p.hx * off - O.z;
     const rx = t.x - hx * K.base / 2, rz = t.z - hz * K.base / 2, dx = x - rx, dz = z - rz, d = Math.hypot(dx, dz) || 1;
-    const sin = clamp((hx * dz - hz * dx) / d, -1, 1), want = clamp(Math.atan(2 * K.base * sin / d), -0.62, 0.62), rate = (speed < 6 ? 1.5 : 0.8) * h;
+    const sin = clamp((hx * dz - hz * dx) / d, -1, 1), want = clamp(Math.atan(2 * K.base * sin / d), -0.62, 0.62), rate = (speed < 4 ? 2.1 : speed < 6 ? 1.5 : 0.8) * h;
     c.steerNow += clamp(want - c.steerNow, -rate, rate);
     c.steer = c.steerNow;
     return c.steerNow;
@@ -170,7 +172,7 @@ export class Bodies {
     const P = c.plan[0], i = Math.round(c.s / P.step), n = P.nearest(c.x, c.z, clamp(i - 8, 0, P.n - 1), clamp(i + 14, 0, P.n - 1));
     let s = n.s;
     if (n.s >= P.len - 1e-6 && c.plan[1]) { const o = c.plan[1].nearest(c.x, c.z, 0, Math.min(12, c.plan[1].n - 1)); if (o.d < n.d + 0.4) { s = P.len + Math.max(1e-3, o.s); n.side = o.side; } }
-    c.s = s; c.d = c.dNow = n.side;
+    c.s = s; c.d = c.dNow = n.side; c.deck = P.onDeck(s);
     const j = clamp(Math.round(n.s / P.step), 0, P.n - 1), turn = Math.abs(wrap(Math.atan2(c.hz, c.hx) - Math.atan2(P.hz[j], P.hx[j])));
     c.off = Math.abs(n.side) + 4 * Math.max(0, turn - 0.5);
     const most = Math.min(c.evade ? 2.8 : 1.9, 0.08 + (c.evade || c.pass?.stopped ? 0.42 : 0.22) * Math.max(0, c.v)), acc = c.evade || c.pass?.stopped ? clamp((c.dT - c.ref) * 6 - c.refV * 4, -5, 5) : clamp((c.dT - c.ref) * 2.2 - c.refV * 2.6, -2.2, 2.2);
