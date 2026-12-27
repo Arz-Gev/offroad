@@ -5,6 +5,7 @@ import { fetchRegion, readLand, INNER } from './data.js';
 import { Places } from './places.js';
 import { loadSkins } from './skin.js';
 import { buildScenery } from './scenery.js';
+import { makeChart } from './chart.js';
 import { spotsOf } from './spots.js';
 import { ORIGIN } from '../origin.js';
 
@@ -30,4 +31,5 @@ export const arna = {
   },
   places: () => spots.map(p => ({ ...p, x: p.x - ORIGIN.x, z: p.z - ORIGIN.z })),
   extras: args => buildScenery(args),
+  chart: ({ region, ...args }) => makeChart(region, { base: import.meta.env.BASE_URL, ...args }),
 };
