@@ -1,5 +1,6 @@
 import { mat, SKIN } from './mesher.js';
 import { crownAt } from './bridges.js';
+import { drawSign } from './signs.js';
 
 const CELL = 128, REACH = 420, WHITE = [0.78, 0.77, 0.72];
 
@@ -9,7 +10,7 @@ function pieces(net) {
   return out;
 }
 
-export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
+export function roadside({ net, places, signs, put, solids, skin, ground, Mesher }) {
   const cells = new Map(), F = {};
   const cellAt = (x, z) => { const i = Math.floor(x / CELL), j = Math.floor(z / CELL), k = `${i},${j}`; if (!cells.has(k)) cells.set(k, { x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, jobs: [], marks: [], mesh: null, paint: null }); return cells.get(k); };
   const crossing = (x, z, r, m) => net.near(x, z, 9).some(q => q.road !== r && q.d < q.road.half + m);
@@ -69,7 +70,7 @@ export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
   for (const [x, z, y, yaw] of places.lamps) {
     const c = cellAt(x, z), dx = Math.sin(yaw), dz = Math.cos(yaw);
     c.jobs.push(M => {
-      const m = mat('sheet', [0.06, 0.075, 0.07], 1, 0.4), X = x - c.x, Z = z - c.z;
+      const m = mat('plain', [0.03, 0.036, 0.034], 1, 0.6), X = x - c.x, Z = z - c.z;
       M.beam([X, y - 0.3, Z], [X, y + 0.75, Z], 0.1, m, 8); M.beam([X, y + 0.7, Z], [X, y + 4.6, Z], [0.06, 0.045], m, 8);
       M.beam([X, y + 4.5, Z], [X + dx * 0.55, y + 4.95, Z + dz * 0.55], 0.03, m, 5);
       M.beam([X + dx * 0.55, y + 4.98, Z + dz * 0.55], [X + dx * 0.55, y + 4.72, Z + dz * 0.55], [0.07, 0.26], m, 10); M.beam([X + dx * 0.55, y + 4.72, Z + dz * 0.55], [X + dx * 0.55, y + 4.6, Z + dz * 0.55], [0.17, 0.09], mat('glow', [1, 0.74, 0.42]), 8);
@@ -78,7 +79,7 @@ export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
   }
 
   for (const [id, list] of Object.entries(places.rails)) {
-    const r = net.road(id), steel = mat('sheet', [0.62, 0.64, 0.64], 1, 0.45), wood = r.surface !== 'asphalt';
+    const r = net.road(id), steel = mat('plain', [0.36, 0.375, 0.38], 1, 0.62), wood = r.surface !== 'asphalt';
     for (const [a, b, sd] of list) for (let s = a; s < b - 0.5; s += 24) {
       const e = Math.min(b, s + 24), q = net.at(r, (s + e) / 2, {}), c = cellAt(q.x, q.z), off = sd * (r.half + 0.55), n = Math.max(1, Math.round((e - s) / 2)), G = Array.from({ length: n + 1 }, (_, k) => net.at(r, s + (e - s) * k / n, {}));
       c.jobs.push(M => {
@@ -111,6 +112,8 @@ export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
       for (const o of [-0.85, 0, 0.85]) { let p = null; for (let k = 0; k <= 8; k++) { const t = k / 8, sag = 4 * t * (1 - t) * 0.75, q = [X + (nx - X) * t + ax * o, y + H - 0.44 + (ny - y) * t - sag, Z + (nz - Z) * t + az * o]; if (p) M.beam(p, q, 0.014, wire, 3); p = q; } }
     });
   });
+
+  for (const q of signs) { const c = cellAt(q.x, q.z); c.jobs.push(M => drawSign(M, q, q.x - c.x, q.z - c.z)); }
 
   const list = [...cells.values()];
   const update = (x, z, until) => {

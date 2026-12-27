@@ -4,7 +4,7 @@ import { mulberry32 } from '../noise.js';
 
 export function buildDam(net, r, M, solids, ground) {
   const rnd = mulberry32(77), W = r.half + 1.1, top = 380.2, n = Math.ceil(r.len / 6), F = Array.from({ length: n + 1 }, (_, k) => net.at(r, r.len * k / n, {})), mid = F[n >> 1];
-  M.at(mid.x, 0, mid.z);
+  M.at(0, 0, 0);
   const P = (f, off, y) => [f.x - f.tz * off - mid.x, y, f.z + f.tx * off - mid.z], conc = (a = 1) => { const v = (0.92 + 0.16 * rnd()) * 1.12; return mat('concrete', [v, v, v * 0.98], a); };
   const low = f => [0, 14, 28, 42].reduce((m, o) => Math.min(m, ground(f.x - f.tz * o, f.z + f.tx * o)), 1e9) - 3, reach = y => W + Math.max(0, top - 6 - y) * 0.72;
   const span = [Math.round(n * 0.4), Math.round(n * 0.6)];

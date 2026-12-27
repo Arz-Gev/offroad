@@ -3,13 +3,14 @@ import { SURFACES } from '../../vehicle/tire.js';
 import { MAP_SIZE } from '../terrain.js';
 import { ORIGIN } from '../origin.js';
 import { ColliderStream } from '../colliderStream.js';
-import { Mesher } from './mesher.js';
+import { Mesher, mat } from './mesher.js';
 import { buildHouse } from './houses.js';
 import { SITES, buildSite } from './sites.js';
 import { buildBridge } from './bridges.js';
 import { buildDam } from './dam.js';
 import { roadside } from './roadside.js';
 import { makeSkinMaterial } from './skin.js';
+import { planSigns } from './signs.js';
 import { buildHorizon } from './horizon.js';
 
 const CELL = 96, NEAR = 230, HALF = MAP_SIZE / 2, SLICE = 2.2;
@@ -35,7 +36,7 @@ function solidsOf(b, h) {
 }
 
 export function buildScenery({ RAPIER, world, colliderSurface, renderer, region, wet, env, layers, snow }) {
-  const { net, places, photos } = region, group = new THREE.Group(), night = { value: 0 }, skin = makeSkinMaterial(renderer, photos, { wet, night, size: renderer.capabilities.maxTextureSize > 8192 ? 1024 : 512 });
+  const { net, places, photos } = region, group = new THREE.Group(), night = { value: 0 }, signs = planSigns(net, places), skin = makeSkinMaterial(renderer, [...photos, ...signs.atlas.sheets.map(s => [s.c, null])], { wet, night, size: renderer.capabilities.maxTextureSize > 8192 ? 1024 : 512 });
   group.name = 'region';
   const solids = [], cells = new Map(), stream = new ColliderStream(RAPIER, world, colliderSurface), V = new THREE.Vector3();
   const put = (M, x, z, { cast = true, material = skin.material, y = 0 } = {}) => {
@@ -60,10 +61,15 @@ export function buildScenery({ RAPIER, world, colliderSurface, renderer, region,
     const M = new Mesher(3000), o = (b.kind === 'dam' ? buildDam(net, r, M, solids, ground) : buildBridge(net, r, b, M, solids, ground));
     put(M, o.x, o.z);
   }
+  for (const a of places.areas) if (a.surface === 'cobble') {
+    const M = new Mesher(64), m = mat('cobble', [1.1, 1.06, 1]), w = a.w / 2, d = a.d / 2, y0 = a.y0 + 0.05 - a.y1, h = 0.05;
+    M.at(0, 0, 0, a.yaw); M.quad([-w, y0, d], [w, y0, d], [w, h, -d], [-w, h, -d], m); M.quad([-w, y0 - 0.4, d], [w, y0 - 0.4, d], [w, y0, d], [-w, y0, d], m); M.quad([w, y0 - 0.4, d], [w, h - 0.4, -d], [w, h, -d], [w, y0, d], m); M.quad([-w, h - 0.4, -d], [-w, y0 - 0.4, d], [-w, y0, d], [-w, h, -d], m);
+    put(M, a.x, a.z, { y: a.y1, cast: false });
+  }
   const horizon = buildHorizon(region.outer, layers, snow);
   region.outer = region.photos = null;
   group.add(horizon);
-  const side = roadside({ net, places, put, solids, skin, ground, Mesher });
+  const side = roadside({ net, places, signs: signs.list, put, solids, skin, ground, Mesher });
 
   const desc = s => {
     if (s.box) return RAPIER.ColliderDesc.cuboid(...s.box).setTranslation(s.x - ORIGIN.x, s.y, s.z - ORIGIN.z).setRotation({ x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) }).setFriction(0.9);

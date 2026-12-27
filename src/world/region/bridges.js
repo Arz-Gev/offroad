@@ -18,7 +18,7 @@ export function bridgeKind(r, b) {
 export function buildBridge(net, r, b, M, solids, groundAt) {
   const kind = bridgeKind(r, b), F = frames(net, r, b.s0 - 0.8, b.s1 + 0.8, 1.6), n = F.length, len = b.s1 - b.s0, mid = F[n >> 1];
   const o = { x: mid.x, y: 0, z: mid.z };
-  M.at(o.x, 0, o.z);
+  M.at(0, 0, 0);
   const P = (f, off, y) => [f.x + f.nx * off - o.x, y, f.z + f.nz * off - o.z];
   const strip = (off0, y0, off1, y1, m, uv = null) => { for (let k = 0; k < n - 1; k++) { const a = F[k], c = F[k + 1], w = Math.hypot(off1 - off0, y1 - y0); M.quad(P(a, off0, a.y + y0), P(c, off0, c.y + y0), P(c, off1, c.y + y1), P(a, off1, a.y + y1), m, uv ? uv(a.s, c.s, w) : [a.s, 0, c.s, w]); } };
   const half = r.half + (kind === 'timber' ? 0.35 : 0.45), wallW = kind === 'stone' ? 0.42 : kind === 'timber' ? 0.16 : 0.3, out = half + wallW, deep = kind === 'stone' ? 0.7 : kind === 'timber' ? 0.34 : kind === 'girder' ? 0.38 : 0.5;
