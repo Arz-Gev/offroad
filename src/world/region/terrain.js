@@ -34,8 +34,11 @@ export class RegionTerrain extends Terrain {
     lap('heights');
     this.lakes = []; this.lake = null;
     const roads = W.roadsIn(ox - HALF, oz - HALF, ox + HALF, oz + HALF, 20), lines = W.linesIn(ox - HALF - 44, oz - HALF - 44, ox + HALF + 44, oz + HALF + 44);
+    this.layPads();
     this.layRoads(roads);
     banks(this);
+    this.layWalks();
+    this.dress();
     lap('roads');
     this.carveWater(lines);
     lap('water');
@@ -68,13 +71,48 @@ export class RegionTerrain extends Terrain {
     this.setHeights(cg, mg, W.fineTile, W.fineT);
   }
 
+  layPads() {
+    const P = this.world.places, ox = this.ox, oz = this.oz, H = this.heights;
+    const flat = (r, y, reach, cut, fill) => {
+      const R = Math.hypot(r.w, r.d) / 2 + reach, x0 = r.x - ox, z0 = r.z - oz;
+      for (let ix = Math.max(0, Math.ceil((x0 - R + HALF) / CELL)); ix <= Math.min(N, (x0 + R + HALF) / CELL); ix++) for (let iz = Math.max(0, Math.ceil((z0 - R + HALF) / CELL)); iz <= Math.min(N, (z0 + R + HALF) / CELL); iz++) {
+        const X = ix * CELL - HALF + ox, Z = iz * CELL - HALF + oz, e = P.outside(r, X, Z);
+        if (e > reach) continue;
+        const i = ix * NN + iz, t = y(X, Z), o = Math.max(0, e - 0.9);
+        H[i] = Math.max(t - o * fill, Math.min(t + o * cut, H[i]));
+      }
+    };
+    for (const b of P.within(P.list, ox - HALF, oz - HALF, ox + HALF, oz + HALF)) if (b.type !== 'keep') flat(b, () => b.y - 0.12, 6, 0.85, 0.6);
+    for (const a of P.within(P.areas, ox - HALF, oz - HALF, ox + HALF, oz + HALF)) flat(a, (X, Z) => { const k = Math.max(0, Math.min(1, P.along(a, X, Z))); return a.y1 + (a.y0 - a.y1) * k; }, 4, 0.8, 0.6);
+  }
+
+  dress() {
+    const P = this.world.places, ox = this.ox, oz = this.oz, S = this.surface, D = this.trailDist, cls = this.roadClass, more = [];
+    this.lots = new Uint8Array(NN * NN);
+    for (const a of P.within(P.areas, ox - HALF, oz - HALF, ox + HALF, oz + HALF)) {
+      const R = Math.hypot(a.w, a.d) / 2, x0 = a.x - ox, z0 = a.z - oz, hard = a.surface !== 'gravel';
+      for (let ix = Math.max(0, Math.ceil((x0 - R + HALF) / CELL)); ix <= Math.min(N, (x0 + R + HALF) / CELL); ix++) for (let iz = Math.max(0, Math.ceil((z0 - R + HALF) / CELL)); iz <= Math.min(N, (z0 + R + HALF) / CELL); iz++) {
+        const i = ix * NN + iz, X = ix * CELL - HALF + ox, Z = iz * CELL - HALF + oz, e = P.outside(a, X, Z) + (hard ? 0 : 0.35 * rag(X * 0.5, Z * 0.5));
+        if (e > (hard ? 0.3 : 0) || D[i] < EDGE) continue;
+        if (hard) { S[i] = SURF.asphalt; D[i] = 2; if (cls[i] === 0) more.push(i); cls[i] = 4; } else { S[i] = SURF.gravel; this.lots[i] = 255; D[i] = Math.min(D[i], 4.5); }
+      }
+    }
+    if (more.length) { const l = new Int32Array(this.roadCells.length + more.length); l.set(this.roadCells); l.set(more, this.roadCells.length); this.roadCells = l; }
+  }
+
+  layWalks() {
+    const { walk, walkAt, trailDist: D, heights: H } = this;
+    for (const i of walkAt) if (D[i] >= EDGE && walk[i] > -1e8) { H[i] = walk[i]; this.surface[i] = SURF.asphalt; }
+  }
+
   layRoads(runs) {
+    const walk = this.walk = new Float32Array(NN * NN).fill(DRY), walkAt = this.walkAt = [], walks = this.world.places.walks;
     const H = this.heights, D = this.trailDist, ox = this.ox, oz = this.oz, W = this.world;
     const cls = this.roadClass = new Uint8Array(NN * NN), dist = new Float32Array(NN * NN).fill(1e9), th = new Float32Array(NN * NN), near = new Float32Array(NN * NN).fill(1e9);
     const wsum = new Float32Array(NN * NN), hsum = new Float32Array(NN * NN), wmax = new Float32Array(NN * NN), all = [];
     this.roads = []; this.trailCurves = [];
     for (const { road: r, a, b } of runs) {
-      const hw = r.half, R = 11 + Math.max(0, hw - EDGE), rank = ROAD_CLASS[r.class].rank + 1, touched = [], hard = r.surface === 'asphalt' ? 1 : 0;
+      const hw = r.half, R = 11 + Math.max(0, hw - EDGE), rank = ROAD_CLASS[r.class].rank + 1, touched = [], paved = !!walks[r.id], hard = r.surface === 'asphalt' ? 1 : 0;
       const xs = new Float64Array(b - a + 1), zs = new Float64Array(b - a + 1), hs = new Float64Array(b - a + 1);
       for (let k = a; k <= b; k++) { xs[k - a] = r.xs[k] - ox; zs[k - a] = r.zs[k] - oz; hs[k - a] = r.ys[k]; }
       const path = new Path(xs, zs);
@@ -86,6 +124,7 @@ export class RegionTerrain extends Terrain {
       }
       for (const i of touched) {
         const e = even(dist[i], hw), fill = th[i] > H[i] + 0.3;
+        if (paved && dist[i] < hw + 2.2 && dist[i] > hw - 0.3) { if (walk[i] === DRY) walkAt.push(i); walk[i] = Math.max(walk[i], th[i] + 0.1); }
         dist[i] = 1e9;
         if (e > 6 && !(fill && e <= 11)) continue;
         const w = fill ? smoothstep(11, 2.4, e) : smoothstep(5.5, 2.4, e), q = w * (0.02 + Math.exp(-((e / 2.6) ** 2)));

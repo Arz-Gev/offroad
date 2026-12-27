@@ -177,6 +177,22 @@ function mossOver(t, ld) {
   for (let z = 0; z < DN; z++) for (let x = 0; x < DN; x++) { const o = (z * DN + x) * 4 + 1; if (ld[o]) ld[o] = Math.round(ld[o] * k[(z >> 2) * (M + 1) + (x >> 2)]); }
 }
 
+function lots(t, gd, ld) {
+  const { lots: L, ox, oz } = t, P = t.world.places;
+  for (let z = 0; z < DN; z++) for (let x = 0; x < DN; x++) {
+    const v = L[x * 2 * NN + z * 2], o = (z * DN + x) * 4;
+    if (v) { ld[o + 1] = 235; gd[o + 3] = 0; }
+  }
+  for (const i of t.walkAt) { const ix = i / NN | 0, iz = i - ix * NN; if (!((ix | iz) & 1) && t.trailDist[i] >= 2.85) { const o = ((iz >> 1) * DN + (ix >> 1)) * 4; gd[o + 3] = 0; gd[o + 1] = 0; } }
+  for (const b of P.within(P.list, ox - HALF, oz - HALF, ox + HALF, oz + HALF)) {
+    const R = Math.hypot(b.w, b.d) / 2 + 1.5, x0 = b.x - ox + HALF, z0 = b.z - oz + HALF;
+    for (let x = Math.max(0, Math.ceil(x0 - R)); x <= Math.min(DN - 1, x0 + R); x++) for (let z = Math.max(0, Math.ceil(z0 - R)); z <= Math.min(DN - 1, z0 + R); z++) {
+      const e = P.outside(b, x - HALF + ox, z - HALF + oz), o = (z * DN + x) * 4;
+      if (e < 1.3) { gd[o + 3] = Math.round(gd[o + 3] * Math.max(0, e / 1.3)); gd[o] = Math.min(gd[o], Math.round(150 + 80 * Math.max(0, e))); if (e < 0.55) ld[o + 1] = Math.max(ld[o + 1], 150); }
+    }
+  }
+}
+
 function gravel(t, gd, ld) {
   for (const i of t.roadCells) {
     const ix = i / NN | 0, iz = i - ix * NN;
@@ -215,6 +231,7 @@ export function bakeRegion(t, dims) {
   mossOver(t, landData);
   fields(t, splat, groundData, landData, farLand);
   gravel(t, groundData, landData);
+  lots(t, groundData, landData);
   lap('fields');
   const { trees, logs } = placeTrees(t, dims, groundData, landData);
   lap('trees');
