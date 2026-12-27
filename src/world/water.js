@@ -66,6 +66,7 @@ varying vec3 vWPos;
 float wDepth, wFoam, wMilk;
 ${RAIN_RINGS}float wHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
 float wGround(vec2 xz) {
+  if (max(abs(xz.x), abs(xz.y)) > uMap.x) return vWPos.y - 4.0;
   vec2 f = (xz + uMap.x) / uMap.y;
   ivec2 i = ivec2(floor(f)); vec2 t = f - vec2(i);
   float h00 = wHgt(i), h10 = wHgt(i + ivec2(1, 0)), h01 = wHgt(i + ivec2(0, 1)), h11 = wHgt(i + ivec2(1, 1));
@@ -249,6 +250,11 @@ if (cover > 0.012) {
       }
       return geoFrom(pos, flow, dir, idx, edge);
     };
+    const sheet = ({ pos, idx }, [px, pz]) => {
+      const flow = [], dir = [];
+      for (let k = 0; k < pos.length; k += 3) { flow.push(pos[k + 2] + pz, pos[k] + px, 0); dir.push(0, 1); }
+      return geoFrom(pos, flow, dir, new THREE.BufferAttribute(idx, 1), [0, 0, 0, 0]);
+    };
     const add = (geo, mat) => {
       const m = new THREE.Mesh(geo, mat);
       m.receiveShadow = true; m.castShadow = false;
@@ -258,6 +264,7 @@ if (cover > 0.012) {
     };
     for (const w of terrain.water) {
       if (w.type === 'lake') add(disc(w.x, w.z, w.rx, w.rz, w.level, 10, 72, [w.x, w.z, 1 / w.rx, 1 / w.rz]), lakeMat);
+      else if (w.type === 'sheet') add(sheet(w, pat), lakeMat);
       else if (w.type === 'pool') add(disc(w.x, w.z, w.rx, w.rz, w.level, 4, 40, [0, 0, 0, 0]), mudMat);
       else if (w.type === 'stream') {
         const pts = w.pts, n = pts.length, lake = w.lake;

@@ -122,7 +122,7 @@ async function main() {
   const firstLook = startQuality(renderer, settings), muzzles = muzzleLights(), lampSet = new LampSet(scene);
   scene.add(...muzzles, muzzles[0].target);
   env.sun.castShadow = !!SHADOWS[firstLook.shadows];
-  const dropDrafts = draft({ renderer, scene, camera, target: pipeline.hdr, probe: PROBE }, draftGround(firstLook), env.nightAt(settings.get('time')) ? everyLamp() : []);
+  const dropDrafts = draft({ renderer, scene, camera, target: pipeline.hdr, probe: PROBE }, draftGround(firstLook, map.overlay), env.nightAt(settings.get('time')) ? everyLamp() : []);
   setLoading('Growing the forest…', 0.2); await frame();
   const bark = makeBarkMaps(await barkPhotos);
   const treeModels = makeTreeModels(renderer, await leafPhoto, bark);
