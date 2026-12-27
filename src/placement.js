@@ -91,7 +91,9 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
     props.stream.update(x, z);
     world.step();
   };
+  const EDGE = MAP_SIZE / 2 - 6, keepIn = v => Math.max(-EDGE, Math.min(EDGE, v));
   const placeVehicle = (x, z, yaw, lift = 0.5, keep = false) => {
+    x = keepIn(x); z = keepIn(z);
     let y = terrain.heightAt(x, z);
     for (const dx of [-1.5, 1.5]) for (const dz of [-2.2, 2.2]) y = Math.max(y, terrain.heightAt(x + dx, z + dz));
     streamAround(x, z);
@@ -188,7 +190,7 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
 
   const RECOVER_RINGS = [[0, 1], [3, 8], [6, 12], [9, 16], [12, 20], [15, 24]];
   const recoverSpot = () => {
-    const x = vehicle.pos.x, z = vehicle.pos.z, yaw = vehicle.yaw(), here = terrain.heightAt(x, z);
+    const x = keepIn(vehicle.pos.x), z = keepIn(vehicle.pos.z), yaw = vehicle.yaw(), here = terrain.heightAt(x, z);
     const upright = vehicle.up.y > 0.8;
     streamAround(x, z);
     for (const strict of [true, false]) {
@@ -196,7 +198,9 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
       for (const [r, n] of RECOVER_RINGS) for (let i = 0; i < n; i++) {
         if (r === 0 && upright && strict) continue;
         const t = (i + 0.5 * (r / 3 % 2)) / n * Math.PI * 2;
-        const st = standAt(x + Math.cos(t) * r, z + Math.sin(t) * r, yaw);
+        const px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r;
+        if (px !== keepIn(px) || pz !== keepIn(pz)) continue;
+        const st = standAt(px, pz, yaw);
         if (strict && st.hang > 0.05) continue;
         const score = st.slope + st.rough * 20 + st.hang * 40 + r * 0.5 + Math.abs(st.ground - here) * 1.5;
         if (score >= bestScore || blocked(st, strict ? 0.5 : 0) || (strict && obstacleUnder(st))) continue;
