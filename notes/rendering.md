@@ -46,6 +46,7 @@ Files: `world/` (terrain, terrainView, `soil.js` + `soilLook.js` ruts, textures,
 - The sun shadow's position and normal are worked out per pixel (`thinVaryings` in `cascadeShadow.js`) from `vViewPosition` and `vNormal`: a material without a vertex normal must define `vNormal` (the terrain: straight up), a flat-shaded one uses `sunFaceNormal`. Never normalise a zero normal (NaN made every ground lookup read as lit).
 - **A shadow sampler with no shadow map**: a material with its own `sampler2DShadow` (dust, pollen, the mist) gets a colour texture from three when there is no map (shadows off): every draw is a GL error (1282) and draws nothing. Bind `NO_SHADOW_MAP` (`cascadeShadow.js`), a 1×1 depth texture with compare; `leanUniforms.js` does it for the lit materials. A map that exists but was never drawn fails the same way, so only the shadow pass itself may make the sun's.
 - A geometry without a `normal` attribute compiles as `FLAT_SHADED` (no `vNormal`): the grass carries a dummy one.
+- `pipeline.resetExposure` also cuts the screen's reflections for that frame: a test picture taken right after it shows murky water that the player never sees. Draw two more frames first.
 - `DoubleSide` flips the normal on back faces: foliage and grass shaded as if facing inward (half the grass black). Foliage uses `NO_FLIP_NORMAL`.
 - **Light probe**: three's `fromScene()` does the whole PMREM prefilter in one frame (a 35 ms hitch); `updateProbe` spreads it over ~15 frames using PMREMGenerator internals (three is pinned) and falls back to `fromScene` if they're missing. `env.settle()` finishes it synchronously (tests, screenshots).
 
@@ -86,7 +87,7 @@ Picked or rejected by the player, don't change unasked:
 - Debris casts no shadows (0.4–3 ms on Ultra; the player turned them off).
 - Moss is bright green patches, not darker cushions.
 - No trees in pink blossom, no petals (they broke the summer landscape). No painted cumulus towers on the horizon (flat cut-outs).
-- The grass's density, height and width curves (`grassCurve` in `quality.js`) are for cards 0.76 m wide, each a strip of a dozen scanned tufts; values for single blades (8 cm wide) draw slivers.
+- The grass's density, height and width curves (`grassCurve` in `quality.js`) are for cards about 35 cm wide near the camera, each half of a strip of scanned tufts (`leaves/grass.webp`); values for single blades (8 cm wide) draw slivers, and cards that lean away from a high camera to cover more ground read as cut-outs lying flat.
 - Plants stand at their real size (a poppy's head is 5 cm): blown up 1.5 to 2.6 times they read as plates and gave the scale of everything else away.
 - Clouds: scale cues matter more than detail. Clouds of a few hundred metres with flat bellies at one height, grey undersides and lit domes read as far and big; big, soft, evenly lit ones read as pasted onto the sky, and thin low-density ones as smoke. Lit clouds near white clip flat in the tone curve: keep their sun gain (`uSunGain`) where the shade sides stay grey.
 
