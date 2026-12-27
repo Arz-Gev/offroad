@@ -202,7 +202,7 @@ export function createPlacement({ RAPIER, world, terrain, vehicle, trees, props,
         if (px !== keepIn(px) || pz !== keepIn(pz)) continue;
         const st = standAt(px, pz, yaw);
         if (strict && st.hang > 0.05) continue;
-        const score = st.slope + st.rough * 20 + st.hang * 40 + r * 0.5 + Math.abs(st.ground - here) * 1.5;
+        const score = st.slope + st.rough * 20 + st.hang * 40 + r * 0.5 + Math.abs(st.ground - here) * 1.5 + 40 * Math.max(0, terrain.waterLevelAt(px, pz) - st.ground - 0.3);
         if (score >= bestScore || blocked(st, strict ? 0.5 : 0) || (strict && obstacleUnder(st))) continue;
         best = st; bestScore = score;
       }
