@@ -30,7 +30,8 @@ export class GameAudio {
     if (this.ctx) { this.wakeUp(); return; }
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     this.ctx = ctx;
-    await Promise.all([ctx.audioWorklet.addModule(new URL('./engine-worklet.js', import.meta.url)), ctx.audioWorklet.addModule(new URL('./ground-worklet.js', import.meta.url))]);
+    this.wakeUp();
+    try { await Promise.all([ctx.audioWorklet.addModule(new URL('./engine-worklet.js', import.meta.url)), ctx.audioWorklet.addModule(new URL('./ground-worklet.js', import.meta.url))]); } catch (e) { this.ctx = null; ctx.close(); throw e; }
     const master = ctx.createGain();
     master.gain.value = this.masterLevel();
     const comp = ctx.createDynamicsCompressor();
