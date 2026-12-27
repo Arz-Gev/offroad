@@ -9,6 +9,7 @@ import { SITES, buildSite } from './sites.js';
 import { buildBridge } from './bridges.js';
 import { buildDam } from './dam.js';
 import { dressSquare } from './square.js';
+import { looseThings } from './loose.js';
 import { roadside } from './roadside.js';
 import { makeSkinMaterial } from './skin.js';
 import { planSigns } from './signs.js';
@@ -36,7 +37,7 @@ function solidsOf(b, h) {
   return [B(0, 0, w / 2, v, d / 2, v - 1)];
 }
 
-export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer, region, wet, env, layers, snow }) {
+export function buildScenery({ RAPIER, world, terrain, movers, colliderSurface, renderer, region, wet, env, layers, snow }) {
   const { net, places, photos } = region, group = new THREE.Group(), night = { value: 0 }, signs = planSigns(net, places), skin = makeSkinMaterial(renderer, [...photos, ...signs.atlas.sheets.map(s => [s.c, null])], { wet, night, size: renderer.capabilities.maxTextureSize > 8192 ? 1024 : 512 });
   group.name = 'region';
   const solids = [], cells = new Map(), stream = new ColliderStream(RAPIER, world, colliderSurface), V = new THREE.Vector3();
@@ -73,7 +74,9 @@ export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer
   const horizon = buildHorizon(region.outer, layers, snow);
   region.outer = region.photos = null;
   group.add(horizon);
-  const side = roadside({ net, places, signs: signs.list, put, solids, skin, ground, land, Mesher });
+  const side = roadside({ net, places, put, solids, skin, ground, Mesher });
+  stream.movers = movers;
+  side.add(looseThings({ RAPIER, movers, stream, net, places, signs: signs.list, land, cellAt: side.cellAt, put, Mesher }));
 
   const desc = s => {
     if (s.box) return RAPIER.ColliderDesc.cuboid(...s.box).setTranslation(s.x - ORIGIN.x, s.y, s.z - ORIGIN.z).setRotation({ x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) }).setFriction(0.9);
@@ -86,6 +89,7 @@ export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer
     group.position.set(-ORIGIN.x, 0, -ORIGIN.z); group.updateMatrixWorld(true);
     stream.clear();
     for (const s of solids) if (Math.abs(s.x - ORIGIN.x) < HALF && Math.abs(s.z - ORIGIN.z) < HALF) stream.add(s.x - ORIGIN.x, s.z - ORIGIN.z, () => desc(s), SURFACES[s.surface]);
+    side.moved();
   };
   moved();
 
