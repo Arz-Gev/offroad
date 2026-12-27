@@ -715,7 +715,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       _sunNdc.copy(P.shaftDir).multiplyScalar(1000).add(cam.position).project(cam);
       cam.getWorldDirection(_camFwd);
       const facing = THREE.MathUtils.smoothstep(_camFwd.dot(P.shaftDir), 0.0, 0.35);
-      const onScreen = THREE.MathUtils.smoothstep(Math.max(Math.abs(_sunNdc.x), Math.abs(_sunNdc.y)), 1.8, 0.9);
+      const onScreen = 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(_sunNdc.x), Math.abs(_sunNdc.y)), 0.9, 1.8);
       const k = facing * onScreen;
       if (k > 0.001) {
         const sx = _sunNdc.x * 0.5 + 0.5, sy = _sunNdc.y * 0.5 + 0.5;
