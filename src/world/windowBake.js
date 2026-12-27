@@ -70,7 +70,7 @@ export function makeSplat(terrain) {
   return splat;
 }
 
-export function makeGroundData(terrain, splat, hgt) {
+export function makeGroundData(terrain, splat, hgt, steep = 0.35) {
   const groundData = new Uint8Array(DN * DN * 4);
   const ox = terrain.ox, oz = terrain.oz;
   for (let i = 0; i < DN * DN; i++) groundData[i * 4] = 255;
@@ -80,7 +80,7 @@ export function makeGroundData(terrain, splat, hgt) {
     const o = (iz * NN + ix) * 4, i = z * DN + x;
     const other = (splat[o] + splat[o + 1] + splat[o + 2] + splat[o + 3]) / 255;
     const slope = hyp(hgt[x < DN - 1 ? i + 1 : i] - hgt[x > 0 ? i - 1 : i], hgt[z < DN - 1 ? i + DN : i] - hgt[z > 0 ? i - DN : i]) / 2;
-    if (slope >= 0.61) continue;
+    if (slope >= steep + 0.26) continue;
     const td = terrain.trailDist[ix * NN + iz];
     if (other > 0.87 && td >= 0.5) continue;
     const wx = -HALF + x + ox, wz = -HALF + z + oz;
@@ -91,7 +91,7 @@ export function makeGroundData(terrain, splat, hgt) {
     if (tar > 0 && td < 3.4) d *= 1 - Math.min(1, tar * 2.2);
     if (d === 0) continue;
     const c = fbm(clr, wx * 0.035, wz * 0.035, 3) + 0.5 * fbm(clr, wx * 0.11 + 7, wz * 0.11, 2);
-    d *= 1 - Math.max(0, Math.min(1, (slope - 0.35) / 0.25));
+    d *= 1 - Math.max(0, Math.min(1, (slope - steep) / 0.25));
     d *= 0.4 + 0.6 * Math.max(0, Math.min(1, (c + 0.45) / 0.35));
     groundData[i * 4 + 3] = Math.round(255 * d);
   }
