@@ -13,7 +13,11 @@ export default {
                              // (set to the new setup v when the car's axle types change)
   physics: { ... },          // -> params P (src/vehicle/carParams.js)
   look: { ... },             // -> the model (src/vehicle/model/index.js)
-  tests: { t100: [4.7, 6] }, // bands for npm run simtest (0-100 km/h, stock, automatic)
+  was: { ... },              // optional: stock values of setups saved before setup version 6 (a partial setup):
+                             // a saved value equal to one of these takes the new stock, a player's own value stays
+  tests: { t100: [5.2, 6.4], // bands for npm run simtest: 0-100 km/h, stock, automatic
+    road: { from, stop, circle, kmh, slide } }, // on the road as the player gets it: metres to stop from `from` km/h,
+                             // turning circle (m), speed of a keyboard slalom, deepest slide on gravel (deg)
 };
 ```
 
@@ -31,11 +35,12 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 | `raise` | lifts the body over its computed ride height (m): ground clearance, not travel |
 | `archTop` | lowest body surface over the tyres (body frame): the tuning panel's arch room and the overlay's rub line. Measure with `tools/rigview.html?car=<id>`, `measureArches()` |
 | `axles[]` | front to back, see below |
-| `tire` | `size`, `widthIn` (nominal inches: radius and width follow), `rimRadius` (m), `inertia` (kg·m², wheel + tyre + hub + half shaft), `pressure` (psi, stock); `print` (tread pressed into the ground: `'mud'` default, `'road'`, `'gravel'`, `'chevron'`); optional `grip`, `flange` (radius the bare rim rolls on, `rimRadius` + 0.013), `minPressure`, `maxPressure`, `kScale` (radial stiffness x), `fnRef` (nominal load), `hubDrag`, `hubDragV` |
-| `build` | what the car leaves the factory with on top of the plain car, as a partial Tuning setup (`tyres`, `suspension.lift`, `gearbox.final`, `mass`): it becomes the stock setup |
+| `tire` | `size`, `widthIn` (nominal inches: radius and width follow), `rimRadius` (m), `inertia` (kg·m², wheel + tyre + hub + half shaft), `pressure` (psi, stock); `print` (tread pressed into the ground: `'mud'` default, `'claw'`, `'road'`, `'gravel'`, `'chevron'`; it also sets the tyre's grip on asphalt and concrete, `PAVED` in `tire.js`); optional `grip`, `flange` (radius the bare rim rolls on, `rimRadius` + 0.013), `minPressure`, `maxPressure`, `kScale` (radial stiffness x), `fnRef` (nominal load), `hubDrag`, `hubDragV` |
+| `build` | what the car leaves the factory with on top of the plain car, as a partial Tuning setup (`tyres`, `suspension`, `gearbox`, `brakes`, `mass`): it becomes the stock setup |
 | `steer` | `maxAngle` (rad), `ratio`, `kingpinTrack`; optional `centreZ` (turning centre for several steered axles), `rate`, compliance |
 | `brakes` | max torque per wheel: `front`, `rear`, `handbrake`; optional `handbrakeHold` |
-| `manual`, `auto` | `{ ratios, reverse }`; `auto.stallK` for a small engine |
+| `manual`, `auto` | `{ ratios, reverse }`; `auto.stallK` for a small engine; `auto.shiftTime` (s, default 0.38), `auto.cruise` (rpm where it shifts up on a light throttle, default 1650) |
+| `topSpeed` | optional: km/h where the engine cuts, for a car that is limited |
 | `transfer`, `finalDrive` | `{ high, low }` (no `low`: no low range), axle ratio |
 | `clutch` | optional `{ capacity, inputInertia }` |
 | `drive` | drive layout, see below |
@@ -61,7 +66,7 @@ The vocabulary of the params P that the physics reads (`Vehicle.js`, `drivetrain
 - `'parttime'`: selectable 4WD without a centre diff (starts in 2WD, front turns with rear in 4WD);
 - `'rwd'` / `'fwd'`: rear- / front-half of the axles driven.
 
-Also `lockers` (false: no axle lockers on open axle diffs) and `handbrake` (axles the handbrake holds).
+Also `lockers` (false: no axle lockers on open axle diffs), `handbrake` (axles the handbrake holds) and `loss` (share of the drive torque lost between gearbox and wheels, default 0: a car without it is quicker than its measured original, so set it by the real 0–100 with the real gears and power).
 
 ## look
 
@@ -132,12 +137,15 @@ Colliders come from the prepcar outline (body frame at static ride: ground y 0, 
 
 ### 4. Checks (all of them; put the numbers in the report)
 
-Tools with `CAR=` use the stock setup.
+Tools with `CAR=` drive the car as the player gets it (`tools/car.mjs`): the stock setup, `build` included.
 
 | Command | Done when |
 |---|---|
 | `npm run simtest` | 0 FAIL; other cars' numbers identical to the run before the change |
 | `npm run simtest cars` | ride height error under 1.5 cm, 0–100 inside `tests.t100` |
+| `npm run simtest road` | braking, turning circle, a slalom on the keys and a slide on gravel inside `tests.road` |
+| `node tools/roadtest.mjs <id>` | weight, pace, braking, turning circle, lean and grip on asphalt next to the real figures |
+| `CAR=<id> node tools/slide.mjs gravel 70 hand` | a slide starts, holds and comes back (`SETUP=locked`, `rear`, `stock`) |
 | `node tools/suspcheck.mjs <id>` | sag and room as in step 2, front roll share a bit above front weight share |
 | `node tools/difftest.mjs <id>` | `split` = `centreSplit` ±2 %; with TC it pulls away with one axle on ice |
 | `CAR=<id> node tools/traillap.mjs 60`, `70`, `85` | `rollovers 0`, `near bump stop` about 1.5 % or less, no `spike ... body contacts` lines (the body hitting the ground) |
