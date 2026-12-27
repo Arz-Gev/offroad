@@ -76,6 +76,7 @@ import { Wake } from './world/wake.js';
 import { Bits } from './bits.js';
 import { Wreck } from './wreck.js';
 import { Multiplayer, roomFromURL, mapFromURL } from './multiplayer.js';
+import { Traffic } from './traffic/index.js';
 import './ui.css';
 
 installShaderPatches();
@@ -276,6 +277,7 @@ async function main() {
     pipeline.resetExposure = true;
     pipeline.gi.screen.cut = true;
     carEnv.cut();
+    game.traffic?.placed();
     game.redraw = 3;
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle, standAt, blocked, drive: placeCar } = createPlacement({
@@ -329,7 +331,7 @@ async function main() {
       tuningApi.vehicle = vehicle;
       tuning.follow();
       if (u.setup !== JSON.stringify(tuning.setup)) tuning.apply();
-      pipeline.gi.screen.setCars([giCar(model, carBox, vehicle)]);
+      pipeline.gi.screen.setCars([giCar(model, carBox, vehicle), ...(game.traffic?.floors || [])]);
       pipeline.taa.setCar(model.root);
       env.sun.shadow.setCar(model.root, camera, carBox);
       carEnv.setCar(model.root, carBox.c); carEnv.setMirrors(u.mirrors || null);
@@ -385,7 +387,7 @@ async function main() {
     job.collider.setTranslation({ x: 0, y: 0, z: 0 });
     lap();
     movers.settleAll();
-    vehicle.shift(dx, dz); park.shift(dx, dz);
+    vehicle.shift(dx, dz); park.shift(dx, dz); traffic?.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
     rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); weather.lightning.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
@@ -510,6 +512,7 @@ async function main() {
     ...Object.fromEntries(['rockJoints', 'rockCracks', 'rockBeds'].map(key => [key, () => terrainView.setRockLines({
       joints: settings.get('rockJoints'), cracks: settings.get('rockCracks'), beds: settings.get('rockBeds'),
     })])),
+    traffic: v => traffic?.setAmount(v),
     solidTrucks: () => mp.setSolid(),
     dust: v => { dust.setEnabled(v); spray.setEnabled(v); plume.setEnabled(v); },
     touchControls: v => touch.configure({ mode: v }),
@@ -640,6 +643,7 @@ async function main() {
         case 'mpNote': return mp.note;
         case 'name': return mp.name;
         case 'parked': return park.units.length;
+        case 'hasTraffic': return !!game.traffic;
         case 'parkNote': return park.coming ? 'On its way…' : park.names.join(' · ');
         case 'qualityNote': return gfx.qualityNote();
         case 'resolutionNote': return gfx.resolutionNote();
@@ -794,11 +798,12 @@ async function main() {
         guns?.fly(H);
         vehicle.step(H, raw);
         park.step(H);
+        traffic?.step(H, park.all);
         brush.step();
         trees.timber.step(H);
         movers.step(H);
         world.step();
-        vehicle.loose.track(); park.track();
+        vehicle.loose.track(); park.track(); traffic?.track();
         const t = vehicle.body.translation(), q = vehicle.body.rotation();
         curPos.set(t.x, t.y, t.z); curQ.set(q.x, q.y, q.z, q.w);
         trees.updatePhysics(t.x, t.z);
@@ -811,6 +816,7 @@ async function main() {
       if (curPos.y < fallY && !streamer?.travelling) { teleport(0); say('place', 'Fell out of the world: back at the start', 'warn'); }
       streamer?.update(vehicle.pos.x, vehicle.pos.z);
       discover(dt);
+      traffic?.update(dt, { vehicle, box: carBox, park: park.units, peers: mp.peers.values(), camera, hour: env.hour, dark: env.darkness, wet: weather.wet, rain: weather.rain });
     }
     mark('physics');
     mp.update(paused ? 0 : dt, now - acc, { night: env.night, darkness: env.darkness, shadows: true });
@@ -819,7 +825,7 @@ async function main() {
     if (game.redraw > 0) { game.redraw--; settle = pipeline.taa.enabled ? 40 : 8; }
     const draw = !paused || settle > 0 || env.active || performance.now() < lookUntil;
     if (settle > 0) settle--;
-    env.sun.shadow.live = mp.count > 0 || park.awake || trees.timber.busy || movers.busy;
+    env.sun.shadow.live = mp.count > 0 || park.awake || trees.timber.busy || movers.busy || !!traffic?.busy;
     if (draw) {
       const alpha = acc / H;
       rPos.lerpVectors(prevPos, curPos, alpha);
@@ -831,6 +837,7 @@ async function main() {
       rig.update(dt, input, rPos, rQ, vehicle, model);
       camera.updateMatrixWorld();
       park.draw(paused ? 0 : dt, alpha, env, camera);
+      traffic?.draw(paused ? 0 : dt, alpha, camera, pipeline.height || 720);
       trees.seeThrough(camera, rPos, rig.mode === 'chase' || rig.mode === 'orbit');
       pipeline.params.dofFocus = camera.position.distanceTo(rPos);
       const wl = terrain.waterLevelAt(camera.position.x, camera.position.z);
@@ -882,6 +889,7 @@ async function main() {
     audio.listener = camera.position;
     mark('dust');
     audio.update(dt, vehicle, { cockpit: rig.mode === 'cockpit', right: camRight.setFromMatrixColumn(camera.matrixWorld, 0), rain: weather.rain, wet: weather.wet, sky: weather, scene: ears, amb: { dark: env.darkness, hour: env.hour, rain: weather.rain } });
+    traffic?.hear(dt, audio, { eye: camera.position, right: camRight, inside: rig.mode === 'cockpit' });
     mark('audio');
     hud.update(dt, vehicle, view, {
       cam: rig.mode, paused, raw,
@@ -909,6 +917,8 @@ async function main() {
     info.autoReset = ar;
   };
 
+  const traffic = game.traffic = await Traffic.open({ base: import.meta.env.BASE_URL, net: region?.net, scene, RAPIER, world, terrain, origin: ORIGIN, dust, vehicle });
+  if (traffic) { carEnv.hide.push(traffic.group); pipeline.gi.screen.setCars([giCar(model, carBox, vehicle), ...traffic.floors]); }
   settings.applyAll({ startup: true });
   refreshSound();
 

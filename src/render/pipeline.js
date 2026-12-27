@@ -81,7 +81,7 @@ uniform sampler2D tSrc;
 uniform vec2 uTexel;
 uniform float uOwn;
 varying vec2 vUv;
-vec4 tap(float x, float y) { vec4 s = texture2D(tSrc, vUv + uTexel * vec2(x, y)); return vec4(s.rgb, 1.0) * (s.a < 0.0 ? uOwn : 1.0); }
+vec4 tap(float x, float y) { vec4 s = texture2D(tSrc, vUv + uTexel * vec2(x, y)); return vec4(s.rgb, 1.0) * (s.a < 0.0 && s.a > -1.5 ? uOwn : 1.0); }
 void main() {
   vec4 c = tap(-0.25, -0.25) + tap(0.25, -0.25) + tap(-0.25, 0.25) + tap(0.25, 0.25);
   float l = dot(c.rgb / max(c.a, 1e-4), vec3(0.2126, 0.7152, 0.0722));
@@ -242,7 +242,7 @@ void main() {
       if (d < dn) { dn = d; qn = k; }
     }
     float id = texelFetch(tScene, qn, 0).a;
-    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn, id < 0.0);
+    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn, id);
     if (gMotion.x > -8.0) gMotion.xy += swayOf(id) * uSwayPx;
   }
 }`;

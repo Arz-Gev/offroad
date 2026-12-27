@@ -71,6 +71,7 @@ export const DEFAULTS = {
   dust: true,
   name: '',
   solidTrucks: false,
+  traffic: 'normal',
 };
 
 const KEEP_ON_RESET = ['car', 'map', 'name'];
@@ -92,6 +93,7 @@ const CHOICES = {
   touchControls: ['auto', 'on', 'off'],
   touchSteer: ['stick', 'tilt'],
   timeFlow: ['off', 'slow', 'normal', 'fast'],
+  traffic: ['off', 'light', 'normal', 'heavy'],
   weather: ['fair', 'cloudy', 'drizzle', 'rain', 'downpour', 'storm'],
   fog: ['off', 'light', 'normal', 'thick'],
   dof: ['off', 'soft', 'strong', 'miniature'],

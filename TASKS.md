@@ -25,6 +25,7 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 - BTR-80: no 30 mm BTR-82A turret, no dents; the muzzle flash light casts no shadows.
 - Multiplayer: friends' trucks show no damage, leave no ruts, have no engine sound and no headlight beams; one joining gives a single pause of 0.3–0.5 s; friends on some mobile or work networks can't connect (needs a relay).
 - Driving: the rock garden can wedge the chassis on boulders; with the steering assist on Light or Off and no stability control, corner rollovers at 60–70 km/h are plausible (threshold ≈ 0.7 g vs dirt μ 0.72) and a left-right on the keys spins the truck. Stability control has no key (every letter is taken). The chase camera does not turn round when backing up. No gamepad rumble.
+- Traffic: friends don't see each other's; its headlights cast no shadows; the BTR's gun does it no harm.
 - Damage: only the Defender has wipers; with its front door off the G-Class shows the ground through the cabin floor; lost parts cast no shadow far away.
 - Lighting: the traced light's probes see the land, the tree crowns and the sky only, so rocks, props, the hut, the truck and the lamps' bounce light and shade only while in view; beyond 1 km the light is the open sky's. Low and Mobile use the estimate.
 - Reflections, the Defender's mirrors aside, show only what was on screen last frame (else the sky probe); with the headlamps on, puddles show only the probe; the truck's cube has no grass, plants or other trucks.

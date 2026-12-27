@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { SKYLINE_GLSL } from './skyline.js';
 import { giVolumeGLSL } from './giWorld.js';
 
-const CARS = 2, SLICES = 2;
+const CARS = 7, SLICES = 2;
 const _m = new THREE.Matrix4(), _v = new THREE.Vector3();
 
 const SKY = 3e4;
@@ -145,7 +145,8 @@ void main() {
   vec3 A = max(Aw - RA * kr, vec3(0.0)) + BA;
   o0 = vec4(A, z);
   o1 = vec4(Yw.rgb - RY * kr + BY, Yw.a * (1.0 - kr * giLum(RA) / max(giLum(Aw), 1e-6)));
-  o2 = vec4(Xw - RX * kr + BX, texelFetch(tScene, min(ivec2(gl_FragCoord.xy * uScale), textureSize(tScene, 0) - 1), 0).a < 0.0 ? 1.0 : 0.0, 1.0);
+  float who = texelFetch(tScene, min(ivec2(gl_FragCoord.xy * uScale), textureSize(tScene, 0) - 1), 0).a;
+  o2 = vec4(Xw - RX * kr + BX, who < 0.0 && who > -1.5 ? 1.0 : 0.0, 1.0);
 }`;
 
 const BLEND_FRAG = `
@@ -156,7 +157,7 @@ uniform mat4 uProjInv, uPrevVP, uCarMove;
 uniform mat3 uCamRot;
 uniform vec3 uCam;
 uniform vec2 uRes;
-uniform float uBlend, uPart, uStep;
+uniform float uBlend, uPart, uStep[CARS];
 uniform mat4 uCarWas[CARS];
 ${UNDER_FLOOR}
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -188,10 +189,17 @@ void main() {
     vec3 P = uCam + uCamRot * (ray * (z / -ray.z)), Pp = P;
     float blend = uBlend, lit = 1.0;
     if (car > 0.5) Pp = (uCarMove * vec4(P, 1.0)).xyz;
-    else if (uCarBox[0].w > 0.5 && uStep > 0.002) {
-      vec3 q = abs((uCarM[0] * vec4(P, 1.0)).xyz) - vec3(uCarBox[0].x, 0.0, uCarBox[0].y) * 1.2, up = P + vec3(0.0, 0.1, 0.0);
-      blend = mix(uBlend, max(uBlend, 0.5), smoothstep(2.2, 0.4, length(max(q.xz, 0.0))) * min(uStep * 8.0, 1.0));
-      lit = (1.0 - 0.75 * underFloor(up, uCarM)) / (1.0 - 0.75 * underFloor(up, uCarWas));
+    else {
+      float by = 0.0;
+      for (int i = 0; i < CARS; i++) if (uCarBox[i].w > 0.5 && uStep[i] > 0.002) {
+        vec3 q = abs((uCarM[i] * vec4(P, 1.0)).xyz) - vec3(uCarBox[i].x, 0.0, uCarBox[i].y) * 1.2;
+        by = max(by, smoothstep(2.2, 0.4, length(max(q.xz, 0.0))) * min(uStep[i] * 8.0, 1.0));
+      }
+      if (by > 0.0) {
+        vec3 up = P + vec3(0.0, 0.1, 0.0);
+        blend = mix(uBlend, max(uBlend, 0.5), by);
+        lit = (1.0 - 0.75 * underFloor(up, uCarM)) / (1.0 - 0.75 * underFloor(up, uCarWas));
+      }
     }
     vec4 pc = uPrevVP * vec4(Pp, 1.0);
     vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
@@ -263,7 +271,7 @@ export class ScreenGI {
     this.blendMat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: BLEND_FRAG, depthTest: false, depthWrite: false, defines: { CARS },
       uniforms: {
-        uCarM: g.uCarM, uCarBox: g.uCarBox, uCarWas: { value: this.carThen }, uCarMove: { value: this.carMove }, uStep: { value: 0 },
+        uCarM: g.uCarM, uCarBox: g.uCarBox, uCarWas: { value: this.carThen }, uCarMove: { value: this.carMove }, uStep: { value: new Float32Array(CARS) },
         tRaw0: { value: this.raw.textures[0] }, tRaw1: { value: this.raw.textures[1] }, tRaw2: { value: this.raw.textures[2] }, tHist: { value: null },
         uProjInv: g.uProjInv, uCamRot: g.uCamRot, uCam: g.uCam, uRes: g.uRes, uPrevVP: { value: new THREE.Matrix4() }, uBlend: { value: 1 }, uPart: { value: 1 / 3 },
       },
@@ -335,8 +343,10 @@ export class ScreenGI {
     const hist = this.atlases[this.cur], out = this.atlases[1 - this.cur];
     b.tHist.value = hist.texture;
     b.uPrevVP.value.copy(this.viewProj);
-    const c0 = this.cars[0]?.root.position;
-    b.uStep.value = c0 ? _v.copy(c0).applyMatrix4(this.carMove).distanceTo(c0) : 0;
+    for (let i = 0; i < CARS; i++) {
+      const at = this.cars[i]?.root.visible && this.carWas[i] ? this.cars[i].root.position : null;
+      b.uStep.value[i] = at ? _v.copy(at).applyMatrix4(this.carNow[i]).applyMatrix4(this.carPrev[i]).distanceTo(at) : 0;
+    }
     b.uBlend.value = this.cut || !this.ready ? 1 : this.blend;
     r.setRenderTarget(out);
     this.blendQuad.render(r);
