@@ -234,7 +234,7 @@ export class Gunnery {
     const vel = dir.clone().multiplyScalar(w.v0);
     v.pointVel(p, _v);
     vel.add(_v);
-    if (this.rounds.length < MAX_ROUNDS) this.rounds.push({ p, prev: p.clone(), v: vel, w, tracer: e.tracer, age: 0, bounces: 0 });
+    if (this.rounds.length < MAX_ROUNDS) this.rounds.push({ from: v, p, prev: p.clone(), v: vel, w, tracer: e.tracer, age: 0, bounces: 0 });
     v.body.applyImpulseAtPoint({ x: -dir.x * w.recoil, y: -dir.y * w.recoil, z: -dir.z * w.recoil }, { x: trun.x, y: trun.y, z: trun.z }, true);
     this.recoilForce += w.recoil;
     const M = this.model.turret;
@@ -256,7 +256,7 @@ export class Gunnery {
   }
 
   fly(h) {
-    const R = this.rounds, world = this.world, ray = this.ray, body = this.v.body;
+    const R = this.rounds, world = this.world, ray = this.ray;
     for (let i = R.length - 1; i >= 0; i--) {
       const b = R[i];
       b.age += h;
@@ -274,9 +274,9 @@ export class Gunnery {
       }
       ray.origin.x = b.prev.x; ray.origin.y = b.prev.y; ray.origin.z = b.prev.z;
       ray.dir.x = dx / len; ray.dir.y = dy / len; ray.dir.z = dz / len;
-      const car = this.car(b, len);
+      const car = !b.ghost && this.car(b, len);
       if (car) { if (car.stop) R.splice(i, 1); continue; }
-      const hit = world.castRayAndGetNormal(ray, len, true, undefined, NOT_BODY, undefined, body);
+      const hit = world.castRayAndGetNormal(ray, len, true, undefined, NOT_BODY, undefined, b.from.body || undefined);
       if (!hit) continue;
       const t = hit.timeOfImpact;
       const p = _v.set(b.prev.x + ray.dir.x * t, b.prev.y + ray.dir.y * t, b.prev.z + ray.dir.z * t);
@@ -284,16 +284,18 @@ export class Gunnery {
       const surf = this.surfaceAt(hit.collider, p) || SURFACES.dirt;
       const speed = Math.hypot(b.v.x, b.v.y, b.v.z);
       const rb = hit.collider.parent();
-      if (rb && rb.isDynamic()) {
+      if (rb && rb.isDynamic() && !b.ghost) {
         const m = b.w.mass;
         rb.applyImpulseAtPoint({ x: b.v.x * m, y: b.v.y * m, z: b.v.z * m }, { x: p.x, y: p.y, z: p.z }, true);
       }
-      this.hits++;
-      this.lastHit = { x: p.x, y: p.y, z: p.z, surf: surf.name, speed, t: b.age };
+      if (!b.ghost) {
+        this.hits++;
+        this.lastHit = { x: p.x, y: p.y, z: p.z, surf: surf.name, speed, t: b.age };
+      }
       const cosI = -(b.v.x * n.x + b.v.y * n.y + b.v.z * n.z) / speed;
       const hard = surf === SURFACES.rock || surf === SURFACES.concrete;
       this.impact(p, n, surf, b.w, speed, hard && cosI < 0.2);
-      if (surf.soil && !rb?.isDynamic()) { const big = b.w.calibre > 10 ? 1 : 0.42; this.v.soil.blast(p, n, 0.17 * big, (surf.mud ? 0.1 : 0.07) * big, 9 * big + 1, surf.soil.id); }
+      if (surf.soil && !rb?.isDynamic()) { const big = b.w.calibre > 10 ? 1 : 0.42; this.soil.blast(p, n, 0.17 * big, (surf.mud ? 0.1 : 0.07) * big, 9 * big + 1, surf.soil.id); }
       if (hard && cosI < 0.2 && b.bounces < 2 && Math.random() < 0.7) {
         const vn = b.v.x * n.x + b.v.y * n.y + b.v.z * n.z;
         b.v.x -= 2 * vn * n.x; b.v.y -= 2 * vn * n.y; b.v.z -= 2 * vn * n.z;
@@ -311,13 +313,13 @@ export class Gunnery {
     const ray = this.ray, d = _t.set(ray.dir.x, ray.dir.y, ray.dir.z);
     const near = [];
     for (const u of this.cars()) {
-      if (u.v === this.v || b.past === u || !u.v.shots.target) continue;
+      if (u.v === b.from || b.past === u || !u.v.shots.target) continue;
       const c = _t2.copy(u.v.pos).sub(b.prev), R = u.reach + 1, m = c.dot(d), off = c.lengthSq() - m * m;
       if (off < R * R && m + R > 0 && m - R < len) near.push({ u, R, m, off });
     }
     if (near.length > 1) near.sort((p, q) => p.m - q.m);
     for (const { u, R, m, off } of near) {
-      const chord = Math.sqrt(R * R - off), far = m + chord, wall = this.world.castRay(ray, far, true, undefined, NOT_BODY, undefined, this.v.body)?.timeOfImpact ?? far;
+      const chord = Math.sqrt(R * R - off), far = m + chord, wall = this.world.castRay(ray, far, true, undefined, NOT_BODY, undefined, b.from.body)?.timeOfImpact ?? far;
       b.past = u;
       const hit = u.v.shots.shoot(b.w, b.prev, b.v, wall);
       if (!hit) continue;
@@ -416,14 +418,14 @@ export class Gunnery {
     this.sparks.update(dt);
   }
 
-  friendShots(model, proxy, n) {
-    const M = model.turret;
+  friendShots(friend, n) {
+    const M = friend.model.turret;
     if (!M) return;
     const w = this.spec?.weapons?.[0] || { v0: 1000, k: 2.6e-4, calibre: 14.5, flash: 0.9 };
-    for (let i = 0; i < Math.min(n, 4); i++) {
+    for (let i = Math.min(n, 4, MAX_ROUNDS - this.rounds.length); i > 0; i--) {
       const p = new THREE.Vector3(), d = new THREE.Vector3();
       M.muzzle.getWorldPosition(p); M.muzzle.getWorldDirection(d).negate();
-      this.rounds.push({ p, prev: p.clone(), v: d.multiplyScalar(w.v0), w: { ...w, mass: 0, recoil: 0 }, tracer: true, age: 0, bounces: 9, ghost: true });
+      this.rounds.push({ from: friend, p, prev: p.clone(), v: d.multiplyScalar(w.v0), w: { ...w, mass: 0, recoil: 0 }, tracer: true, age: 0, bounces: 9, ghost: true });
     }
     (this.friendFlash ||= new MuzzleFlash(this.scene)).fire(M.muzzle, w.flash);
     this.audio?.gunshot?.('far');

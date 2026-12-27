@@ -289,10 +289,10 @@ export class Timber {
       if (S.state === DOWN) {
         const d = Math.hypot(S.pin.x - eye.x, S.pin.z - eye.z);
         if (S.body && d > KEEP + 15) { this.pose(S); this.release(S); this.live.delete(S); }
-        else if (!S.body && d < KEEP) { this.wake(S); S.body.sleep(); }
+        else if (!S.body && d < KEEP) { this.wake(S); if (S.cut) { S.cut = false; S.state = FALL; S.age = S.was = S.lost = 0; } else S.body.sleep(); }
         else if (S.body && !S.body.isSleeping()) this.live.add(S);
       }
-      if (S.state >= FALL && n < 64) { _m.makeScale(S.R, S.R, S.R); _m.setPosition(0, 0.06 * S.R, 0); this.plates.setMatrixAt(n++, _m.premultiply(_u4(S))); }
+      if (S.state >= FALL && n < 64 && Math.hypot(S.pin.x - eye.x, S.pin.z - eye.z) < DRAWN) { _m.makeScale(S.R, S.R, S.R); _m.setPosition(0, 0.06 * S.R, 0); this.plates.setMatrixAt(n++, _m.premultiply(_u4(S))); }
     }
     if (n || this.plates.count) { this.plates.count = n; this.plates.instanceMatrix.needsUpdate = true; }
   }
@@ -310,12 +310,19 @@ export class Timber {
     }
   }
 
+  leave(S) {
+    this.pose(S); this.release(S); this.live.delete(S);
+    if (S.state === FALL) { S.state = DOWN; S.cut = true; return; }
+    S.state = STAND; S.pin = S.at = null; S.slip = 0; S.rest.copy(UP).applyQuaternion(S.q);
+    this.pose(S);
+  }
+
   rebind(find) {
     this.byIndex.clear(); this.hit.clear();
     this.all = this.all.filter(S => S.state !== STAND || S.rest.y < 0.9999 || this.live.has(S));
     for (const S of this.all) {
       S.i = find(S.t.x, S.t.z);
-      if (S.i < 0) continue;
+      if (S.i < 0) { if (S.body && S.state < DOWN) this.leave(S); continue; }
       this.byIndex.set(S.i, S);
       if (S.state === STAND) this.host.show(S.i, S.M, S); else this.host.hide(S.i);
     }

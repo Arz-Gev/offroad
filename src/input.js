@@ -206,8 +206,8 @@ export class Input {
         const dir = (name, held) => {
           const st = this.padRepeat[name] || (this.padRepeat[name] = { on: false, next: 0 });
           if (!held) { st.on = false; return; }
-          if (!st.on) { st.on = true; st.next = now + 380; this.uiHandler({ type: 'pad', btn: name }); }
-          else if (now >= st.next) { st.next = now + 110; this.uiHandler({ type: 'pad', btn: name }); }
+          if (!st.on) { st.on = true; st.next = now + 380; this.uiHandler?.({ type: 'pad', btn: name }); }
+          else if (now >= st.next) { st.next = now + 110; this.uiHandler?.({ type: 'pad', btn: name }); }
         };
         const b = i => !!gp.buttons[i]?.pressed;
         dir('up', b(PAD.UP));
@@ -215,11 +215,11 @@ export class Input {
         dir('left', b(PAD.LEFT));
         dir('right', b(PAD.RIGHT));
         for (const i of [PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT]) this.padPrev[i] = b(i);
-        if (edge(PAD.A)) this.uiHandler({ type: 'pad', btn: 'accept' });
-        if (edge(PAD.B)) this.uiHandler({ type: 'pad', btn: 'back' });
-        if (edge(PAD.MENU)) this.uiHandler({ type: 'pad', btn: 'menu' });
-        if (edge(PAD.LB)) this.uiHandler({ type: 'pad', btn: 'prevTab' });
-        if (edge(PAD.RB)) this.uiHandler({ type: 'pad', btn: 'nextTab' });
+        if (edge(PAD.A)) this.uiHandler?.({ type: 'pad', btn: 'accept' });
+        if (edge(PAD.B)) this.uiHandler?.({ type: 'pad', btn: 'back' });
+        if (edge(PAD.MENU)) this.uiHandler?.({ type: 'pad', btn: 'menu' });
+        if (edge(PAD.LB)) this.uiHandler?.({ type: 'pad', btn: 'prevTab' });
+        if (edge(PAD.RB)) this.uiHandler?.({ type: 'pad', btn: 'nextTab' });
         for (const i of Object.keys(PAD_ACTION)) this.padPrev[i] = !!gp.buttons[i]?.pressed;
       }
       if (this.device === 'pad') {

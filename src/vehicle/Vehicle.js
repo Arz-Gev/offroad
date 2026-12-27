@@ -953,9 +953,8 @@ export class Vehicle {
     this.hits.reset();
     this.hydro?.reset();
     const d = this.drivetrain;
-    for (let i = 2; i < d.nB; i++) d.w[i] = 0;
+    for (let i = 1; i < d.nB; i++) d.w[i] = 0;
     d.lockup = 0;
-    if (d.mode === 'auto') d.w[1] = 0;
     if (d.running) d.startGrace = Math.max(d.startGrace, 0.6);
     this.snapGeometry();
     this.readBody();

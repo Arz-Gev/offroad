@@ -27,10 +27,11 @@ export class GameAudio {
   }
 
   async start() {
-    if (this.ctx) { if (this.ctx.state !== 'running') await this.ctx.resume(); return; }
+    if (this.ctx) { this.wakeUp(); return; }
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     this.ctx = ctx;
-    await Promise.all([ctx.audioWorklet.addModule(new URL('./engine-worklet.js', import.meta.url)), ctx.audioWorklet.addModule(new URL('./ground-worklet.js', import.meta.url))]);
+    this.wakeUp();
+    try { await Promise.all([ctx.audioWorklet.addModule(new URL('./engine-worklet.js', import.meta.url)), ctx.audioWorklet.addModule(new URL('./ground-worklet.js', import.meta.url))]); } catch (e) { this.ctx = null; ctx.close(); throw e; }
     const master = ctx.createGain();
     master.gain.value = this.masterLevel();
     const comp = ctx.createDynamicsCompressor();
@@ -93,10 +94,13 @@ export class GameAudio {
     this.world = new WorldSounds(ctx, master, this.echo);
     this.world.load(import.meta.env.BASE_URL);
     this.ready = true;
+    this.wakeUp();
   }
 
+  wakeUp() { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); }
+
   gunshot(kind) {
-    if (!this.ready) return;
+    if (!this.ready || this.ctx.state !== 'running') return;
     const ctx = this.ctx, t = ctx.currentTime + 0.003;
     const K = { kpvt: { lp: 2600, dec: 0.16, f0: 78, f1: 34, thump: 0.95, crack: 0.7, clank: 0.18 },
       pkt: { lp: 4200, dec: 0.07, f0: 140, f1: 70, thump: 0.45, crack: 0.5, clank: 0.1 },
@@ -123,7 +127,7 @@ export class GameAudio {
   }
 
   impact(kind, p) {
-    if (!this.ready || !this.listener || this.impactCool > 0) return;
+    if (!this.ready || this.ctx.state !== 'running' || !this.listener || this.impactCool > 0) return;
     const L = this.listener, d = Math.hypot(p.x - L.x, p.y - L.y, p.z - L.z);
     const level = (kind === 'hard' ? 0.5 : kind === 'water' ? 0.35 : 0.4) / (1 + d / 25);
     if (level < 0.01) return;

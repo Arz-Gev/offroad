@@ -22,6 +22,7 @@ export class Streamer {
     this.job = null;
     this.trash = [];
     this.gen = 0;
+    this.travelling = false;
     this.windows = 0;
     this.lastTimes = null;
     this.stats = { steps: [], swap: 0 };
@@ -45,6 +46,7 @@ export class Streamer {
 
   update(lx, lz) {
     if (this.trash.length) { this.trash.pop()(); return; }
+    if (this.travelling) return;
     if (this.job) { this.stepJob(); return; }
     if (this.inFlight) return;
     const tx = Math.abs(lx) > TRIGGER ? Streamer.snap(lx) : 0, tz = Math.abs(lz) > TRIGGER ? Streamer.snap(lz) : 0;
@@ -61,7 +63,7 @@ export class Streamer {
 
   stepJob() {
     const j = this.job;
-    if (j.gen !== this.gen) { this.job = null; return; }
+    if (j.gen !== this.gen) { this.cancel(); return; }
     if (j.k < j.steps.length) {
       const t0 = performance.now();
       if (j.steps[j.k]() !== false) j.k++;
@@ -75,6 +77,12 @@ export class Streamer {
     this.stats = { steps: j.ms, swap: Math.round((performance.now() - t0) * 10) / 10 };
   }
 
+  cancel() {
+    if (!this.job) return;
+    this.job = null;
+    this.hooks.drop?.();
+  }
+
   swap(terrain, win) {
     const dx = win.ox - ORIGIN.x, dz = win.oz - ORIGIN.z;
     this.trash.push(...this.hooks.apply(terrain, win, dx, dz));
@@ -84,12 +92,15 @@ export class Streamer {
 
   async goTo(x, z) {
     const gen = ++this.gen;
-    this.job = null;
-    const win = await this.build(Streamer.snap(x), Streamer.snap(z));
-    if (gen !== this.gen) return null;
-    const terrain = Terrain.fromData(win);
-    runAll(this.hooks.prepare(terrain, win));
-    this.swap(terrain, win);
+    this.cancel();
+    this.travelling = true;
+    try {
+      const win = await this.build(Streamer.snap(x), Streamer.snap(z));
+      if (gen !== this.gen) return null;
+      const terrain = Terrain.fromData(win);
+      runAll(this.hooks.prepare(terrain, win));
+      this.swap(terrain, win);
+    } finally { if (gen === this.gen) this.travelling = false; }
     return { x: x - ORIGIN.x, z: z - ORIGIN.z };
   }
 

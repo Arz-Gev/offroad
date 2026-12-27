@@ -28,6 +28,8 @@ function layout(nA, turret) {
 const layoutFor = P => layout(P.axles.length, !!P.turret);
 const S = layout(2, false);
 
+const between = (v, lo, hi) => (Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : 0);
+const sane = (s, S) => Math.abs(s[S.pos]) < 1e8 && Math.abs(s[S.pos + 1]) < 1e4 && Math.abs(s[S.pos + 2]) < 1e8 && Math.hypot(s[S.vel], s[S.vel + 1], s[S.vel + 2]) < 300 && s[S.R] > 0.1 && s[S.R] < 2 && Math.abs(Math.hypot(s[S.quat], s[S.quat + 1], s[S.quat + 2], s[S.quat + 3]) - 1) < 0.1;
 const r3 = x => Math.round(x * 1000) / 1000;
 const r4 = x => Math.round(x * 10000) / 10000;
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -49,7 +51,7 @@ function makeProxy(P) {
     drivetrain: { rpm: 800, running: true, mode: 'auto', selector: 'D', manualGear: 1, range: 'high' },
     axles,
     wheels: Array.from({ length: 2 * P.axles.length }, (_, i) => ({ axle: axles[i >> 1], side: i % 2 ? 1 : -1, steer: 0, spin: 0, contact: false, pen: -1, c: 0, out: 0, camber: 0, nLocal: new THREE.Vector3(0, 1, 0) })),
-    turret: P.turret ? { yaw: 0, pitch: 0, recoil: 0, shots: 0 } : null,
+    turret: P.turret ? { yaw: 0, pitch: 0, recoil: 0, shots: -1 } : null,
   };
 }
 
@@ -81,11 +83,15 @@ export class Multiplayer {
   }
 
   async join(id, { follow = false } = {}) {
-    if (this.room) return;
+    if (this.roomId) return;
     this.roomId = id;
     this.follow = follow;
-    const { joinRoom } = await import('trystero');
-    const room = this.room = joinRoom({ appId: APP_ID }, this.api.map === 'classic' ? id : `${id}.${this.api.map}`);
+    let room;
+    try {
+      const { joinRoom } = await import('trystero');
+      if (this.room || this.roomId !== id) return;
+      room = this.room = joinRoom({ appId: APP_ID }, this.api.map === 'classic' ? id : `${id}.${this.api.map}`);
+    } catch (e) { if (this.roomId === id && !this.room) this.roomId = null; throw e; }
     this.hello = room.makeAction('hello');
     this.state = room.makeAction('st');
     room.onPeerJoin = peerId => { this.peer(peerId); this.hello.send(this.helloData(), { target: peerId }); };
@@ -96,11 +102,12 @@ export class Multiplayer {
   }
 
   async invite() {
-    if (!this.room) {
+    if (!this.roomId) {
       const id = newRoomId();
-      history.replaceState(null, '', roomQuery(id, this.api.map));
-      await this.join(id);
+      try { await this.join(id); } catch (e) { console.warn(e); this.api.say('mp', 'Could not open a room', 'warn'); return; }
+      if (this.roomId === id) history.replaceState(null, '', roomQuery(id, this.api.map));
     }
+    if (!this.roomId) return;
     const url = inviteURL(this.roomId, this.api.map);
     try {
       await navigator.clipboard.writeText(url);
@@ -111,9 +118,9 @@ export class Multiplayer {
   }
 
   leave() {
-    if (!this.room) return;
-    this.room.leave();
-    this.room = null;
+    if (!this.roomId) return;
+    this.room?.leave();
+    this.room = this.roomId = this.hello = this.state = null;
     for (const id of [...this.peers.keys()]) this.drop(id, true);
     history.replaceState(null, '', location.pathname);
     this.api.say('mp', 'Left the room');
@@ -172,8 +179,8 @@ export class Multiplayer {
     this.api.changed?.();
     const car = isCar(h.car) ? h.car : DEFAULT_CAR;
     p.lastHello = h;
-    if (p.car !== car || !p.model) { p.car = car; p.S = layoutFor(makeCarParams(car)); p.snaps.length = 0; this.build(p, h); }
-    else if (p.proxy) { p.proxy.P.tire.width = +h.tw || p.proxy.P.tire.width; p.proxy.P.steer.ratio = +h.sr || p.proxy.P.steer.ratio; p.proxy.chains = !!h.ch; }
+    if (p.car !== car || !p.model) { this.removeModel(p); p.car = car; p.S = layoutFor(makeCarParams(car)); p.snaps.length = 0; this.build(p, h); }
+    else if (p.proxy) { p.proxy.P.tire.width = between(h.tw, 0.1, 1) || p.proxy.P.tire.width; p.proxy.P.steer.ratio = between(h.sr, 1, 60) || p.proxy.P.steer.ratio; p.proxy.chains = !!h.ch; }
   }
 
   async build(p, h) {
@@ -182,29 +189,31 @@ export class Multiplayer {
     const car = p.car;
     try {
       const P = makeCarParams(car);
-      if (+h.tw) P.tire.width = +h.tw;
-      if (+h.sr) P.steer.ratio = +h.sr;
-      if (+h.tr) P.tire.radius = +h.tr;
+      P.tire.width = between(h.tw, 0.1, 1) || P.tire.width;
+      P.steer.ratio = between(h.sr, 1, 60) || P.steer.ratio;
+      P.tire.radius = between(h.tr, 0.1, 2) || P.tire.radius;
       if (+h.li) for (const a of P.axles) a.droopY -= Math.min(0.2, Math.abs(+h.li));
       const model = await buildCarModel(car, false);
       for (const L of [model.lights.head, ...model.lights.aux, model.lights.rear]) { L.parent?.remove(L); L.target.parent?.remove(L.target); }
-      if (!this.peers.has(p.id)) return;
-      this.removeModel(p);
-      const proxy = Object.assign(makeProxy(P), { chains: !!h.ch }), view = new VehicleView(model, proxy);
-      model.batch = batchByMaterial(model.root);
-      Object.assign(p, { proxy, model, view });
-      model.root.visible = p.ready = false;
-      this.api.scene.add(model.root);
-      this.api.prepare(() => { if (p.model === model) { p.ready = true; this.syncBody(p); } });
-      if (!p.tag) {
-        p.tag = document.createElement('div');
-        p.tag.className = 'mp-tag';
-        this.tags.appendChild(p.tag);
+      if (this.peers.get(p.id) !== p || p.car !== car) releaseModel(this.api.renderer, this.api.scene, model);
+      else {
+        const proxy = Object.assign(makeProxy(P), { chains: !!h.ch }), view = new VehicleView(model, proxy);
+        model.batch = batchByMaterial(model.root);
+        Object.assign(p, { proxy, model, view });
+        model.root.visible = p.ready = false;
+        this.api.scene.add(model.root);
+        if (proxy.turret) this.api.arm?.(proxy, model);
+        this.api.prepare(() => { if (p.model === model) { p.ready = true; this.syncBody(p); } });
+        if (!p.tag) {
+          p.tag = document.createElement('div');
+          p.tag.className = 'mp-tag';
+          this.tags.appendChild(p.tag);
+        }
+        p.tag.textContent = p.name;
       }
-      p.tag.textContent = p.name;
     } catch (e) { console.warn('multiplayer: could not build the friend\'s truck', e); }
     finally { p.building = false; }
-    if (this.peers.has(p.id) && p.car !== car) this.build(p, p.lastHello);
+    if (this.peers.get(p.id) === p && p.car !== car) this.build(p, p.lastHello);
   }
 
   removeModel(p) {
@@ -223,8 +232,8 @@ export class Multiplayer {
   }
 
   onState(id, s) {
-    const p = this.peer(id);
-    if (!p.S || !Array.isArray(s) || s.length !== p.S.N || !s.every(Number.isFinite)) return;
+    const p = this.peers.get(id);
+    if (!p?.S || !Array.isArray(s) || s.length !== p.S.N || !s.every(Number.isFinite) || !sane(s, p.S)) return;
     const off = performance.now() / 1000 - s[S.t];
     p.off = p.off === null || off < p.off ? off : p.off + (off - p.off) * 0.01;
     const last = p.snaps[p.snaps.length - 1];
@@ -398,7 +407,7 @@ export class Multiplayer {
     if (x.turret && S.N > S.turret) {
       const T = x.turret, shots = s[S.turret + 2];
       T.yaw = s[S.turret]; T.pitch = s[S.turret + 1];
-      if (shots > T.shots && T.shots > 0) this.api.friendShots?.(p, shots - T.shots);
+      if (shots > T.shots && T.shots >= 0) this.api.friendShots?.(p, shots - T.shots);
       T.shots = shots;
     }
     p.view.lights.head = f & 3; p.view.lights.aux = !!(f & 4); p.view.lights.hazard = !!(f & 8);

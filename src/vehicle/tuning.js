@@ -82,6 +82,7 @@ export function useCar(id) {
   wid('suspension.bump', 1000, Math.max(...BASE.axles.map(a => a.bump)) * 1.8);
   wid('suspension.rebound', 1500, Math.max(...BASE.axles.map(a => a.rebound)) * 1.8);
   wid('mass.cargo', 0, BASE.bodyMass * 0.25);
+  wid('box.h', 0.02, Math.max(...BASE.colliders.flatMap(c => c.slice(3, 6))));
 }
 function built(s, kit = {}) {
   for (const k in kit) Object.assign(s[k], clone(kit[k]));
@@ -102,7 +103,7 @@ function fill(base, s) {
     if (s.gearbox?.final === PLAIN.gearbox.final) delete s.gearbox.final;
   }
   const e = s.engine || {};
-  if (ENGINES[e.preset]) out.engine.preset = e.preset;
+  if (Object.hasOwn(ENGINES, e.preset)) out.engine.preset = e.preset;
   out.engine.torque = num(e.torque, 'engine.torque', out.engine.torque);
   out.engine.revs = num(e.revs, 'engine.revs', out.engine.revs);
   const g = s.gearbox || {};
@@ -128,7 +129,8 @@ function fill(base, s) {
   for (const k of ['lock', 'ratio']) out.steering[k] = num(st[k], 'steering.' + k, out.steering[k]);
   if (Array.isArray(s.colliders) && s.colliders.length && s.colliders.length <= 24) {
     out.colliders = s.colliders.filter(c => Array.isArray(c?.box) && c.box.length === 7).map((c, i) => {
-      const [cx, cy, cz, hx, hy, hz, r] = c.box;
+      const stock = PLAIN.colliders.find(o => o.name === c.name)?.box, cut = WIDE['box.h'][1];
+      const [cx, cy, cz, hx, hy, hz, r] = c.box.map((v, k) => (k > 2 && k < 6 && v === cut && stock?.[k] > cut ? stock[k] : v));
       const box = [num(cx, 'box.c', 0), num(cy, 'box.c', 1), num(cz, 'box.c', 0), num(hx, 'box.h', 0.3), num(hy, 'box.h', 0.3), num(hz, 'box.h', 0.3), 0];
       box[6] = clamp(num(r, 'box.r', 0.03), 0, Math.min(box[3], box[4], box[5]) - 0.005);
       return { name: String(c.name || `Box ${i + 1}`).slice(0, 40), box };

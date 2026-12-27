@@ -256,8 +256,9 @@ async function main() {
   weather.leaves = grass.shared.uWind.value; grass.gale = dt => dt * (0.8 + 0.2 * weather.wind);
   weather.lightning.ground = (x, z) => Math.max(terrain.heightAt(x, z), 0);
   let guns = null;
-  const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
+  const needGuns = (vehicle, model) => { if (guns) return; guns = game.guns = new Gunnery({ RAPIER, world, scene, vehicle, model, terrain, soil, surfaceAt, audio, dust, spray, plume, cars: () => park.targets(), lights: muzzles }); guns.setViewport(pipeline.height || 720); };
   let camModes = camModesFor(model);
+  const freeMouse = () => { if (document.pointerLockElement) document.exitPointerLock?.(); };
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
   wake.land = soilMap;
@@ -290,7 +291,8 @@ async function main() {
     say: (key, html, kind) => hud.toast(html, { kind, key }),
     prepare: ready => warm.join(ready),
     placeNear: (x, z, yaw) => placeWorld(x, z, yaw),
-    friendShots: (p, n) => guns?.friendShots(p.model, p.proxy, n),
+    arm: needGuns,
+    friendShots: (p, n) => guns?.friendShots(p, n),
     changed: () => { if (menu.isOpen) menu.refresh(); },
   });
   game.mp = mp;
@@ -357,7 +359,17 @@ async function main() {
   const _shiftM = new THREE.Matrix4();
   const uploader = new Uploader(renderer);
   if (streamer) for (const o of [trees.group.children.find(m => m.isInstancedMesh), props.rockMeshes[0]]) if (o) uploader.send(o);
-  const dropJob = () => { if (hooks.job?.collider) world.removeCollider(hooks.job.collider, false); hooks.job = null; };
+  const dropJob = hooks.drop = () => {
+    const j = hooks.job;
+    if (!j) return;
+    hooks.job = null;
+    if (j.collider) world.removeCollider(j.collider, false);
+    const { hTex, nTex, splat, groundTex } = j.tv.next, { impMesh, impSeen, logMeshes = [] } = j.tr.next;
+    for (const t of [hTex, nTex, splat, groundTex]) if (t) (t.userData.rt || t).dispose();
+    for (const m of [impMesh, impSeen]) if (m) { m.geometry.dispose(); m.dispose(); }
+    for (const m of logMeshes) m.dispose();
+    for (const m of [...(j.pr.next.meshes || []), ...(j.wa.next.meshes || [])]) m.geometry.dispose();
+  };
   hooks.prepare = (t, w) => {
     dropJob();
     const dx = w.ox - ORIGIN.x, dz = w.oz - ORIGIN.z;
@@ -373,7 +385,7 @@ async function main() {
     movers.settleAll();
     vehicle.shift(dx, dz); park.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
-    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
+    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); weather.lightning.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
@@ -463,7 +475,7 @@ async function main() {
       pipeline.resetExposure = true;
       if (pipeline.gi) pipeline.gi.screen.cut = true;
       applyDof(); applyMotionBlur();
-      if (v !== 'gunner' && document.pointerLockElement) document.exitPointerLock?.();
+      if (v !== 'gunner') freeMouse();
       if (!o.silent) say('camera', v === 'gunner' && input.device !== 'touch' && input.device !== 'pad' ? `${CAM_NAMES[v]} · click in it to aim with the mouse` : CAM_NAMES[v]);
     },
     time(v, o) {
@@ -583,6 +595,7 @@ async function main() {
     menuHold = false;
     if (game.paused === p) return;
     game.paused = p;
+    if (p) freeMouse();
     document.body.classList.toggle('paused', p);
     audio.setPaused(p);
     input.reset();
@@ -676,6 +689,7 @@ async function main() {
     },
     onOpen(open) {
       input.uiHandler = open ? ev => menu.handle(ev) : null;
+      if (open) freeMouse();
       if (open && started && settings.get('menuPause') && !game.paused) { setPaused(true); menuHold = true; }
       else if (!open && menuHold) setPaused(false);
       game.redraw = 3;
@@ -759,7 +773,7 @@ async function main() {
     memory.watch(paused ? 1 : dt, vehicle);
     const now = performance.now() / 1000;
     if (gunnerView && !paused) {
-      const k = (rig.gunnerFov * Math.PI / 180) / window.innerHeight;
+      const k = (rig.gunnerFov * Math.PI / 180) / Math.max(1, window.innerHeight);
       vehicle.turret.aim(input.mouse.dx * k, -input.mouse.dy * k, 0, 0, 0);
     }
 
@@ -791,7 +805,7 @@ async function main() {
       }
       if (steps === MAX_STEPS) acc = 0;
       game.stepsPerFrame = steps;
-      if (curPos.y < fallY) { teleport(0); say('place', 'Fell out of the world: back at the start', 'warn'); }
+      if (curPos.y < fallY && !streamer?.travelling) { teleport(0); say('place', 'Fell out of the world: back at the start', 'warn'); }
       streamer?.update(vehicle.pos.x, vehicle.pos.z);
       discover(dt);
     }

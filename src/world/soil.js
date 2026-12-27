@@ -563,9 +563,9 @@ export class Soil {
     const cutK = vs > 0.25 && !hard ? cut * vs * h : 0, room = 1 / (deep * deep), law = lawOf(n || 1), stepS = az * CELL, stepL = bz * CELL, mapTop = map.length - 1, midR = (rows - 1) / 2;
     const seenK = 63 * print * (1 - 0.75 * smear) / (0.5 * NOMINAL), wornK = 105 * Math.min(1, print * 1.4), phK = 1 / pitch, tag = angB << 16 | style << 30;
     let vol = 0, dug = 0, nS = 0, sumS = 0, nC = 0, change = 0, low = 0, lowW = 0, loose = 0;
-    for (let i = 0; i < ni; i++) {
+    for (let i = 1; i < ni - 1; i++) {
       const dx = (i0 + i) * CELL - wx, dz0 = j0 * CELL - wz, sA = sP + ax * dx + az * dz0, lA = lP + bx * dx + bz * dz0;
-      let ja = 0, jb = nj - 1;
+      let ja = 1, jb = nj - 2;
       if (stepS > 1e-6 || stepS < -1e-6) { const p1 = (A - sA) / stepS, p2 = (Z - sA) / stepS; ja = Math.max(ja, Math.ceil(p1 < p2 ? p1 : p2)); jb = Math.min(jb, Math.floor(p1 < p2 ? p2 : p1)); } else if (sA < A || sA > Z) continue;
       if (stepL > 1e-6 || stepL < -1e-6) { const p1 = (-L - lA) / stepL, p2 = (L - lA) / stepL; ja = Math.max(ja, Math.ceil(p1 < p2 ? p1 : p2)); jb = Math.min(jb, Math.floor(p1 < p2 ? p2 : p1)); } else if (lA < -L || lA > L) continue;
       const lumpRow = ((i0 + i) & NOISE - 1) * NOISE;

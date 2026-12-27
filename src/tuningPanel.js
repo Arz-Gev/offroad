@@ -514,7 +514,7 @@ export class TuningPanel {
     ro('engine', kv([
       [`Peak power @ ${A.engine.kwAt}`, `${f0(A.engine.hp)} hp · ${f0(A.engine.kw)} kW`],
       [`Peak torque @ ${A.engine.nmAt}`, `${f0(A.engine.nm)} Nm`],
-      ['0–100 estimate', t100 ? `${f1(t100)} s${vs(t100, S.accel.t100, 1, -1)}` : 'does not reach 100'],
+      ['0–100 estimate', t100 ? `${f1(t100)} s${S.accel.t100 ? vs(t100, S.accel.t100, 1, -1) : ''}` : 'does not reach 100'],
       ['Weight / power', `${f1(A.engine.kgPerHp)} kg/hp`],
     ]));
     this.drawCurve();
@@ -550,7 +550,7 @@ export class TuningPanel {
     const archTxt = a => !a ? '—' : a.twist >= 0.005 ? `${cm(a.bump)} · ${cm(a.twist)} twisted` : a.bump >= 0.005 ? `<span class="warn">rubs twisted · ${cm(-a.twist)}</span>` : `<span class="bad">rubs at bump · ${cm(-a.bump)}</span>`;
     ss('tyres', `${s.tyres.size}×${s.tyres.width} · ${fmtPressure(v.pressure, this.api.settings.get('pressureUnit'))}`);
     ro('tyres', kv([
-      ['Axle clearance', `${cm(geo.diffClear)}${vs(geo.diffClear * 100, S.geo.diffClear * 100, 0)}`],
+      Number.isFinite(geo.diffClear) && ['Axle clearance', `${cm(geo.diffClear)}${vs(geo.diffClear * 100, S.geo.diffClear * 100, 0)}`],
       ['Gearing', s.tyres.size === STOCK.tyres.size ? 'stock' : `${pct(tyreRadius(s.tyres.size), tyreRadius(STOCK.tyres.size))} taller`],
       ...roomRows(),
     ]));
@@ -561,7 +561,7 @@ export class TuningPanel {
     ro('susp', kv([
       ['Ride F', freq(0)], ['Ride R', freq(rA)],
       ['Damping F', zeta(A.susp[0].zeta)], ['Damping R', zeta(A.susp[rA].zeta)],
-      ['Body clearance', `${cm(geo.bodyClear)}${vs(geo.bodyClear * 100, S.geo.bodyClear * 100, 0)}`], ['Axle clearance', cm(geo.diffClear)],
+      ['Body clearance', `${cm(geo.bodyClear)}${vs(geo.bodyClear * 100, S.geo.bodyClear * 100, 0)}`], Number.isFinite(geo.diffClear) && ['Axle clearance', cm(geo.diffClear)],
       ['Approach', `${f0(geo.approach)}°${vs(geo.approach, S.geo.approach, 0)}`], ['Departure', `${f0(geo.departure)}°${vs(geo.departure, S.geo.departure, 0)}`],
       ['Breakover', `${f0(geo.breakover)}°${vs(geo.breakover, S.geo.breakover, 0)}`], ['Centre of mass', `${cm(A.comH)} up`],
     ]) + `<div class="tn-h">Ride: bounce frequency of the body on springs + tyres (comfort ~1.0–1.5 Hz). Damping ratio ζ: 0.3–0.6 is usual, lower keeps bouncing. Angles come from the collision boxes and the static ride height.</div>`);
