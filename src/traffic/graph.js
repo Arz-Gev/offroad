@@ -1,5 +1,5 @@
 export const STEP = 2;
-const LINK_STEP = 1, TOUCH = 2.7, GRAZE = 4.1, SWEEP = 3.7, GRID = 128;
+const LINK_STEP = 1, TOUCH = 2.7, GRAZE = 4.1, SPREAD = 44, SWEEP = 3.7, GRID = 128;
 
 export const LIMITS = { 5: 25, 4: 22, 3: 16.5, 2: 11.5, 1: 8, 0: 5.5 };
 
@@ -157,7 +157,20 @@ export class RoadGraph {
       }
       e.cut[side] = Math.min(clamp(need, 6, 24), e.len * 0.4);
     }
+    if (m > 2) this.spread(n);
     n.y = n.edges.reduce((s, e) => s + (e.a === n ? e.Y[0] : e.Y[e.n - 1]), 0) / m;
+  }
+
+  spread(n) {
+    const arm = e => { const first = e.a === n, step = e.len / (e.n - 1), k = Math.min(e.n, Math.ceil(SPREAD / step) + 1), at = i => (first ? i : e.n - 1 - i); return { e, side: first ? 0 : 1, step, k, X: i => e.X[at(i)], Z: i => e.Z[at(i)], out: (Math.max(e.count[0], e.count[1]) - 0.5) * e.laneW }; };
+    const arms = n.edges.map(arm);
+    for (const p of arms) for (const q of arms) {
+      if (p === q) continue;
+      const clear = p.out + q.out + TOUCH + 0.3;
+      let s = 0;
+      for (let i = 1; i < p.k; i++) { let d = 1e9; for (let j = 0; j < q.k; j++) d = Math.min(d, (p.X(i) - q.X(j)) ** 2 + (p.Z(i) - q.Z(j)) ** 2); if (d > clear * clear) break; s = i * p.step; }
+      if (s > p.e.cut[p.side]) p.e.cut[p.side] = Math.min(s + 1, SPREAD - 4, p.e.len * 0.42);
+    }
   }
 
   lay(e) {
