@@ -141,8 +141,8 @@ function placeRocks(t) {
     if (Math.abs(q.x - ox) > HALF + 80 || Math.abs(q.z - oz) > HALF + 80) continue;
     const rnd = rngAt(q.id, 77, 5903);
     for (let k = 0; k < q.n; k++) {
-      const u = (rnd() - 0.5) * q.w, v = (rnd() - 0.5) * q.d, r = 0.3 + rnd() ** 1.6 * 0.95, x = q.x + u * q.c + v * q.s - ox, z = q.z - u * q.s + v * q.c - oz, near = Math.abs(u) < 2.2;
-      if (clear(x, z, 0)) add(`g${q.id}_${k}`, rnd, x, z, near ? Math.min(0.5, r) : r, 0.55 + rnd() * 0.3, near ? 0.62 : 0.5);
+      const u = (rnd() - 0.5) * q.w, v = (rnd() - 0.5) * q.d, r = Math.min(0.3 + rnd() ** 1.6 * 0.95, Math.max(0.4, (Math.abs(u) - 1.25) * 0.75)), x = q.x + u * q.c + v * q.s - ox, z = q.z - u * q.s + v * q.c - oz, near = Math.abs(u) < 2.2;
+      if (clear(x, z, 0)) add(`g${q.id}_${k}`, rnd, x, z, r, 0.55 + rnd() * 0.3, near ? 0.62 : 0.5);
     }
   }
   for (const { line: l, a, b } of W.linesIn(ox - HALF, oz - HALF, ox + HALF, oz + HALF)) {

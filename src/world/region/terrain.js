@@ -3,6 +3,7 @@ import { smoothstep, lerp, fbm, ridged, makeSimplex2D } from '../noise.js';
 import { banks, roughen } from '../relief.js';
 import { wallow, flood, Mire } from '../mire.js';
 import { ROAD_CLASS } from './roadNet.js';
+import { WALK, cornerAt } from './corners.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1, DN = MAP_SIZE + 1, EDGE = 2.85, DRY = -1e9;
 const rag = makeSimplex2D(7529), wearN = makeSimplex2D(7517), hole = makeSimplex2D(7523), bar = makeSimplex2D(8219);
@@ -45,7 +46,7 @@ export class RegionTerrain extends Terrain {
     this.stones();
     lap('surfaces');
     this.tarmac();
-    const calm = (x, z) => W.useAt(x + ox, z + oz) > 1 ? 0.9 : 0;
+    const calm = (x, z) => (W.places.near(x + ox, z + oz) ? 1.2 : W.useAt(x + ox, z + oz) > 1 ? 0.9 : 0);
     wallow(this, { less: (x, z) => 0.18 + calm(x, z) });
     lap('mud');
     roughen(this);
@@ -87,7 +88,7 @@ export class RegionTerrain extends Terrain {
   }
 
   dress() {
-    const P = this.world.places, ox = this.ox, oz = this.oz, S = this.surface, D = this.trailDist, cls = this.roadClass, more = [];
+    const P = this.world.places, ox = this.ox, oz = this.oz, S = this.surface, D = this.trailDist, cls = this.roadClass, more = this.bends;
     this.lots = new Uint8Array(NN * NN);
     for (const a of P.within(P.areas, ox - HALF, oz - HALF, ox + HALF, oz + HALF)) {
       const R = Math.hypot(a.w, a.d) / 2, x0 = a.x - ox, z0 = a.z - oz, hard = a.surface !== 'gravel';
@@ -103,6 +104,18 @@ export class RegionTerrain extends Terrain {
   layWalks() {
     const { walk, walkAt, trailDist: D, heights: H } = this;
     for (const i of walkAt) if (D[i] >= EDGE && walk[i] > -1e8) { H[i] = walk[i]; this.surface[i] = SURF.asphalt; }
+    const cls = this.roadClass;
+    this.bends = [];
+    for (const q of this.world.corners) {
+      const x0 = q.x - this.ox, z0 = q.z - this.oz, R = q.T + 1.5;
+      if (Math.abs(x0) > HALF + R || Math.abs(z0) > HALF + R) continue;
+      for (let ix = Math.max(0, Math.ceil((x0 - R + HALF) / CELL)); ix <= Math.min(N, (x0 + R + HALF) / CELL); ix++) for (let iz = Math.max(0, Math.ceil((z0 - R + HALF) / CELL)); iz <= Math.min(N, (z0 + R + HALF) / CELL); iz++) {
+        const i = ix * NN + iz, e = D[i] < EDGE ? null : cornerAt(q, ix * CELL - HALF + this.ox, iz * CELL - HALF + this.oz);
+        if (!e) continue;
+        this.surface[i] = SURF.asphalt;
+        if (e.d > q.R - 0.1) { H[i] = e.y - 0.02; D[i] = 2.4; if (cls[i] === 0) this.bends.push(i); cls[i] = 4; } else if (e.d > q.R - WALK - 0.3) H[i] = e.y + 0.1;
+      }
+    }
   }
 
   layRoads(runs) {
@@ -152,7 +165,13 @@ export class RegionTerrain extends Terrain {
     const lv = this.wetLevel = new Float32Array(DN * DN).fill(DRY), fl = this.wetFlow = new Int8Array(DN * DN * 2);
     const cut = new Float32Array(NN * NN).fill(1e9), brim = new Float32Array(NN * NN).fill(DRY), bed = new Uint8Array(NN * NN), touched = [];
     const near = new Float32Array(NN * NN).fill(1e9), along = new Float32Array(NN * NN);
-    for (const { line, a, b } of runs) {
+    const sunk = (X, Z, by) => { const l = W.lakeAt(X, Z); return !!l && W.macro(X, Z) < l.level - by; };
+    for (const run of runs) {
+      const { line } = run, open = k => sunk(line.xs[k], line.zs[k], 0.7);
+      let { a, b } = run;
+      while (a < b && open(a) && open(a + 1)) a++;
+      while (b > a && open(b) && open(b - 1)) b--;
+      if (b - a < 2) continue;
       const big = line.kind === 'river', R = big ? 46 : 20, got = [];
       const xs = [], zs = [];
       for (let k = a; k <= b; k++) { xs.push(line.xs[k] - ox); zs.push(line.zs[k] - oz); }
@@ -189,8 +208,7 @@ export class RegionTerrain extends Terrain {
       this.water.push(this.ribbon(line, a, b));
     }
     for (const i of touched) {
-      const road = D[i] < 3.3;
-      if (road) continue;
+      if (D[i] < 3.3 || sunk((i / NN | 0) * CELL - HALF + ox, (i % NN) * CELL - HALF + oz, 0.25)) continue;
       const soft = D[i] < 5 ? smoothstep(3.3, 5, D[i]) : 1, h = H[i], low = Math.min(brim[i], cut[i]);
       let v = Math.min(h, cut[i]);
       if (v < low) v = low;
