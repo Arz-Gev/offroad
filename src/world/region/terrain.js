@@ -152,7 +152,13 @@ export class RegionTerrain extends Terrain {
     const lv = this.wetLevel = new Float32Array(DN * DN).fill(DRY), fl = this.wetFlow = new Int8Array(DN * DN * 2);
     const cut = new Float32Array(NN * NN).fill(1e9), brim = new Float32Array(NN * NN).fill(DRY), bed = new Uint8Array(NN * NN), touched = [];
     const near = new Float32Array(NN * NN).fill(1e9), along = new Float32Array(NN * NN);
-    for (const { line, a, b } of runs) {
+    const sunk = (X, Z, by) => { const l = W.lakeAt(X, Z); return !!l && W.macro(X, Z) < l.level - by; };
+    for (const run of runs) {
+      const { line } = run, open = k => sunk(line.xs[k], line.zs[k], 0.7);
+      let { a, b } = run;
+      while (a < b && open(a) && open(a + 1)) a++;
+      while (b > a && open(b) && open(b - 1)) b--;
+      if (b - a < 2) continue;
       const big = line.kind === 'river', R = big ? 46 : 20, got = [];
       const xs = [], zs = [];
       for (let k = a; k <= b; k++) { xs.push(line.xs[k] - ox); zs.push(line.zs[k] - oz); }
@@ -189,8 +195,7 @@ export class RegionTerrain extends Terrain {
       this.water.push(this.ribbon(line, a, b));
     }
     for (const i of touched) {
-      const road = D[i] < 3.3;
-      if (road) continue;
+      if (D[i] < 3.3 || sunk((i / NN | 0) * CELL - HALF + ox, (i % NN) * CELL - HALF + oz, 0.25)) continue;
       const soft = D[i] < 5 ? smoothstep(3.3, 5, D[i]) : 1, h = H[i], low = Math.min(brim[i], cut[i]);
       let v = Math.min(h, cut[i]);
       if (v < low) v = low;

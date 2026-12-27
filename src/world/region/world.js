@@ -54,6 +54,16 @@ export class RegionWorld extends World {
   }
 
   macro(X, Z) {
+    const h = this.coarse(X, Z);
+    for (const l of this.lakeList) {
+      const b = l.box, o = h - l.level;
+      if (l.id === 'dam' || o > 7 || o < -5 || X < b[0] - 70 || X > b[2] + 70 || Z < b[1] - 70 || Z > b[3] + 70) continue;
+      return h + Math.exp(-(o * o) / 7) * (1.5 * this.n2(X * 0.0125, Z * 0.0125) + 0.7 * this.n2(X * 0.041 + 7, Z * 0.041));
+    }
+    return h;
+  }
+
+  coarse(X, Z) {
     const e = Math.max(Math.abs(X), Math.abs(Z)), { inner, outer } = this.data;
     if (e < 4480) return cubic(inner, INNER, X, Z);
     if (e > 4590) return cubic(outer, OUTER, X, Z);
