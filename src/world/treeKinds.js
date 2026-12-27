@@ -10,9 +10,9 @@ export const TREE_KINDS = [
   { kind: 'pine', crownR: 4.2, trunkR: 0.1929, build: orGrown(s => scanPine(s, `${PINE}c_LOD0`, 47, 15, 3.7), () => buildPine(47, 15, { from: 0.42, spread: 1.05 })) },
   { kind: 'birch', crownR: 3.2, trunkR: 0.16, build: () => buildBirch(53, 13) },
   { kind: 'dead', crownR: 2, trunkR: 0.23, build: () => buildDead(61, 11) },
-  { kind: 'apple', crownR: 3.6, trunkR: 0.236, build: () => buildApple(71, 8) },
-  { kind: 'apple', crownR: 3.6, trunkR: 0.2096, build: () => buildApple(83, 6.8, true) },
-  { kind: 'oak', crownR: 5.75, trunkR: 0.475, build: () => buildOak(91, 12.5) },
+  { kind: 'apple', crownR: 3.6, trunkR: 0.236, build: (scan) => buildApple(71, 8, false, scan) },
+  { kind: 'apple', crownR: 3.6, trunkR: 0.2096, build: (scan) => buildApple(83, 6.8, true, scan) },
+  { kind: 'oak', crownR: 5.75, trunkR: 0.475, build: (scan) => buildOak(91, 12.5, scan) },
 ];
 export const TREE_DIMS = TREE_KINDS.map(({ kind, crownR, trunkR }) => ({ kind, crownR, trunkR }));
 

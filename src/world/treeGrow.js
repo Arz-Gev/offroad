@@ -358,6 +358,16 @@ function buildCrownTree(seed, H, o) {
   const cy = H * o.mid, ry = H - cy, rd = cy - fork * o.under, C0 = V3(lean.x * 1.2, cy, lean.z * 1.2);
   const bumps = Array.from({ length: o.bumps }, (_, k) => { const y = 1 - (k + 0.5) / o.bumps * 1.55, r = Math.sqrt(Math.max(0, 1 - y * y)), a = k * GOLD + R(-0.4, 0.4); return { d: V3(Math.cos(a) * r, y, Math.sin(a) * r), s: R(0.74, 1.02), w: R(0.3, 0.52) }; });
   const pts = [], v = V3();
+  if (o.scan) {
+    const c = o.scan.crown, low = cy - rd * 0.8, all = c.length / 3;
+    for (const [turn, dx, dy, dz, size] of o.boughs) {
+      const ca = Math.cos(turn), sa = Math.sin(turn), each = Math.ceil(o.points / o.boughs.length);
+      for (let k = 0; k < each; k++) {
+        const i = Math.floor((k + rnd()) / each * all) * 3, x = c[i] / 100 * size, y = c[i + 1] / 100 * size, z = c[i + 2] / 100 * size;
+        pts.push(V3(C0.x + (x * ca - z * sa + dx) * o.rx, low + (y + dy) * (H - low), C0.z + (x * sa + z * ca + dz) * o.rx));
+      }
+    }
+  }
   for (let tries = 0; pts.length < o.points && tries < o.points * 30; tries++) {
     v.set(R(-1, 1), R(-1, 1), R(-1, 1));
     const l = v.length();
@@ -398,11 +408,13 @@ function buildCrownTree(seed, H, o) {
   return { trunk: mergeWood([trunk, ...wood]), crown, height: H, crownR: o.rx, trunkR: o.r, crownBase: Math.max(fork * 0.85, cy - rd) };
 }
 
-export const buildApple = (seed, H = 8, crab = false) => buildCrownTree(seed, H, {
+export const buildApple = (seed, H = 8, crab = false, scan = null) => buildCrownTree(seed, H, {
+  scan, boughs: [[crab ? 2.1 : 0, 0, 0, 0, 1]],
   fork: 0.22, mid: 0.58, under: 0.95, rx: H * 0.44, bumps: 26, clump: 1.15, voids: 0.44, points: 1350, step: 0.2, influence: 1.3, kill: 0.3, jitter: 0.26, rise: 0.05, r: 0.021 * H + 0.068,
   sides: 12, tile: BARK.oak.map(x => x * 0.6), flare: 0.55, flareH: 0.55, lobes: 4, minR: 0.0125, leafDepth: 4, tipCards: 4, twig: 0.85, leaf: 0.88, dark: 0.3, mix: 0.12, cell: crab ? CELLS.apple2 : CELLS.apple, cell2: crab ? CELLS.apple : CELLS.apple2,
 });
-export const buildOak = (seed, H = 12) => buildCrownTree(seed, H, {
+export const buildOak = (seed, H = 12, scan = null) => buildCrownTree(seed, H, {
+  scan, boughs: [[0.4, -0.25, 0.22, 0.1, 0.78], [2.6, 0.32, 0.05, -0.2, 0.72], [4.4, 0, 0, 0.35, 0.66]],
   fork: 0.23, mid: 0.56, under: 1.05, rx: H * 0.46, bumps: 34, clump: 1.75, voids: 0.45, points: 2000, step: 0.3, influence: 2.0, kill: 0.42, jitter: 0.34, rise: 0.02, r: 0.1 + H * 0.03,
   sides: 16, tile: BARK.oak, flare: 1.0, flareH: 1.4, lobes: 6, minR: 0.017, leafDepth: 4, tipCards: 4, twig: 0.8, leaf: 1.08, dark: 0.3, mix: 0.3, cell: CELLS.oak, cell2: CELLS.oak2,
 });

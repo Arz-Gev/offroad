@@ -23,7 +23,7 @@ export function readScans(bin, photo) {
     twig: new Int16Array(bin, o + t.twig, t.n * 4), turn: new Int16Array(bin, o + t.turn, t.n * 4), kind: new Uint8Array(bin, o + t.kind, t.n),
     big: new Int16Array(bin, o + t.bigAt, t.big * 20), small: new Int16Array(bin, o + t.smallAt, t.small * 12),
   }));
-  return { photo, grid: { W: head.w, H: head.h, rects: head.protos.flatMap(p => p.cells) }, cards, trees, fir: cards.slice(0, 4).map(c => c[0]) };
+  return { photo, grid: { W: head.w, H: head.h, rects: head.protos.flatMap(p => p.cells) }, cards, trees, fir: cards.slice(0, 4).map(c => c[0]), crown: new Int8Array(bin, o + head.crown.at, head.crown.n * 3) };
 }
 
 export function scanTree(scan, name, seed, H, o) {
