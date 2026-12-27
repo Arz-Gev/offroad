@@ -98,7 +98,7 @@ export default {
     auto: { ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], reverse: 3.40 },
     transfer: { high: 1.211, low: 3.32 },
     finalDrive: 3.54,
-    drive: {},
+    drive: { loss: 0.10 },
 
     colliders: [
       ['Cabin / rear body', [0, 1.33, 0.745, 0.89, 0.67, 1.585, 0.06]],
@@ -190,9 +190,17 @@ export default {
 
   build: {
     tyres: { size: 40, width: 14.5 },
-    suspension: { lift: 0.11 },
+    suspension: { lift: 0.11,
+      front: { k: 50000, bump: 5700, rebound: 9100, arb: 20000, travel: 0.28 },
+      rear: { k: 47000, bump: 5600, rebound: 8800, arb: 8000, travel: 0.29 } },
     gearbox: { final: 4.27 },
+    brakes: { force: 1.35, bias: 0.72, handbrake: 1.35 },
     mass: { roof: 118 },
+  },
+
+  was: {
+    suspension: { front: { bump: 4100, rebound: 6500, arb: 7500, travel: 0.24 }, rear: { bump: 4000, rebound: 6300, arb: 4000, travel: 0.25 } },
+    brakes: { force: 1, bias: 0.6667, handbrake: 1 },
   },
 
   look: {
@@ -203,6 +211,7 @@ export default {
   },
 
   tests: {
-    t100: [8.2, 9.3],
+    t100: [9.2, 10.6],
+    road: { from: 100, stop: [47, 56], circle: [14, 16], kmh: 90, slide: [15, 42] },
   },
 };
