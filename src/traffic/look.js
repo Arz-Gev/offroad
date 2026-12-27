@@ -72,7 +72,7 @@ vec3 tfLens = vec3(0.0);
 tkInit(vTkPos, vTkNrm);
 float tfSpeed = 1.0;
 vec4 tfG = tkTap(4.0, 6.0), tfWide = tkTap(8.0, 0.37), tfFine = tkTap(8.0, 2.3);
-if (tfM == ${M.paint}) { tfC.rgb = vTfI.rgb; if (tfLit(${BIT.metal}) > 0.5) { tfS.x = 0.45; tfC.rgb *= 1.12; tfC.a = 0.4; } }
+if (tfM == ${M.paint}) { tfC.rgb = vec3(vTfI.rg, mod(vTfI.b + 0.001, 2.0) - 0.001); if (tfLit(${BIT.metal}) > 0.5) { tfS.x = 0.45; tfC.rgb *= 1.12; tfC.a = 0.4; } }
 else if (tfM == ${M.plate}) {
   vec2 u = vec2(vTkPos.x * (vTkPos.z < 0.0 ? -1.0 : 1.0) / 0.52 + 0.5, vTfA);
   float id = float((tfBits / ${BIT.plate}) & 15);
@@ -157,7 +157,7 @@ gl_FragColor = vec4(totalDiffuse * tfVeil + totalSpecular * (1.0 - tfVeil), tfO)
   #endif
 }`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= min(1.0, 0.25 + tfAO); reflectedLight.directSpecular *= min(1.0, 0.1 + tfAO * 1.2);')
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\nif (tfLit(${BIT.steady}) > 0.5) gl_FragColor.a = -1.0;`);
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\nfloat tfRide = floor(vTfI.b * 0.5 + 0.001);\nif (tfRide > 0.5) gl_FragColor.a = -1.0 - tfRide;`);
     sh.fragmentShader = f;
   };
   return mat;

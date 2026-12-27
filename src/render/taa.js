@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
+export const RIDES = 6;
 const VERT = `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -10,16 +11,18 @@ export const MOTION = {
   uPrevVP: { value: new THREE.Matrix4() },
   uCam: { value: new THREE.Vector3() },
   uCarMove: { value: new THREE.Matrix4() },
+  uRide: { value: Array.from({ length: RIDES }, () => new THREE.Matrix4()) },
 };
 export const MOTION_GLSL = `
-uniform mat4 uInvVP, uCurVP, uPrevVP, uCarMove;
+uniform mat4 uInvVP, uCurVP, uPrevVP, uCarMove, uRide[${RIDES}];
 uniform vec3 uCam;
-vec2 motion(vec2 uv, float d, bool car) {
+vec2 motion(vec2 uv, float d, float id) {
   vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   vec3 P = w.xyz / w.w;
   if (d >= 0.9999985) P = uCam + normalize(P - uCam) * 1e5;
   vec4 cn = uCurVP * vec4(P, 1.0);
-  if (car) P = (uCarMove * vec4(P, 1.0)).xyz;
+  if (id < -1.5) P = (uRide[min(int(-id - 1.5), ${RIDES - 1})] * vec4(P, 1.0)).xyz;
+  else if (id < 0.0) P = (uCarMove * vec4(P, 1.0)).xyz;
   vec4 c = uPrevVP * vec4(P, 1.0);
   return c.w > 0.0 && cn.w > 0.0 ? (c.xy / c.w - cn.xy / cn.w) * 0.5 : vec2(-9.0);
 }`;

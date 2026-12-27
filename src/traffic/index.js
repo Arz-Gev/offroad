@@ -41,6 +41,7 @@ export class Traffic {
 
   get busy() { return this.sim.cars.some(c => c.away < 220); }
   get group() { return this.view.group; }
+  get floors() { return this.view.floors; }
 
   setAmount(id) {
     this.level = id in AMOUNTS ? id : 'normal';
@@ -65,7 +66,7 @@ export class Traffic {
     return clamp(this.terrain.surfaceAt(x, z)?.mu ?? 0.9, 0.35, 1.05) * (1 - 0.28 * this.sim.wet);
   }
 
-  shift(dx, dz) { this.bodies.shift(dx, dz); for (const c of this.sim.cars) if (c.draw) c.draw.set = false; }
+  shift(dx, dz) { this.bodies.shift(dx, dz); for (const c of this.sim.cars) if (c.draw) c.draw.set = false; this.view.moved(); }
 
   placed() {
     const p = this.vehicle.pos, O = this.origin, x = p.x + O.x, z = p.z + O.z;
@@ -165,7 +166,6 @@ export class Traffic {
   }
 
   draw(dt, mix, camera, pixels) {
-    const v = this.vehicle.vel;
-    this.view.update(dt, { cars: this.sim.cars, camera, mix, dark: this.dark, me: { vx: v.x, vz: v.z }, time: this.time, haze: this.haze, pixels });
+    this.view.update(dt, { cars: this.sim.cars, camera, mix, dark: this.dark, time: this.time, haze: this.haze, pixels });
   }
 }

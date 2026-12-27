@@ -11,4 +11,4 @@ const LOOK = {
 const N = Object.keys(PART).length, f = v => (Number.isInteger(v) ? `${v}.0` : `${v}`), table = (name, k) => `const vec4 ${name}[${N}] = vec4[${N}](${Object.keys(PART).map(n => `vec4(${LOOK[n].slice(k, k + 4).map(f).join(', ')})`).join(', ')});`;
 export const TABLES = `${table('TF_C', 0)}\n${table('TF_S', 4)}`;
 
-export const BIT = { tail: 1, brake: 2, left: 4, right: 8, low: 16, high: 32, day: 64, frontOut: 128, rearOut: 256, steady: 512, dirt: 1024, dent: 16384, plate: 131072, wheel: 2097152, metal: 4194304 };
+export const BIT = { tail: 1, brake: 2, left: 4, right: 8, low: 16, high: 32, day: 64, frontOut: 128, rearOut: 256, dirt: 1024, dent: 16384, plate: 131072, wheel: 2097152, metal: 4194304 };
