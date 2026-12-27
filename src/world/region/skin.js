@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { STREET, STREET_GLSL } from './streetLight.js';
 import { SKIN_FILES, SKIN_SIZE } from './mesher.js';
 
 const LAYERS = SKIN_FILES.length + 3;
@@ -86,8 +87,8 @@ void skinAt(inout vec4 col, vec3 n) {
     float show = float(size.y > 2.05), shelf = smoothstep(0.03, 0.0, abs(fract(f.y * 3.0) - 0.5) - 0.42) * step(0.45, bHash(floor(vec2(p.x * 5.0, f.y * 3.0)) + h * 50.0));
     vec3 room = vec3(0.018, 0.017, 0.016) + vec3(0.03, 0.026, 0.02) * (1.0 - f.y) + show * shelf * 0.12 * vec3(bHash(floor(vec2(p.x * 5.0, f.y * 3.0)) + 3.0), bHash(floor(vec2(p.x * 5.0, f.y * 3.0)) + 5.0), 0.45), cloth = mix(vec3(0.5, 0.48, 0.44), vec3(0.42, 0.3, 0.2), step(0.7, h)) * fold;
     vec3 seen = mix(room, cloth * 0.32, clamp(max(drape, lace * 0.8), 0.0, 1.0));
-    float lit = max(show, step(0.42, bHash(vec2(h * 91.7, 1.3))));
-    bGlow = (1.0 - wood) * uNightK * lit * mix(vec3(1.0, 0.62, 0.3), vec3(0.95, 0.8, 0.62), h) * (0.35 + 0.65 * max(drape, lace) + 0.35 * f.y) * 0.85;
+    float lit = max(show * step(0.3, bHash(vec2(h * 57.3, 4.1))), step(0.62, bHash(vec2(h * 91.7, 1.3))) * mix(0.45, 1.0, bHash(vec2(h * 17.1, 8.2))));
+    bGlow = (1.0 - wood) * uNightK * lit * mix(vec3(1.0, 0.62, 0.3), vec3(0.95, 0.8, 0.62), h) * (0.25 + 0.75 * max(drape, lace) * fold + 0.45 * f.y + show * shelf * 0.5 - show * 0.12) * 0.2;
     col.rgb *= mix(seen, tint * 0.86, wood);
     bRough = mix(0.04, 0.55, wood);
     vec2 d = vec2(e.x < e.y ? sign(size.x * 0.5 - p.x) : 0.0, e.x < e.y ? 0.0 : sign(size.y * 0.5 - p.y)) * rim * smoothstep(0.04, 0.065, min(e.x, e.y));
@@ -95,7 +96,7 @@ void skinAt(inout vec4 col, vec3 n) {
   } else if (id < 25.5) {
     col.rgb *= tint * mix(0.9, 1.08, bNoise(vSkinUv * 1.3 + vLook.y)); bRough = mix(0.85, 0.25, vTint.a);
   } else if (id < 26.5) {
-    col.rgb *= tint * 0.7; bGlow = tint * uNightK * 6.0; bRough = 0.3;
+    col.rgb *= tint * 0.7; bGlow = tint * uNightK * 2.6; bRough = 0.3;
   } else if (id > 27.5) {
     float straw = bNoise(vec2(vSkinUv.x * 7.0, vSkinUv.y * 90.0) + vLook.y) * 0.55 + bNoise(vec2(vSkinUv.x * 23.0, vSkinUv.y * 34.0)) * 0.45, band = bNoise(vec2(vSkinUv.x * 0.9, vSkinUv.y * 5.0));
     col.rgb *= tint * mix(vec3(0.16, 0.115, 0.055), vec3(0.5, 0.4, 0.22), straw * 0.75 + band * 0.25); bRough = 0.95;
@@ -114,7 +115,7 @@ void skinAt(inout vec4 col, vec3 n) {
 export function makeSkinMaterial(renderer, photos, { wet, night, size = 1024 }) {
   const uniforms = {
     tSkinA: { value: packLayers(renderer, photos, 0, size, true) }, tSkinN: { value: packLayers(renderer, photos, 1, Math.min(512, size), false) },
-    uSkin: { value: Array.from({ length: LAYERS }, (_, i) => 1 / SKIN_SIZE[i]) }, uWet: wet, uNightK: night,
+    uSkin: { value: Array.from({ length: LAYERS }, (_, i) => 1 / SKIN_SIZE[i]) }, uWet: wet, uNightK: night, uStreet: STREET,
   };
   const make = (extra = {}) => {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, ...extra });
@@ -125,12 +126,12 @@ export function makeSkinMaterial(renderer, photos, { wet, night, size = 1024 }) 
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkinUv = uv; vLook = vec4(aLook.xyz, 0.0); vShade = aLook.w / 255.0; vTint = aTint;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSkinPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + PARS)
+        .replace('#include <common>', '#include <common>\n' + PARS + STREET_GLSL)
         .replace('#include <map_fragment>', 'vec3 bBase = inverseTransformDirection(normalize(vNormal), viewMatrix);\nskinAt(diffuseColor, bBase);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = bRough;')
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(bN, 0.0)).xyz);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += bGlow;')
-        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO; reflectedLight.directDiffuse *= mix(0.75, 1.0, bAO);');
+        .replace('#include <aomap_fragment>', 'reflectedLight.directDiffuse += streetLight(vSkinPos, bN) * diffuseColor.rgb; reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO; reflectedLight.directDiffuse *= mix(0.75, 1.0, bAO);');
     };
     m.customProgramCacheKey = () => 'region-skin';
     return m;

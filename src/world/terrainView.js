@@ -18,6 +18,7 @@ import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
 import { WHEEL_SHADE, WHEEL_SHADE_GLSL } from '../render/wheelShade.js';
 import { WAKE, WAKE_LAND } from './wake.js';
 import { overGLSL } from './region/overlay.js';
+import { STREET, STREET_GLSL } from './region/streetLight.js';
 import { SOIL_POOL, SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
@@ -519,7 +520,7 @@ void farAt(vec3 p, float y, vec3 n0, vec4 F, float hollow, vec3 grass, float kin
   col = mix(col, vec3(0.56, 0.59, 0.63), snow); nW = normalize(mix(nW, n0, snow * 0.5)); cav = mix(cav, 1.0, snow); rough = mix(rough, 0.7, snow);
 }
 #ifdef OVERLAY
-${overGLSL(LAYER.tar)}#endif
+${overGLSL(LAYER.tar)}${STREET_GLSL}#endif
 ${EARTH_GLSL}vec4 hash42(vec2 p) { vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
 float stoneDensOf(vec4 nt, vec4 sp, vec4 gd, vec4 ld, out float big, out float rutQ) {
   float td = nt.a * 6.0, trail = sp.r;
@@ -886,6 +887,9 @@ vec3 nonPerturbedNormal = normal;`)
   }
 }
 #endif
+#ifdef OVERLAY
+reflectedLight.directDiffuse += streetLight(vWPos, gN) * diffuseColor.rgb;
+#endif
 reflectedLight.indirectDiffuse *= gAO;
 reflectedLight.indirectSpecular *= gAO;
 #if NUM_SUN_LIGHTS > 0
@@ -957,7 +961,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
     uRainT: { value: new THREE.Vector2() }, uWake: WAKE.uWake, uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, ...WHEEL_SHADE, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
     uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
-    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 }, uOver: { value: new THREE.Vector2(ORIGIN.x, ORIGIN.z) },
+    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 }, uOver: { value: new THREE.Vector2(ORIGIN.x, ORIGIN.z) }, uStreet: STREET,
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
   };
   let ultra = false, ssr = true;
