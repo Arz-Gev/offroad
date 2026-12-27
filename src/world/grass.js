@@ -112,6 +112,15 @@ float groundLevel(vec2 xz) {
 }
 `;
 
+const GRAIN_GLSL = `
+float bladeHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec2 bladeGrain(vec2 q) {
+  vec2 dx = dFdx(q), dy = dFdy(q);
+  float l = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0), l0 = floor(l);
+  float a = bladeHash(floor(q / vec2(exp2(l0), exp2(l0 + 2.6)))), b = bladeHash(floor(q / vec2(exp2(l0 + 1.0), exp2(l0 + 3.6))) + 71.0);
+  return vec2(mix(a, b, l - l0) - 0.5, smoothstep(0.6, 2.2, l));
+}`;
+
 export function loadSward(base) {
   return fetch(`${base}leaves/grass.webp`)
     .then(r => { if (!r.ok) throw new Error(`grass.webp: ${r.status}`); return r.blob(); })
@@ -231,9 +240,9 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     else if (hF > 1.0 - 0.2 * smoothstep(0.45, 0.62, nz.r) * (1.0 - dryness)) { pickRow = 3.0; pickCol = nz.a > 0.5 ? 0.0 : 1.0; }
     else if (hF < 0.12 * smoothstep(0.5, 0.75, lsh)) { pickRow = 3.0; pickCol = 2.0; }
   }
-  vGUv = vec2(pickCol, 3.0 - pickRow);
+  vGUv = vec2(pickCol + 0.45 * aBlade.x, 3.0 - pickRow);
   vec3 col = mix(vec3(1.0), vec3(0.66, 0.74, 0.76), clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
-  if (pickRow < 0.5) col = mix(col, vec3(1.75, 1.32, 1.7), dryness * 0.4 * hB.y);
+  if (pickRow < 0.5) col = mix(col, vec3(1.75, 1.32, 1.7), dryness * 0.4 * hB.y) * vec3(1.36, 1.24, 1.2);
   vGCol = col * (0.78 + 0.44 * hA.y) * (1.35 - 0.35 * smoothstep(0.05, 0.5, dens)) * mix(vec3(0.94, 1.0, 0.94), vec3(1.08, 1.0, 1.02), hS.y);
   vGHead = fieldHead;
   vec3 cardN = normalize(cross(side, vec3(bend.x * 0.7, 1.0, bend.y * 0.7)));
@@ -251,18 +260,20 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;\n\n#ifdef SWAY\nsetSway(gDrift, mvPosition.xyz);\n#endif')
       .replace('#include <worldpos_vertex>', '#if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0\nvec4 worldPosition = vec4(transformed, 1.0);\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec4 vGK;\nvarying vec3 vGHead;\nvarying vec2 vGUv;\nuniform float uDew;\nuniform sampler2D tSward;\n' + SWAY_PARS + LEAF_PARS)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec4 vGK;\nvarying vec3 vGHead;\nvarying vec2 vGUv;\nuniform float uDew;\nuniform sampler2D tSward;\n' + GRAIN_GLSL + SWAY_PARS + LEAF_PARS)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 float gT = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);
 vec2 gUv = vec2(vGK.z, gT) * ${glsl2(SWARD.w - 4, SWARD.h - 2)} + ${glsl2(2, 1)};
 vec4 gLeaf = texture2D(tSward, (floor(vGUv + 0.5) * ${glsl2(SWARD.w, SWARD.h)} + gUv) / ${glsl2(SWARD.w * SWARD.cols, SWARD.h * SWARD.rows)});
-if (gLeaf.a < 0.42) discard;`)
+vec2 gGrain = bladeGrain(gUv + floor(vGUv + 0.5) * 311.0);
+float gSide = smoothstep(0.35, 1.0, abs(vGUv.x - floor(vGUv.x + 0.5)) / 0.45), gRag = bladeHash(vec2(floor(gUv.x / 7.0), vGUv.y));
+if (gLeaf.a < 0.42 + gGrain.x * 0.9 * gGrain.y || gT > mix(1.0, 0.08 + 0.5 * gRag, gSide) || gT < 0.07 * bladeHash(vec2(floor(gUv.x / 5.0) + 91.0, vGUv.y))) discard;`)
       .replace('#include <normal_fragment_begin>', `
 float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
 vec3 normal = normalize(vNormal);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
-diffuseColor.rgb = gLeaf.rgb * vGCol * mix(1.0, mix(0.72, 1.3, smoothstep(0.0, 0.75, gT)), mix(0.35, 1.0, smoothstep(55.0, 12.0, length(vViewPosition))));
+diffuseColor.rgb = gLeaf.rgb * vGCol * mix(1.0, mix(0.72, 1.3, smoothstep(0.0, 0.75, gT)), mix(0.35, 1.0, smoothstep(55.0, 12.0, length(vViewPosition)))) * (1.0 + 0.9 * gGrain.x * gGrain.y);
 if (vGHead.r > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vGHead * (0.5 + 5.0 * gLeaf.g), smoothstep(0.3, 0.5, gT));
 giLocal = vec4(0.07, 0.088, 0.033, vGK.y);
 #if NUM_SUN_LIGHTS > 0
