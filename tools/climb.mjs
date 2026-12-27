@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
-import { makeCarParams } from '../src/vehicle/carParams.js';
+import { carParams, restY } from './car.mjs';
 import { SURFACES } from '../src/vehicle/tire.js';
 await RAPIER.init();
 const H = 1 / 240;
@@ -15,9 +15,9 @@ function climb(deg, setup) {
   }
   world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, heights, { x: size, y: 1, z: size }));
   world.step();
-  const P = makeCarParams('defender');
+  const P = carParams();
   const a = deg * Math.PI / 180;
-  const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.25, z: 0 }, surfaceAt: () => surf });
+  const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: restY(P) + 0.12, z: 0 }, surfaceAt: () => surf });
   v.body.setRotation({ x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) }, true);
   v.readBody(); v.updateGeometry();
   const d = v.drivetrain; d.range = range; setup(d, v); if (process.env.NOTC) v.tc = false;

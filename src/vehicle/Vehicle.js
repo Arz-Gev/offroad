@@ -31,7 +31,7 @@ export const GROUP_BODY = (BODY_BIT << 16) | 0xffff, NOT_BODY = (0xffff << 16) |
 const GROUP_WHEEL_SIDE = (WHEEL_BIT << 16) | (0xffff & ~GROUND_BIT);
 
 export const STEER_ASSIST = {
-  strong: { k: 1.2, c: 0.5, up: 2.5, back: 3.8, shape: 1.8, slip: 0.75, follow: [0.5, 1.0], damp: 0.7, drift: [1.0, 2.0], hold: 0.3, roll: 0.72 },
+  strong: { k: 1.2, c: 0.5, up: 2.5, back: 3.8, shape: 1.8, slip: 0.75, follow: [0.5, 1.0], damp: 0.7, drift: [1.0, 2.0], hold: 0.3, roll: 0.82, tip: 0.88, course: 0.35, let: 0.75, bite: 1.3 },
   light: { k: 1.6, c: 0.6, up: 2.4, back: 3.8, shape: 1, slip: 0, follow: null, roll: 0 },
 };
 const HANDS_OFF = { up: 2.4, back: 3.8 };
@@ -127,9 +127,11 @@ export class Vehicle {
     this.steerComp = 0;
     this.revTimer = 0;
     this.gripG = 0.63; this.gripSlip = 0.16; this.gripSlipR = 0.16;
+    this.tipG = Infinity; this.tipSlip = 1;
     this.steerAssist = 'strong';
     this.steerU = 0;
-    this.travelF = 0; this.travelR = 0;
+    this.straight = 0; this.strayed = 0;
+    this.travelF = 0; this.travelR = 0; this.wish = 0; this.room = 1;
     this.loadSide = 0; this.lean = 0; this.letGo = 0;
     this.steerAxle = this.axles.find(a => a.p.steered) || this.axles[0];
     this.latG = 0;
@@ -340,7 +342,7 @@ export class Vehicle {
   steerSpan(v, a = STEER_ASSIST[this.steerAssist]) {
     const maxA = this.P.steer.maxAngle;
     if (!a) return maxA;
-    return Math.min(maxA, Math.atan(this.steerL * a.k * this.gripG * G / Math.max(v * v, 1e-3)) + a.c * this.gripSlip);
+    return Math.min(maxA, Math.atan(this.steerL * Math.min(a.k * this.gripG, (a.tip ?? Infinity) * this.tipG) * G / Math.max(v * v, 1e-3)) + a.c * this.gripSlip);
   }
 
   keyHands(key, fast, h, a) {
@@ -359,9 +361,12 @@ export class Vehicle {
     const span = a ? this.steerSpan(v, a) : analog ? maxA / (1 + Math.max(0, v - 8) / 30) : maxA;
     const shape = a && !analog ? 1 + (a.shape - 1) * fast : 1;
     const us = Math.sign(u) * Math.pow(Math.abs(u), shape);
-    let target = us * span;
-    let working = !analog && a && span < 0.995 * maxA && Math.abs(u) > 0.98;
     const on = Math.max(0, Math.min(1, (vx - 4) / 6)) * (1 - this.letGo);
+    let target = us * (a && !a.follow ? Math.min(maxA, Math.max(span, on * (Math.sign(us) * this.travelF + a.c * this.gripSlip))) : span);
+    let working = !analog && a && span < 0.995 * maxA && Math.abs(u) > 0.98;
+    const out = Math.abs(this.travelR) / this.gripSlipR;
+    this.wish += ((us * this.travelR < 0 ? Math.abs(us) * Math.max(this.ctl.throttle, this.ctl.handbrake) : 0) - this.wish) * Math.min(1, h / 0.15);
+    this.room = 1 + this.wish * Math.max(0, Math.min(1.2, (a?.let ?? 0) * Math.min(maxA, this.stops.hi) / this.gripSlipR - 1));
     if (a && on > 0) {
       let ease = 1, tip = 0;
       if (a.roll && Math.abs(this.loadSide) > a.roll) {
@@ -369,28 +374,38 @@ export class Vehicle {
         ease = 1 - on * 0.8 * Math.min(1, (Math.abs(this.loadSide) - a.roll) / (1 - a.roll));
         if (target * tip > 0) { target *= ease; working = true; }
       }
-      const lim = a.slip * this.gripSlip;
+      const lim = Math.min(a.slip, this.tipSlip) * this.gripSlip;
+      const bite = lim * (1 + ((a.bite ?? 1) - 1) * this.wish * Math.max(0, Math.min(1, 2 * out - 1)));
       if (a.follow) {
-        const sr = Math.abs(this.travelR) / this.gripSlipR;
+        const sr = out / this.room;
         let f = Math.max(0, Math.min(1, (sr - a.follow[0]) / (a.follow[1] - a.follow[0])));
         f = on * f * f * (3 - 2 * f);
         if (f > 0) {
           const with_ = us * this.travelR > 0;
           const say = with_ ? a.hold : Math.max(0, Math.min(1, (a.drift[1] - sr) / (a.drift[1] - a.drift[0])));
-          const slide = this.travelF + a.damp * (this.travelR - this.travelF) + us * say * lim;
+          const slide = this.travelF + a.damp * (this.travelR - this.travelF) + us * say * bite;
           target += f * (slide - target);
           if (f > 0.3) working = true;
         }
       }
       if (a.slip) {
-        const l = lim + (1 - on) * maxA, lo = this.travelF - (tip < 0 ? l * ease : l), hi = this.travelF + (tip > 0 ? l * ease : l);
+        const l = bite + (1 - on) * maxA, lo = this.travelF - (tip < 0 ? l * ease : l), hi = this.travelF + (tip > 0 ? l * ease : l);
         if (target > hi) { target = hi; working = working || Math.abs(u) > 0.9; } else if (target < lo) { target = lo; working = working || Math.abs(u) > 0.9; }
       }
     }
+    target -= this.holdCourse(a?.course && raw.steer === 0 && Math.abs(u) < 0.02 && vx > 4 ? a.course : 0, h);
     target = Math.max(-maxA, this.stops.lo, Math.min(maxA, this.stops.hi, target));
     this.steerLimited = working ? 0.25 : Math.max(0, this.steerLimited - h);
     const rate = P.steer.rate ?? 1.35 * 17 / P.steer.ratio;
     this.steerAngle += Math.max(-rate * h, Math.min(rate * h, target - this.steerAngle));
+  }
+
+  holdCourse(gain, h) {
+    const turn = -this.angVel.dot(this.up);
+    if (!gain || Math.abs(this.strayed) > 0.12) { this.straight = 0; this.strayed = 0; return 0; }
+    if (this.straight < 0.25) { this.straight = Math.abs(turn) < 0.07 ? this.straight + h : 0; return 0; }
+    this.strayed += turn * h;
+    return Math.max(-0.02, Math.min(0.02, gain * this.strayed));
   }
 
   stability(h) {
@@ -398,7 +413,7 @@ export class Vehicle {
     const on = this.esc && this.drivetrain.running ? Math.max(0, Math.min(1, (vx - S.from[0]) / (S.from[1] - S.from[0]))) * (1 - this.letGo) : 0;
     let cut = 1, tq = 0, side = 0;
     if (on > 0) {
-      const sr = Math.abs(this.travelR) / this.gripSlipR;
+      const sr = Math.abs(this.travelR) / this.gripSlipR / this.room;
       const sf = Math.abs(this.steerAngle + this.steerComp - this.travelF) / this.gripSlip;
       const cap = S.cap * this.P.brakes.front;
       const s = Math.max(sr, 0.75 * sf);
@@ -422,15 +437,22 @@ export class Vehicle {
   }
 
   updateGripEstimate(h) {
-    let mu = 0, n = 0, ap = 0, nf = 0, ar = 0, nr = 0;
+    let mu = 0, n = 0, ap = 0, nf = 0, ar = 0, nr = 0, high = 0, surf = null, side = 1;
     for (const w of this.wheels) {
       if (!w.contact || !(w.Fn > 0) || !w.co.mu) continue;
       mu += w.co.mu; n++;
+      high += _v.subVectors(this.com, w.P).dot(this.up);
+      if (w.axle.p.steered) { surf = w.surf; side = w.co.side; }
       if (w.axle.p.steered) { ap += w.aPk || w.surf.aPeak; nf++; } else { ar += w.aPk || w.surf.aPeak; nr++; }
     }
     if (!n) return;
     const k = Math.min(1, h / 0.3);
     this.gripG += (0.80 * mu / n - this.gripG) * k;
+    this.tipG = this.P.track / 2 / Math.max(0.2, high / n);
+    if (surf) {
+      const share = Math.min(1, (STEER_ASSIST.strong.tip * this.tipG) / (side * mu / n));
+      this.tipSlip += (Math.min(1, Math.tan(Math.asin(share) / surf.C) / surf.B) - this.tipSlip) * k;
+    }
     if (nf) this.gripSlip += (ap / nf - this.gripSlip) * k;
     if (nr) this.gripSlipR += (ar / nr - this.gripSlipR) * k;
   }
@@ -707,7 +729,7 @@ export class Vehicle {
         } else { w.Fx = 0; w.Fy = 0; }
         this.tireT[i] = -w.Fx * w.Re;
         if (!w.axle.ind) twist[i] += w.Fx * w.Re;
-        this.rrT[i] = (w.Fn > 0 ? w.co.crr * w.Fn * w.Re : 0) + (T.hubDrag ?? 2.5) + (T.hubDragV ? T.hubDragV * Math.abs(om) : 0);
+        this.rrT[i] = (w.Fn > 0 ? w.co.crr * w.Fn * w.Re : 0) + dt.layout.loss * Math.abs(dt.wheelDrive[i]) + (T.hubDrag ?? 2.5) + (T.hubDragV ? T.hubDragV * Math.abs(om) : 0);
       }
       dt.substep(hs, this.tireT, this.rrT, this.brakeT, hbT, holdT);
       for (let a = 0; a < this.nA; a++) tp[a] += dt.propTorque[a];
