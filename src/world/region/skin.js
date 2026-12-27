@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { SKIN_FILES, SKIN_SIZE } from './mesher.js';
 
-const LAYERS = SKIN_FILES.length + 1;
+const LAYERS = SKIN_FILES.length + 3;
 
 export async function loadSkins(base) {
   const get = async f => {
@@ -62,7 +62,7 @@ void skinAt(inout vec4 col, vec3 n) {
     int l = int(id);
     vec2 q = vSkinUv * uSkin[l];
     vec4 a = texture(tSkinA, vec3(q, id)), m = texture(tSkinN, vec3(q, id));
-    float big = bNoise(vSkinUv * 0.23 + vLook.y) * 0.6 + bNoise(vSkinUv * 0.9 + 7.0 + vLook.y) * 0.4;
+    float big = id > 17.5 ? 0.57 : bNoise(vSkinUv * 0.23 + vLook.y) * 0.6 + bNoise(vSkinUv * 0.9 + 7.0 + vLook.y) * 0.4;
     vec3 c = a.rgb * tint * mix(0.84, 1.12, big);
     bRough = clamp(m.b * mix(1.1, 0.55, vTint.a), 0.08, 1.0);
     if (id < 5.5) {
@@ -96,6 +96,10 @@ void skinAt(inout vec4 col, vec3 n) {
     col.rgb *= tint * mix(0.9, 1.08, bNoise(vSkinUv * 1.3 + vLook.y)); bRough = mix(0.85, 0.25, vTint.a);
   } else if (id < 26.5) {
     col.rgb *= tint * 0.7; bGlow = tint * uNightK * 6.0; bRough = 0.3;
+  } else if (id > 27.5) {
+    float straw = bNoise(vec2(vSkinUv.x * 7.0, vSkinUv.y * 90.0) + vLook.y) * 0.55 + bNoise(vec2(vSkinUv.x * 23.0, vSkinUv.y * 34.0)) * 0.45, band = bNoise(vec2(vSkinUv.x * 0.9, vSkinUv.y * 5.0));
+    col.rgb *= tint * mix(vec3(0.16, 0.115, 0.055), vec3(0.5, 0.4, 0.22), straw * 0.75 + band * 0.25); bRough = 0.95;
+    bN = bBend(n, vec2(bNoise(vSkinUv * vec2(8.0, 90.0)) - 0.5, bNoise(vSkinUv * vec2(30.0, 60.0) + 5.0) - 0.5) * 1.2, vSkinUv);
   } else {
     float leaf = bNoise(vSkinUv * 34.0) * 0.5 + bNoise(vSkinUv * 13.0) * 0.5;
     float bloom = vLook.y > 0.5 ? smoothstep(0.52, 0.6, bNoise(vSkinUv * 22.0 + 3.0)) : 1.0;

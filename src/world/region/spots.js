@@ -12,14 +12,18 @@ const SPOTS = [
   ['GT1', 1, 1500, 'Glacier lake', 'End of the track · 439 m', 'Glacier lake', 'Above the reservoir, where the track ends at a mountain hut and a cold lake.'],
   ['GR1', 1, 2900, 'Gran alp', 'East · 467 m', 'Gran alp', 'High pasture at the head of the Gran valley, a stone hut and nothing else.'],
   ['OR1', 1, 3700, 'Orel mine', 'North-east · 365 m', 'The old mine', 'Where the gravel road ends and the Orel track begins.'],
+  ['CB1', 1, 2, 'Orsa climb', 'Hill climb · 45 %', 'The Orsa climb', 'Straight up the mountainside from the pass road, 250 metres at close to 45 percent.'],
+  ['CB4', 1, 2, 'Orel climb', 'Hill climb · 40 %', 'The Orel climb', 'The long one: 426 metres up the fall line from the Orel road to the track above.'],
+  ['GT1', 1, 1000, 'Rock garden', 'Above the reservoir', 'The rock garden', 'A hundred metres of boulders across the glacier track. Low range, lockers in, pick your line.'],
   ['QR1', 1, 860, 'Quarry', 'Above the town · 175 m', 'The quarry', 'A shelf cut into the hillside at the end of a steep gravel road.'],
   ['FR1', 1, 4600, 'Forest road', 'Between Tur and Mirna', 'The forest road', 'Nine kilometres of gravel through nothing but trees.'],
   ['HT1', 1, 3000, 'High track', 'South-west', 'The high track', 'A narrow dirt track along the mountainside. Low range, no hurry.'],
 ];
 
-export function spotsOf(net) {
-  return SPOTS.filter(([id]) => net.road(id)).map(([id, dir, s, name, tag, title, desc]) => {
-    const p = net.laneAt(net.road(id), dir, 0, Math.min(s, net.road(id).len - 5), {});
+export function spotsOf(net, climbs = []) {
+  const road = id => net.road(id) || climbs.find(c => c.id === id);
+  return SPOTS.filter(([id]) => road(id)).map(([id, dir, s, name, tag, title, desc]) => {
+    const p = road(id).climb ? net.laneAt({ ...road(id), single: true }, dir, 0, s, {}) : net.laneAt(net.road(id), dir, 0, Math.min(s, net.road(id).len - 5), {});
     return { name, tag, title, desc, x: p.x, z: p.z, yaw: p.yaw };
   });
 }

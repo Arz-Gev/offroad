@@ -1,6 +1,6 @@
 import { mat } from './mesher.js';
 
-const stoneTint = [0.92, 0.9, 0.86];
+const stoneTint = [0.66, 0.65, 0.62], ringTint = [0.86, 0.83, 0.76];
 export const crownAt = (r, off) => 0.05 * (1 - Math.min(1, Math.abs(off) / r.half * 2.85 / 3) ** 2);
 
 function frames(net, r, s0, s1, step) {
@@ -10,7 +10,6 @@ function frames(net, r, s0, s1, step) {
 }
 
 export function bridgeKind(r, b) {
-  if (b.kind === 'dam') return 'dam';
   if (b.kind === 'viaduct' || r.name === 'Bridge street') return 'stone';
   if (r.surface !== 'asphalt') return 'timber';
   return b.kind === 'river' ? 'girder' : 'slab';
@@ -18,9 +17,8 @@ export function bridgeKind(r, b) {
 
 export function buildBridge(net, r, b, M, solids, groundAt) {
   const kind = bridgeKind(r, b), F = frames(net, r, b.s0 - 0.8, b.s1 + 0.8, 1.6), n = F.length, len = b.s1 - b.s0, mid = F[n >> 1];
-  if (kind === 'dam') return null;
   const o = { x: mid.x, y: 0, z: mid.z };
-  M.at(o.x, 0, o.z);
+  M.at(0, 0, 0);
   const P = (f, off, y) => [f.x + f.nx * off - o.x, y, f.z + f.nz * off - o.z];
   const strip = (off0, y0, off1, y1, m, uv = null) => { for (let k = 0; k < n - 1; k++) { const a = F[k], c = F[k + 1], w = Math.hypot(off1 - off0, y1 - y0); M.quad(P(a, off0, a.y + y0), P(c, off0, c.y + y0), P(c, off1, c.y + y1), P(a, off1, a.y + y1), m, uv ? uv(a.s, c.s, w) : [a.s, 0, c.s, w]); } };
   const half = r.half + (kind === 'timber' ? 0.35 : 0.45), wallW = kind === 'stone' ? 0.42 : kind === 'timber' ? 0.16 : 0.3, out = half + wallW, deep = kind === 'stone' ? 0.7 : kind === 'timber' ? 0.34 : kind === 'girder' ? 0.38 : 0.5;
@@ -70,7 +68,12 @@ export function buildBridge(net, r, b, M, solids, groundAt) {
       const y0 = open && ya < -1e8 ? yc : ya, y1 = open && yc < -1e8 ? ya : yc;
       M.quad(P(a, out, y0), P(c, out, y1), P(c, out, c.y + 0.95), P(a, out, a.y + 0.95), rock, [a.s, y0 - a.y, c.s, 0.95, y1 - c.y]);
       M.quad(P(c, -out, y1), P(a, -out, y0), P(a, -out, a.y + 0.95), P(c, -out, c.y + 0.95), rock, [-c.s, y1 - c.y, -a.s, 0.95, y0 - a.y]);
-      if (open) M.quad(P(a, -out, y0), P(c, -out, y1), P(c, out, y1), P(a, out, y0), mat('stone', stoneTint, 0.55), [a.s, 0, c.s, out * 2]);
+      if (open) {
+        M.quad(P(a, -out, y0), P(c, -out, y1), P(c, out, y1), P(a, out, y0), mat('stone', stoneTint, 0.55), [a.s, 0, c.s, out * 2]);
+        const t = ringTint.map(v => v * (0.82 + 0.36 * ((k * 7919 % 13) / 13))), m = mat('concrete', t), e = out + 0.07, g = 0.42;
+        M.quad(P(a, e, y0), P(c, e, y1), P(c, e, y1 + g), P(a, e, y0 + g), m); M.quad(P(c, -e, y1), P(a, -e, y0), P(a, -e, y0 + g), P(c, -e, y1 + g), m);
+        M.quad(P(a, e, y0 + g), P(c, e, y1 + g), P(c, out, y1 + g), P(a, out, y0 + g), m); M.quad(P(c, -e, y1 + g), P(a, -e, y0 + g), P(a, -out, y0 + g), P(c, -out, y1 + g), m);
+      }
     }
     for (let c = 0; c <= cells; c++) {
       const s = Math.max(b.s0 - 0.6, Math.min(b.s1 + 0.6, b.s0 + c * w)), f = net.at(r, s, {}), foot = Math.min(low, groundAt(f.x, f.z) - 1.5), hy = f.y - deep - rise + 0.5, yaw = Math.atan2(f.tx, f.tz);
