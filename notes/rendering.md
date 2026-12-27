@@ -87,7 +87,7 @@ Picked or rejected by the player, don't change unasked:
 - Debris casts no shadows (0.4–3 ms on Ultra; the player turned them off).
 - Moss is bright green patches, not darker cushions.
 - No trees in pink blossom, no petals (they broke the summer landscape). No painted cumulus towers on the horizon (flat cut-outs).
-- The grass's density, height and width curves (`grassCurve` in `quality.js`) are for cards about 35 cm wide near the camera, each half of a strip of scanned tufts (`leaves/grass.webp`); values for single blades (8 cm wide) draw slivers, and cards that lean away from a high camera to cover more ground read as cut-outs lying flat.
+- The grass's density, height and width curves (`grassCurve` in `quality.js`) are for cards about 35 cm wide near the camera, each half of a strip of scanned tufts (`leaves/grass.webp`); values for single blades (8 cm wide) draw slivers, and cards that lean away from a high camera to cover more ground read as cut-outs lying flat. A tuft's three cards lean apart like a bouquet, a card is never wider than it is high (squashed ones draw dark stars on a slope), and one seen edge-on narrows away. Where grass grows, the ground under it is turf, also on steep land (`turf` in `terrainView.js`).
 - Plants stand at their real size (a poppy's head is 5 cm): blown up 1.5 to 2.6 times they read as plates and gave the scale of everything else away.
 - Clouds: scale cues matter more than detail. Clouds of a few hundred metres with flat bellies at one height, grey undersides and lit domes read as far and big; big, soft, evenly lit ones read as pasted onto the sky, and thin low-density ones as smoke. Lit clouds near white clip flat in the tone curve: keep their sun gain (`uSunGain`) where the shade sides stay grey.
 
