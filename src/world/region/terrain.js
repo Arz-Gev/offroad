@@ -112,7 +112,7 @@ export class RegionTerrain extends Terrain {
     const wsum = new Float32Array(NN * NN), hsum = new Float32Array(NN * NN), wmax = new Float32Array(NN * NN), all = [];
     this.roads = []; this.trailCurves = [];
     for (const { road: r, a, b } of runs) {
-      const hw = r.half, R = 11 + Math.max(0, hw - EDGE), rank = ROAD_CLASS[r.class].rank + 1, touched = [], paved = !!walks[r.id], hard = r.surface === 'asphalt' ? 1 : 0;
+      const hw = r.half, R = 11 + Math.max(0, hw - EDGE), paved = !!walks[r.id], rank = paved ? 4 : ROAD_CLASS[r.class].rank + 1, touched = [], hard = r.surface === 'asphalt' ? 1 : 0;
       const xs = new Float64Array(b - a + 1), zs = new Float64Array(b - a + 1), hs = new Float64Array(b - a + 1);
       for (let k = a; k <= b; k++) { xs[k - a] = r.xs[k] - ox; zs[k - a] = r.zs[k] - oz; hs[k - a] = r.ys[k]; }
       const path = new Path(xs, zs);

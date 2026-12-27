@@ -39,7 +39,7 @@ class Town:
     def beside(s, r, u, side, type, w, d, back, n, gap=1.5, drop=3.2, turn=0., y=None):
         p, t, ry = s.at(r, u); m = np.array([-t[1], t[0]]) * side; c = p + m * (r['half'] + back + d / 2); yaw = np.arctan2(-m[0], -m[1]) + turn; g = s.free(*c, yaw, w, d, gap, drop=drop)
         if g is None: return None
-        front = np.median(g); base = np.clip(front, ry - .6, ry + 2.6) if back < 7 else front
+        front = np.median(g); base = ry + .09 if back < 3 else np.clip(front, ry - .6, ry + 2.) if back < 9 else front
         return s.add(type, *c, yaw, w, d, n, y=max(base + .05, g.min() + .1) if y is None else y)
     def apron(s, r, u, side, b, back, surface, extra=7., wide=None):
         p, t, y = s.at(r, u); m = np.array([-t[1], t[0]]) * side; L = back + .6; c = p + m * (r['half'] - .3 + L / 2); s.areas.append([surface, *c, float(np.arctan2(-m[0], -m[1])), wide or b['w'] + extra, L, y, b['y'] - .06])
