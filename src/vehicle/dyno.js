@@ -8,7 +8,7 @@ export function* accelRun(RAPIER, P, { gearbox = 'auto', pressures = [20, 20], t
   const n = 8, m = 280, heights = new Float32Array((n + 1) * (m + 1));
   world.createCollider(RAPIER.ColliderDesc.heightfield(n, m, heights, { x: 160, y: 1, z: 1400 }).setFriction(0.8));
   world.step();
-  const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.15 + (P.tire.radius - 0.42), z: 650 } });
+  const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: Math.max(...P.axles.map(a => P.tire.radius - a.droopY)), z: 650 } });
   v.pressures = [...pressures];
   const d = v.drivetrain;
   if (gearbox === 'manual') d.toggleMode();

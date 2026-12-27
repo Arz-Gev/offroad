@@ -514,7 +514,7 @@ export class TuningPanel {
     ro('engine', kv([
       [`Peak power @ ${A.engine.kwAt}`, `${f0(A.engine.hp)} hp · ${f0(A.engine.kw)} kW`],
       [`Peak torque @ ${A.engine.nmAt}`, `${f0(A.engine.nm)} Nm`],
-      ['0–100 estimate', t100 ? `${f1(t100)} s${vs(t100, S.accel.t100, 1, -1)}` : 'does not reach 100'],
+      ['0–100 estimate', t100 ? `${f1(t100)} s${S.accel.t100 ? vs(t100, S.accel.t100, 1, -1) : ''}` : 'does not reach 100'],
       ['Weight / power', `${f1(A.engine.kgPerHp)} kg/hp`],
     ]));
     this.drawCurve();
