@@ -5,7 +5,7 @@ import { CELLS, BARK, cellUV, tube, trunkTube, mergeWood, mossAt, soilAt, smooth
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const TAU = Math.PI * 2, GOLD = 2.399963, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), mix = (a, b, t) => a + (b - a) * t;
 
-class Cards {
+export class Cards {
   constructor(rnd, H, crownR) { this.rnd = rnd; this.H = H; this.R = crownR; this.list = []; }
   wind(x, y, z) { return clamp(0.1 + 0.42 * Math.pow(clamp(y / this.H, 0, 1), 1.4) + 0.34 * Math.hypot(x, z) / this.R, 0, 0.92); }
   add(cell, w, h, p, dir, face, { bend = 0.1, twist = 0.08, tint = null, shade = 1, clump = null } = {}) {
@@ -41,7 +41,7 @@ class Cards {
     const pos = new Float32Array(n * 12), nor = new Float32Array(n * 12), uv = new Float32Array(n * 8), wind = new Float32Array(n * 4), col = new Float32Array(n * 12), off = new Float32Array(n * 16), idx = new (n * 4 > 65535 ? Uint32Array : Uint16Array)(n * 6);
     const N = V3(), q = V3(), c = V3();
     L.forEach((e, i) => {
-      const u = cellUV(e.cell), hw = e.w / 2, base = this.wind(e.p.x, e.p.y, e.p.z), tip = Math.min(1, base + 0.1 + 0.12 * e.h);
+      const u = e.cell.du ? e.cell : cellUV(e.cell), hw = e.w / 2, base = this.wind(e.p.x, e.p.y, e.p.z), tip = Math.min(1, base + 0.1 + 0.12 * e.h);
       c.set(0, 0, 0);
       for (let k = 0; k < 4; k++) {
         const top = k < 2, s = k & 1 ? 1 : -1, o = i * 4 + k;
@@ -168,9 +168,17 @@ function branchTubes(S, { minR, every, tile, sides, windAt, look }) {
   return out;
 }
 
+function spray(C, cell, photos, rnd) {
+  if (!photos) return (w, h, ...rest) => C.add(cell, w, h, ...rest);
+  return (w, h, p, d, face, more) => {
+    const { uv, r } = photos[Math.floor(rnd() * photos.length)], long = h * 1.25;
+    C.add(uv, long * (r[1] - r[0]) / (r[3] - r[2]), long, p, d, face, more);
+  };
+}
+
 const hang = (a, y) => V3(Math.cos(a), y, Math.sin(a));
 
-export function buildSpruce(seed, H = 17, { slim = 0.175, low = 0.1, gap = 0.2 } = {}) {
+export function buildSpruce(seed, H = 17, { slim = 0.175, low = 0.1, gap = 0.2, scan = null } = {}) {
   const rnd = mulberry32(seed), R = (a, b) => a + (b - a) * rnd();
   const lean = new THREE.Vector2(R(-0.2, 0.2), R(-0.2, 0.2)), pts = [], rr = [];
   const axis = (y) => { const t = y / H; return V3(lean.x * t * t, y, lean.y * t * t); };
@@ -178,7 +186,7 @@ export function buildSpruce(seed, H = 17, { slim = 0.175, low = 0.1, gap = 0.2 }
   const trunk = trunkTube(pts, rr, 14, BARK.spruce, (t) => 0.1 + 0.42 * Math.pow(t, 1.4),
     { k: 0.95, h: 1.3 * H / 17, lobes: 5, w: 0.3, wob: 0.035, seed: seed * 7 + 1 },
     (i, a, n, p) => [0, mossAt(p.y, n, 0.9, 1.6), soilAt(p.y)]);
-  const maxR = H * slim, C = new Cards(rnd, H, maxR), sticks = [];
+  const maxR = H * slim, C = new Cards(rnd, H, maxR), sticks = [], leaf = spray(C, CELLS.spruce, scan && scan.fir, rnd);
   const y0 = H * low, y1 = H - 0.35;
   const stick = (P, r0, sides = 3) => sticks.push(tube(P, P.map((_, i) => mix(r0, 0.006, i / (P.length - 1))), sides, BARK.spruce, (t, p) => C.wind(p.x, p.y, p.z)));
   const lobes = [0, 1, 2].map(k => ({ a: R(0, TAU), y: R(0.1, 0.8), s: R(0.1, gap) }));
@@ -203,16 +211,16 @@ export function buildSpruce(seed, H = 17, { slim = 0.175, low = 0.1, gap = 0.2 }
         if (rnd() < 0.08) continue;
         const d = T.clone().multiplyScalar(0.62).addScaledVector(side, sg * R(0.7, 0.95)); d.y -= R(0.12, 0.42);
         const f = V3(R(-0.35, 0.35), 1, R(-0.35, 0.35)).addScaledVector(side, sg * 0.35);
-        C.add(CELLS.spruce, len * 0.82, len, p, d, f, { bend: 0.14, shade: mix(0.66, 1, smooth(0.15, 0.8, u)), tint: [1 + 0.06 * u, 1 + 0.05 * u, 1] });
+        leaf(len * 0.82, len, p, d, f, { bend: 0.14, shade: mix(0.66, 1, smooth(0.15, 0.8, u)), tint: [1 + 0.06 * u, 1 + 0.05 * u, 1] });
       }
       if (k % 2 === 0) {
         const hl = clamp(len * 0.95, 0.4, 0.95), d = T.clone().multiplyScalar(0.5).add(V3(0, -0.85, 0)).addScaledVector(side, R(-0.3, 0.3));
-        C.add(CELLS.spruce, hl * 0.95, hl, p, d, side.clone().multiplyScalar(rnd() < 0.5 ? -1 : 1).addScaledVector(dir, R(-0.5, 0.5)), { bend: 0, shade: mix(0.55, 0.92, u) });
+        leaf(hl * 0.95, hl, p, d, side.clone().multiplyScalar(rnd() < 0.5 ? -1 : 1).addScaledVector(dir, R(-0.5, 0.5)), { bend: 0, shade: mix(0.55, 0.92, u) });
       }
     }
     const tl = clamp(L * 0.45, 0.4, 0.95);
-    C.add(CELLS.spruce, tl * 0.8, tl, at(L - tl * 0.45), tan(L * 0.9), V3(R(-0.3, 0.3), 1, R(-0.3, 0.3)), { bend: 0.03, tint: [1.12, 1.1, 0.94] });
-    if (L > 0.9) C.add(CELLS.spruce, tl * 0.8, tl, at(L - tl * 0.5), tan(L * 0.9), side.clone().add(V3(0, 0.35, 0)), { bend: 0.05, tint: [1.06, 1.05, 0.97] });
+    leaf(tl * 0.8, tl, at(L - tl * 0.45), tan(L * 0.9), V3(R(-0.3, 0.3), 1, R(-0.3, 0.3)), { bend: 0.03, tint: [1.12, 1.1, 0.94] });
+    if (L > 0.9) leaf(tl * 0.8, tl, at(L - tl * 0.5), tan(L * 0.9), side.clone().add(V3(0, 0.35, 0)), { bend: 0.05, tint: [1.06, 1.05, 0.97] });
     y += (y1 - y0) / (H * 8.2) * mix(0.8, 1.35, t) * R(0.7, 1.3);
   }
   for (let y = H * 0.035; y < y0 + H * 0.05; y += R(0.12, 0.3)) {
@@ -220,7 +228,7 @@ export function buildSpruce(seed, H = 17, { slim = 0.175, low = 0.1, gap = 0.2 }
     stick([o, o.clone().add(hang(b, R(-0.35, 0.05)).multiplyScalar(l * 0.55)), o.clone().add(hang(b + R(-0.2, 0.2), R(-0.5, -0.1)).multiplyScalar(l))], R(0.008, 0.016));
   }
   const tipP = axis(H - 0.75);
-  for (let k = 0; k < 3; k++) C.add(CELLS.spruce, 0.4, 0.85, tipP, V3(R(-0.05, 0.05), 1, R(-0.05, 0.05)), hang(k * 1.05, 0), { bend: 0, twist: 0, tint: [1.1, 1.1, 0.95] });
+  for (let k = 0; k < 3; k++) leaf(0.4, 0.85, tipP, V3(R(-0.05, 0.05), 1, R(-0.05, 0.05)), hang(k * 1.05, 0), { bend: 0, twist: 0, tint: [1.1, 1.1, 0.95] });
   C.shadeAll({ cell: 0.6, k: 0.16, floor: 0.4 });
   const crown = C.geometry((x, y, z, N) => { const r = Math.hypot(x, z); return N.set(x, 0.35 * r + 0.12, z).normalize(); }, 0.4);
   return { trunk: mergeWood([trunk, ...sticks]), crown, height: H, crownR: maxR * 1.05, trunkR: rr[0] * 1.25, crownBase: y0 };
@@ -305,7 +313,7 @@ export function buildBirch(seed, H = 13) {
     for (let k = 0; k < m; k++) {
       d.y -= 0.55; d.normalize();
       const s = R(0.62, 0.86);
-      for (let c = 0; c < 2; c++) C.add(CELLS.birch, s * 0.92, s, q, d.clone().add(V3(R(-0.35, 0.35), R(-0.2, 0.2), R(-0.35, 0.35))), hang(R(0, TAU), R(-0.1, 0.5)), { bend: 0.05, twist: 0.14, shade, tint: [mix(0.72, 0.88, rnd()), 0.88, mix(0.88, 1.06, rnd())] });
+      for (let c = 0; c < 2; c++) C.add(CELLS.birch, s * 0.92, s, q, d.clone().add(V3(R(-0.35, 0.35), R(-0.2, 0.2), R(-0.35, 0.35))), hang(R(0, TAU), R(-0.1, 0.5)), { bend: 0.05, twist: 0.14, shade, tint: [mix(0.64, 0.8, rnd()), 0.76, mix(0.78, 0.94, rnd())] });
       q = q.clone().addScaledVector(d, s * 0.68);
     }
   };
@@ -331,10 +339,10 @@ export function buildBirch(seed, H = 13) {
       const sa = h + (q % 2 ? 1 : -1) * R(0.5, 1.3), sl = (L * (1 - i / segs) * 0.55 + 0.35) * R(0.8, 1.25), sd = V3(Math.cos(sa), R(0, 0.5), Math.sin(sa)), f = b.clone().addScaledVector(sd, sl);
       if (sl > 0.5) stick([b, f], r0 * 0.42, 0.005, 3, 0.7);
       curtain(f, sd.setY(0).normalize(), R(0.55, 1.25), mix(0.82, 1, i / segs));
-      C.add(CELLS.birch, 0.72, 0.78, b, V3(Math.cos(sa), R(0.1, 0.9), Math.sin(sa)), hang(R(0, TAU), 0.6), { bend: 0.12, twist: 0.14, shade: 0.86, tint: [0.78, 0.88, 0.96] });
+      C.add(CELLS.birch, 0.72, 0.78, b, V3(Math.cos(sa), R(0.1, 0.9), Math.sin(sa)), hang(R(0, TAU), 0.6), { bend: 0.12, twist: 0.14, shade: 0.86, tint: [0.68, 0.76, 0.84] });
     }
   }
-  for (let k = 0; k < 5; k++) C.add(CELLS.birch, 0.6, 0.8, axis(H - 0.75), V3(R(-0.5, 0.5), 1, R(-0.5, 0.5)), hang(k * 1.3, 0.2), { bend: 0.05, tint: [0.88, 0.94, 0.94] });
+  for (let k = 0; k < 5; k++) C.add(CELLS.birch, 0.6, 0.8, axis(H - 0.75), V3(R(-0.5, 0.5), 1, R(-0.5, 0.5)), hang(k * 1.3, 0.2), { bend: 0.05, tint: [0.76, 0.82, 0.84] });
   C.shadeAll({ cell: 0.65, k: 0.14, floor: 0.5 });
   const cy = H * 0.58;
   const crown = C.geometry((x, y, z, N) => N.set(x, (y - cy) * 0.35 + 0.7, z).normalize(), 0.42);
@@ -382,7 +390,7 @@ function buildCrownTree(seed, H, o) {
       const d = T.clone().multiplyScalar(tip && !c ? 1 : 0.45).add(V3(R(-1, 1), R(-0.75, 0.6), R(-1, 1)).multiplyScalar(tip && !c ? 0.25 : 0.8)).addScaledVector(out, 0.25);
       f.copy(out).multiplyScalar(0.8).add(V3(R(-0.8, 0.8), R(0, 1.1), R(-0.8, 0.8)));
       const s = o.leaf * R(0.82, 1.2);
-      C.add(rnd() < o.mix ? o.cell2 : o.cell, s, s, p.clone().addScaledVector(d.normalize(), -s * 0.12), d, f, { bend: 0.12, twist: 0.12, tint: [mix(0.92, 1.1, rnd()), 1, mix(0.9, 1.04, rnd())] });
+      C.add(rnd() < o.mix ? o.cell2 : o.cell, s, s, p.clone().addScaledVector(d.normalize(), -s * 0.12), d, f, { bend: 0.12, twist: 0.12, tint: [mix(0.76, 0.94, rnd()), 0.8, mix(0.76, 0.9, rnd())] });
     }
   }
   C.shadeAll({ cell: o.leaf * 0.8, k: o.dark, floor: 0.34 });

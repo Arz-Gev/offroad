@@ -7,16 +7,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'public', 'ground')
 SRC = os.path.join(HERE, '..', 'assets-src', 'ground')
 SCANS = {
-    'grass': 'forrest_ground_01', 'dirt': 'rocky_trail_02', 'mud': 'brown_mud_02',
-    'sand': 'rocky_trail', 'forest': 'forrest_ground_03', 'soil': 'brown_mud_dry',
+    'grass': dict(pid='sparse_grass', mean=(0.092, 0.098, 0.040), sat=0.75),
+    'dirt': dict(pid='rocks_ground_03', mean=(0.212, 0.180, 0.132), sat=0.9),
+    'mud': dict(pid='brown_mud_02'),
+    'sand': dict(pid='rocky_trail'),
+    'forest': dict(pid='forrest_ground_03'),
+    'soil': dict(pid='brown_mud_dry'),
+    'rock': dict(pid='mossy_rock', mean=(0.205, 0.202, 0.176), sat=0.7),
+    'cliff': dict(pid='marble_cliff_05', mean=(0.240, 0.232, 0.214), sat=0.85),
+    'crag': dict(pid='marble_cliff_02', mean=(0.212, 0.206, 0.196), sat=0.35),
+    'scree': dict(pid='aerial_rocks_01', mean=(0.200, 0.192, 0.150), sat=0.8),
+    'alpine': dict(pid='aerial_rocks_04', mean=(0.104, 0.106, 0.050), sat=0.8),
 }
 LOCAL = {
-    'rock': dict(mean=(0.262, 0.254, 0.236), flat=0.85, fine=26, sat=0.8, cap=0.5),
-    'cliff': dict(mean=(0.236, 0.228, 0.214), flat=0.6, fine=34, sat=0.9, cap=0.6),
-    'canopy': dict(mean=(0.03, 0.041, 0.019), flat=0.85, fine=40, sat=0.75, cap=0.45),
-    'scree': dict(mean=(0.232, 0.222, 0.19), flat=0.5, fine=40, sat=0.9, cap=0.7),
-    'alpine': dict(mean=(0.118, 0.122, 0.052), flat=0.7, fine=40, sat=0.8, cap=0.6),
-    'crag': dict(mean=(0.222, 0.217, 0.206), flat=0.45, fine=46, sat=0.9, cap=0.7),
     'clods': dict(mean=(0.226, 0.174, 0.124), flat=0.9, fine=44, sat=0.9, cap=0.5),
     'tar': dict(mean=(0.128, 0.127, 0.122), flat=0.95, fine=30, sat=0.75, cap=0.4),
     'craze': dict(mean=(0.128, 0.122, 0.111), flat=0.8, fine=44, sat=0.9, cap=0.6),
@@ -94,11 +97,20 @@ def local(name, mean, flat, fine, sat, cap):
     h = np.where(h < m, h / m * 0.58, 0.58 + (h - m) / (1 - m) * 0.42)
     return np.asarray(small), h
 
+def graded(img, mean, sat):
+    if mean is None: return img
+    a = (img.astype(np.float32) / 255.0) ** 2.2
+    l = (a @ LUM)[..., None]
+    a = l + (a - l) * sat
+    a *= np.array(mean, np.float32) / a.reshape(-1, 3).mean(0)
+    return (np.clip(a, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)
+
 os.makedirs(OUT, exist_ok=True)
 only = sys.argv[1:]
-for name, pid in SCANS.items():
+for name, o in SCANS.items():
     if only and name not in only: continue
-    diff = np.asarray(get(pid, 'diff', 'jpg').convert('RGB'))
+    pid = o['pid']
+    diff = graded(np.asarray(get(pid, 'diff', 'jpg').convert('RGB')), o.get('mean'), o.get('sat', 1))
     h = stretch(gray(get(pid, 'disp', 'png')))
     nrm = np.asarray(get(pid, 'nor_gl', 'png').convert('RGB'))
     Image.fromarray(np.dstack([diff, (h * 255 + 0.5).astype(np.uint8)]), 'RGBA').save(f'{OUT}/{name}-a.avif', quality=60, subsampling='4:2:0', speed=3)

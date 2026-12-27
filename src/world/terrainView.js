@@ -345,12 +345,12 @@ vec3 onPlanar(vec2 tn, vec3 n0) {
 ${TRI_GLSL}vec3 rockTone(float k, float t);
 vec3 tintOf(float l, float lush, vec4 nzP, float mac2, float kind, float kScree, float litter) {
   if (l < 0.5) {
-    vec3 g = lush < 0.5 ? mix(vec3(0.25, 0.205, 0.1), vec3(0.118, 0.158, 0.054), lush * 2.0) : mix(vec3(0.118, 0.158, 0.054), vec3(0.058, 0.102, 0.036), lush * 2.0 - 1.0);
-    g = mix(g, vec3(0.07, 0.118, 0.056), smoothstep(0.62, 0.72, nzP.r) * 0.55);
-    g = mix(g, vec3(0.28, 0.235, 0.135), smoothstep(0.64, 0.76, nzP.g) * smoothstep(0.55, 0.25, lush) * 0.7);
-    return g / vec3(0.13, 0.2, 0.05);
+    vec3 g = lush < 0.5 ? mix(vec3(0.17, 0.145, 0.08), vec3(0.082, 0.098, 0.038), lush * 2.0) : mix(vec3(0.082, 0.098, 0.038), vec3(0.052, 0.068, 0.028), lush * 2.0 - 1.0);
+    g = mix(g, vec3(0.062, 0.082, 0.036), smoothstep(0.62, 0.72, nzP.r) * 0.55);
+    g = mix(g, vec3(0.19, 0.162, 0.1), smoothstep(0.64, 0.76, nzP.g) * smoothstep(0.55, 0.25, lush) * 0.7);
+    return g / vec3(0.092, 0.098, 0.04);
   }
-  if (l < 3.5 || l > 5.5) return mix(vec3(1.08, 0.98, 0.88), vec3(0.9, 0.95, 1.02), mac2) * (1.08 - 0.22 * lush) * (l > 2.5 && l < 3.5 ? 0.95 : 1.0);
+  if (l < 3.5 || l > 5.5) return mix(vec3(1.04, 0.99, 0.92), vec3(0.93, 0.96, 1.0), mac2) * (1.08 - 0.22 * lush) * (l > 2.5 && l < 3.5 ? 0.95 : 1.0);
   if (l < 4.5) return mix(vec3(1.0), rockTone(kind, 0.55) / max(uAvg[4], vec3(0.02)), kScree * 0.75);
   return mix(vec3(1.0), vec3(0.75, 0.95, 0.6), smoothstep(0.55, 0.85, lush + (nzP.b - 0.5) * 0.5) * 0.6)
     * mix(vec3(1.0), vec3(1.15, 0.98, 0.78), step(0.25, litter));

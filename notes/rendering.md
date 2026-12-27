@@ -86,12 +86,14 @@ Picked or rejected by the player, don't change unasked:
 - Debris casts no shadows (0.4–3 ms on Ultra; the player turned them off).
 - Moss is bright green patches, not darker cushions.
 - No trees in pink blossom, no petals (they broke the summer landscape). No painted cumulus towers on the horizon (flat cut-outs).
-- The grass's density, height and width curves (`grassCurve` in `quality.js`) are tuned by eye by the player.
+- The grass's density, height and width curves (`grassCurve` in `quality.js`) are for cards 0.76 m wide, each a strip of a dozen scanned tufts; values for single blades (8 cm wide) draw slivers.
+- Plants stand at their real size (a poppy's head is 5 cm): blown up 1.5 to 2.6 times they read as plates and gave the scale of everything else away.
 - Clouds: scale cues matter more than detail. Clouds of a few hundred metres with flat bellies at one height, grey undersides and lit domes read as far and big; big, soft, evenly lit ones read as pasted onto the sky, and thin low-density ones as smoke. Lit clouds near white clip flat in the tone curve: keep their sun gain (`uSunGain`) where the shade sides stay grey.
 
 ## World
 
-- **Clouds** (`world/clouds.js`): one 2D coverage places the clouds and their shadows on the ground (`CLOUD_GLSL`, in every lit material's sun shadow). The noise periods in `density()` must divide 3600, where the wind's offset wraps, or the clouds jump.
+- **Fair-weather clouds are a photo** (`public/sky/cumulus.webp`: cover in alpha, brightness against a sunlit cloud in the root of the grey), turned so that its sun stands over the game's sun and lit by the game's sunlight and sky. It is drawn at full size in the clouds' last pass and also in `skyCube`; the drawn clouds take over as the weather closes in (`picture` in `clouds.js`). The shadows on the ground still come from the 2D coverage.
+- **Drawn clouds** (`world/clouds.js`): one 2D coverage places the clouds and their shadows on the ground (`CLOUD_GLSL`, in every lit material's sun shadow). The noise periods in `density()` must divide 3600, where the wind's offset wraps, or the clouds jump.
 - **Ground** (`textures.js`, `terrainView.js`; `tools/ground-textures.py` rebuilds `public/ground/`, needs Pillow 11+):
   - The stones the ground paints beyond the 3D ones follow `stoneDens`, a mirror of `stoneDensity` in `debris.js`: keep the two in step.
   - On rock only the rock grass grows (`uRock`): the meadow tufts and ferns read as stickers there. Stones out to 48 m on Ultra cost ~2 ms for stones too small to see.
@@ -106,10 +108,11 @@ Picked or rejected by the player, don't change unasked:
 - **Land code made faster must give the same numbers to the last bit**: friends on the network, the physics tests and the placements each make the land themselves, so compare hashes of the arrays. `hyp` (`noise.js`) is `Math.hypot` of two numbers exactly, 4 times faster; in those loops a branch that can't be predicted costs more than the arithmetic it saves.
 - **Where the land is made**: Classic in two workers (`maps/classic/worker.js`: `bakeSoil`, `bakeStone`, put together by `joinLand`), Endless in one (`windowWorker.js`). What a window swap needs is worked out there too (the end of `farLand` holds the far land's true heights and hollows): the same loop at the swap was a third of its hitch.
 - **Classic's far mountains** (`public/ground/vista.bin`) are eroded by `node tools/vista.mjs`; within 560 m they are pinned to the map's own land, so run it again when that land changes.
-- **Trees** (`treeGrow.js` grows them, `trees.js` draws them):
+- **Trees** (`treeGrow.js` grows them, `treeScan.js` rebuilds the scanned ones, `trees.js` draws them):
+  - A scanned tree is 400 to 1800 copies of seven twigs: `public/trees/conifers.bin` holds where each copy sits and the branches' lines, `conifers.webp` each twig from above and from the side. A twig is one card from above, about half of them with a second one across. The crowns are drawn in to the game's spacing (`crownR`) and closed towards the top (`close`), else the bare trunk sticks out.
+  - `TREE_TWINS` are other looks for the same kind, picked by where the tree stands (`twinOf`): the land knows nothing of them, so they can change freely.
   - `TREE_KINDS` is only ever appended to (the land stores the index). Its `crownR` and `trunkR` place, collide and shade: measure them again after changing a builder.
   - Near: trunk, twigs, the crown in `CROWN_PARTS` slices (one out of view costs nothing). Far: pictures by squares of land, baked at 4x with their colours spread into the empty pixels (`padEdges`), else the mips darken every edge. `treeWide`, each tree's own width, must be the same in crown, shadow and picture. The pictures get their needle grain when baked, and near and far trees swap through white noise: an ordered pattern showed as a mesh.
-  - Far flowers are thin stems with small round heads: wide blades with painted tips read as confetti.
   - `leafGrain` roughens the alpha edge of leaves smaller than a pixel: without it far crowns were smooth blobs.
 - **Traced indirect light** (Graphics > Indirect light, `GI_LEVELS` in `quality.js`): probes for the world at large (`render/giWorld.js`), a screen pass for what is close (`render/giScreen.js`, a visibility bitmask after Therrien et al.), read by every lit material from one atlas (`render/gi.js`). Off on Low and Mobile and where float textures cannot be filtered: then the estimate in `gi.js`.
   - With it on there is no fill light (`env.traced`) and no SSAO pass: SSAO is the row's own step (`gGI: 'ssao'`), the estimate plus the pass.

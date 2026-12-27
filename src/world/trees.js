@@ -4,7 +4,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MAP_SIZE } from './terrain.js';
 import { SURFACES } from '../vehicle/tire.js';
 import { makeFoliageAtlas, BARK } from './foliage.js';
-import { TREE_KINDS } from './treeKinds.js';
+import { TREE_KINDS, TREE_TWINS, twinOf } from './treeKinds.js';
 import { PAT_GLSL, PAT, PAT_PERIOD } from './origin.js';
 
 export const SUB_FADE = [220, 260];
@@ -315,6 +315,7 @@ function bakeImpostors(renderer, variants) {
   const quad = new FullScreenQuad(shrink);
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  const spent = [];
   const prevRT = renderer.getRenderTarget();
   const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
   for (const [rt, mode] of [[albedo, 0], [normal, 1]]) {
@@ -346,20 +347,21 @@ function bakeImpostors(renderer, variants) {
         quad.render(renderer);
       }
       scene.remove(t, c);
-      mats.forEach(m => m.dispose());
+      spent.push(...mats);
     }
   }
   for (const rt of [albedo, normal]) { rt.viewport.set(0, 0, W, Hh); rt.scissor.set(0, 0, W, Hh); rt.scissorTest = false; padEdges(renderer, rt); }
+  spent.forEach(m => m.dispose());
   big.dispose(); shrink.dispose(); quad.dispose();
   renderer.setRenderTarget(prevRT);
   renderer.setClearColor(prevClear, prevAlpha);
   return { albedo: albedo.texture, normal: normal.texture, rows };
 }
 
-export function makeTreeModels(renderer, leafPhoto, bark) {
-  const atlas = makeFoliageAtlas(leafPhoto);
-  const variants = TREE_KINDS.map(k => ({ kind: k.kind, geo: k.build(), wood: woodOf(k.kind, bark) }));
-  for (const v of variants) { v.atlas = atlas; v.top = crownTop(v); v.impW = impostorWidth(v); }
+export function makeTreeModels(renderer, leafPhoto, bark, scan) {
+  const atlas = makeFoliageAtlas(leafPhoto), needles = scan ? makeFoliageAtlas(scan.photo, scan.grid) : atlas;
+  const variants = [...TREE_KINDS, ...TREE_TWINS].map(k => ({ kind: k.kind, geo: k.build(scan), wood: woodOf(k.kind, bark) }));
+  for (const v of variants) { v.atlas = v.kind === 'spruce' || v.kind === 'pine' ? needles : atlas; v.top = crownTop(v); v.impW = impostorWidth(v); }
   return { atlas, variants, bark, imp: bakeImpostors(renderer, variants) };
 }
 
@@ -375,15 +377,15 @@ export function buildTrees(RAPIER, world, colliderSurface, cull, windUniform, wi
   const near = variants.map((v, i) => {
     const trunkMat = woodMaterial(v.wood);
     patchTreeMaterial(trunkMat, 'trunk', uniformsT, { height: v.geo.height, wood: v.wood });
-    const crownMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
+    const crownMat = new THREE.MeshStandardMaterial({ map: v.atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, color: 0xffffff, vertexColors: !!v.geo.crown.attributes.color });
     crownMat.defines = { TK_THIN: '', GI_LEAF: '', SUN_PUSH: '' };
     swayMaterial(crownMat); swayMaterial(trunkMat);
     patchTreeMaterial(crownMat, 'crown', uniformsT, { lod: true, translucent: true, crown: crownOf(v.kind, v.geo), height: v.geo.height });
     const depthT = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     patchTreeMaterial(depthT, 'trunkDepth', uniformsT);
-    const depthC = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: 0.42, side: THREE.DoubleSide });
+    const depthC = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: v.atlas, alphaTest: 0.42, side: THREE.DoubleSide });
     patchTreeMaterial(depthC, 'crownDepth', uniformsT);
-    const firstC = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 4 });
+    const firstC = new THREE.MeshBasicMaterial({ map: v.atlas, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 4 });
     patchTreeMaterial(firstC, 'crownFirst', uniformsT, { lod: true });
     const MAXN = 1600;
     const flex = new THREE.InstancedBufferAttribute(new Float32Array(MAXN * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -603,7 +605,7 @@ vec3 nonPerturbedNormal = normal;`)
       const impMesh = new THREE.InstancedMesh(geo, impMat, Math.max(1, total));
       for (let i = 0; i < n; i++) {
         if ((i & 127) === 0) yield;
-        const t = trees[i] = { x: T[i * 7], y: T[i * 7 + 1], z: T[i * 7 + 2], s: T[i * 7 + 3], yaw: T[i * 7 + 4], v: T[i * 7 + 5] };
+        const t = trees[i] = { x: T[i * 7], y: T[i * 7 + 1], z: T[i * 7 + 2], s: T[i * 7 + 3], yaw: T[i * 7 + 4], v: twinOf(T[i * 7 + 5], T[i * 7] + (w.ox || 0), T[i * 7 + 2] + (w.oz || 0)) };
         qq.setFromAxisAngle(up, t.yaw); sc.setScalar(t.s); ps.set(t.x, t.y - 0.15, t.z);
         mtx.compose(ps, qq, sc);
         mtx.toArray(matrices, i * 16);
@@ -619,7 +621,7 @@ vec3 nonPerturbedNormal = normal;`)
         qq.setFromAxisAngle(up, F[i * 6 + 4]); sc.setScalar(F[i * 6 + 3]); ps.set(F[i * 6], F[i * 6 + 1] - 0.15, F[i * 6 + 2]);
         mtx.compose(ps, qq, sc);
         impMesh.setMatrixAt(k, mtx);
-        aVar[k] = F[i * 6 + 5]; aSub[k] = 1;
+        aVar[k] = twinOf(F[i * 6 + 5], F[i * 6] + (w.ox || 0), F[i * 6 + 2] + (w.oz || 0)); aSub[k] = 1;
       }
       impMesh.count = n + nc;
       geo.setAttribute('aVar', new THREE.InstancedBufferAttribute(aVar, 1));
