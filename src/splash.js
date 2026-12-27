@@ -148,6 +148,7 @@ export class Splash {
 
   plop(x, z, v, r, vx = 0, vz = 0) {
     const S = this.spray, P = this.plume, y = this.waterAt(x, z), k = clamp(v / 8, 0, 1), wide = clamp(r, 0.06, 1.8), full = clamp(k * (0.5 + wide), 0, 1);
+    if (!(y > -1e8)) return;
     const up = (1.2 + 1.05 * Math.min(v, 14)) * (0.75 + 0.35 * Math.min(1, wide)), size = 0.7 + 0.75 * wide;
     for (let i = Math.round(1 + 5 * full * Math.min(1, wide * 1.6)); i > 0; i--) P.burst(WATER, x, y, z, up * between(0.65, 1), wide * between(0.55, 0.95), between(0.45, 1), full, CLEAR, size);
     if (wide > 0.2) P.burst(WATER, x, y, z, up * 1.2, wide * 0.3, 0.24, full, CLEAR, size * 0.9, 0.14 + 0.12 * wide);
