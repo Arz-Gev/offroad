@@ -269,6 +269,12 @@ export class RegionTerrain extends Terrain {
   settleWater() {
     const lv = this.wetLevel, M = this.mire, H = this.heights;
     for (let c = 0; c < lv.length; c++) if (lv[c] > DRY) { const x = c % DN, z = (c - x) / DN; if (H[x * 2 * NN + z * 2] < lv[c]) M[c * 4] = 0; }
+    const pave = this.pave, P = this.world.places, { ox, oz } = this;
+    for (let c = 0; c < lv.length; c++) if (pave[c * 4 + 2] > 0 && M[c * 4] > 116) M[c * 4] = 116;
+    for (const b of P.within(P.list, ox - HALF, oz - HALF, ox + HALF, oz + HALF)) {
+      const R = Math.hypot(b.w, b.d) / 2 + 4, x0 = b.x - ox + HALF, z0 = b.z - oz + HALF;
+      for (let x = Math.max(0, Math.ceil(x0 - R)); x <= Math.min(DN - 1, x0 + R); x++) for (let z = Math.max(0, Math.ceil(z0 - R)); z <= Math.min(DN - 1, z0 + R); z++) if (P.outside(b, x - HALF + ox, z - HALF + oz) < 4) M[(z * DN + x) * 4] = 0;
+    }
     const sheet = this.lakeSheet();
     if (sheet) this.water.push(sheet);
   }
