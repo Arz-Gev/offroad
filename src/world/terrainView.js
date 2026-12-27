@@ -366,7 +366,7 @@ vec4 bedOf(float k) { return BEDS * kindW(k); }
 #ifndef NO_ROCK
 #define ROCK_DEEP 0.36
 #define ROCK_RISE 0.24
-float gRockSh = 1.0, gRockAO = 1.0, gRockSteep = 0.0; vec3 gRockN;
+float gRockSh = 1.0, gRockAO = 1.0, gRockSteep = 0.0; vec3 gRockN, gFace;
 float rockHole(vec2 a, vec2 b, vec2 lod) {
   return 0.86 * smoothstep(0.62, 0.14, textureLod(tAlb, vec3(a, ${LAYER.cliff}.0), lod.x).a) + 0.14 * smoothstep(0.6, 0.2, textureLod(tAlb, vec3(b, ${LAYER.rock}.0), lod.y).a);
 }
@@ -410,7 +410,7 @@ vec3 rockRelief(vec3 p, vec3 o, vec3 w, vec3 n0, vec3 V, vec3 L, float k) {
 }
 void rockAt(vec3 p, vec3 n0, vec2 broad, vec3 V, vec3 L, float relief, float dist, float nk, float kind, float lush, float sY, float sF,
             out vec3 col, out vec3 nW, out float h, out float cav, out float rough, out float moss) {
-  vec3 w = triBroad(n0, broad + n0.xz * 0.2, 1.35, 8.0);
+  vec3 w = triBroad(gFace, broad + gFace.xz * 1.2, 1.35, 8.0);
   vec4 blot = textureGrad(tNoise, (p.xz + p.y * 0.7) / ${ppf(19)}, gDx / ${ppf(19)}, gDy / ${ppf(19)});
   vec4 lh = textureGrad(tNoise, p.xz / ${ppf(2.3)} + p.y * 0.31, gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)});
   float steep = smoothstep(0.92, 0.6, n0.y), t = uTile[${LAYER.cliff}];
@@ -596,7 +596,11 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     #else
     F = vec4(p.y, vFarLand); nFar = normalize(vFarN); hollow = 0.0;
     #endif
+    #ifdef NO_ROCK
     farK = smoothstep(80.0, 200.0, dist);
+    #else
+    farK = smoothstep(220.0, 480.0, dist);
+    #endif
     dz1 = textureGrad(tNoise, p.xz / ${ppf(41)}, gDx / ${ppf(41)}, gDy / ${ppf(41)}); dz2 = textureGrad(tNoise, p.xz / ${ppf(13)} + 0.5, gDx / ${ppf(13)}, gDy / ${ppf(13)});
     float vistaK = smoothstep(5.0, 90.0, edgeOut + (mac2 - 0.5) * 90.0 * smoothstep(0.0, 30.0, edgeOut));
     nG = normalize(mix(nG, normalize(nFar + vec3(dz1.r - 0.5, 0.0, dz1.g - 0.5) * 0.3 * (1.0 - farK)), smoothstep(0.0, 12.0, edgeOut)));
@@ -772,7 +776,9 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
       sunL = (vec4(sunLights[0].direction, 0.0) * viewMatrix).xyz;
       #endif
       float deepK = uDetail > 1.5 ? (1.0 - smoothstep(12.0, 19.0, dist)) * smoothstep(0.3, 0.8, wRock) : 0.0;
-      rockAt(p, nG, inMap ? textureLod(tNrm, uvN, 3.0).rg * 2.0 - 1.0 : nG.xz, (pL - cameraPosition) / max(dist, 1e-3), sunL, deepK, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
+      gFace = nG;
+      if (!inMap) { vec3 gn = cross(gDpx, gDpy); float gl = length(gn); if (gl > 1e-9) gFace = normalize(nG + gn * (gn.y < 0.0 ? -3.0 : 3.0) / gl); }
+      rockAt(p, nG, inMap ? textureLod(tNrm, uvN, 3.0).rg * 2.0 - 1.0 : gFace.xz, (pL - cameraPosition) / max(dist, 1e-3), sunL, deepK, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
     }
     else
     #endif
@@ -907,7 +913,7 @@ reflectedLight.indirectSpecular *= gAO;
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts5' + (over ? '-over' : '') + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
+    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts8' + (over ? '-over' : '') + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
     return m;
   };
   return { defines, material: makeMaterial(false), materialLite: makeMaterial(true) };

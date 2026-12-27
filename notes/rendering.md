@@ -101,6 +101,7 @@ Picked or rejected by the player, don't change unasked:
   - The relief up close is parallax occlusion (`pomAt`, High and Ultra): real displacement needs triangles, and WebGL2 has no tessellation.
   - Layers with `relief` (rock, cliff, crag, scree, turf, forest from above) are generated pictures whose normals are made at load from their height; the loose ground is recoloured towards `tint`: retune a colour there, not in the file.
   - The rock's tones and kinds (`ROCK_LIGHT`, `ROCK_DARK`, `rockKind` in `rocks.js`) feed the near ground, the far land and the boulders alike.
+  - Past the window's edge the ground keeps the near paint (rock photos included) to 220 m and gives way to `farAt` by 480 m; on Low and Mobile (`NO_ROCK`) 80 to 200 m. Its rock takes the projection from the drawn face (`gFace`), since the far land's own normals are smoother than its shape and stretch the photo.
   - Rock photos are laid from above and from four sides turned by the 3-4-5 triangle (`TRI_GLSL`): any other angle breaks the endless map's pattern period. The side comes from the wall's broad direction (blurred normals): picked by each facet, blocks were cut up and read as combed streaks.
   - Rock relief (`rockRelief`, `rockAt` in `terrainView.js`): the walls of a crack need their own texture side and derivatives, or they smear.
   - Past the window the land is drawn by `farAt` from pictures seen from above. `edge` (a map's `open`) is where the haze must hide the end of the land, 0 for never: Classic has mountains to the horizon.
