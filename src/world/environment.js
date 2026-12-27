@@ -359,6 +359,7 @@ export class Environment {
     cu.uLightCol.value.copy(su.uCloudLit.value);
     cu.uAmbTop.value.copy(su.uCloudAmb.value);
     cu.uAmbBot.value.copy(su.uCloudAmb.value).multiplyScalar(0.42).lerp(su.uOvercastCol.value.clone().multiplyScalar(3.4), c.storm);
+    this.clouds.picture(cu.uLight.value, su.uCloudLit.value, su.uCloudAmb.value, this.cur.storm, CLOUD.map.z);
 
     const bounce = (c.sunE * sunUp * Ts[1] + c.moonE * moonUp * Tm[1]) * 0.04 * (0.15 + 0.85 * area);
     this.hemi.groundColor.setRGB(0.36 * bounce, 0.30 * bounce, 0.22 * bounce);
