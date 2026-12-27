@@ -529,10 +529,10 @@ if (/^(btr\d?|all)$/.test(test) && !TUNED) {
     run(v, world, 1, raw());
     let rad = 0;
     run(v, world, 25, (t, veh) => {
-      if (t > 20) rad = veh.speed / Math.max(1e-3, Math.abs(veh.angVel.dot(veh.up)));
+      if (t > 20) { const w = veh.wheels[0], at = veh.pointVel(w.hub, veh.vel.clone()); rad = Math.hypot(at.x, at.z) / Math.max(1e-3, Math.abs(veh.angVel.dot(veh.up))); }
       return raw({ throttle: veh.speed < 2.5 ? 0.4 : 0, steer: t > 3 ? 1 : 0 });
     }, 2, status);
-    check('btr80: turning radius (real 13.2 m)', rad, 11.5, 15, { unit: ' m' });
+    check('btr80: turning radius of the outer front wheel (real 13.2 m)', rad, 12.4, 14, { unit: ' m' });
   }
 
   if (bit(3)) {
