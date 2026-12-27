@@ -433,9 +433,9 @@ void rockAt(vec3 p, vec3 n0, vec2 broad, vec3 V, vec3 L, float relief, float dis
   }
   vec4 ga, gm; vec3 gN;
   triAt(${LAYER.crag}.0, uTile[${LAYER.crag}] * 4.0, p, n0, w, 0.9, ga, gm, gN);
-  nW = normalize(cN + (gN - n0) * 0.9 * wide); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7 * wide);
+  nW = normalize(cN + (gN - n0) * 1.5 * wide); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7 * wide);
   vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * mix(vec3(1.0), clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0), wide);
-  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.8, 0.9, smoothstep(40.0, 180.0, dist))));
+  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.9, 1.3, smoothstep(30.0, 160.0, dist))));
   vec4 bed = bedOf(kind);
   float face = smoothstep(mix(0.45, 0.95, uRockLines.z), mix(0.2, 0.6, uRockLines.z), n0.y) * smoothstep(0.0, 0.3, uRockLines.z) * (1.0 - smoothstep(0.3, 0.7, sF));
   float bi = floor(sY), bf = fract(sY), hb = hash11(bi), hN = hash11(bi + 1.0);

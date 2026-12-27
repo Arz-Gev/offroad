@@ -12,7 +12,7 @@ const PHOTO = {
   2: { name: 'rock', rough: 0.86, nrm: 1.2, gain: 1.0, sat: 1.0 },
   3: { name: 'mud', rough: 0.72, nrm: 1.2, gain: 1.0, sat: 0.85 },
   4: { name: 'sand', rough: 0.86, nrm: 1.2, gain: 1.0, sat: 0.8 },
-  5: { name: 'forest', rough: 0.92, nrm: 1.2, gain: 1.0, sat: 0.85 },
+  5: { name: 'forest', rough: 0.94, nrm: 1.2, gain: 1.0, sat: 1.0 },
   6: { name: 'soil', rough: 0.9, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.186, 0.142, 0.1], recolor: 0.75 },
   9: { name: 'cliff', rough: 0.86, nrm: 1.3, gain: 1.0, sat: 1.0 },
   10: { name: 'canopy', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0 },

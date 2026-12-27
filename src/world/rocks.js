@@ -3,7 +3,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { makeSimplex2D, mulberry32, fbm, smoothstep, hyp } from './noise.js';
 
-export const ROCK_LIGHT = [[0.35, 0.34, 0.305], [0.32, 0.305, 0.28], [0.40, 0.295, 0.195], [0.28, 0.275, 0.245]];
+export const ROCK_LIGHT = [[0.295, 0.287, 0.262], [0.27, 0.26, 0.242], [0.335, 0.255, 0.178], [0.24, 0.236, 0.214]];
 export const ROCK_DARK = [[0.17, 0.165, 0.148], [0.155, 0.147, 0.135], [0.21, 0.14, 0.088], [0.13, 0.127, 0.112]];
 
 const kindNoise = makeSimplex2D(9137), grit = makeSimplex2D(99);

@@ -216,6 +216,8 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   float pl = length(pushed);
   bend = bend * max(0.0, 1.0 - 0.7 * pl) + pushed * 1.1;
   ht *= 1.0 - 0.62 * smoothstep(0.5, 1.35, pl);
+  vec2 away = bxz - cameraPosition.xz;
+  bend += away / max(length(away), 0.1) * 0.5 * clamp((cameraPosition.y - groundLevel(bxz)) / max(dCam, 1.0), 0.0, 1.0) * (1.0 - pl);
   float bl = length(bend);
   if (bl > 1.4) bend *= 1.4 / bl;
 #ifdef SWAY
