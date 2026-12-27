@@ -146,7 +146,7 @@ if (ditherHash(gl_FragCoord.xy) < smoothstep(uFade.x, uFade.y, vTreeDist)) disca
 }
 {
   vec2 gr = leafGrain(vMapUv, vec2(textureSize(map, 0)));
-  float edge = alphaTest + (gr.x + 0.1) * 1.35 * gr.y, soft = 0.5 * fwidth(diffuseColor.a) + 1e-4;
+  float edge = alphaTest + (gr.x + 0.1) * 0.8 * gr.y, soft = 0.5 * fwidth(diffuseColor.a) + 1e-4;
 #ifdef ALPHA_TO_COVERAGE
   diffuseColor.a = smoothstep(edge - soft, edge + soft, diffuseColor.a);
   if (diffuseColor.a < 0.02) discard;
@@ -536,8 +536,8 @@ float ditherHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0
 if (ditherHash(gl_FragCoord.xy) >= min(smoothstep(uFade.x, uFade.y, vTreeDist), vSubKeep)) discard;`);
       if (!depth) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{
   vec2 gr = leafGrain(vImpUv, vec2(textureSize(map, 0)));
-  if (diffuseColor.a < alphaTest * (1.0 - 0.3 * gr.y) + gr.x * 0.6) discard;
-  diffuseColor.rgb *= 1.0 + gr.x * 0.55;
+  if (diffuseColor.a < alphaTest * (1.0 - 0.3 * gr.y) + gr.x * 0.34) discard;
+  diffuseColor.rgb *= 1.0 + gr.x * 0.3;
 }`);
       if (!depth) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint;').replace('#include <normal_fragment_begin>', `
 float faceDirection = 1.0;
