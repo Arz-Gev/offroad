@@ -121,9 +121,9 @@ export const SECTIONS = [
     range('gTreeDist', 'Tree detail distance', { find: 'view draw trees detail lod', min: 30, max: 80, step: 5, scale: 1, unit: ' m', info: 'Trees nearer than this are full models with leaves that move; farther ones are pictures of them.' }),
     sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets. How many drops: Spray from the wheels.' }),
     fold('ground', 'Ground textures', [
-      range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
-      range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 410%.' })),
-      range('groundGravel', 'Gravel size', pct(100, 800, 10, { info: 'Gravel and scree, times their real size. Default 320%.' })),
+      range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 150%.' })),
+      range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 160%.' })),
+      range('groundGravel', 'Gravel size', pct(100, 800, 10, { info: 'Gravel and scree, times their real size. Default 150%.' })),
       range('groundSoft', 'Edge softness', pct(0, 100, 5, { info: 'How gently one kind of ground fades into the next. Default 45%.' })),
       range('groundWander', 'Edge wander', pct(0, 100, 5, { info: 'How far the edges between kinds of ground wander, so they do not run in straight lines. Default 100%.' })),
     ]),
