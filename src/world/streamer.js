@@ -63,7 +63,7 @@ export class Streamer {
 
   stepJob() {
     const j = this.job;
-    if (j.gen !== this.gen) { this.job = null; return; }
+    if (j.gen !== this.gen) { this.cancel(); return; }
     if (j.k < j.steps.length) {
       const t0 = performance.now();
       if (j.steps[j.k]() !== false) j.k++;
@@ -77,6 +77,12 @@ export class Streamer {
     this.stats = { steps: j.ms, swap: Math.round((performance.now() - t0) * 10) / 10 };
   }
 
+  cancel() {
+    if (!this.job) return;
+    this.job = null;
+    this.hooks.drop?.();
+  }
+
   swap(terrain, win) {
     const dx = win.ox - ORIGIN.x, dz = win.oz - ORIGIN.z;
     this.trash.push(...this.hooks.apply(terrain, win, dx, dz));
@@ -86,7 +92,7 @@ export class Streamer {
 
   async goTo(x, z) {
     const gen = ++this.gen;
-    this.job = null;
+    this.cancel();
     this.travelling = true;
     try {
       const win = await this.build(Streamer.snap(x), Streamer.snap(z));

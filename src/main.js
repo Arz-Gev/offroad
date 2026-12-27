@@ -359,7 +359,7 @@ async function main() {
   const _shiftM = new THREE.Matrix4();
   const uploader = new Uploader(renderer);
   if (streamer) for (const o of [trees.group.children.find(m => m.isInstancedMesh), props.rockMeshes[0]]) if (o) uploader.send(o);
-  const dropJob = () => {
+  const dropJob = hooks.drop = () => {
     const j = hooks.job;
     if (!j) return;
     hooks.job = null;
