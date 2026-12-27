@@ -186,6 +186,38 @@ def gardens(T):
         p, t, y = T.at(T.roads[q], u); out.append([*(round(float(v), 1) for v in p), round(float(np.arctan2(t[0], t[1])), 3), L, w, n])
     return out
 
+def fields(T):
+    use = zlib_open(f'{DEST}/cover.bin')[2]; rn = np.random.default_rng(21); fences = {}; bales = []
+    kind = lambda c: use[tuple(np.clip(np.round((np.asarray(c) + 4608) / 16).astype(int), 0, 576).T)]
+    def clear(c, m, w=2.5):
+        D, k = T.T.query(c, k=6); W, j = T.WT.query(c); return (D - T.P[k, 2]).min() > m and W > T.W[j, 2] + w and not any(np.hypot(o['x'] - c[0], o['z'] - c[1]) < o['R'] + 1.5 for o in T.B)
+    for q, r in T.roads.items():
+        if q in T.walks or r['class'] == 'track': continue
+        for sd in (-1, 1):
+            ok = []; S = np.arange(6, r['len'] - 6, 3.)
+            for u in S:
+                p, t, y = T.at(r, u); m = np.array([-t[1], t[0]]) * sd; a = p + m * (r['half'] + 3.1); b = p + m * (r['half'] + 16); g = float(T.ground(*a)[0]); K = kind(b); ok.append(K in (1, 4, 5) and abs(g - y) < 1.6 and abs(float(T.ground(*b)[0]) - g) < 3.4 and clear(a, 2.6, 4) and not any(s0 - 4 < u < s1 + 4 for s0, s1 in [(v['s0'], v['s1']) for v in r.get('bridges', [])]))
+            k = 0
+            while k < len(ok):
+                e = k
+                while e < len(ok) and ok[e] and e - k < 60: e += 1
+                if e - k >= 8 and rn.random() < .72: fences.setdefault(q, []).append([float(S[k]), float(S[e - 1]), sd, int(rn.random() < .45)])
+                k = max(e, k + 1)
+    C = np.argwhere(use == 5); rn.shuffle(C); fields = 0
+    for i, j in C:
+        c = np.array([i, j]) * 16. - 4608
+        if fields >= 46 or np.abs(c).max() > 3500: continue
+        if any(np.hypot(b[0] - c[0], b[1] - c[1]) < 150 for b in bales): continue
+        a = rn.uniform(0, np.pi); t = np.array([np.sin(a), np.cos(a)]); m = np.array([t[1], -t[0]]); n0 = len(bales)
+        for u in range(-3, 4):
+            for v in range(-3, 4):
+                p = c + t * (u * 17 + rn.uniform(-5, 5)) + m * (v * 13 + rn.uniform(-1.5, 1.5))
+                if rn.random() < .4 or kind(p) != 5 or not clear(p, 5): continue
+                g = T.ground(p[0] + np.array([-2, 2, 0, 0]), p[1] + np.array([0, 0, -2, 2]))
+                if np.ptp(g) < .55: bales.append([round(float(p[0]), 1), round(float(p[1]), 1), round(float(a + rn.uniform(-.25, .25)), 2)])
+        fields += len(bales) > n0
+    print('  fences', sum(b - a for l in fences.values() for a, b, _, _ in l), 'm, bales', len(bales)); return fences, bales
+
 def poles(T):
     out = []
     for nm, side in (('Lake road', 1), ('Mill road', -1), ('Tur road', 1), ('Farm lane', 1), ('Orel road', -1)):
@@ -206,7 +238,8 @@ def main():
     for nm, (x, z, a, k) in HAM.items(): hamlet(T, nm, x, z, a, k)
     lamps(T); B = [o for o in T.B if o['type'] != '_']; cnt = {}
     for o in B: cnt[o['type']] = cnt.get(o['type'], 0) + 1
-    out = dict(types=TYPES, buildings=[[TYPES.index(o['type']), *(round(o[k], 2) for k in ('x', 'y', 'z')), round(o['yaw'] % (2 * np.pi), 3), round(o['w'], 2), round(o['d'], 2), o['n'], int(T.r.integers(1, 1 << 30))] for o in B], walks=T.walks, lamps=[[round(float(v), 2) for v in l] for l in T.lamps], square=T.square, areas=[[a[0], *(round(float(v), 2) for v in a[1:])] for a in T.areas], rails=rails(T), poles=poles(T), climbs=climbs(T), gardens=gardens(T))
+    fences, bales = fields(T)
+    out = dict(types=TYPES, buildings=[[TYPES.index(o['type']), *(round(o[k], 2) for k in ('x', 'y', 'z')), round(o['yaw'] % (2 * np.pi), 3), round(o['w'], 2), round(o['d'], 2), o['n'], int(T.r.integers(1, 1 << 30))] for o in B], walks=T.walks, lamps=[[round(float(v), 2) for v in l] for l in T.lamps], square=T.square, areas=[[a[0], *(round(float(v), 2) for v in a[1:])] for a in T.areas], rails=rails(T), poles=poles(T), fences=fences, bales=bales, climbs=climbs(T), gardens=gardens(T))
     json.dump(out, open(f'{DEST}/places.json', 'w'), separators=(',', ':')); print(len(B), cnt, 'areas', len(T.areas), 'rails', sum(b - a for l in out['rails'].values() for a, b, _ in l), 'poles', sum(map(len, out['poles'])), 'lamps', len(T.lamps), os.path.getsize(f'{DEST}/places.json') // 1024, 'KB')
     from PIL import Image, ImageDraw
     x0, z0, S = -520, -420, 1.0

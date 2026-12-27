@@ -96,6 +96,10 @@ void skinAt(inout vec4 col, vec3 n) {
     col.rgb *= tint * mix(0.9, 1.08, bNoise(vSkinUv * 1.3 + vLook.y)); bRough = mix(0.85, 0.25, vTint.a);
   } else if (id < 26.5) {
     col.rgb *= tint * 0.7; bGlow = tint * uNightK * 6.0; bRough = 0.3;
+  } else if (id > 27.5) {
+    float straw = bNoise(vec2(vSkinUv.x * 7.0, vSkinUv.y * 90.0) + vLook.y) * 0.55 + bNoise(vec2(vSkinUv.x * 23.0, vSkinUv.y * 34.0)) * 0.45, band = bNoise(vec2(vSkinUv.x * 0.9, vSkinUv.y * 5.0));
+    col.rgb *= tint * mix(vec3(0.16, 0.115, 0.055), vec3(0.5, 0.4, 0.22), straw * 0.75 + band * 0.25); bRough = 0.95;
+    bN = bBend(n, vec2(bNoise(vSkinUv * vec2(8.0, 90.0)) - 0.5, bNoise(vSkinUv * vec2(30.0, 60.0) + 5.0) - 0.5) * 1.2, vSkinUv);
   } else {
     float leaf = bNoise(vSkinUv * 34.0) * 0.5 + bNoise(vSkinUv * 13.0) * 0.5;
     float bloom = vLook.y > 0.5 ? smoothstep(0.52, 0.6, bNoise(vSkinUv * 22.0 + 3.0)) : 1.0;

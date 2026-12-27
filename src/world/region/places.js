@@ -12,7 +12,7 @@ export class Places {
     this.areas = d.areas.map(([surface, x, z, yaw, w, dd, y0, y1]) => ({ surface, x, z, yaw, w, d: dd, y0, y1 }));
     const q = d.square;
     if (q) this.areas.push({ surface: 'cobble', x: q.x, z: q.z, yaw: q.yaw, w: q.w, d: q.d, y0: q.y, y1: q.y + 0.1 });
-    this.square = q; this.walks = d.walks; this.lamps = d.lamps; this.rails = d.rails; this.poles = d.poles;
+    this.square = q; this.walks = d.walks; this.lamps = d.lamps; this.rails = d.rails; this.poles = d.poles; this.fences = d.fences || {}; this.bales = d.bales || [];
     this.climbs = (d.climbs || []).map(climbLine);
     this.gardens = (d.gardens || []).map(([x, z, yaw, len, w, n], id) => ({ id, x, z, yaw, w, d: len, n, c: Math.cos(yaw), s: Math.sin(yaw) }));
     this.cells = new Map();

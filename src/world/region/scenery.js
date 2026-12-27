@@ -8,6 +8,7 @@ import { buildHouse } from './houses.js';
 import { SITES, buildSite } from './sites.js';
 import { buildBridge } from './bridges.js';
 import { buildDam } from './dam.js';
+import { dressSquare } from './square.js';
 import { roadside } from './roadside.js';
 import { makeSkinMaterial } from './skin.js';
 import { planSigns } from './signs.js';
@@ -35,7 +36,7 @@ function solidsOf(b, h) {
   return [B(0, 0, w / 2, v, d / 2, v - 1)];
 }
 
-export function buildScenery({ RAPIER, world, colliderSurface, renderer, region, wet, env, layers, snow }) {
+export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer, region, wet, env, layers, snow }) {
   const { net, places, photos } = region, group = new THREE.Group(), night = { value: 0 }, signs = planSigns(net, places), skin = makeSkinMaterial(renderer, [...photos, ...signs.atlas.sheets.map(s => [s.c, null])], { wet, night, size: renderer.capabilities.maxTextureSize > 8192 ? 1024 : 512 });
   group.name = 'region';
   const solids = [], cells = new Map(), stream = new ColliderStream(RAPIER, world, colliderSurface), V = new THREE.Vector3();
@@ -56,7 +57,7 @@ export function buildScenery({ RAPIER, world, colliderSurface, renderer, region,
     for (const b of c.list) solids.push(...solidsOf(b, build(M, local(c, b), false) || 3));
     c.far = put(M, c.x, c.z);
   }
-  const ground = (X, Z) => region.heightAt(X, Z);
+  const ground = (X, Z) => region.heightAt(X, Z), land = (X, Z) => { const x = X - ORIGIN.x, z = Z - ORIGIN.z; return Math.max(Math.abs(x), Math.abs(z)) < HALF - 2 ? terrain.heightAt(x, z) : ground(X, Z); };
   for (const r of net.roads) for (const b of r.bridges) {
     const M = new Mesher(3000), o = (b.kind === 'dam' ? buildDam(net, r, M, solids, ground) : buildBridge(net, r, b, M, solids, ground));
     put(M, o.x, o.z);
@@ -65,11 +66,14 @@ export function buildScenery({ RAPIER, world, colliderSurface, renderer, region,
     const M = new Mesher(64), m = mat('cobble', [1.1, 1.06, 1]), w = a.w / 2, d = a.d / 2, y0 = a.y0 + 0.05 - a.y1, h = 0.05;
     M.at(0, 0, 0, a.yaw); M.quad([-w, y0, d], [w, y0, d], [w, h, -d], [-w, h, -d], m); M.quad([-w, y0 - 0.4, d], [w, y0 - 0.4, d], [w, y0, d], [-w, y0, d], m); M.quad([w, y0 - 0.4, d], [w, h - 0.4, -d], [w, h, -d], [w, y0, d], m); M.quad([-w, h - 0.4, -d], [-w, y0 - 0.4, d], [-w, y0, d], [-w, h, -d], m);
     put(M, a.x, a.z, { y: a.y1, cast: false });
+    const S = new Mesher(4000);
+    dressSquare(S, a, solids);
+    put(S, a.x, a.z, { y: a.y1 });
   }
   const horizon = buildHorizon(region.outer, layers, snow);
   region.outer = region.photos = null;
   group.add(horizon);
-  const side = roadside({ net, places, signs: signs.list, put, solids, skin, ground, Mesher });
+  const side = roadside({ net, places, signs: signs.list, put, solids, skin, ground, land, Mesher });
 
   const desc = s => {
     if (s.box) return RAPIER.ColliderDesc.cuboid(...s.box).setTranslation(s.x - ORIGIN.x, s.y, s.z - ORIGIN.z).setRotation({ x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) }).setFriction(0.9);
