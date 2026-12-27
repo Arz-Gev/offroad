@@ -7,6 +7,7 @@ import { BODY, WRECK } from './sim.js';
 import { BIT } from './parts.js';
 import { solidLook, glassLook, glowLook, drawPlates, dents, DENT_CARS, DENTS } from './look.js';
 import { setBeams, BEAMS } from './beams.js';
+import { MOTION, RIDES } from '../render/taa.js';
 
 const REACH = [15, 42, 140], GLASS_FAR = 60, GLOWS = 360;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -42,6 +43,8 @@ export class TrafficView {
     this.group = new THREE.Group(); this.group.add(this.solid.b, this.glass.b, this.shade.b, this.glow);
     this.slots = new Array(DENT_CARS).fill(null);
     this.shown = new Set();
+    this.rides = new Array(RIDES).fill(null);
+    this.floors = Array.from({ length: RIDES }, () => { const root = new THREE.Object3D(); root.visible = false; return { root, c: new THREE.Vector3(), half: new THREE.Vector3(1, 0, 2), clear: 0.3 }; });
     scene.add(this.group);
   }
 
@@ -49,7 +52,7 @@ export class TrafficView {
 
   dress(c) {
     const F = this.fleet[c.K.id], n = c.K.axles * 2, S = this.solid, D = this.shade, G = this.glass;
-    const L = c.draw = { F, lod: 2, body: S.b.addInstance(S.ids.get(F.body2)), wheels: [], cast: D.b.addInstance(D.ids.get(F.body2)), casts: [], glass: G.b.addInstance(G.ids.get(F.glass1)), clear: true, bits: -1, lean: 0, dip: 0, va: 0, was: c.v, fast: false, slot: 0, rev: -1, tilt: null, far: false };
+    const L = c.draw = { F, lod: 2, body: S.b.addInstance(S.ids.get(F.body2)), wheels: [], cast: D.b.addInstance(D.ids.get(F.body2)), casts: [], glass: G.b.addInstance(G.ids.get(F.glass1)), clear: true, bits: -1, lean: 0, dip: 0, va: 0, was: c.v, fast: false, slot: 0, rev: -1, tilt: null, far: false, ride: 0, rode: 0, stale: true, pose: new THREE.Matrix4() };
     for (let i = 0; i < n; i++) { const back = i > 1 && F.rear2; L.wheels.push(S.b.addInstance(S.ids.get(back ? F.rear2 : F.front2))); L.casts.push(D.b.addInstance(D.ids.get(back ? F.rear2 : F.front2))); }
     this.shown.add(c);
     return L;
@@ -62,11 +65,31 @@ export class TrafficView {
     for (const i of [L.cast, ...L.casts]) this.shade.b.deleteInstance(i);
     this.glass.b.deleteInstance(L.glass);
     if (L.slot) this.slots[L.slot - 1] = null;
+    if (L.ride) { this.rides[L.ride - 1] = null; this.floors[L.ride - 1].root.visible = false; }
     c.draw = null;
     this.shown.delete(c);
   }
 
   clear() { for (const c of [...this.shown]) this.strip(c); setBeams([]); this.glow.geometry.instanceCount = 0; }
+
+  seats(cars) {
+    const near = cars.filter(c => c.draw && c.away < 150).sort((a, b) => a.away - b.away).slice(0, RIDES), S = this.rides;
+    for (let i = 0; i < RIDES; i++) if (S[i] && !near.includes(S[i])) { if (S[i].draw) S[i].draw.ride = 0; S[i] = null; this.floors[i].root.visible = false; }
+    for (const c of near) if (!c.draw.ride) { const i = S.indexOf(null); S[i] = c; c.draw.ride = i + 1; c.draw.stale = true; }
+  }
+
+  follow(c, L) {
+    if (L.ride) {
+      const M = MOTION.uRide.value[L.ride - 1], f = this.floors[L.ride - 1], K = c.K;
+      if (L.stale) M.identity(); else M.copy(_b).invert().premultiply(L.pose);
+      f.root.position.copy(_v); f.root.quaternion.copy(_q); f.half.x = K.wide / 2; f.half.z = K.len / 2; f.clear = K.big ? 0.62 : 0.3;
+      f.root.visible = !L.stale && c.away < 90;
+      L.stale = false;
+    }
+    L.pose.copy(_b);
+  }
+
+  moved() { for (const c of this.shown) c.draw.stale = true; }
 
   dent(c, L) {
     if (!c.dents?.length || L.rev === c.dentRev) return;
@@ -81,9 +104,10 @@ export class TrafficView {
     A.rev++;
   }
 
-  update(dt, { cars, camera, mix = 1, dark = 0, me = null, time = 0, haze = 0.0006, pixels = 900 }) {
+  update(dt, { cars, camera, mix = 1, dark = 0, time = 0, haze = 0.0006, pixels = 900 }) {
     const O = this.origin, cam = _p.setFromMatrixPosition(camera.matrixWorld), cx = cam.x, cy = cam.y, cz = cam.z, zoom = Math.tan(camera.fov * Math.PI / 360) / 0.6, S = this.solid, G = this.glass, D = this.shade;
     for (const c of this.shown) if (c.removed) this.strip(c);
+    this.seats(cars);
     const glow = this.glow.geometry.attributes, night = clamp(dark * 1.6, 0, 1), beams = [];
     let n = 0;
     const lamp = (x, y, z, size, dx, dy, dz, wide, r, g, b) => { if (n >= GLOWS) return; const i = n++; glow.aAt.array.set([x, y, z, size], i * 4); glow.aDir.array.set([dx, dy, dz, wide], i * 4); glow.aCol.array.set([r, g, b], i * 3); };
@@ -110,6 +134,7 @@ export class TrafficView {
       bx = _v.x; by = _v.y; bz = _v.z;
       const away = c.away = Math.hypot(bx - cx, by + 0.8 - cy, bz - cz), d = away * zoom / (K.big ? 1.5 : 1);
       _b.compose(_v, _q, _one);
+      this.follow(c, L);
       const acc = clamp((c.v - L.was) / Math.max(dt, 1e-3), -9, 5); L.was = c.v;
       L.dip += ((live ? 0 : clamp(acc * 0.0042, -0.03, 0.014)) - L.dip) * Math.min(1, dt * 5);
       L.lean += ((live ? 0 : clamp(c.v * c.v * (c.k || 0) * 0.006 * (0.7 + K.cg), -0.05, 0.05)) - L.lean) * Math.min(1, dt * 4);
@@ -141,13 +166,12 @@ export class TrafficView {
       this.dent(c, L);
       const beat = (time * 1.45 + c.look * 7) % 1 < 0.52, on = c.state !== WRECK || !c.dead, tick = beat && (c.hazard || c.blink), lit = c.lampsOn && on, high = lit && (c.high || c.flash > 0) || on && c.flash > 0, modern = !/classic|boxer|van|lorry|timber/.test(K.id);
       const fOut = (c.lampOut & 1) > 0, rOut = (c.lampOut & 2) > 0, stop = on && c.brakeLamp, left = tick && on && (c.hazard || c.blink < 0), right = tick && on && (c.hazard || c.blink > 0);
-      const steady = me && Math.hypot(c.hx * c.v - me.vx, c.hz * c.v - me.vz) < 0.7 * Math.hypot(me.vx, me.vz);
-      const bits = (lit ? BIT.tail | BIT.low : 0) + (stop ? BIT.brake : 0) + (left ? BIT.left : 0) + (right ? BIT.right : 0) + (high ? BIT.high : 0) + (modern && on ? BIT.day : 0) + (fOut ? BIT.frontOut : 0) + (rOut ? BIT.rearOut : 0) + (steady ? BIT.steady : 0) + Math.round(clamp(c.dirt, 0, 1) * 15) * BIT.dirt + (c.plate % 16) * BIT.plate;
-      if (bits !== L.bits || L.slot !== L.at) {
-        L.bits = bits; L.at = L.slot;
+      const bits = (lit ? BIT.tail | BIT.low : 0) + (stop ? BIT.brake : 0) + (left ? BIT.left : 0) + (right ? BIT.right : 0) + (high ? BIT.high : 0) + (modern && on ? BIT.day : 0) + (fOut ? BIT.frontOut : 0) + (rOut ? BIT.rearOut : 0)  + Math.round(clamp(c.dirt, 0, 1) * 15) * BIT.dirt + (c.plate % 16) * BIT.plate;
+      if (bits !== L.bits || L.slot !== L.at || L.ride !== L.rode) {
+        L.bits = bits; L.at = L.slot; L.rode = L.ride;
         const P = c.paint, metal = P[0] < 0.6 && !/classic|boxer/.test(K.id) && !K.big ? BIT.metal : 0;
-        S.b.setColorAt(L.body, _c.set(P[0], P[1], P[2], bits + L.slot * BIT.dent + metal)); if (lod < 2 || true) G.b.setColorAt(L.glass, _c);
-        for (const w of L.wheels) S.b.setColorAt(w, _c.set(0.5, 0.5, 0.5, (steady ? BIT.steady : 0) + Math.round(clamp(c.dirt * 1.2, 0, 1) * 15) * BIT.dirt + BIT.wheel));
+        S.b.setColorAt(L.body, _c.set(P[0], P[1], P[2] + 2 * L.ride, bits + L.slot * BIT.dent + metal)); if (lod < 2 || true) G.b.setColorAt(L.glass, _c);
+        for (const w of L.wheels) S.b.setColorAt(w, _c.set(0.5, 0.5, 0.5 + 2 * L.ride, Math.round(clamp(c.dirt * 1.2, 0, 1) * 15) * BIT.dirt + BIT.wheel));
       }
       if (away < 1400) {
         const E = _m.elements, at = (q, s, r) => { const x = q[0] * s, y = q[1], z = q[2]; r[0] = E[0] * x + E[4] * y + E[8] * z + E[12]; r[1] = E[1] * x + E[5] * y + E[9] * z + E[13]; r[2] = E[2] * x + E[6] * y + E[10] * z + E[14]; return r; }, r = this._at ||= [0, 0, 0], fx = -E[8], fy = -E[9], fz = -E[10], Q = F.lamps, day = 0.3 + 0.7 * night;

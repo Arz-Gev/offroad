@@ -331,7 +331,7 @@ async function main() {
       tuningApi.vehicle = vehicle;
       tuning.follow();
       if (u.setup !== JSON.stringify(tuning.setup)) tuning.apply();
-      pipeline.gi.screen.setCars([giCar(model, carBox, vehicle)]);
+      pipeline.gi.screen.setCars([giCar(model, carBox, vehicle), ...(game.traffic?.floors || [])]);
       pipeline.taa.setCar(model.root);
       env.sun.shadow.setCar(model.root, camera, carBox);
       carEnv.setCar(model.root, carBox.c); carEnv.setMirrors(u.mirrors || null);
@@ -917,7 +917,7 @@ async function main() {
   };
 
   const traffic = game.traffic = await Traffic.open({ base: import.meta.env.BASE_URL, net: region?.net, scene, RAPIER, world, terrain, origin: ORIGIN, dust, vehicle });
-  if (traffic) carEnv.hide.push(traffic.group);
+  if (traffic) { carEnv.hide.push(traffic.group); pipeline.gi.screen.setCars([giCar(model, carBox, vehicle), ...traffic.floors]); }
   settings.applyAll({ startup: true });
   refreshSound();
 
