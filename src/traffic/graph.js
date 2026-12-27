@@ -85,6 +85,21 @@ function smooth(a, times, keepEnds = true) {
   return a;
 }
 
+function hairpins(p, q) {
+  const out = [];
+  for (let i = 0; i < p.n; i++) {
+    const s = p.len * i / (p.n - 1), k = Math.max(Math.abs(p.k[i]), Math.abs(q.k[Math.round((1 - i / (p.n - 1)) * (q.n - 1))]));
+    if (k < 0.085) continue;
+    const last = out[out.length - 1];
+    if (last && s - last.s1 < 12) { last.s1 = s; last.turn += k * p.step; } else out.push({ s0: s, s1: s, turn: k * p.step });
+  }
+  return out.filter(z => z.turn > 0.8);
+}
+
+export function onRoad(at, x, z, ground) {
+  return Math.abs(ground - at.y) > 0.6 && Math.abs((z - at.z) * at.hx - (x - at.x) * at.hz) < 1.7 ? at.y : ground;
+}
+
 export class RoadGraph {
   constructor() {
     this.nodes = new Map();
@@ -202,6 +217,7 @@ export class RoadGraph {
     };
     e.lanes = [...Array.from({ length: F }, (_, i) => lane(1, i)), ...Array.from({ length: B }, (_, i) => lane(-1, i))];
     for (const p of e.lanes) { p.back = e.lanes.find(q => q.dir !== p.dir && q.i === 0) || null; p.outer = e.lanes.find(q => q.dir === p.dir && q.i === p.i + 1) || null; p.inner = e.lanes.find(q => q.dir === p.dir && q.i === p.i - 1) || null; }
+    for (const p of e.lanes) p.turns = p.back ? hairpins(p, p.back) : [];
     for (const l of old) { l.gone = true; l.became = e.lanes.find(p => p.dir === l.dir && p.i === l.i) || null; if (!this.gone.includes(l)) this.gone.push(l); }
   }
 
@@ -236,7 +252,10 @@ export class RoadGraph {
       if (near > TOUCH) { p.grazes.push(q); q.grazes.push(p); } else { p.crosses.push(q); q.crosses.push(p); }
     }
     if (!n.busy && n.links.some(p => Math.abs(p.bend) > 0.7)) n.busy = n.corner = true;
-    for (const a of ins) a.hold = n.busy && n.links.some(p => p.a !== a && p.tight < 9 && this.brushes(p, a, 3.95)) ? 2.6 : 0.4;
+    for (const a of ins) {
+      const tight = n.busy ? Math.min(99, ...n.links.filter(p => p.a !== a && p.tight < 9 && this.brushes(p, a, 3.95)).map(p => p.tight)) : 99;
+      a.hold = tight < 7 ? 4.2 : tight < 9 ? 2.6 : 0.4;
+    }
     for (const p of n.links) {
       p.yields = p.crosses.filter(q => this.before(q, p));
       p.sweeps = n.busy ? ins.filter(a => a !== p.a && (a.edge === p.b.edge || this.brushes(p, a))) : [];

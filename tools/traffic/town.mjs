@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { readFileSync } from 'node:fs';
-import { RoadGraph } from '../../src/traffic/graph.js';
+import { RoadGraph, onRoad } from '../../src/traffic/graph.js';
 import { fromNet } from '../../src/traffic/sources.js';
 import { TrafficSim, WRECK, PULLED } from '../../src/traffic/sim.js';
 import { Bodies } from '../../src/traffic/body.js';
@@ -20,7 +20,7 @@ const spots = env.DRIVE ? env.DRIVE.split(',').flatMap(id => { const l = graph.e
 for (const node of spots) {
   const here = NODES || node.lane, OX = here ? Math.round(node.x / 128) * 128 : origin.x, OZ = here ? Math.round(node.z / 128) * 128 : origin.z;
   window_(OX, OZ);
-  const sim = new TrafficSim(graph, { seed: +(env.SEED || 3), hour: +(env.HOUR || 8), amount: 1.3, most: 48 }), floor = (x, z, y, c) => { const P = c.plan[0], s = c.s + (x + OX - c.x) * c.hx + (z + OZ - c.z) * c.hz; return P.onDeck(s) || Math.abs(x) > 508 || Math.abs(z) > 508 ? P.at(Math.max(0, Math.min(P.len, s)), {}).y : t.surfaceHeight(x, z); };
+  const sim = new TrafficSim(graph, { seed: +(env.SEED || 3), hour: +(env.HOUR || 8), amount: 1.3, most: 48 }), floor = (x, z, y, c) => { const P = c.plan[0], s = c.s + (x + OX - c.x) * c.hx + (z + OZ - c.z) * c.hz; const q = P.at(Math.max(0, Math.min(P.len, s)), {}); return P.onDeck(s) || Math.abs(x) > 508 || Math.abs(z) > 508 ? q.y : onRoad(q, x + OX, z + OZ, t.surfaceHeight(x, z)); };
   const bodies = new Bodies({ RAPIER, world, origin, ground: floor, grip: () => 0.95 - 0.33 * WET, blocked: null }), crashes = new Crashes(sim, bodies);
   sim.wet = WET; sim.onRemove = c => bodies.remove(c); sim.eye = { x: node.x, y: node.y, z: node.z }; sim.reset();
   const who = [{ x: node.x, z: node.z, vx: 0, vz: 0 }], seen = new Set(), log = [];

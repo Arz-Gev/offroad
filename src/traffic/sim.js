@@ -261,6 +261,27 @@ export class TrafficSim {
     return far;
   }
 
+  hairpin(c) {
+    const p = c.plan[0], y = c.gives;
+    if (p.link || !p.turns?.length) { c.gives = null; return 1e9; }
+    for (const z of p.turns) {
+      const left = z.s0 - 5 - c.s - c.half, b = p.back;
+      if (left < -3) continue;
+      if (left > 60) break;
+      const a0 = b.len * (1 - z.s1 / p.len), a1 = b.len * (1 - z.s0 / p.len);
+      for (const o of b.cars) {
+        if (!c.K.dual && !o.K.dual || o.state !== DRIVE || o.gives === c || o.s - o.half > a1 + 3) continue;
+        const other = a0 - 5 - o.s - o.half;
+        if (other > 60 || other > 0 && o !== y && (other > left || other === left && o.id > c.id)) continue;
+        c.gives = o;
+        return Math.max(0.1, left);
+      }
+      break;
+    }
+    c.gives = null;
+    return 1e9;
+  }
+
   oncoming(c, far) {
     const P = c.plan;
     let at = -c.s, least = 1e9;
@@ -431,6 +452,8 @@ export class TrafficSim {
       }
     } else c.tail = 0;
     const j = this.junction(c);
+    const wait = this.hairpin(c);
+    if (wait < 1e8) { const a = this.halt(c, wait); if (a < acc) { acc = a; c.why = 'hairpin'; } }
     if (j < 1e8) { const a = this.halt(c, j); if (a < acc) { acc = a; c.why = 'junction'; } }
     if (this.stray.length) { const a = this.strays(c); if (a < acc) { acc = a; c.why = 'stray'; } }
     if (this.others.length) { const a = this.watch(c); if (a < acc) { acc = a; c.why ||= 'you'; } }
