@@ -130,8 +130,8 @@ async function main() {
   setLoading('Generating terrain…', 0.35); await frame();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = H;
-  const { terrain, win: win0, spawn: spawnW, streamer, snow, edge, fallY } = await land;
-  ATMO.atmoVista.z = edge;
+  const { terrain, win: win0, spawn: spawnW, streamer, snow, edge, fallY, haze, region } = await land;
+  ATMO.atmoVista.z = edge; ATMO.atmoVista.y = haze || ATMO.atmoVista.y;
   if (win0.times) console.info('first window', win0.times);
   setOrigin(win0.ox, win0.oz);
   terrain.createCollider(RAPIER, world, GROUP_GROUND);
@@ -156,8 +156,10 @@ async function main() {
   const props = buildProps(RAPIER, world, terrain, colliderSurface, makeRockMaterial(terrainView.layers, { noise: terrainView.uniforms.tNoise, wet: terrainView.uniforms.uWet }), win0, bark, movers);
   scene.add(props.group);
   scenery.parts.push(props);
-  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface, bark });
-  if (extras) scene.add(extras);
+  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface, bark, renderer, region, wet: terrainView.uniforms.uWet, env, layers, snow });
+  if (extras) scene.add(extras.group || extras);
+  if (extras?.update) scenery.parts.push(extras);
+  const solid = (x, z) => { props.stream.update(x, z); extras?.stream?.update(x, z); };
   const trees = buildTrees(RAPIER, world, colliderSurface, cull, grass.shared.uWind, win0, treeModels, makeEarthMaterial(terrainView.layers, terrainView.uniforms.uWet), movers);
   const giWorld = new WorldGI(renderer);
   giWorld.setWindow(terrain, win0.trees, trees.kinds);
@@ -178,7 +180,7 @@ async function main() {
   scene.add(weather.group);
   scenery.parts.push(weather);
   trees.updatePhysics(SPAWN.x, SPAWN.z);
-  props.stream.update(SPAWN.x, SPAWN.z);
+  solid(SPAWN.x, SPAWN.z);
 
   const tuningApi = {};
   const tuning = new TuningPanel(tuningApi);
@@ -277,11 +279,11 @@ async function main() {
     game.redraw = 3;
   };
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle, standAt, blocked, drive: placeCar } = createPlacement({
-    RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, cars: () => game.park?.all || [], say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
+    RAPIER, world, terrain, vehicle, trees, props: { stream: { update: solid } }, streamer, map, spawn: spawnW, onPlaced: afterPlace, cars: () => game.park?.all || [], say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', vehicle.hurt ? `Recovered · hold ${k('recover')} to repair` : 'Recovered', 'good'); };
   const repair = () => { vehicle.repair(); game.redraw = 3; if (vehicle.crush.lattice) say('place', 'Repaired', 'good'); };
 
-  const game = { wipers, brush, movers, map, hooks, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { wipers, brush, movers, map, region, hooks, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
   if (vehicle.turret) needGuns(vehicle, model);
 
@@ -392,7 +394,7 @@ async function main() {
     pipeline.reflect.shift(_shiftM);
     pipeline.taa.shift(_shiftM);
     env.sun.shadow.shift?.(dx, dz);
-    setOrigin(w.ox, w.oz);
+    setOrigin(w.ox, w.oz); extras?.moved?.();
     Object.assign(terrain, t);
     terrain.collider = job.collider;
     lap();
@@ -401,7 +403,7 @@ async function main() {
     grass.applyWindow(job.gr.next); lap();
     giWorld.applyWindow(job.gi.next); lap();
     trees.updatePhysics(vehicle.pos.x, vehicle.pos.z);
-    props.stream.update(vehicle.pos.x, vehicle.pos.z);
+    solid(vehicle.pos.x, vehicle.pos.z);
     lap();
     world.timestep = 1e-6; world.step(); world.timestep = H;
     vehicle.readBody();
@@ -799,7 +801,7 @@ async function main() {
         const t = vehicle.body.translation(), q = vehicle.body.rotation();
         curPos.set(t.x, t.y, t.z); curQ.set(q.x, q.y, q.z, q.w);
         trees.updatePhysics(t.x, t.z);
-        props.stream.update(t.x, t.z);
+        solid(t.x, t.z);
         acc -= H;
         steps++;
       }
