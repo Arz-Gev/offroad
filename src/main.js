@@ -358,7 +358,17 @@ async function main() {
   const _shiftM = new THREE.Matrix4();
   const uploader = new Uploader(renderer);
   if (streamer) for (const o of [trees.group.children.find(m => m.isInstancedMesh), props.rockMeshes[0]]) if (o) uploader.send(o);
-  const dropJob = () => { if (hooks.job?.collider) world.removeCollider(hooks.job.collider, false); hooks.job = null; };
+  const dropJob = () => {
+    const j = hooks.job;
+    if (!j) return;
+    hooks.job = null;
+    if (j.collider) world.removeCollider(j.collider, false);
+    const { hTex, nTex, splat, groundTex } = j.tv.next, { impMesh, impSeen, logMeshes = [] } = j.tr.next;
+    for (const t of [hTex, nTex, splat, groundTex]) if (t) (t.userData.rt || t).dispose();
+    for (const m of [impMesh, impSeen]) if (m) { m.geometry.dispose(); m.dispose(); }
+    for (const m of logMeshes) m.dispose();
+    for (const m of [...(j.pr.next.meshes || []), ...(j.wa.next.meshes || [])]) m.geometry.dispose();
+  };
   hooks.prepare = (t, w) => {
     dropJob();
     const dx = w.ox - ORIGIN.x, dz = w.oz - ORIGIN.z;
@@ -374,7 +384,7 @@ async function main() {
     movers.settleAll();
     vehicle.shift(dx, dz); park.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
-    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
+    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); weather.lightning.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);
@@ -792,7 +802,7 @@ async function main() {
       }
       if (steps === MAX_STEPS) acc = 0;
       game.stepsPerFrame = steps;
-      if (curPos.y < fallY) { teleport(0); say('place', 'Fell out of the world: back at the start', 'warn'); }
+      if (curPos.y < fallY && !streamer?.travelling) { teleport(0); say('place', 'Fell out of the world: back at the start', 'warn'); }
       streamer?.update(vehicle.pos.x, vehicle.pos.z);
       discover(dt);
     }

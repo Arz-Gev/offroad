@@ -22,6 +22,7 @@ export class Streamer {
     this.job = null;
     this.trash = [];
     this.gen = 0;
+    this.travelling = false;
     this.windows = 0;
     this.lastTimes = null;
     this.stats = { steps: [], swap: 0 };
@@ -45,6 +46,7 @@ export class Streamer {
 
   update(lx, lz) {
     if (this.trash.length) { this.trash.pop()(); return; }
+    if (this.travelling) return;
     if (this.job) { this.stepJob(); return; }
     if (this.inFlight) return;
     const tx = Math.abs(lx) > TRIGGER ? Streamer.snap(lx) : 0, tz = Math.abs(lz) > TRIGGER ? Streamer.snap(lz) : 0;
@@ -85,11 +87,14 @@ export class Streamer {
   async goTo(x, z) {
     const gen = ++this.gen;
     this.job = null;
-    const win = await this.build(Streamer.snap(x), Streamer.snap(z));
-    if (gen !== this.gen) return null;
-    const terrain = Terrain.fromData(win);
-    runAll(this.hooks.prepare(terrain, win));
-    this.swap(terrain, win);
+    this.travelling = true;
+    try {
+      const win = await this.build(Streamer.snap(x), Streamer.snap(z));
+      if (gen !== this.gen) return null;
+      const terrain = Terrain.fromData(win);
+      runAll(this.hooks.prepare(terrain, win));
+      this.swap(terrain, win);
+    } finally { if (gen === this.gen) this.travelling = false; }
     return { x: x - ORIGIN.x, z: z - ORIGIN.z };
   }
 
