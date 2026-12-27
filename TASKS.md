@@ -10,6 +10,7 @@ What the player asked for and is not done. A finished task is deleted, not kept.
 - **Endless map**: rock walls on cliffs can change pattern about every 2 km.
 - **Physics engine crash, seen once**: Rapier threw "recursive use of an object" every frame after a fast drive on Endless with window swaps (an earlier panic inside it). Not found again in 12 minutes of rough driving.
 - **Frame rate of the realistic look**: about a third more GPU time than before it on the RTX 3070 (Ultra and High), the page itself a quarter less; not measured on the M1 Pro.
+- **Arna Valley**: pavement corners at junctions are cut square; street lamps don't light cars and trees; frame rate and loading time not measured on a real graphics card.
 - **Waiting for the player**: a tuning setup they like. It goes through Export into the car's file (`src/cars/<id>.js`) and becomes the stock.
 
 ## Decided by the player (don't redo unasked)

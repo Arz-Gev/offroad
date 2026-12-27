@@ -175,6 +175,7 @@ export class WorldSounds {
     this.hum('drag', 0.8 * Math.min(1.2, drag), { rate: 0.6 * rate, cut: 1500 + 2500 * Math.min(1, drag), pan });
     for (const e of M.events) {
       const at = this.spot(e), big = Math.pow(clamp(e.m, 20, 6000) / 400, 0.3), rate = clamp(1 / big, 0.45, 1.7);
+      if (e.kind === 'sign') { this.play('clang', e.type === 'loose' ? 0.5 : clamp(0.14 * e.dv, 0.05, 0.6), { at, rate: 1.3 * rate, len: 0.5 }); continue; }
       if (e.kind === 'log') { this.play('thud', e.type === 'loose' ? 0.3 : clamp(0.16 * e.dv * big, 0.05, 0.9), { at, rate: 1.15 * rate, len: 0.4 }); continue; }
       if (e.type === 'loose') { this.play('rock', 1.1, { at, rate: 0.8 * rate }); this.play('stone', 0.8, { at, rate: 0.5 * rate }); this.boom(0.35, at, 50, 0.2); }
       else { const k = 0.42 * e.dv * big; if (e.m > 250) this.boom(0.3 * e.dv * big, at, 52, 0.2); this.play('rock', clamp(k, 0.05, 1.1), { at, rate }); this.play('stone', clamp(0.7 * k, 0.03, 0.8), { at, rate: 0.62 * rate, cut: 2500 + 2600 * e.dv }); }

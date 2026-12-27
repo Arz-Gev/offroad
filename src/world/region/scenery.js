@@ -9,6 +9,8 @@ import { SITES, buildSite } from './sites.js';
 import { buildBridge } from './bridges.js';
 import { buildDam } from './dam.js';
 import { dressSquare } from './square.js';
+import { lampStream } from './streetLight.js';
+import { looseThings } from './loose.js';
 import { roadside } from './roadside.js';
 import { makeSkinMaterial } from './skin.js';
 import { planSigns } from './signs.js';
@@ -36,7 +38,7 @@ function solidsOf(b, h) {
   return [B(0, 0, w / 2, v, d / 2, v - 1)];
 }
 
-export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer, region, wet, env, layers, snow }) {
+export function buildScenery({ RAPIER, world, terrain, movers, colliderSurface, renderer, region, wet, env, layers, snow }) {
   const { net, places, photos } = region, group = new THREE.Group(), night = { value: 0 }, signs = planSigns(net, places), skin = makeSkinMaterial(renderer, [...photos, ...signs.atlas.sheets.map(s => [s.c, null])], { wet, night, size: renderer.capabilities.maxTextureSize > 8192 ? 1024 : 512 });
   group.name = 'region';
   const solids = [], cells = new Map(), stream = new ColliderStream(RAPIER, world, colliderSurface), V = new THREE.Vector3();
@@ -63,7 +65,7 @@ export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer
     put(M, o.x, o.z);
   }
   for (const a of places.areas) if (a.surface === 'cobble') {
-    const M = new Mesher(64), m = mat('cobble', [1.1, 1.06, 1]), w = a.w / 2, d = a.d / 2, y0 = a.y0 + 0.05 - a.y1, h = 0.05;
+    const M = new Mesher(64), m = mat('cobble', [0.7, 0.67, 0.63]), w = a.w / 2, d = a.d / 2, y0 = a.y0 + 0.05 - a.y1, h = 0.05;
     M.at(0, 0, 0, a.yaw); M.quad([-w, y0, d], [w, y0, d], [w, h, -d], [-w, h, -d], m); M.quad([-w, y0 - 0.4, d], [w, y0 - 0.4, d], [w, y0, d], [-w, y0, d], m); M.quad([w, y0 - 0.4, d], [w, h - 0.4, -d], [w, h, -d], [w, y0, d], m); M.quad([-w, h - 0.4, -d], [-w, y0 - 0.4, d], [-w, y0, d], [-w, h, -d], m);
     put(M, a.x, a.z, { y: a.y1, cast: false });
     const S = new Mesher(4000);
@@ -73,7 +75,9 @@ export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer
   const horizon = buildHorizon(region.outer, layers, snow);
   region.outer = region.photos = null;
   group.add(horizon);
-  const side = roadside({ net, places, signs: signs.list, put, solids, skin, ground, land, Mesher });
+  const side = roadside({ net, places, put, solids, skin, ground, Mesher });
+  stream.movers = movers;
+  side.add(looseThings({ RAPIER, movers, stream, net, places, signs: signs.list, land, cellAt: side.cellAt, put, Mesher }));
 
   const desc = s => {
     if (s.box) return RAPIER.ColliderDesc.cuboid(...s.box).setTranslation(s.x - ORIGIN.x, s.y, s.z - ORIGIN.z).setRotation({ x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) }).setFriction(0.9);
@@ -86,13 +90,16 @@ export function buildScenery({ RAPIER, world, terrain, colliderSurface, renderer
     group.position.set(-ORIGIN.x, 0, -ORIGIN.z); group.updateMatrixWorld(true);
     stream.clear();
     for (const s of solids) if (Math.abs(s.x - ORIGIN.x) < HALF && Math.abs(s.z - ORIGIN.z) < HALF) stream.add(s.x - ORIGIN.x, s.z - ORIGIN.z, () => desc(s), SURFACES[s.surface]);
+    side.moved();
   };
   moved();
 
   let turn = 0;
+  const street = lampStream(places.lamps);
   const update = (dt, camera) => {
     const t0 = performance.now(), x = camera.position.x + ORIGIN.x, z = camera.position.z + ORIGIN.z;
     night.value = Math.max(0, Math.min(1, (env.darkness - 0.3) / 0.4));
+    street(x, z, night.value);
     let best = null, bd = 1e9;
     for (const c of cells.values()) {
       const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - CELL / 2), Math.max(0, Math.abs(c.z - z) - CELL / 2));

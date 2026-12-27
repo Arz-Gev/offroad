@@ -4,6 +4,7 @@ import { INNER, OUTER, COVER } from './data.js';
 import { RoadNet } from './roadNet.js';
 import { spotsOf } from './spots.js';
 import { Places } from './places.js';
+import { streetCorners } from './corners.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BLOCK = 32;
@@ -44,6 +45,7 @@ export class RegionWorld extends World {
     this.data = data;
     this.net = new RoadNet(data.roads);
     this.places = new Places(data.places);
+    this.corners = streetCorners(this.net, this.places.walks);
     this.waters = data.water.lines.map(l => {
       const n = l.d.length / 4, w = { id: l.id, kind: l.kind, into: l.into, out: l.out, xs: new Float64Array(n), ys: new Float64Array(n), zs: new Float64Array(n), ws: new Float64Array(n) };
       const a = [0, 0, 0, 0], to = [w.xs, w.ys, w.zs, w.ws];
@@ -54,6 +56,16 @@ export class RegionWorld extends World {
   }
 
   macro(X, Z) {
+    const h = this.coarse(X, Z);
+    for (const l of this.lakeList) {
+      const b = l.box, o = h - l.level;
+      if (l.id === 'dam' || o > 7 || o < -5 || X < b[0] - 70 || X > b[2] + 70 || Z < b[1] - 70 || Z > b[3] + 70) continue;
+      return h + Math.exp(-(o * o) / 7) * (1.5 * this.n2(X * 0.0125, Z * 0.0125) + 0.7 * this.n2(X * 0.041 + 7, Z * 0.041));
+    }
+    return h;
+  }
+
+  coarse(X, Z) {
     const e = Math.max(Math.abs(X), Math.abs(Z)), { inner, outer } = this.data;
     if (e < 4480) return cubic(inner, INNER, X, Z);
     if (e > 4590) return cubic(outer, OUTER, X, Z);
