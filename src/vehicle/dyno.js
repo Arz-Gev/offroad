@@ -14,7 +14,7 @@ export function* accelRun(RAPIER, P, { gearbox = 'auto', pressures = [20, 20], t
   if (gearbox === 'manual') d.toggleMode();
   const raw = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0 };
   for (let i = 0; i < 360; i++) { v.step(H, raw); world.step(); }
-  if (gearbox === 'manual') { d.requestShift(1); for (let i = 0; i < 120; i++) { v.step(H, raw); world.step(); } }
+  if (gearbox === 'manual') { if (d.manualGear < 1) d.requestShift(1); for (let i = 0; i < 120; i++) { v.step(H, raw); world.step(); } }
   else d.setSelector('D');
   const z0 = v.pos.z;
   const samples = [];

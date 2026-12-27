@@ -3,10 +3,10 @@ import { accelRun } from './dyno.js';
 
 let ready = null;
 self.onmessage = async e => {
-  if (!ready) ready = RAPIER.init();
-  await ready;
   const { id, P, opts } = e.data;
   try {
+    ready ||= RAPIER.init().catch(err => { ready = null; throw err; });
+    await ready;
     const it = accelRun(RAPIER, P, opts);
     let r;
     while (!(r = it.next()).done) self.postMessage({ id, progress: r.value });
