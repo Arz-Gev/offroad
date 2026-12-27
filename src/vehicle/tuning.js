@@ -25,7 +25,7 @@ function stockSetup() {
   const names = P.colliderNames;
   const axle = a => ({ k: a.k, bump: a.bump, rebound: a.rebound, arb: a.arb, travel: a.travel });
   return {
-    v: 5,
+    v: 6,
     engine: { preset: P.engine.preset, torque: 1, revs: 0 },
     gearbox: {
       auto: [...P.auto.ratios], autoRev: P.auto.reverse,
@@ -90,6 +90,16 @@ function built(s, kit = {}) {
 }
 export const sanitize = s => fill(STOCK, s);
 
+function forget(s, was) {
+  for (const k in was) {
+    const old = was[k], now = s?.[k];
+    if (now === undefined || now === null) continue;
+    if (Array.isArray(old)) { if (Array.isArray(now) && now.length === old.length && old.every((x, i) => Math.abs(now[i] - x) < 1e-3)) delete s[k]; }
+    else if (typeof old === 'object') forget(now, old);
+    else if (Math.abs(now - old) < 1e-3 * Math.max(1, Math.abs(old))) delete s[k];
+  }
+}
+
 function fill(base, s) {
   const out = clone(base);
   if (!s || typeof s !== 'object') return out;
@@ -102,6 +112,7 @@ function fill(base, s) {
     delete s.tyres?.size; delete s.tyres?.width; delete s.suspension?.lift;
     if (s.gearbox?.final === PLAIN.gearbox.final) delete s.gearbox.final;
   }
+  if (!(s.v >= 6) && carDef(getCar()).was) { s = clone(s); forget(s, carDef(getCar()).was); }
   const e = s.engine || {};
   if (Object.hasOwn(ENGINES, e.preset)) out.engine.preset = e.preset;
   out.engine.torque = num(e.torque, 'engine.torque', out.engine.torque);
@@ -132,7 +143,7 @@ function fill(base, s) {
       const stock = PLAIN.colliders.find(o => o.name === c.name)?.box, cut = WIDE['box.h'][1];
       const [cx, cy, cz, hx, hy, hz, r] = c.box.map((v, k) => (k > 2 && k < 6 && v === cut && stock?.[k] > cut ? stock[k] : v));
       const box = [num(cx, 'box.c', 0), num(cy, 'box.c', 1), num(cz, 'box.c', 0), num(hx, 'box.h', 0.3), num(hy, 'box.h', 0.3), num(hz, 'box.h', 0.3), 0];
-      box[6] = clamp(num(r, 'box.r', 0.03), 0, Math.min(box[3], box[4], box[5]) - 0.005);
+      box[6] = clamp(num(r, 'box.r', 0.03), 0, Math.min(box[3], box[4], box[5]) - 0.005 + 1e-9);
       return { name: String(c.name || `Box ${i + 1}`).slice(0, 40), box };
     });
     if (!out.colliders.length) out.colliders = clone(base.colliders);
@@ -344,12 +355,12 @@ export function analyze(P, setup, gearbox = 'auto') {
     for (const g of box) {
       const w = v / Re * g * P.transfer.high * P.finalDrive, rpm = w * 30 / Math.PI;
       if (rpm > P.engine.limiterRpm || rpm < 900) continue;
-      best = Math.max(best, netTorque(P, rpm) * g * P.transfer.high * P.finalDrive * 0.9 / Re);
+      best = Math.max(best, netTorque(P, rpm) * g * P.transfer.high * P.finalDrive * (1 - driveLayout(P).loss) / Re);
     }
     const need = 0.5 * P.aero.rho * P.aero.cdA * v * v + crr * mt * G + driveLoss(P, v, Re);
     if (best >= need) vmax = v; else if (vmax > 0) break;
   }
-  out.vmax = vmax * 3.6;
+  out.vmax = Math.min(vmax * 3.6, P.topSpeed ?? Infinity);
   const nF = P.axles.filter((a, i) => frontHalf(P, i)).length, nR = nA - nF;
   const brakeG = 2 * (nF * P.brakes.front + nR * P.brakes.rear) / Re / (mt * G);
   const mu = 0.72;
@@ -399,7 +410,7 @@ export function estimateAccel(P, gearbox = 'auto', psi = 20) {
     }
     if (shift > 0) { Tin *= auto ? 0.45 : 0; shift -= dt; }
     const Iw = 2 * P.axles.length * P.tire.inertia / (Re * Re) + (auto ? 0 : E.inertia * G4 * G4 / (Re * Re));
-    const F = Math.min(traction, Tin * G4 / Re);
+    const F = Math.min(traction, Tin * G4 * (1 - L.loss) / Re);
     const drag = 0.5 * P.aero.rho * P.aero.cdA * v * v + crr * mt * G + driveLoss(P, v, Re);
     v = Math.max(0, v + dt * (F - drag) / (mt + Iw));
     t += dt;

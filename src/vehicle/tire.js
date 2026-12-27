@@ -6,8 +6,8 @@ export const SURFACES = {
   sand:     { name: 'Sand',     mu: 0.62, steel: 0.50, crr: 0.032, kPeak: 0.24, aPeak: 0.20, C: 1.15, soft: 1.0, dust: 1.2, color: [0.75, 0.66, 0.48] },
   gravel:   { name: 'Gravel',   mu: 0.62, steel: 0.45, crr: 0.030, kPeak: 0.22, aPeak: 0.19, C: 1.18, soft: 0.6, dust: 0.7, color: [0.47, 0.45, 0.42] },
   wood:     { name: 'Wood',     mu: 0.68, steel: 0.40, crr: 0.012, kPeak: 0.10, aPeak: 0.13, C: 1.50, soft: 0.0, dust: 0.0, color: [0.4, 0.3, 0.2] },
-  asphalt:  { name: 'Asphalt',  mu: 1.0,  steel: 0.42, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.60, soft: 0.0, dust: 0.12, color: [0.33, 0.33, 0.32] },
-  concrete: { name: 'Concrete', mu: 0.98, steel: 0.50, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.60, soft: 0.0, dust: 0.2, color: [0.6, 0.6, 0.58] },
+  asphalt:  { name: 'Asphalt', paved: 1, mu: 1.0,  steel: 0.42, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.50, soft: 0.0, dust: 0.12, color: [0.33, 0.33, 0.32] },
+  concrete: { name: 'Concrete', paved: 1, mu: 0.98, steel: 0.50, crr: 0.011, kPeak: 0.10, aPeak: 0.12, C: 1.50, soft: 0.0, dust: 0.2, color: [0.6, 0.6, 0.58] },
 };
 for (const s of Object.values(SURFACES)) s.B = Math.tan(Math.PI / (2 * s.C));
 
@@ -25,7 +25,9 @@ SOIL_LIST.forEach((s, i) => { s.id = i; });
 export const HARD = SOIL.hard.id;
 for (const k of Object.keys(SURFACES)) { SURFACES[k].wet = WET[k]; SURFACES[k].soil = SOIL[k] || null; }
 
-const FN_REF = 5200;
+const FN_REF = 5200, WIDTH_REF = 10.5;
+const SIDE = 0.95;
+export const PAVED = { claw: [0.8, 0.8], mud: [0.88, SIDE], chevron: [0.9, SIDE], road: [1.15, 0.84], gravel: [1, SIDE] };
 
 export const TIRE_BELT = 1.0;
 
@@ -48,12 +50,14 @@ export function tireRadialDamping(tire, psi, treadSpeed) {
 export function tireCoefs(tire, psi, surf, out, wet = 0) {
   const low = Math.max(0, Math.min(1, (30 - psi) / 24));
   const gripGain = 1 + low * (0.10 + 0.14 * surf.soft) + (surf === SURFACES.rock ? low * 0.08 : 0);
-  out.mu = surf.mu * gripGain * (tire.grip ?? 1) * (1 + (surf.wet - 1) * wet);
+  const tread = surf.paved ? PAVED[tire.print ?? 'mud'] : null;
+  out.side = tread ? tread[1] : SIDE;
+  out.mu = surf.mu * gripGain * (tire.grip ?? 1) * (tread ? tread[0] : 1) * (1 + (surf.wet - 1) * wet);
   const hard = 1 - surf.soft;
   out.crr = surf.crr * (hard * Math.sqrt(28 / Math.max(psi, 4)) + surf.soft * Math.pow(Math.max(psi, 4) / 28, 0.6));
   out.Lx = tire.relaxX * (1 + 0.6 * low);
   out.Ly = tire.relaxY * (1 + 0.7 * low);
-  out.fnRef = tire.fnRef ?? FN_REF;
+  out.fnRef = tire.fnRef ?? FN_REF * (tire.widthIn ?? WIDTH_REF) / WIDTH_REF;
   return out;
 }
 
@@ -69,7 +73,7 @@ export function tireForces(w, Fn, vsx, vsy, speed, surf, co) {
   if (s > 1e-9) {
     const F = mu * Fn * Math.sin(surf.C * Math.atan(surf.B * s));
     Fx = F * sx / s;
-    Fy = 0.95 * F * sy / s;
+    Fy = co.side * F * sy / s;
   }
   const fade = Math.max(0, 1 - speed / 2.5);
   if (fade > 0 && s < 1) {

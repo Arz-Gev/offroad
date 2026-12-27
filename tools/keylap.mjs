@@ -1,14 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle, STEER_ASSIST, STABILITY } from '../src/vehicle/Vehicle.js';
-import { makeCarParams } from '../src/vehicle/carParams.js';
-import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
+import { carParams, restY } from './car.mjs';
 import { buildProps } from '../src/world/props.js';
 import { loadWindow, longestRoad } from './worldwindow.mjs';
+import { roadWorld } from './roadworld.mjs';
 await RAPIER.init();
 for (const k of Object.keys(STEER_ASSIST.strong)) if (process.env['SA_' + k]) STEER_ASSIST.strong[k] = JSON.parse(process.env['SA_' + k]);
 for (const k of Object.keys(STABILITY)) if (process.env['ESC_' + k]) STABILITY[k] = JSON.parse(process.env['ESC_' + k]);
 
-const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 const kmhCap = +(process.argv[2] || 60), cornerG = +(process.argv[3] || 0.35), secs = +(process.argv[4] || 120);
 const DELAY = +(process.env.DELAY || 0.18), PAD = !!process.env.PAD, TRACE = !!process.env.TRACE;
 const LOOK = +(process.env.LOOK || 1.0);
@@ -17,16 +16,20 @@ const H = 1 / 240, G = 9.81;
 
 const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
 world.timestep = H;
-const { terrain, win } = loadWindow();
+const PAVED = process.env.MAP === 'road';
+const { terrain, win } = PAVED ? { terrain: roadWorld() } : loadWindow();
 terrain.createCollider(RAPIER, world);
 const colliderSurface = new Map();
-const props = buildProps(RAPIER, world, terrain, colliderSurface, null, win);
-props.stream.ring = 99; props.stream.cur = -1; props.stream.update(0, 0);
+if (!PAVED) {
+  const props = buildProps(RAPIER, world, terrain, colliderSurface, null, win);
+  props.stream.ring = 99; props.stream.cur = -1; props.stream.update(0, 0);
+}
 world.step();
 const surfaceAt = (col, p) => (col && colliderSurface.get(col.handle)) || terrain.surfaceAt(p.x, p.z);
 
 let curve, loop = true;
-if (!terrain.roads.length) curve = terrain.trailCurves[0];
+if (PAVED) { curve = terrain.curve; loop = false; }
+else if (!terrain.roads.length) curve = terrain.trailCurves[0];
 else {
   const lr = longestRoad(terrain), rp = lr.road.path;
   curve = new (await import('../src/world/terrain.js')).Path(rp.xs.slice(lr.k0, lr.k1), rp.zs.slice(lr.k0, lr.k1));
@@ -44,9 +47,9 @@ const curv = new Float32Array(NP + 1);
     curv[i] = dh / (k * seg);
   }
 }
-const startI = Math.round((12 + +(process.env.START || 0)) / seg) % NP;
-const place = i => { const p = at(i), q = at(i + Math.round(2.5 / seg)); return [{ x: p.x, y: terrain.heightAt(p.x, p.z) + 0.3, z: p.z }, Math.atan2(-(q.x - p.x), -(q.z - p.z))]; };
 const P = carParams();
+const startI = Math.round((12 + +(process.env.START || 0)) / seg) % NP;
+const place = i => { const p = at(i), q = at(i + Math.round(2.5 / seg)); return [{ x: p.x, y: terrain.heightAt(p.x, p.z) + restY(P) + 0.1, z: p.z }, Math.atan2(-(q.x - p.x), -(q.z - p.z))]; };
 const [p0, yaw0] = place(startI);
 const v = new Vehicle(RAPIER, world, P, { position: p0, yaw: yaw0, surfaceAt });
 if (process.env.MODE) v.steerAssist = process.env.MODE;
@@ -126,7 +129,7 @@ function input() {
   return { throttle: ramp.thr, brake: ramp.brk, steer: keys.steer, clutch: 0, handbrake: 0, analogSteer: false };
 }
 
-const st = { n: 0, spd: 0, off: 0, rolls: 0, crashes: 0, spins: 0, air: 0, rollMax: 0, rollRate2: 0, yawAcc2: 0, jerk2: 0, latMax: 0, dist: 0, laps: 0, limited: 0, esc: 0, left: 0 };
+const st = { n: 0, spd: 0, off: 0, rolls: 0, crashes: 0, spins: 0, air: 0, rollMax: 0, rollRate2: 0, yawAcc2: 0, jerk2: 0, latMax: 0, dist: 0, laps: 0, limited: 0, esc: 0, left: 0, shifts: 0, gear: '' };
 let stuck = 0, spinT = 0, lastLat = 0, latF = 0, lastR = 0, yawAccF = 0, lastBest = best, hitCool = 0;
 const steps = Math.round(secs / H);
 for (let i = 0; i < steps; i++) {
@@ -140,7 +143,8 @@ for (let i = 0; i < steps; i++) {
   if (i < 240) continue;
   st.n++;
   st.spd += v.speed;
-  if (off > 3.5) st.off++;
+  if (off > (PAVED ? 2.6 : 3.5)) st.off++;
+  const gear = v.drivetrain.gearLabel(); if (gear !== st.gear) { st.gear = gear; st.shifts++; }
   if (v.steerLimited > 0) st.limited++;
   if (v.escActive > 0) st.esc++;
   if (v.wheels.some(w => !(w.FnAvg > 0))) st.air++;
@@ -167,10 +171,10 @@ for (let i = 0; i < steps; i++) {
     const [p, yaw] = place(best + Math.round(8 / seg));
     v.reset(p, yaw); stuck = 0; seen.length = 0; keys.steer = 0; spinT = 0; hitCool = 1;
   }
-  if (TRACE && i % 60 === 0) console.log(`t=${t.toFixed(2)} ${(v.speed * 3.6).toFixed(0).padStart(3)} km/h off ${off.toFixed(1)} key ${String(inp.steer).padStart(2)} whl ${(v.steerAngle * 57.3).toFixed(1).padStart(5)} W${keys.w} S${keys.s} lat ${latF.toFixed(2)} yaw ${r.toFixed(0).padStart(4)} roll ${roll.toFixed(1).padStart(5)} ${v.drivetrain.gearLabel()}`);
+  if (TRACE && i % 60 === 0) console.log(`t=${t.toFixed(2)} ${(v.speed * 3.6).toFixed(0).padStart(3)} km/h off ${off.toFixed(1)} key ${String(inp.steer).padStart(2)} whl ${(v.steerAngle * 57.3).toFixed(1).padStart(5)} W${keys.w} S${keys.s} lat ${latF.toFixed(2)} yaw ${r.toFixed(0).padStart(4)} roll ${roll.toFixed(1).padStart(5)} ${v.drivetrain.gearLabel()} thr ${inp.throttle.toFixed(2)} ${v.drivetrain.rpm.toFixed(0)} rpm`);
 }
 const n = st.n, pc = x => (100 * x / n).toFixed(1) + '%';
 console.log(`${P.name}, ${PAD ? 'analog stick' : `keys (assist ${v.steerAssist}, reaction ${DELAY} s)`}: cap ${kmhCap} km/h, corners ${cornerG} g, ${(n * H).toFixed(0)} s`);
 console.log(`  ${(st.dist / 1000).toFixed(2)} km at ${(st.spd / n * 3.6).toFixed(1)} km/h mean; left the trail ${st.left} times (${(st.left / Math.max(st.dist / 1000, 0.01)).toFixed(1)} per km), on its edge ${pc(st.off)}; hits ${st.crashes}, rollovers ${st.rolls}, spins ${st.spins}`);
 console.log(`  roll max ${st.rollMax.toFixed(1)}°, roll rate rms ${Math.sqrt(st.rollRate2 / n).toFixed(1)}°/s, yaw accel rms ${Math.sqrt(st.yawAcc2 / n).toFixed(0)}°/s², lateral jerk rms ${Math.sqrt(st.jerk2 / n).toFixed(2)} g/s, peak lateral ${st.latMax.toFixed(2)} g`);
-console.log(`  a wheel in the air ${pc(st.air)}; steering taps ${(keys.taps / (n * H)).toFixed(1)} /s; assist working ${pc(st.limited)}; stability control ${pc(st.esc)}`);
+console.log(`  a wheel in the air ${pc(st.air)}; steering taps ${(keys.taps / (n * H)).toFixed(1)} /s; assist working ${pc(st.limited)}; stability control ${pc(st.esc)}; gear changes ${(st.shifts / (n * H / 60)).toFixed(0)} /min`);

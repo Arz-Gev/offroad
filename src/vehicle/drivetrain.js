@@ -40,6 +40,7 @@ export function driveLayout(P) {
     centre: groups.size < 2 ? 'none' : layout === 'parttime' ? 'locked' : (D.centre || 'open'),
     viscous: D.viscous ?? 0,
     lockers: D.lockers !== false,
+    loss: D.loss ?? 0,
   };
 }
 
@@ -85,6 +86,7 @@ export class Drivetrain {
     this.lockup = 0;
     this.shift = null;
     this.sinceShift = 10;
+    this.sinceDown = 10;
     this.offTime = 10;
     this.blip = 0;
     this.pedalWas = 0; this.pedalRate = 0;
@@ -273,6 +275,7 @@ export class Drivetrain {
     if (this.message) { this.message.t -= h; if (this.message.t <= 0) this.message = null; }
     this.grind = Math.max(0, this.grind - h);
     this.sinceShift += h;
+    this.sinceDown += h;
     const rpm = this.rpm;
 
     if (this.starterTime > 0) {
@@ -304,6 +307,7 @@ export class Drivetrain {
     if (this.mode === 'manual') { if (this.autoShift) this.autoShiftLogic(ctl, speed, h); throttle *= this.manualLogic(h, ctl); }
     else throttle *= this.autoLogic(h, ctl, speed);
     throttle *= ctl.cut ?? 1;
+    if (P.topSpeed) throttle *= clamp((P.topSpeed / 3.6 - speed) / 1.2, 0, 1);
     if (this.mode === 'auto') throttle = Math.max(throttle, this.blip);
     this.driverThrottle = ctl.throttle;
 
@@ -413,17 +417,19 @@ export class Drivetrain {
       const rpmAt = g => wm * Math.abs(this.ratioFor('auto', g)) * RPM;
       const lowR = this.range === 'low' ? 250 : 0;
       const sr = P.engine.shiftRpm || 4800;
-      const up = 1650 + lowR + (sr - 1650) * Math.pow(t, 1.3);
-      const down = Math.max(1050 + (0.625 * sr - 1050) * Math.pow(t, 1.6), brk > 0.15 && !lowR ? 0.42 * sr : 0);
+      const lazy = P.auto.cruise ?? 1650, up = lazy + lowR + (sr - lazy) * Math.pow(t, 1.3);
+      const downAt = x => 1050 + (0.625 * sr - 1050) * Math.pow(x, 1.6);
+      const down = Math.max(downAt(t), brk > 0.15 && !lowR ? 0.42 * sr : 0);
       const g = this.autoGear;
-      const coasting = falling || (t <= 0.05 && (this.offTime < 3 || brk > 0.05));
+      const coasting = falling || rising || this.sinceDown < 2.5 || (t <= 0.05 && (this.offTime < 3 || brk > 0.05));
       const upAt = coasting ? Math.max(up, sr - 250) : lat > 0.3 ? Math.min(Math.max(up, sr - 250), up + 1200) : up;
-      if (g < N && rpmAt(g) > upAt && rpmAt(g + 1) > 1150) {
+      const stays = g < N && (rpmAt(g) > sr - 300 || rpmAt(g + 1) > downAt(Math.min(1, t * P.auto.ratios[g - 1] / P.auto.ratios[g])));
+      if (stays && rpmAt(g) > upAt && rpmAt(g + 1) > 1150) {
         this.autoGear = g + 1; this.shift = { t: 0 }; this.sinceShift = 0;
       } else if (!rising) {
         let d = g;
         while (d > 1 && rpmAt(d) < down && rpmAt(d - 1) < (brk > 0.15 ? 0.8 * sr : sr - 100)) d--;
-        if (d < g) { this.autoGear = d; this.shift = { t: 0, sync: this.running && wm > 3 }; this.sinceShift = 0; }
+        if (d < g) { this.autoGear = d; this.shift = { t: 0, sync: this.running && wm > 3 }; this.sinceShift = this.sinceDown = 0; }
       }
     }
     const lineRpm = this.wheelMean() * this.currentRatio() * RPM;

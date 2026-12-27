@@ -22,7 +22,7 @@ const cm = x => `${Math.round(x * 100)} cm`;
 const sgnCm = x => `${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x * 1000) / 10).toFixed(1)} cm`;
 const kN = x => `${(x / 1000).toFixed(1)} k`;
 const AXLES = [['front', 'F'], ['rear', 'R']];
-const GEAR_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+const GEAR_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
 const infoBtn = hint => hint ? `<button type="button" class="tn-i" data-info aria-label="What is this?">${icon('info')}</button>` : '';
 const sl = (path, label, range, fmt, hint, extra = {}) => ({ type: 'slider', path, label, range, fmt, hint, ...extra });
