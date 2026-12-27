@@ -146,7 +146,7 @@ export class RoadGraph {
     for (const e of n.edges) {
       const side = e.a === n ? 0 : 1, [ux, uz] = e.out[side];
       if (m === 1) { e.cut[side] = 0; continue; }
-      if (e.cuts) { e.cut[side] = Math.min(e.cuts[side], e.len * 0.45); continue; }
+      if (e.cuts && e.cuts[side] !== null) { e.cut[side] = Math.min(e.cuts[side], e.len * 0.45); continue; }
       if (m === 2) { e.cut[side] = Math.min(4, e.len * 0.2); continue; }
       let need = 0;
       for (const o of n.edges) {

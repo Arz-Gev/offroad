@@ -79,13 +79,22 @@ export class Traffic {
     return o;
   }
 
-  watch(vehicle, box, park, peers) {
+  pace(o, pos, dt) {
+    const x = pos.x + this.origin.x, z = pos.z + this.origin.z, was = o.at;
+    if (was && dt > 0) {
+      const vx = (x - was.x) / dt, vz = (z - was.z) / dt, k = Math.hypot(vx, vz) > 90 ? 0 : Math.min(1, dt * 8);
+      o.vel.x += (vx - o.vel.x) * k; o.vel.z += (vz - o.vel.z) * k;
+    }
+    o.at = { x, z };
+  }
+
+  watch(vehicle, box, park, peers, dt) {
     const list = this.sim.others, face = q => [-2 * (q.x * q.z + q.w * q.y), -(1 - 2 * (q.x * q.x + q.y * q.y))];
     list.length = 0;
     this.vehicle = vehicle;
     list.push(this.other(this.me, vehicle.pos, vehicle.vel, ...face(vehicle.quat), box));
     for (const u of park) list.push(this.other(u.road ||= {}, u.v.pos, u.v.vel, ...face(u.v.quat), u.box));
-    for (const p of peers) { const q = p.model?.root; if (!q || !q.visible) continue; const o = p.road ||= { px: 0, pz: 0 }, v = p.proxy?.vel || { x: 0, z: 0 }; list.push(this.other(o, q.position, v, ...face(q.quaternion), null)); }
+    for (const p of peers) { const q = p.model?.root; if (!q || !q.visible) continue; const o = p.road ||= { at: null, vel: { x: 0, z: 0 } }; this.pace(o, q.position, dt); list.push(this.other(o, q.position, o.vel, ...face(q.quaternion), null)); }
   }
 
   step(h, cars) {
@@ -112,7 +121,7 @@ export class Traffic {
     this.time += dt; this.dark = dark; this.rain = rain;
     rainOn(wet);
     if (!this.sim.amount) return;
-    this.watch(vehicle, box, park, peers);
+    this.watch(vehicle, box, park, peers, dt);
     const { sim, bodies } = this, p = this.me;
     sim.eye.x = p.x; sim.eye.y = p.y; sim.eye.z = p.z; sim.wet = wet; sim.dark = dark; sim.hour = hour;
     this.look(camera);

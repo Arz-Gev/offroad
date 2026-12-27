@@ -1,3 +1,5 @@
+import { knit } from './knit.js';
+
 const KMH = 1 / 3.6;
 
 export function fromNet(net) {
@@ -12,7 +14,7 @@ export function fromNet(net) {
       cuts: [a?.stop ?? 0, b?.stop ?? 0], gives: [!!a?.yield, !!b?.yield],
     });
   }
-  return { nodes, edges };
+  return knit({ nodes, edges });
 }
 
 export function fromTrails(roads, ox, oz) {
