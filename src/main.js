@@ -611,6 +611,7 @@ async function main() {
   Object.assign(tuningApi, { vehicle, settings, colliderView, action: id => input.onAction(id), toast: (html, kind, key) => say(key, html, kind), redraw: () => { game.redraw = 3; } });
   const menu = new Menu({
     locations: teleports,
+    chart: map.chart?.({ region, placeWorld, vehicle: () => vehicle, heading: () => { const q = vehicle.body.rotation(); return Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y)); }, say }),
     tuning,
     device: () => input.device,
     paused: () => game.paused,

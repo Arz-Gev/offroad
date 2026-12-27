@@ -1,5 +1,5 @@
-export const SKIN = { plaster: 0, old: 1, brick: 2, stone: 3, slab: 4, concrete: 5, tile: 6, worn: 7, slate: 8, shingle: 9, sheet: 10, iron: 11, board: 12, siding: 13, paint: 14, cobble: 15, paving: 16, tar: 17, window: 24, plain: 25, glow: 26, hedge: 27 };
-export const SKIN_SIZE = [2, 3, 3, 2, 1.5, 2.7, 2.6, 4, 3, 3, 2, 1.8, 1, 1.8, 1.5, 2, 1.8, 3];
+export const SKIN = { plaster: 0, old: 1, brick: 2, stone: 3, slab: 4, concrete: 5, tile: 6, worn: 7, slate: 8, shingle: 9, sheet: 10, iron: 11, board: 12, siding: 13, paint: 14, cobble: 15, paving: 16, tar: 17, signs: 18, window: 24, plain: 25, glow: 26, hedge: 27, hay: 28 };
+export const SKIN_SIZE = [2, 3, 3, 2, 1.5, 2.7, 2.6, 4, 3, 3, 2, 1.8, 1, 1.8, 1.5, 2, 1.8, 3, 1, 1];
 export const SKIN_FILES = ['plaster', 'old', 'brick', 'stone', 'slab', 'concrete', 'tile', 'worn_tile', 'slate', 'shingle', 'sheet', 'iron', 'board', 'siding', 'paint', 'cobble', 'paving'];
 
 const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

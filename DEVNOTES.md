@@ -16,6 +16,7 @@ For agents: the player reads neither the notes nor the code. Every line here cos
 |---|---|
 | Vehicle physics, tyres, drivetrain, colliders, terrain heights | `notes/physics.md` |
 | Shaders, lighting, the look, the world, maps, time of day, frame time | `notes/rendering.md` |
+| Arna Valley, the big map: land, roads, town, signs, how its files are made | `notes/region.md` |
 | Cars, car models, cockpit, lamps, tuning panel, BTR-80 | `notes/cars.md` (adding a car: `src/cars/README.md`) |
 | Traffic: drivers, vehicles, crashes with them | `notes/traffic.md` |
 | HUD, menu, input, touch | `notes/ui.md` |

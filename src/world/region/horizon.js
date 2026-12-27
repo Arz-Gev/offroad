@@ -10,7 +10,7 @@ const STEP = 2, HALF = 10240, big = makeSimplex2D(8303);
 export function buildHorizon(land, layers, snow) {
   const C = OUTER.cell * STEP, n = 2 * HALF / C + 1, o0 = (OUTER.half - HALF) / OUTER.cell, at = (i, j) => land[(o0 + i * STEP) * OUTER.n + o0 + j * STEP];
   const pos = new Float32Array(n * n * 3), nrm = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), idx = [];
-  const avg = l => layers.avg[l], grass = avg(LAYER.alpine), wood = avg(LAYER.canopy), rock = avg(LAYER.crag);
+  const avg = l => (layers.avg[l].toArray ? layers.avg[l].toArray() : layers.avg[l]), grass = avg(LAYER.alpine), wood = avg(LAYER.canopy), rock = avg(LAYER.crag);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const k = i * n + j, x = i * C - HALF, z = j * C - HALF, h = at(i, j), a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), c = Math.max(0, j - 1), d = Math.min(n - 1, j + 1);
     const gx = (at(b, j) - at(a, j)) / ((b - a) * C), gz = (at(i, d) - at(i, c)) / ((d - c) * C), l = Math.hypot(gx, 1, gz), s = Math.hypot(gx, gz);

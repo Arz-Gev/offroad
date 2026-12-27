@@ -360,7 +360,7 @@ export class Menu {
       case 'pick': return `<div class="pr wide pick" data-key="${r.key}">
         <div class="pick-grid" role="radiogroup" aria-label="${escapeHTML(r.label)}">${r.items().map(c => `<button type="button" role="radio" class="pick-t" data-seg="${c.id}"><b>${escapeHTML(c.label)}</b><small>${escapeHTML(c.note)}</small></button>`).join('')}</div>
         <div class="pick-foot"><button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${info}</div>${note}</div>`;
-      case 'places': return `<div class="pl-list">${this.api.locations.map((l, i) => `
+      case 'places': return `<div class="pl-list">${this.api.chart?.html(this.api.locations) ?? ''}${this.api.locations.map((l, i) => `
         <div class="pr pl" data-place="${i}"><button type="button" class="pl-go" data-loc="${i}"><span class="pl-n">${i + 1}</span><span class="pl-b"><b>${escapeHTML(l.title)}</b><small>${escapeHTML(l.tag)}</small></span><span class="pl-here" aria-label="You are here">${icon('here')}</span></button>
         <button type="button" class="pr-i" data-info aria-label="About this place">${icon('info')}</button><div class="pr-n">${escapeHTML(l.desc)}</div></div>`).join('')}</div>`;
       case 'legend': return `<h3 class="pr-g">HUD icons</h3><div class="legend">${LEGEND.filter(([n]) => n !== 'aux' || hasControl('auxLights')).map(([n, t, d]) => `<div><span class="lg-i">${icon(n)}</span><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>`).join('')}</div>`;
@@ -421,6 +421,7 @@ export class Menu {
     if (this.sec === 'map') {
       const here = this.api.get('here');
       pane.querySelectorAll('.pl').forEach((el, i) => el.classList.toggle('here', i === here));
+      this.api.chart?.update(pane);
     }
     this.refreshPane(pane);
   }
@@ -585,7 +586,8 @@ export class Menu {
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
     if (d.act === 'recover') { if (!this.fixed || !e.detail) this.api.recover(); this.fixed = false; return; }
     if (d.info !== undefined) return;
-    if (d.loc !== undefined) { this.api.teleport(+d.loc); this.refresh(); return; }
+    if (d.chart !== undefined) { this.api.chart.go(e); this.refresh(); return; }
+    if (d.loc !== undefined) { if (t.closest('.chart') && this.api.chart.dragged()) return; this.api.teleport(+d.loc); this.refresh(); return; }
     if (d.seg !== undefined) return this.setValue(t.closest('[data-key]').dataset.key, d.seg);
     if (d.lock !== undefined) { if (t.getAttribute('aria-disabled') !== 'true') { this.api.set('lock', d.lock); this.refresh(); } return; }
     if (t.classList.contains('switch')) {

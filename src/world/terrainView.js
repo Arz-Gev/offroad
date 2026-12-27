@@ -810,9 +810,9 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
         vec3 tc = mix(ta.rgb, ka.rgb, broken); vec4 tnn = mix(tn, kn, broken); float th = mix(ta.a, ka.a, broken);
         float tyre = exp(-pow((td - 0.85) / 0.42, 2.0)), seam = 1.0 - smoothstep(0.02, 0.05 + px, abs(td - 0.04));
         tc *= mix(0.84, 1.2, mix(nzP.r, nz0.b, 0.4)) * (1.0 - 0.13 * tyre * tar.b);
-        float paint = (smoothstep(0.075 + px, 0.05, abs(td - 2.42)) * step(0.3, tar.b)) * smoothstep(0.42, 0.62, th * 0.5 + g0.a * 0.62 + (tar.b - 0.8) * 0.9) * (1.0 - broken);
+        float paint = (smoothstep(0.075 + px, 0.05, abs(td - 2.42)) * step(0.3, tar.b) * step(tar.a, 0.5)) * smoothstep(0.42, 0.62, th * 0.5 + g0.a * 0.62 + (tar.b - 0.8) * 0.9) * (1.0 - broken);
         tc = mix(tc, vec3(0.42, 0.41, 0.37), 0.8 * paint);
-        float dirt = smoothstep(0.5, 0.95, nz0.r * 0.55 + g0.b * 0.35 + 0.34 * (1.0 - tar.b) + 0.45 * smoothstep(1.7, 2.9, td) + 0.2 * (0.55 - th) - 0.1 * tyre);
+        float dirt = smoothstep(0.5, 0.95, nz0.r * 0.55 + g0.b * 0.35 + 0.34 * (1.0 - tar.b) + (0.45 - 0.35 * tar.a) * smoothstep(1.7, 2.9, td) + 0.2 * (0.55 - th) - 0.1 * tyre);
         tc = mix(tc, uAvg[1] * 0.9 * earthHue(soMud.a), dirt * (0.75 - 0.35 * th));
         c = mix(c, tc, kTar); hgt = mix(hgt, th, kTar);
         nW = normalize(mix(nW, onPlanar((tnn.xy * 2.0 - 1.0) * nk, nG), kTar));
