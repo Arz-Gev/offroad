@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoadGraph } from './graph.js';
+import { RoadGraph, onRoad } from './graph.js';
 import { fromNet } from './sources.js';
 import { TrafficSim, WRECK } from './sim.js';
 import { Bodies } from './body.js';
@@ -55,7 +55,8 @@ export class Traffic {
 
   floor(x, z, y, c) {
     const O = this.origin, P = c.plan[0], s = c.s + (x + O.x - c.x) * c.hx + (z + O.z - c.z) * c.hz;
-    return P.onDeck(s) || !this.within(x, z) ? P.at(clamp(s, 0, P.len), _r).y : this.terrain.surfaceHeight(x, z);
+    P.at(clamp(s, 0, P.len), _r);
+    return P.onDeck(s) || !this.within(x, z) ? _r.y : onRoad(_r, x + O.x, z + O.z, this.terrain.surfaceHeight(x, z));
   }
 
   grip(x, z, c) {
