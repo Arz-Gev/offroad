@@ -199,8 +199,8 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     else if (hC.x < (lav + pop) * 0.4) fieldHead = vec3(0.55, 0.07, 0.035);
   }
   float hD = cv.y, wD = cv.z;
-  float ht = hD * (0.45 + 0.55 * smoothstep(0.05, 0.6, dens)) * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK);
-  float wd = wD * (0.8 + 0.4 * hC.y) * (0.35 + 0.65 * fade) * (0.6 + 0.4 * min(tall, 1.0));
+  float ht = hD * (0.55 + 0.45 * smoothstep(0.05, 0.6, dens)) * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK);
+  float wd = wD * (0.45 + 0.55 * smoothstep(0.05, 0.5, dens)) * (0.8 + 0.4 * hC.y) * (0.35 + 0.65 * fade) * (0.6 + 0.4 * min(tall, 1.0));
   float ang = hA.x * 6.2831853;
   vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1);
   if (gPart > 0) {
@@ -209,7 +209,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     wd *= 0.92 * smoothstep(0.0, 0.5, split);
   }
   vec2 facing = vec2(cos(ang), sin(ang));
-  vec2 bend = (hC - 0.5) * 0.5 + (nz.rb - 0.5) * 0.7;
+  vec2 bend = (hC - 0.5) * 0.4 + (nz.rb - 0.5) * 0.6 + facing * (gPart == 0 ? 0.3 + 0.4 * hS.x : -0.3 - 0.4 * hS.x);
   float lean = bladeLean(bq, hA.y, uWind.w);
   bend += uWind.xy * uWind.z * lean * (1.0 - 0.7 * track) + normalize(hS - 0.5 + 1e-3) * track * 1.1;
   vec2 pushed = bendShake(bendAt(bxz, uPat), uWind.w, hA.y);
@@ -234,8 +234,11 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   vGUv = vec2(pickCol, 3.0 - pickRow);
   vec3 col = mix(vec3(1.0), vec3(0.66, 0.74, 0.76), clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
   if (pickRow < 0.5) col = mix(col, vec3(1.75, 1.32, 1.7), dryness * 0.4 * hB.y);
-  vGCol = col * (0.78 + 0.44 * hA.y) * mix(vec3(0.94, 1.0, 0.94), vec3(1.08, 1.0, 1.02), hS.y);
+  vGCol = col * (0.78 + 0.44 * hA.y) * (1.35 - 0.35 * smoothstep(0.05, 0.5, dens)) * mix(vec3(0.94, 1.0, 0.94), vec3(1.08, 1.0, 1.02), hS.y);
   vGHead = fieldHead;
+  vec3 cardN = normalize(cross(side, vec3(bend.x * 0.7, 1.0, bend.y * 0.7)));
+  wd *= smoothstep(0.1, 0.5, abs(dot(cardN, normalize(cameraPosition - vec3(bxz.x, groundLevel(bxz), bxz.y)))));
+  wd = min(wd, ht * 0.9);
   vec2 foot = bxz + side.xz * aBlade.x * wd * 0.5;
   vec3 base = vec3(bxz.x, groundLevel(foot) + so.r - 0.015, bxz.y);
   float tb = aBlade.y;
@@ -259,7 +262,7 @@ float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
 vec3 normal = normalize(vNormal);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
-diffuseColor.rgb = gLeaf.rgb * vGCol * mix(1.0, mix(0.62, 1.32, smoothstep(0.0, 0.75, gT)), mix(0.35, 1.0, smoothstep(55.0, 12.0, length(vViewPosition))));
+diffuseColor.rgb = gLeaf.rgb * vGCol * mix(1.0, mix(0.72, 1.3, smoothstep(0.0, 0.75, gT)), mix(0.35, 1.0, smoothstep(55.0, 12.0, length(vViewPosition))));
 if (vGHead.r > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vGHead * (0.5 + 5.0 * gLeaf.g), smoothstep(0.3, 0.5, gT));
 giLocal = vec4(0.07, 0.088, 0.033, vGK.y);
 #if NUM_SUN_LIGHTS > 0
