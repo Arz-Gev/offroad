@@ -72,13 +72,13 @@ def town(T):
     n1 = T.nodes['N1']; q = np.array([n1['x'], n1['z']]); u = np.array([.0, -1.]); c = q + u * 27; T.add('church', *c, 0., 11, 24, 1, y=T.ground(*c)[0] + .3)
     p, t, y = T.at(R['BS1'], 48); m = np.array([-t[1], t[0]]); side = 1 if m[0] > 0 else -1; m = m * side; c = p + m * (R['BS1']['half'] + 40); yaw = np.arctan2(-m[0], -m[1]); T.square = dict(x=float((p + m * 21)[0]), z=float((p + m * 21)[1]), yaw=float(yaw), w=40., d=30., y=float(y)); T.add('hall', *c, yaw, 20, 13, 2, y=y + .25)
     sq = T.square; T.B.append(dict(type='_', x=sq['x'], z=sq['z'], yaw=yaw, w=42, d=31, R=27, y=y, n=0))
-    for rid in ('MS1', 'MS2', 'MS3', 'MS4'):
-        for sd in (1, -1): T.line(rid, sd, 5, R[rid]['len'] - 6, row, (2.35, 2.4), (0, .01) if rid != 'MS4' else (0, 9), gap=.0, drop=4.2)
+    for rid in ('MS1', 'MS2', 'MS3', 'MS4', 'MS5'):
+        for sd in (1, -1): T.line(rid, sd, 5, R[rid]['len'] - 6, row, (2.35, 2.4), (0, .01) if rid != 'MS5' else (0, 9), gap=.0, drop=4.2)
     for sd in (1, -1): T.line('BS1', sd, 8, 130, row, (2.35, 2.4), (0, 2.5), gap=.0, drop=4.2); T.line('CS1', sd, 8, 150, [('row', .5), ('house', .5)], (2.4, 4), (.5, 6), gap=.2, drop=5)
     for rid, u, ty, w, d, bk, n in (('RS2', 80, 'hotel', 24, 13, 7, 4), ('US3', 150, 'school', 34, 13, 14, 2)):
         o = T.beside(R[rid], u, -1, ty, w, d, bk, n, drop=7)
         if o: T.apron(R[rid], u, -1, o, bk, 'asphalt')
-    for rid in ('US1', 'US2', 'US3', 'US4', 'RS1', 'RS2', 'RS3', 'RS4', 'SS1', 'SS2', 'GS1', 'BS2', 'SS3'):
+    for rid in ('US1', 'US2', 'US3', 'US4', 'RS1', 'RS2', 'RS3', 'RS4', 'SS1', 'SS2', 'GS1', 'GS2', 'BS2', 'SS3'):
         for sd in (1, -1): T.line(rid, sd, 9, R[rid]['len'] - 9, homes, (4.5, 8), (4, 11), drop=5.)
     for rid, a, b, mix in (('VR', 0, 0, edge),):
         for q, r in R.items():
