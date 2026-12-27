@@ -199,7 +199,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
     else if (hC.x < (lav + pop) * 0.4) fieldHead = vec3(0.55, 0.07, 0.035);
   }
   float hD = cv.y, wD = cv.z;
-  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK);
+  float ht = hD * (0.45 + 0.55 * smoothstep(0.05, 0.6, dens)) * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK);
   float wd = wD * (0.8 + 0.4 * hC.y) * (0.35 + 0.65 * fade) * (0.6 + 0.4 * min(tall, 1.0));
   float ang = hA.x * 6.2831853;
   vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1);
@@ -217,7 +217,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   bend = bend * max(0.0, 1.0 - 0.7 * pl) + pushed * 1.1;
   ht *= 1.0 - 0.62 * smoothstep(0.5, 1.35, pl);
   vec2 away = bxz - cameraPosition.xz;
-  bend += away / max(length(away), 0.1) * 0.5 * clamp((cameraPosition.y - groundLevel(bxz)) / max(dCam, 1.0), 0.0, 1.0) * (1.0 - pl);
+  bend += away / max(length(away), 0.1) * 0.12 * clamp((cameraPosition.y - groundLevel(bxz)) / max(dCam, 1.0), 0.0, 1.0) * (1.0 - pl);
   float bl = length(bend);
   if (bl > 1.4) bend *= 1.4 / bl;
 #ifdef SWAY
@@ -240,7 +240,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   vec3 base = vec3(bxz.x, groundLevel(foot) + so.r - 0.015, bxz.y);
   float tb = aBlade.y;
   gShape(aBlade.x, tb, base, side, bend, ht, wd, gPos, objectNormal);
-  vGK.x = mix(0.6, 1.0, tb); vGK.zw = vec2(aBlade.x * (hA.y > 0.5 ? 1.0 : -1.0), split);
+  vGK.x = mix(0.6, 1.0, tb); vGK.zw = vec2(aBlade.x * (hA.y > 0.5 ? 0.25 : -0.25) + 0.25 + 0.5 * fract(hC.x * 7.3 + hS.y * 3.1), split);
   vec3 face = vec3(facing.x, 0.0, facing.y);
   objectNormal = normalize(objectNormal) + face * (dot(face, uCloudSun.xyz) < 0.0 ? -0.45 : 0.45);
 }`)
@@ -251,7 +251,7 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
       .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec4 vGK;\nvarying vec3 vGHead;\nvarying vec2 vGUv;\nuniform float uDew;\nuniform sampler2D tSward;\n' + SWAY_PARS + LEAF_PARS)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 float gT = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);
-vec2 gUv = vec2(vGK.z * 0.5 + 0.5, gT) * ${glsl2(SWARD.w - 4, SWARD.h - 2)} + ${glsl2(2, 1)};
+vec2 gUv = vec2(vGK.z, gT) * ${glsl2(SWARD.w - 4, SWARD.h - 2)} + ${glsl2(2, 1)};
 vec4 gLeaf = texture2D(tSward, (floor(vGUv + 0.5) * ${glsl2(SWARD.w, SWARD.h)} + gUv) / ${glsl2(SWARD.w * SWARD.cols, SWARD.h * SWARD.rows)});
 if (gLeaf.a < 0.42) discard;`)
       .replace('#include <normal_fragment_begin>', `
@@ -259,7 +259,7 @@ float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
 vec3 normal = normalize(vNormal);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
-diffuseColor.rgb = gLeaf.rgb * vGCol;
+diffuseColor.rgb = gLeaf.rgb * vGCol * mix(1.0, mix(0.62, 1.32, smoothstep(0.0, 0.75, gT)), mix(0.35, 1.0, smoothstep(55.0, 12.0, length(vViewPosition))));
 if (vGHead.r > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vGHead * (0.5 + 5.0 * gLeaf.g), smoothstep(0.3, 0.5, gT));
 giLocal = vec4(0.07, 0.088, 0.033, vGK.y);
 #if NUM_SUN_LIGHTS > 0
