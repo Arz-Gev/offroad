@@ -150,7 +150,7 @@ export const SITES = {
     o.shut = mat('paint', [0.45, 0.05, 0.04]); o.roof = mat('sheet', [0.3, 0.09, 0.07], 1, 0.25); o.ridge = o.roof; o.band = null;
     body(M, w, d, -DROP - 1, y1, stone, { front: [{ kind: 'door', u: w * 0.3, w: 1.1, h: 2.05, y: 0.15, tint: [0.35, 0.05, 0.04], deep: 0.3 }, ...Array.from({ length: n }, (_, f) => bays(w, 0.95, 1, f * 2.6 + 1.1, o.rnd, 2.7).filter(h => f || Math.abs(h.u - w * 0.3) > 1.8)).flat()], back: bays(w, 0.8, 0.8, 1.3, o.rnd, 3.5), left: bays(d, 0.8, 0.9, 1.3, o.rnd, 3), right: bays(d, 0.8, 0.9, 1.3, o.rnd, 3) }, o);
     gableEnds(M, w, d, y1, d * 0.38, stone, o); gable(M, w, d, y1, d * 0.38, 0.4, 0.6, o); chimney(M, w * 0.3, 0, y1 + 1.4, y1 + d * 0.38 + 0.8, o);
-    if (o.near) { steps(M, -w * 0.2, d / 2, 1.5, 0.15, o); M.beam([w / 2 + 1, -1, d / 2 + 1], [w / 2 + 1, 6.5, d / 2 + 1], 0.05, STEEL, 6); M.quad([w / 2 + 1.05, 5.4, d / 2 + 1], [w / 2 + 2.5, 5.3, d / 2 + 1.3], [w / 2 + 2.5, 6.3, d / 2 + 1.3], [w / 2 + 1.05, 6.4, d / 2 + 1], mat('plain', [0.55, 0.03, 0.03])); M.quad([w / 2 + 2.5, 5.3, d / 2 + 1.29], [w / 2 + 1.05, 5.4, d / 2 + 0.99], [w / 2 + 1.05, 6.4, d / 2 + 0.99], [w / 2 + 2.5, 6.3, d / 2 + 1.29], mat('plain', [0.55, 0.03, 0.03])); }
+    if (o.near) { steps(M, -w * 0.2, d / 2, 1.5, 0.15, o); M.beam([w / 2 + 1, -1, d / 2 + 1], [w / 2 + 1, 6.5, d / 2 + 1], 0.05, STEEL, 6); M.quad([w / 2 + 1.05, 5.4, d / 2 + 1], [w / 2 + 2.5, 5.3, d / 2 + 1.3], [w / 2 + 2.5, 6.3, d / 2 + 1.3], [w / 2 + 1.05, 6.4, d / 2 + 1], mat('plain', [0.04, 0.16, 0.36])); M.quad([w / 2 + 2.5, 5.3, d / 2 + 1.29], [w / 2 + 1.05, 5.4, d / 2 + 0.99], [w / 2 + 1.05, 6.4, d / 2 + 0.99], [w / 2 + 2.5, 6.3, d / 2 + 1.29], mat('plain', [0.04, 0.16, 0.36])); }
     return y1 + 2;
   },
   silo(M, b, o) {

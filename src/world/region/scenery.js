@@ -7,6 +7,7 @@ import { Mesher } from './mesher.js';
 import { buildHouse } from './houses.js';
 import { SITES, buildSite } from './sites.js';
 import { buildBridge } from './bridges.js';
+import { buildDam } from './dam.js';
 import { roadside } from './roadside.js';
 import { makeSkinMaterial } from './skin.js';
 import { buildHorizon } from './horizon.js';
@@ -56,8 +57,8 @@ export function buildScenery({ RAPIER, world, colliderSurface, renderer, region,
   }
   const ground = (X, Z) => region.heightAt(X, Z);
   for (const r of net.roads) for (const b of r.bridges) {
-    const M = new Mesher(3000), o = buildBridge(net, r, b, M, solids, ground);
-    if (o) put(M, o.x, o.z);
+    const M = new Mesher(3000), o = (b.kind === 'dam' ? buildDam(net, r, M, solids, ground) : buildBridge(net, r, b, M, solids, ground));
+    put(M, o.x, o.z);
   }
   const horizon = buildHorizon(region.outer, layers, snow);
   region.outer = region.photos = null;
@@ -95,5 +96,5 @@ export function buildScenery({ RAPIER, world, colliderSurface, renderer, region,
     } else if (++turn % 2) side.update(x, z, t0 + SLICE);
   };
 
-  return { group, stream, solids, update, moved, night, skin, configure() {}, busy: () => [...cells.values()].some(c => c.work) };
+  return region.scenery = { group, stream, solids, update, moved, night, skin, configure() {} };
 }

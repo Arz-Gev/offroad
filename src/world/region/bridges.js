@@ -10,7 +10,6 @@ function frames(net, r, s0, s1, step) {
 }
 
 export function bridgeKind(r, b) {
-  if (b.kind === 'dam') return 'dam';
   if (b.kind === 'viaduct' || r.name === 'Bridge street') return 'stone';
   if (r.surface !== 'asphalt') return 'timber';
   return b.kind === 'river' ? 'girder' : 'slab';
@@ -18,7 +17,6 @@ export function bridgeKind(r, b) {
 
 export function buildBridge(net, r, b, M, solids, groundAt) {
   const kind = bridgeKind(r, b), F = frames(net, r, b.s0 - 0.8, b.s1 + 0.8, 1.6), n = F.length, len = b.s1 - b.s0, mid = F[n >> 1];
-  if (kind === 'dam') return null;
   const o = { x: mid.x, y: 0, z: mid.z };
   M.at(o.x, 0, o.z);
   const P = (f, off, y) => [f.x + f.nx * off - o.x, y, f.z + f.nz * off - o.z];
