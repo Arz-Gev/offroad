@@ -123,7 +123,7 @@ export class TrafficView {
       } else {
         const x = c.x - O.x, z = c.z - O.z, h = K.base / 2;
         let grade = c.grade, y = c.y, roll = 0;
-        if (this.ground && !c.deck && c.away < 170) {
+        if (this.ground && c.away < 170) {
           const f = this.ground(x + c.hx * h, z + c.hz * h, c.y + c.grade * h, c), r = this.ground(x - c.hx * h, z - c.hz * h, c.y - c.grade * h, c), t = K.track / 2, lft = this.ground(x + c.hz * t, z - c.hx * t, c.y, c), rgt = this.ground(x - c.hz * t, z + c.hx * t, c.y, c);
           const T = L.tilt ||= { y: (f + r) / 2 - c.y, g: (f - r) / K.base, r: (rgt - lft) / K.track }, s = Math.min(1, dt * 9);
           T.y += ((f + r) / 2 - c.y - T.y) * s; T.g += ((f - r) / K.base - T.g) * s; T.r += ((rgt - lft) / K.track - T.r) * s;

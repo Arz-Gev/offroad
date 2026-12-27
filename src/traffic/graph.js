@@ -236,9 +236,10 @@ export class RoadGraph {
       if (near > TOUCH) { p.grazes.push(q); q.grazes.push(p); } else { p.crosses.push(q); q.crosses.push(p); }
     }
     if (!n.busy && n.links.some(p => Math.abs(p.bend) > 0.7)) n.busy = n.corner = true;
+    for (const a of ins) a.hold = n.busy && n.links.some(p => p.a !== a && p.tight < 9 && this.brushes(p, a, 3.95)) ? 2.6 : 0.4;
     for (const p of n.links) {
       p.yields = p.crosses.filter(q => this.before(q, p));
-      p.sweeps = n.busy ? ins.filter(a => a !== p.a && this.brushes(p, a)) : [];
+      p.sweeps = n.busy ? ins.filter(a => a !== p.a && (a.edge === p.b.edge || this.brushes(p, a))) : [];
     }
   }
 
@@ -252,10 +253,10 @@ export class RoadGraph {
     return false;
   }
 
-  brushes(p, a) {
+  brushes(p, a, wide = SWEEP) {
     for (let k = 0; k < 4; k++) {
       const i = Math.max(0, a.n - 1 - k), x = a.xs[i], z = a.zs[i];
-      for (let j = 0; j < p.n; j++) if ((p.xs[j] - x) ** 2 + (p.zs[j] - z) ** 2 < SWEEP * SWEEP) return true;
+      for (let j = 0; j < p.n; j++) if ((p.xs[j] - x) ** 2 + (p.zs[j] - z) ** 2 < wide * wide) return true;
     }
     return false;
   }
@@ -295,6 +296,7 @@ export class RoadGraph {
     p.vs.fill(Math.min(a.vs[a.n - 1], b.vs[0]));
     p.finish(1);
     p.tight = 1 / Math.max(1e-3, p.k.reduce((m, k) => Math.max(m, Math.abs(k)), 0));
+    if (p.tight < 8) for (let k = 0; k < n; k++) p.vs[k] = Math.min(p.vs[k], 3.1);
     p.hx[0] = hx0; p.hz[0] = hz0; p.hx[n - 1] = hx1; p.hz[n - 1] = hz1;
     return p;
   }
