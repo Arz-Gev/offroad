@@ -12,6 +12,7 @@ export function buildDam(net, r, M, solids, ground) {
     const a = F[k], b = F[k + 1], base = Math.min(low(a), low(b)), up = Math.min(ground(a.x + a.tz * 8, a.z - a.tx * 8), ground(b.x + b.tz * 8, b.z - b.tx * 8)) - 3, s = r.len * k / n, L = r.len / n, spill = k >= span[0] && k < span[1];
     for (let j = 0; j < 4; j++) { const p = -r.half + r.half * j / 2, q = p + r.half / 2; M.quad(P(a, p, a.y + crownAt(r, p)), P(a, q, a.y + crownAt(r, q)), P(b, q, b.y + crownAt(r, q)), P(b, p, b.y + crownAt(r, p)), mat('tar'), [p, s, q, s + L]); }
     for (const sd of [-1, 1]) {
+      if ([0, 0.5, 1].some(u => net.near(a.x + (b.x - a.x) * u - a.tz * W * sd, a.z + (b.z - a.z) * u + a.tx * W * sd, 6).some(q => q.road !== r && q.d < q.road.half + 0.4))) continue;
       const e = [[r.half, 0], [r.half, 0.16], [W - 0.3, 0.16], [W - 0.3, 1.05], [W, 1.05], [W, -0.8]], m = conc();
       for (let i = 0; i < e.length - 1; i++) { const [o0, y0] = e[i], [o1, y1] = e[i + 1], u = sd > 0 ? [b, a] : [a, b]; M.quad(P(u[0], sd * o0, u[0].y + y0), P(u[1], sd * o0, u[1].y + y0), P(u[1], sd * o1, u[1].y + y1), P(u[0], sd * o1, u[0].y + y1), m); }
       const pts = [];

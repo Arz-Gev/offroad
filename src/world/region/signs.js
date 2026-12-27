@@ -52,7 +52,16 @@ function routes(net) {
 
 export function planSigns(net, places) {
   const atlas = new SignAtlas(), list = [], far = routes(net), town = r => !!places.walks[r.id];
-  const post = (r, dir, u, face, w, h, y, out = 1.1, two = false) => { const f = net.laneAt(r, dir, 0, u, {}), c = net.at(r, dir > 0 ? u : r.len - u, {}), o = dir * (r.half + out + w / 2); list.push({ x: c.x - c.tz * o, z: c.z + c.tx * o, y: c.y, yaw: f.yaw, face, w, h, up: y, two }); };
+  const clear = (r, x, z) => !net.near(x, z, 9).some(q => q.d < q.road.half + (q.road === r ? 0.1 : 0.9));
+  const post = (r, dir, from, face, w, h, y, out = 1.1, two = false) => {
+    const o = dir * (r.half + out + w / 2);
+    for (let u = from; u > Math.max(0, from - 24); u -= 2) {
+      const f = net.laneAt(r, dir, 0, u, {}), c = net.at(r, dir > 0 ? u : r.len - u, {}), x = c.x - c.tz * o, z = c.z + c.tx * o;
+      if (!clear(r, x, z)) continue;
+      list.push({ x, z, y: c.y, yaw: f.yaw, face, w, h, up: y, two });
+      return;
+    }
+  };
   const limit = v => atlas.put(`v${v}`, 96, 96, (g, w) => { g.fillStyle = '#f4f3ee'; g.fillRect(0, 0, w, w); g.fillStyle = '#c3161c'; g.beginPath(); g.arc(48, 48, 48, 0, 7); g.fill(); g.fillStyle = '#f6f5f1'; g.beginPath(); g.arc(48, 48, 36, 0, 7); g.fill(); g.fillStyle = '#111'; text(g, String(v), 48, 51, 46, 66, 'center'); });
   const give = atlas.put('give', 96, 96, (g, w) => { g.fillStyle = '#f4f3ee'; g.fillRect(0, 0, w, w); g.fillStyle = '#c3161c'; g.beginPath(); g.moveTo(1, 6); g.lineTo(95, 6); g.lineTo(48, 90); g.fill(); g.fillStyle = '#f6f5f1'; g.beginPath(); g.moveTo(19, 17); g.lineTo(77, 17); g.lineTo(48, 69); g.fill(); });
   const chevron = s => atlas.put(`c${s}`, 96, 96, (g, w) => { g.fillStyle = '#c3161c'; g.fillRect(0, 0, w, w); g.fillStyle = '#f6f5f1'; g.beginPath(); const X = x => (s > 0 ? x : 96 - x); for (const [x, y] of [[18, 8], [46, 8], [82, 48], [46, 88], [18, 88], [54, 48]]) g.lineTo(X(x), y); g.fill(); });
@@ -100,7 +109,7 @@ export function planSigns(net, places) {
       const sg = Math.sign(tight), n = Math.max(2, Math.min(7, Math.round((e - s) / 9)));
       if (Math.abs(tight) > 1 / 42) for (let i = 0; i < n; i++) for (const dir of [1, -1]) {
         const c = net.at(r, s + (e - s) * (i + 0.5) / n, {}), o = -sg * (r.half + 1.5), face = Math.atan2(-c.tx * dir, -c.tz * dir) - sg * dir * 0.35;
-        list.push({ x: c.x - c.tz * o, z: c.z + c.tx * o, y: c.y, yaw: face, face: chevron(sg * dir), w: 0.55, h: 0.55, up: 0.75 });
+        if (clear(r, c.x - c.tz * o, c.z + c.tx * o)) list.push({ x: c.x - c.tz * o, z: c.z + c.tx * o, y: c.y, yaw: face, face: chevron(sg * dir), w: 0.55, h: 0.55, up: 0.75 });
       }
       if (s > 70) post(r, 1, s - 55, bend(sg), 0.8, 0.8, 1.8); if (e < r.len - 70) post(r, -1, r.len - e - 55, bend(-sg), 0.8, 0.8, 1.8);
       s = e + 30;

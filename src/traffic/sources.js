@@ -14,7 +14,7 @@ function parapets(net) {
 export function fromNet(net) {
   const nodes = net.nodes.map(n => ({ id: n.id, x: n.x, z: n.z, exit: n.kind === 'edge' })), edges = [];
   for (const r of net.roads) {
-    if (r.single || r.n < 3) continue;
+    if (r.single || !r.rank || r.n < 3) continue;
     const arm = end => net.node(end ? r.to : r.from)?.arms.find(a => a.road === r.id && a.end === end);
     const a = arm(0), b = arm(1);
     edges.push({

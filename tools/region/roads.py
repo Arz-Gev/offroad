@@ -9,8 +9,8 @@ CLASS = {
 RANK = ['main', 'side', 'street', 'lane', 'gravel', 'track']
 NODES = {
     'W': (-3690, 30), 'E': (3690, 335), 'N': (1640, -3690),
-    'Lw': (-3400, 30), 'Tu': (-1640, -20), 'T0': (-430, -215), 'T1': (-150, -165), 'T2': (60, -84), 'T3': (252, -42), 'T4': (530, -24), 'E1': (1540, 40), 'E2': (2330, 90), 'E3': (3060, 205),
-    'N1': (-2, -236), 'N2': (900, -1680), 'N3': (1560, -2680), 'N4': (1730, -3020), 'T5': (640, -62),
+    'Lw': (-3400, 30), 'Tu': (-1640, -20), 'T0': (-430, -215), 'T1': (-150, -165), 'T2': (60, -84), 'T3': (252, -42), 'T6': (338, -38), 'T4': (530, -24), 'E1': (1540, 40), 'E2': (2330, 90), 'E3': (3060, 205),
+    'N1': (-2, -236), 'N2': (1090, -1915), 'N3': (1560, -2680), 'N4': (1730, -3020), 'T5': (640, -62),
     'U1': (128, -186), 'U2': (285, -134), 'U3': (415, -116), 'R1': (-60, 30), 'R2': (72, 52), 'R3': (230, 66), 'R4': (385, 60), 'K1': (-52, -122),
     'S0': (64, 336), 'S1': (-330, 400), 'S2': (-1240, 560), 'S3': (-2060, 800), 'S4': (-2790, 830), 'S5': (-3440, 520), 'S6': (300, 372), 'S7': (880, 400), 'S8': (1480, 440), 'Sa': (70, 440), 'Sb': (255, 452),
     'D1': (1268, 1492), 'D2': (1144, 1620), 'D3': (1010, 2380), 'D4': (640, 2830), 'S9': (1190, 415),
@@ -21,10 +21,10 @@ NODES = {
     'C1': (-330, -690), 'Q1': (1240, -330), 'B1': (-880, -250), 'F1': (1880, 640),
 }
 EDGES = [
-    ('Valley road', 'main', ['W', 'Lw', 'Tu', 'B1', 'T0', 'T1'], 'r'), ('Main street', 'main', ['T1', 'K1', 'T2', 'T3', 'T4'], 'l'), ('Valley road', 'main', ['T4', 'E1', 'E2', 'E3', 'E'], 'r'),
+    ('Valley road', 'main', ['W', 'Lw', 'Tu', 'B1', 'T0', 'T1'], 'r'), ('Main street', 'main', ['T1', 'K1', 'T2', 'T3', 'T6', 'T4'], 'l'), ('Valley road', 'main', ['T4', 'E1', 'E2', 'E3', 'E'], 'r'),
     ('Brenn road', 'main', ['T4', 'T5'], 'l'), ('Brenn road', 'main', ['T5', 'N2', 'N3', 'N4', 'N'], 'r'),
     ('Bridge street', 'side', ['T2', 'R2', 'S0'], 'l'), ('Lake road', 'side', ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'Lw'], 'r'), ('Mill road', 'side', ['S0', 'S6', 'S7', 'S9', 'S8', 'E1'], 'r'),
-    ('Upper street', 'street', ['T1', 'N1', 'U1', 'U2', 'U3', 'T4'], 'l'), ('River street', 'street', ['K1', 'R1', 'R2', 'R3', 'R4', 'T4'], 'l'), ('Church street', 'street', ['T2', 'N1'], 'l'), ('School street', 'street', ['U1', 'T3', 'R3'], 'l'), ('Garden street', 'street', ['U3', 'R4'], 'l'),
+    ('Upper street', 'street', ['T1', 'N1', 'U1', 'U2', 'U3', 'T4'], 'l'), ('River street', 'street', ['K1', 'R1', 'R2', 'R3', 'R4', 'T4'], 'l'), ('Church street', 'street', ['T2', 'N1'], 'l'), ('School street', 'street', ['U1', 'T3', 'R3'], 'l'), ('Garden street', 'street', ['U3', 'T6', 'R4'], 'l'),
     ('South street', 'street', ['S0', 'Sa', 'Sb', 'S6'], 'l'),
     ('Dam road', 'side', ['S9', 'D1'], 'r'), ('Dam crest', 'side', ['D1', 'D2'], 'l'), ('Tur road', 'side', ['Tu', 'V1'], 'r'), ('Orsa pass', 'side', ['V1', 'P2', 'N2'], 'r'),
     ('Tur road', 'gravel', ['V1', 'V2', 'V3'], 'r'), ('Forest road', 'gravel', ['V2', 'V4', 'Lw'], 'r'), ('Sorn road', 'gravel', ['S3', 'H1', 'H2'], 'r'), ('Farm lane', 'lane', ['S8', 'F1', 'G0'], 'r'), ('Gran road', 'gravel', ['G0', 'G1', 'G2', 'G3'], 'r'), ('Orel road', 'gravel', ['E2', 'O1', 'O2'], 'r'),
@@ -70,6 +70,9 @@ def astar(h, cost, si, sj, ti, tj, sdir, tdir, i0, j0, i1, j1, C, gmax, wslope, 
     while end >= 0: c = end // 17; out.append(np.int64((c // H + i0) * 100000 + c % H + j0)); end = fr[end]
     return out
 
+R0 = 1
+OTHER_SIDE = {('Tur road', 'gravel', 'V1'), ('Ridge track', 'track', 'P2')}
+
 def near_dir(v):
     a = np.arctan2(v[1], v[0]); return int(np.argmin(np.abs((MA - a + np.pi) % (2 * np.pi) - np.pi)))
 
@@ -91,7 +94,17 @@ def main():
     town = ss(60, 0, np.maximum(np.maximum(-330 - XX, XX - 640), np.maximum(-330 - ZZ, ZZ - 120))) * 3; base += town
     dam = np.hypot(XX - DAM['c'][0], ZZ - DAM['c'][1]) < 95; base[dam] = np.minimum(base[dam], 0); hr = np.where(dam & (hr < DAM['crest']), DAM['crest'], hr)
     base = base.astype(np.float32); hr = hr.astype(np.float32); done, used = [], np.zeros(h.shape, np.float32)
-    tang = {}
+    tang = {}; laid = []
+    def shut(cost, own, ends):
+        for q in laid + own:
+            m = np.ones(len(q), bool)
+            for e in ends: m &= np.hypot(*(q - e).T) > 46
+            if m.any():
+                i, j = [np.round(v).astype(int) for v in ij(q[m][:, 0], q[m][:, 1])]
+                for a in range(-R0, R0 + 1):
+                    for b in range(-R0, R0 + 1):
+                        if a * a + b * b <= R0 * R0 + 1: cost[np.clip(i + a, 0, N - 1), np.clip(j + b, 0, N - 1)] = 1e7
+        return cost
     for name, cls, nodes, how in EDGES:
         K = CLASS[cls]
         if how == 'l':
@@ -106,7 +119,7 @@ def main():
                     if (first and k > 0) or (not first and k < len(nodes) - 2) or nm not in tang: continue
                     t = tang[nm][0]
                     if tang[nm][1] == 'through':
-                        nrm = np.array([-t[1], t[0]]); nrm *= np.sign(nrm @ (oth - pt)) or 1
+                        nrm = np.array([-t[1], t[0]]); nrm *= (np.sign(nrm @ (oth - pt)) or 1) * (-1 if (name, cls, nm) in OTHER_SIDE else 1)
                     else: nrm = -t if tang[nm][1] == 'end' else t
                     st = 20 if cls != 'main' else 28; e = pt + nrm * st
                     if first: A0 = e; pre = [pt + nrm * q for q in np.arange(0, st, 4)]; sd = near_dir(nrm)
@@ -115,7 +128,7 @@ def main():
                 via = k < len(nodes) - 2; ea = 0.
                 if via: u, v = B - A, np.array(NODES[nodes[k + 2]], float) - B; u, v = u / np.hypot(*u), v / np.hypot(*v); m_ = u + v if np.hypot(*(u + v)) > .3 else np.array([-u[1], u[0]]); ea = float(np.arctan2(m_[1], m_[0]))
                 (si, sj), (ti, tj) = [[int(round(v)) for v in ij(*q)] for q in (A0, B0)]; M = 95 if cls in ('side', 'gravel', 'track', 'main') else 45
-                box = max(1, min(si, ti) - M), max(1, min(sj, tj) - M), min(N - 1, max(si, ti) + M), min(N - 1, max(sj, tj) + M); cost = base + used; cost[si, sj] = 0; cost[ti, tj] = 0
+                box = max(1, min(si, ti) - M), max(1, min(sj, tj) - M), min(N - 1, max(si, ti) + M), min(N - 1, max(sj, tj) + M); cost = shut(base + used, [resline(np.array(q, float), 4.) for q in legs], [np.array(NODES[a], float), np.array(NODES[b], float), A0, B0]); cost[si, sj] = 0; cost[ti, tj] = 0
                 r = astar(hr, cost.astype(np.float32), si, sj, ti, tj, sd, td, *box, C, K['grade'] * .86, K['slope'] * 3, K['turn'], MVA, MA, 1.1, 14., 6. if via else 0., ea)
                 if len(r) < 2: print('NO WAY', name, a, b); legs.append(np.array([A0, (A0 + B0) / 2, B0])); continue
                 c = np.array(r)[::-1]; q = np.column_stack([c // 100000, c % 100000]) * C - H8; head = near_dir(q[-1] - q[-2]); q = q.astype(float)
@@ -130,7 +143,7 @@ def main():
             if nm not in tang: tang[nm] = (t, 'through' if 0 < i < len(pts) - 1 else 'end' if i == 0 else 'start')
             elif tang[nm][1] != 'through': tang[nm] = (tang[nm][0], 'through')
         d = cKDTree(pts).query(np.stack([XX.ravel(), ZZ.ravel()], 1), distance_upper_bound=60, workers=-1)[0].reshape(h.shape); used = np.maximum(used, 5 * ss(34, 14, d)).astype(np.float32)
-        done.append(dict(name=name, cls=cls, nodes=nodes, pts=pts)); L = np.hypot(*np.diff(pts, axis=0).T).sum(); z = at(hr, pts[:, 0], pts[:, 1]); 0 and print(f'{name:14s} {cls:7s} {L:6.0f} m  {z.min():.0f}..{z.max():.0f}', flush=True)
+        laid.append(resline(np.array(pts, float), 4.)); done.append(dict(name=name, cls=cls, nodes=nodes, pts=pts)); L = np.hypot(*np.diff(pts, axis=0).T).sum(); z = at(hr, pts[:, 0], pts[:, 1]); 0 and print(f'{name:14s} {cls:7s} {L:6.0f} m  {z.min():.0f}..{z.max():.0f}', flush=True)
     pickle.dump(dict(roads=done, nodes={k: tuple(map(float, v)) for k, v in NODES.items()}, S=S), open(f'{OUT}/r1.pkl', 'wb'))
     COL = dict(main='#ff3020', side='#ff9020', street='#ffd040', lane='#ffe890', gravel='#ffffff', track='#e0c0a0')
     def extra(ax):
