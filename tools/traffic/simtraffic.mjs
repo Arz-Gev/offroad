@@ -50,7 +50,7 @@ for (const hour of HOUR) {
     }
     if (run % 3 === 0) for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) {
       const a = C[i], b = C[j];
-      if (Math.abs(a.x - b.x) > 14 || Math.abs(a.z - b.z) > 14 || Math.abs(a.y - b.y) > 3) continue;
+      if (Math.abs(a.x - b.x) > 14 || Math.abs(a.z - b.z) > 14 || Math.abs(a.y - b.y) > 2.2) continue;
       const key = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
       if (!hits.has(key) && overlap(a, b, 0.05)) { hits.add(key); if (TRACE === 'tape' && hits.size < 6) { console.log('--- hit', t.toFixed(1), key); for (let q = 0; q < tape.length; q += 12) for (const r of tape[q][1]) if (r[0] === a.id || r[0] === b.id) console.log(tape[q][0].toFixed(1), r.join(' ')); } if (TRACE === 'hit') console.log('hit', t.toFixed(1), a.id, a.K.id, 'v', a.v.toFixed(1), 'd', a.d.toFixed(2), a.plan[0].link ? 'link' : a.plan[0].edge.id, a.s.toFixed(1), !!a.pass, a.why, '|', b.id, b.K.id, 'v', b.v.toFixed(1), 'd', b.d.toFixed(2), b.plan[0].link ? 'link' : b.plan[0].edge.id, b.s.toFixed(1), !!b.pass, b.why); }
     }

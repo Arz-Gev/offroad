@@ -439,6 +439,15 @@ export class TrafficSim {
     if (c.flash > 0) c.flash -= this.dt;
   }
 
+  beside(c, not) {
+    for (const list of [this.others, c.plan[0].cars]) for (const w of list) {
+      if (w === c || w === not) continue;
+      const dx = w.x - c.x, dz = w.z - c.z, along = dx * c.hx + dz * c.hz, side = -dx * c.hz + dz * c.hx, half = w.half ?? w.long / 2;
+      if (side > 0.8 && side < 5 && w.hx * c.hx + w.hz * c.hz > 0.5 && along > -(c.half + half + 3) && along < c.half + half + 2) return w;
+    }
+    return null;
+  }
+
   passing(c) {
     const P = c.pass, o = P.ob;
     P.t += this.dt;
@@ -447,20 +456,24 @@ export class TrafficSim {
       if (o.removed) { c.pass = null; return; }
       const w = this._w ||= {}; w.x = o.x; w.z = o.z; w.hx = o.hx; w.hz = o.hz; w.vx = o.hx * o.v; w.vz = o.hz * o.v; w.long = o.K.len; w.wide = o.wide;
       const n = this.along(c, w);
-      if (!n) { c.pass = null; return; }
+      if (!n) { if (Math.hypot(o.x - c.x, o.z - c.z) > c.half + (o.half ?? o.long / 2) + 3) c.pass = null; return; }
       ({ along, halfL, va, lat } = n);
     } else {
       const n = this.along(c, o);
-      if (!n) { c.pass = null; return; }
+      if (!n) { if (Math.hypot(o.x - c.x, o.z - c.z) > c.half + (o.half ?? o.long / 2) + 3) c.pass = null; return; }
       ({ along, halfL, va, lat } = n);
     }
     P.beside = Math.abs(c.d - lat) > (c.wide + (o.wide ?? 1.9)) / 2 + 0.12;
-    if (along < -(c.half + halfL + (P.stopped ? 1.2 : 5 + 0.3 * c.v))) { c.pass = null; c.tail = 0; c.blocked = 0; return; }
+    if (along < -(c.half + halfL + (P.stopped ? 1.2 : 5 + 0.3 * c.v))) {
+      const next = this.beside(c, o);
+      if (next) { P.ob = next; P.t = 0; P.beside = true; return; }
+      c.pass = null; c.tail = 0; c.blocked = 0; return;
+    }
     P.done = along < 0;
     if (P.stopped && va > 2.5 && !P.beside) { c.pass = null; return; }
     if (P.crosses && along > 0) {
       const on = this.oncoming(c, 260), t = (along + c.half + halfL + 6) / Math.max(1.5, c.v - va);
-      if (!P.stopped && on < c.v * t + 22 * t * 0.6 && along > c.half * 0.5) { c.pass = null; c.tail = -4; return; }
+      if (!P.stopped && on < c.v * t + 22 * t * 0.6 && along > c.half + halfL + 0.8) { c.pass = null; c.tail = -4; return; }
       if (P.stopped && !P.beside && on < 28) c.pass = null;
     }
     if (P.t > 40) c.pass = null;
@@ -483,7 +496,7 @@ export class TrafficSim {
     if (s < 0 && c.was) { s += c.was.len; path = c.was; }
     else for (let i = 0; s > P[i].len && i + 1 < P.length; ) { s -= P[i].len; path = P[++i]; }
     path.at(s, out);
-    const d = c.d + (off && c.v > 0.5 ? clamp(c.dv / c.v, -0.25, 0.25) * off : 0);
+    const d = c.d + (off && c.v > 0.5 ? clamp(c.dv / Math.max(c.v, 2.2), -0.25, 0.25) * off : 0);
     out.x -= out.hz * d; out.z += out.hx * d;
     return out;
   }
