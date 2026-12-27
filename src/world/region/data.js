@@ -18,15 +18,20 @@ export async function fetchRegion(base) {
     if (!r.ok) throw new Error(`region/${f} ${r.status}`);
     return r[as]();
   };
-  const [land, cover, roads, water] = await Promise.all([get('land.bin', 'arrayBuffer'), get('cover.bin', 'arrayBuffer'), get('roads.json', 'json'), get('water.json', 'json')]);
-  return { land, cover, roads, water };
+  const [land, cover, roads, water, places] = await Promise.all([get('land.bin', 'arrayBuffer'), get('cover.bin', 'arrayBuffer'), get('roads.json', 'json'), get('water.json', 'json'), get('places.json', 'json')]);
+  return { land, cover, roads, water, places };
 }
 
-export async function openRegion({ land, cover, roads, water }) {
-  const [b, c] = await Promise.all([inflate(land), inflate(cover)]), m = INNER.n * INNER.n, k = COVER.n * COVER.n;
+export async function readLand(land) {
+  const b = await inflate(land);
+  return { inner: unpack(b, 0, INNER), outer: unpack(b, INNER.n * INNER.n * 2, OUTER) };
+}
+
+export async function openRegion({ land, cover, roads, water, places }) {
+  const [h, c] = await Promise.all([readLand(land), inflate(cover)]), k = COVER.n * COVER.n;
   return {
-    inner: unpack(b, 0, INNER), outer: unpack(b, m * 2, OUTER),
+    ...h,
     forest: c.subarray(0, k), kind: c.subarray(k, 2 * k), use: c.subarray(2 * k, 3 * k), lake: c.subarray(3 * k, 4 * k),
-    roads, water,
+    roads, water, places,
   };
 }
