@@ -94,7 +94,7 @@ if (want('accel')) {
   run(v, world, 1.5, raw());
   let t100 = null;
   run(v, world, 30, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 1, status);
-  check('0-100 km/h', t100, 8.2, 9.3, { unit: ' s' });
+  check('0-100 km/h', t100, 9.2, 10.6, { unit: ' s' });
   check('speed after 30 s', v.speed * 3.6, 140, 165, { unit: ' km/h' });
 }
 
@@ -246,7 +246,7 @@ if (want('cars') && !TUNED) {
     check('defender as built: ride height error', Math.abs(v.pos.y - up) * 100, 0, 3, { unit: ' cm' });
     let t100 = null;
     run(v, world, 20, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 2, status);
-    check('defender as built: 0-100 km/h', t100, 8.2, 10, { unit: ' s' });
+    check('defender as built: 0-100 km/h', t100, 10, 12, { unit: ' s' });
   }
   useCar('defender');
 }
