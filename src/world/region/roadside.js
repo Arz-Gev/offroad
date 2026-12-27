@@ -52,7 +52,7 @@ export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
   }
 
   function walk(M, c, r, s0, s1, sd) {
-    const W = 1.95, curb = mat('concrete', [1.15, 1.14, 1.1]), pav = mat('paving', [1.05, 1.03, 1]), n = Math.ceil((s1 - s0) / 1), h = 0.13;
+    const W = 1.95, curb = mat('concrete', [0.9, 0.89, 0.86]), pav = mat('paving', [0.8, 0.79, 0.77]), n = Math.ceil((s1 - s0) / 1), h = 0.13;
     let was = null;
     for (let k = 0; k <= n; k++) {
       const s = s0 + (s1 - s0) * k / n, f = net.at(r, s, {}), x = f.x - f.tz * sd * (r.half + 1), z = f.z + f.tx * sd * (r.half + 1), bridge = r.bridges.some(b => s > b.s0 - 1 && s < b.s1 + 1);
