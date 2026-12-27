@@ -22,7 +22,7 @@ export default {
       { ...CORNER, ...TWO_SHOCKS, z: 2.22, group: 1 },
     ],
     tire: { print: 'chevron', size: 45, widthIn: 15.5, rimRadius: 0.2286, inertia: 25, pressure: 36, minPressure: 7, maxPressure: 43, kScale: 1.7, hubDrag: 9, hubDragV: 4.5, fnRef: 16000 },
-    steer: { maxAngle: 0.33, ratio: 22, kingpinTrack: 2.0, centreZ: 1.55, rate: 0.42, casterTrail: 0.03, pneuTrail: 0.05, stiffness: 250000 },
+    steer: { maxAngle: 0.40, ratio: 22, kingpinTrack: 2.0, centreZ: 1.55, rate: 0.42, casterTrail: 0.03, pneuTrail: 0.05, stiffness: 250000 },
     brakes: { front: 6500, rear: 5500, handbrake: 30000, handbrakeHold: 80000 },
     drive: { rwd: [], handbrake: [0, 1, 2, 3] },
     manual: { ratios: [7.82, 4.03, 2.50, 1.53, 1.00], reverse: 7.38 },
@@ -77,5 +77,9 @@ export default {
     ],
   },
 
-  tests: {},
+  was: { steering: { lock: 18.9076 } },
+
+  tests: {
+    road: { from: 60, stop: [20, 27], circle: [25, 28.5], kmh: 60 },
+  },
 };
