@@ -156,7 +156,7 @@ async function main() {
   const props = buildProps(RAPIER, world, terrain, colliderSurface, makeRockMaterial(terrainView.layers, { noise: terrainView.uniforms.tNoise, wet: terrainView.uniforms.uWet }), win0, bark, movers);
   scene.add(props.group);
   scenery.parts.push(props);
-  const extras = map.extras?.({ RAPIER, world, terrain, colliderSurface, bark, renderer, region, wet: terrainView.uniforms.uWet, env, layers, snow });
+  const extras = map.extras?.({ RAPIER, world, terrain, movers, colliderSurface, bark, renderer, region, wet: terrainView.uniforms.uWet, env, layers, snow });
   if (extras) scene.add(extras.group || extras);
   if (extras?.update) scenery.parts.push(extras);
   const solid = (x, z) => { props.stream.update(x, z); extras?.stream?.update(x, z); };
@@ -394,8 +394,8 @@ async function main() {
     pipeline.reflect.shift(_shiftM);
     pipeline.taa.shift(_shiftM);
     env.sun.shadow.shift?.(dx, dz);
-    setOrigin(w.ox, w.oz); extras?.moved?.();
-    Object.assign(terrain, t);
+    setOrigin(w.ox, w.oz);
+    Object.assign(terrain, t); extras?.moved?.();
     terrain.collider = job.collider;
     lap();
     env.soften(); env.dirty = true;

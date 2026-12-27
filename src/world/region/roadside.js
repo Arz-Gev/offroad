@@ -1,8 +1,9 @@
 import { mat, SKIN } from './mesher.js';
 import { crownAt } from './bridges.js';
-import { drawSign } from './signs.js';
+import { ORIGIN } from '../origin.js';
+import { MAP_SIZE } from '../terrain.js';
 
-const CELL = 128, REACH = 420, WHITE = [0.78, 0.77, 0.72];
+const CELL = 128, REACH = 420, HALF = MAP_SIZE / 2, WHITE = [0.78, 0.77, 0.72];
 
 function pieces(net) {
   const out = [];
@@ -10,9 +11,7 @@ function pieces(net) {
   return out;
 }
 
-const hash = v => { const s = Math.sin(v * 12.9898) * 43758.5453; return s - Math.floor(s); };
-
-export function roadside({ net, places, signs, put, solids, skin, ground, land, Mesher }) {
+export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
   const cells = new Map(), F = {};
   const cellAt = (x, z) => { const i = Math.floor(x / CELL), j = Math.floor(z / CELL), k = `${i},${j}`; if (!cells.has(k)) cells.set(k, { x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, jobs: [], marks: [], mesh: null, paint: null }); return cells.get(k); };
   const crossing = (x, z, r, m) => net.near(x, z, 9).some(q => q.road !== r && q.d < q.road.half + m);
@@ -115,47 +114,13 @@ export function roadside({ net, places, signs, put, solids, skin, ground, land, 
     });
   });
 
-  for (const [id, list] of Object.entries(places.fences)) {
-    const r = net.road(id);
-    for (const [a, b, sd, wire] of list) for (let s = a; s < b - 1; s += 30) {
-      const e = Math.min(b, s + 30), q = net.at(r, (s + e) / 2, {}), c = cellAt(q.x, q.z), off = sd * (r.half + 3.1), n = Math.max(1, Math.round((e - s) / 3));
-      c.jobs.push(M => {
-        const age = hash(s * 0.37 + a), m = mat('board', [0.95 + 0.4 * age, 0.86 + 0.42 * age, 0.76 + 0.46 * age]), line = mat('plain', [0.2, 0.2, 0.2], 1, 0.5);
-        let was = null;
-        for (let k = 0; k <= n; k++) {
-          const f = net.at(r, s + (e - s) * k / n, {}), h = hash(s + k * 1.7), x = f.x - f.tz * off + (h - 0.5) * 0.12, z = f.z + f.tx * off + (hash(s + k * 3.1) - 0.5) * 0.12, y = land(x, z), X = x - c.x, Z = z - c.z, H = wire ? 1.12 : 1.18, lean = (h - 0.5) * 0.09;
-          if (k < n || e === b) M.beam([X, y - 0.4, Z], [X + lean, y + H + (h - 0.5) * 0.08, Z - lean], wire ? 0.05 : 0.062, m, 6);
-          if (was) for (const [i, t] of (wire ? [0.35, 0.68, 1.02] : [0.52, 0.98]).entries()) {
-            const d = wire ? 0 : (hash(s + k * 5.3 + i) - 0.5) * 0.07;
-            if (wire) M.beam([was[0], was[1] + t, was[2]], [X, y + t, Z], 0.006, line, 3); else M.beam([was[0], was[1] + t + d, was[2]], [X, y + t - d, Z], 0.048, m, 5);
-          }
-          was = [X, y, Z];
-        }
-      });
-    }
-  }
-
-  for (const [x, z, yaw] of places.bales) {
-    const c = cellAt(x, z), y0 = ground(x, z);
-    solids.push({ x, z, box: [0.62, 0.7, 0.55], y: y0 + 0.65, yaw, surface: 'dirt' });
-    c.jobs.push(M => {
-      const y = land(x, z) + 0.68, sn = Math.sin(yaw), cs = Math.cos(yaw), X = x - c.x, Z = z - c.z, t = 0.92 + 0.2 * hash(x), side = mat('hay', [t, t * 0.97, t * 0.9]), N = 18, R = 0.74, W = 0.62;
-      const at = (a, u, k = 1) => [X + cs * u + sn * Math.sin(a) * R * k, y + Math.cos(a) * R * k, Z - sn * u + cs * Math.sin(a) * R * k];
-      for (let k = 0; k < N; k++) {
-        const a = k / N * 2 * Math.PI, b = (k + 1) / N * 2 * Math.PI, s = a * R, e = b * R;
-        M.quad(at(a, -W), at(b, -W), at(b, W), at(a, W), side, [s, 0, e, W * 2]);
-        for (const g of [-1, 1]) for (const [p, q] of [[1, 0.5], [0.5, 0]]) { const P = [at(a, g * W, p), at(b, g * W, p), at(b, g * W, q), at(a, g * W, q)]; M.quad(...(g > 0 ? P : [P[1], P[0], P[3], P[2]]), { ...side, ao: 0.86 }, [s * 2, p, e * 2, q]); }
-      }
-    });
-  }
-
-  for (const q of signs) { const c = cellAt(q.x, q.z); c.jobs.push(M => drawSign(M, q, q.x - c.x, q.z - c.z)); }
-
-  const list = [...cells.values()];
+  let list = null, things = null;
+  const drop = l => { for (const m of l) { m.parent.remove(m); m.geometry.dispose(); } };
   const update = (x, z, until) => {
+    list ||= [...cells.values()];
     for (const c of list) {
       const d = Math.hypot(c.x - x, c.z - z);
-      if (c.mesh && d > REACH + 120) { for (const m of c.mesh) { m.parent.remove(m); m.geometry.dispose(); } c.mesh = null; }
+      if (c.mesh && d > REACH + 120) { drop(c.mesh); c.mesh = null; if (c.old) drop(c.old); c.old = null; }
     }
     let best = null, bd = REACH;
     for (const c of list) if (!c.mesh) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
@@ -164,11 +129,18 @@ export function roadside({ net, places, signs, put, solids, skin, ground, land, 
     while (w.j < best.jobs.length && performance.now() < until) best.jobs[w.j++](w.M);
     while (w.j >= best.jobs.length && w.k < best.marks.length && performance.now() < until) best.marks[w.k++](w.N);
     if (w.j < best.jobs.length || w.k < best.marks.length) return;
-    best.mesh = [];
+    if (best.old) drop(best.old);
+    best.old = null; best.mesh = [];
     if (w.M.n) best.mesh.push(put(w.M, best.x, best.z));
     if (w.N.n) best.mesh.push(put(w.N, best.x, best.z, { cast: false, material: skin.decal }));
     for (const m of best.mesh) m.updateMatrixWorld(true);
     best.work = null;
+    things?.built(best);
   };
-  return { update, cells };
+  const moved = () => {
+    const far = HALF - CELL / 2;
+    for (const c of cells.values()) if (c.rough && Math.abs(c.x - ORIGIN.x) < far && Math.abs(c.z - ORIGIN.z) < far) { c.rough = false; c.work = null; if (c.mesh) { c.old = c.mesh; c.mesh = null; } }
+    things?.moved();
+  };
+  return { update, moved, cells, cellAt, add: t => { things = t; } };
 }
