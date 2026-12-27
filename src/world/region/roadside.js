@@ -1,8 +1,10 @@
 import { mat, SKIN } from './mesher.js';
 import { crownAt } from './bridges.js';
 import { ORIGIN } from '../origin.js';
+import { WALK, streetCorners } from './corners.js';
 import { MAP_SIZE } from '../terrain.js';
 
+const curb = mat('concrete', [0.9, 0.89, 0.86]), pav = mat('paving', [0.8, 0.79, 0.77]);
 const CELL = 128, REACH = 420, HALF = MAP_SIZE / 2, WHITE = [0.78, 0.77, 0.72];
 
 function pieces(net) {
@@ -20,6 +22,13 @@ export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
     const r = p.road, q = net.at(r, (p.s0 + p.s1) / 2, F), c = cellAt(q.x, q.z);
     if (r.surface === 'asphalt' && r.class !== 'lane') c.marks.push(M => markings(M, c, r, p.s0, p.s1));
     if (places.walks[r.id]) for (const sd of [-1, 1]) c.jobs.push(M => walk(M, c, r, p.s0, p.s1, sd));
+  }
+
+  const cuts = new Map();
+  for (const q of streetCorners(net, places.walks)) {
+    for (const a of q.arms) cuts.set(`${a.id} ${a.end} ${a.side}`, a.cut);
+    const c = cellAt(q.x, q.z);
+    c.jobs.push(M => corner(M, c, q));
   }
 
   const P = (c, f, off, y) => [f.x - f.tz * off - c.x, y, f.z + f.tx * off - c.z];
@@ -51,8 +60,23 @@ export function roadside({ net, places, put, solids, skin, ground, Mesher }) {
     }
   }
 
+  function corner(M, c, q) {
+    const h = 0.13, n = 9, g0 = Math.atan2(q.a[0] - q.C[0], q.a[1] - q.C[1]), turn = Math.atan2(q.b[0] - q.C[0], q.b[1] - q.C[1]) - g0, sweep = turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI));
+    const p = (r, k, y) => { const g = g0 + sweep * k / n; return [q.C[0] + Math.sin(g) * r - c.x, q.yA + (q.yB - q.yA) * k / n + y, q.C[1] + Math.cos(g) * r - c.z]; }, R = q.R, e = R - 0.16, f = R - WALK;
+    for (let k = 0; k < n; k++) {
+      const [i, j] = sweep > 0 ? [k, k + 1] : [k + 1, k], s = Math.abs(sweep) / n * R, t = k * s;
+      M.quad(p(R, i, -0.12), p(R, j, -0.12), p(R, j, h), p(R, i, h), curb, [t, 0, t + s, 0.25]);
+      M.quad(p(R, i, h), p(R, j, h), p(e, j, h), p(e, i, h), curb, [t, 0, t + s, 0.16]);
+      M.quad(p(e, i, h - 0.004), p(e, j, h - 0.004), p(f, j, h - 0.004), p(f, i, h - 0.004), pav, [t, 0, t + s, WALK - 0.16]);
+      M.quad(p(f, i, h), p(f, j, h), p(f, j, -0.3), p(f, i, -0.3), curb);
+    }
+  }
+
   function walk(M, c, r, s0, s1, sd) {
-    const W = 1.95, curb = mat('concrete', [0.9, 0.89, 0.86]), pav = mat('paving', [0.8, 0.79, 0.77]), n = Math.ceil((s1 - s0) / 1), h = 0.13;
+    const W = WALK, h = 0.13;
+    s0 = Math.max(s0, cuts.get(`${r.id} 0 ${sd}`) ?? 0); s1 = Math.min(s1, r.len - (cuts.get(`${r.id} 1 ${sd}`) ?? 0));
+    if (s1 - s0 < 0.05) return;
+    const n = Math.ceil(s1 - s0);
     let was = null;
     for (let k = 0; k <= n; k++) {
       const s = s0 + (s1 - s0) * k / n, f = net.at(r, s, {}), x = f.x - f.tz * sd * (r.half + 1), z = f.z + f.tx * sd * (r.half + 1), bridge = r.bridges.some(b => s > b.s0 - 1 && s < b.s1 + 1);

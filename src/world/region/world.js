@@ -4,6 +4,7 @@ import { INNER, OUTER, COVER } from './data.js';
 import { RoadNet } from './roadNet.js';
 import { spotsOf } from './spots.js';
 import { Places } from './places.js';
+import { streetCorners } from './corners.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BLOCK = 32;
@@ -44,6 +45,7 @@ export class RegionWorld extends World {
     this.data = data;
     this.net = new RoadNet(data.roads);
     this.places = new Places(data.places);
+    this.corners = streetCorners(this.net, this.places.walks);
     this.waters = data.water.lines.map(l => {
       const n = l.d.length / 4, w = { id: l.id, kind: l.kind, into: l.into, out: l.out, xs: new Float64Array(n), ys: new Float64Array(n), zs: new Float64Array(n), ws: new Float64Array(n) };
       const a = [0, 0, 0, 0], to = [w.xs, w.ys, w.zs, w.ws];
