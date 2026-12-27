@@ -66,7 +66,7 @@ export const DEFAULTS = {
   gTerrain: 2,
   gViewDist: 0.85,
   gTreeDist: 40,
-  groundGrass: 3.7, groundRoad: 4.1, groundGravel: 3.2, groundSoft: 0.45, groundWander: 1,
+  groundGrass: 1.5, groundRoad: 1.6, groundGravel: 1.5, groundSoft: 0.45, groundWander: 1,
   rockJoints: 0.35, rockCracks: 1, rockBeds: 0.6,
   dust: true,
   name: '',
@@ -132,6 +132,7 @@ function valid(k, v) {
 }
 
 function carryOver(saved) {
+  if (saved.groundGrass === 3.7 && saved.groundRoad === 4.1 && saved.groundGravel === 3.2) for (const k of ['groundGrass', 'groundRoad', 'groundGravel']) delete saved[k];
   if (saved.weather && !('weatherShifts' in saved)) { saved.weatherShifts = saved.weather === 'changing'; if (saved.weather === 'changing') saved.weather = 'fair'; }
   if (typeof saved.time === 'string') saved.time = OLD_TIMES[saved.time];
   if (saved.vegetation === false && !('gVeg' in saved)) {
