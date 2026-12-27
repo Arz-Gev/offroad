@@ -67,6 +67,7 @@ export const SECTIONS = [
     { type: 'pick', key: 'map', label: 'Map', find: 'world classic endless', items: () => MAPS.map(m => ({ id: m.id, label: m.label, note: m.note })),
       now: l => `On the ${l} map`, restart: l => `Restart on the ${l} map`,
       info: `${MAPS.map(m => m.info).join(' ')} Picking another map restarts the game.` },
+    seg('traffic', 'Traffic', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['heavy', 'Heavy']], { find: 'cars vehicles drivers roads', show: api => api.get('hasTraffic'), info: 'How many other drivers are on the roads. There are more of them on the main road and by day, fewer in the hills and at night. Friends each have their own traffic.' }),
     group('Places'),
     { type: 'places' },
   ] },

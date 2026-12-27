@@ -1,0 +1,18 @@
+import * as cars from './cars.mjs';
+import { wheel, Mesh } from './shell.mjs';
+import { KINDS } from '../../../src/traffic/kinds.js';
+import { NAMES } from './mats.mjs';
+import { shot, sheet } from './view.mjs';
+const [id, out = '/tmp/look.png', views = 'fq,rq,side,front', w = 760, h = 430] = process.argv.slice(2);
+console.time('build');
+const { body, wheels } = await import('./all.mjs').then(a => a.make(id));
+console.timeEnd('build');
+const K = KINDS[id], L = K.len, y = K.high / 2, m = new Mesh();
+m.coat = [0.045, 0.09, 0.17, 0.25]; m.add(body.solid); m.add(body.glass);
+for (const [x, z, W] of wheels) m.add(W, p => [(x < 0 ? -p[0] : p[0]) + x, p[1] + K.R, p[2] + z], n => (x < 0 ? [-n[0], n[1], n[2]] : n), x < 0);
+const bad = {};
+m.T.forEach((t, i) => { const [a, b, c] = t.map(q => m.P[q]), u = [0, 1, 2].map(k => b[k] - a[k]), v = [0, 1, 2].map(k => c[k] - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n), N = t.map(q => m.N[q]), d = N.reduce((s, q) => s + q[0] * n[0] + q[1] * n[1] + q[2] * n[2], 0) / 3 / (l || 1), e = bad[NAMES[m.M[i]]] ||= [0, 0]; if (l > 1e-7) { e[0]++; if (d < -0.1) e[1]++; } });
+console.log(Object.entries(bad).map(([k, [n, b]]) => `${k} ${n}${b ? ` WRONG ${b}` : ''}`).join(', '));
+console.log(id, 'triangles', m.T.length, 'verts', m.P.length);
+const V = { fq: { eye: [L * 0.95, 1.55, -L * 1.25], look: [0, y * 0.85, -0.1], fov: 27 }, rq: { eye: [L * 0.95, 1.7, L * 1.25], look: [0, y * 0.85, 0.1], fov: 27 }, side: { eye: [L * 2.6, y, 0], look: [0, y, 0], fov: 24 }, front: { eye: [0, y * 1.1, -L * 1.9], look: [0, y, 0], fov: 18 }, rear: { eye: [0, y * 1.1, L * 1.9], look: [0, y, 0], fov: 18 }, top: { eye: [L * 0.6, L * 1.3, -L * 0.7], look: [0, 0.6, 0], fov: 27 }, lamp: { eye: [1.6, 1.0, -L * 0.5 - 1.6], look: [0.55, 0.62, -L * 0.5 + 0.2], fov: 26 }, tail: { eye: [1.6, 1.2, L * 0.5 + 1.6], look: [0.5, 0.8, L * 0.5 - 0.2], fov: 26 }, door: { eye: [3.0, 1.5, -0.9], look: [0.6, 0.95, 0.1], fov: 34 }, wheel: { eye: [2.2, 0.6, -K.base / 2 - 0.5], look: [0.8, 0.36, -K.base / 2], fov: 28 } };
+sheet(out, views.split(',').map(v => shot(m, { ...V[v], w: +w, h: +h, ss: 2 })));
