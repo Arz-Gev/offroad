@@ -117,7 +117,7 @@ export function buildWater(terrain, terrainView, renderer) {
       Object.assign(sh.uniforms, uniforms);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\n' + WATER_VERT_PARS)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vDir = aDir;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vDir = aDir; vEdge = aEdge;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' + WATER_FRAG_PARS)
