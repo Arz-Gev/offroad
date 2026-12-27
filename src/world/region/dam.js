@@ -21,11 +21,11 @@ export function buildDam(net, r, M, solids, ground) {
     let y = top - 0.8, o = W;
     while (y > base) {
       const y1 = Math.max(base, y - 3), o1 = reach(y1) - (spill && y1 < top - 4 ? 0.9 : 0), wet = spill ? 0.8 : 1;
-      M.quad(P(b, o1, y1), P(a, o1, y1), P(a, o, y), P(b, o, y), conc(wet), [s + L, y1 - base + 1.2, s, y - base + 1.2]);
+      M.quad(P(a, o1, y1), P(b, o1, y1), P(b, o, y), P(a, o, y), conc(wet), [s, y1 - base + 1.2, s + L, y - base + 1.2]);
       y = y1; o = o1;
     }
     if (spill && (k === span[0] || k === span[1] - 1)) { const f = k === span[0] ? a : b; for (const g of [-0.35, 0.35]) { const u = { ...f, x: f.x + f.tx * g, z: f.z + f.tz * g }, A = P(u, W, top - 1), B = P(u, reach(base), base), C = P(u, reach(base) + 1.4, base), D = P(u, W + 1.4, top - 1.4); if (g > 0) M.quad(B, C, D, A, conc()); else M.quad(C, B, A, D, conc()); } }
-    for (let v = top - 0.8; v > up; v -= 4) M.quad(P(a, -W, Math.max(up, v - 4)), P(b, -W, Math.max(up, v - 4)), P(b, -W, v), P(a, -W, v), conc(v < 377 ? 0.6 : 1), [s, v - 376, s + L, v - 372]);
+    for (let v = top - 0.8; v > up; v -= 4) M.quad(P(b, -W, Math.max(up, v - 4)), P(a, -W, Math.max(up, v - 4)), P(a, -W, v), P(b, -W, v), conc(v < 377 ? 0.6 : 1), [s + L, v - 376, s, v - 372]);
     const pts = [];
     for (const u of [a, b]) for (const [off, yy] of [[-W, 0.02], [W, 0.02], [-W, base - top], [reach(base), base - top]]) { const q = P(u, off, 0); pts.push(q[0] + mid.x, u.y + yy, q[2] + mid.z); }
     solids.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, pts: Float32Array.from(pts), surface: 'asphalt' });
