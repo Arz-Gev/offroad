@@ -11,11 +11,11 @@ SCANS = {
     'dirt': dict(pid='rocks_ground_03', mean=(0.212, 0.180, 0.132), sat=0.9),
     'mud': dict(pid='brown_mud_02'),
     'sand': dict(pid='rocky_trail'),
-    'forest': dict(pid='forrest_ground_03'),
+    'forest': dict(pid='mud_forest', mean=(0.092, 0.072, 0.048), sat=0.85),
     'soil': dict(pid='brown_mud_dry'),
     'rock': dict(pid='mossy_rock', mean=(0.205, 0.202, 0.176), sat=0.7),
     'cliff': dict(pid='marble_cliff_05', mean=(0.240, 0.232, 0.214), sat=0.85),
-    'crag': dict(pid='marble_cliff_02', mean=(0.212, 0.206, 0.196), sat=0.35),
+    'crag': dict(pid='marble_cliff_06', mean=(0.212, 0.206, 0.196), sat=0.35),
     'scree': dict(pid='aerial_rocks_01', mean=(0.200, 0.192, 0.150), sat=0.8),
     'alpine': dict(pid='aerial_rocks_04', mean=(0.104, 0.106, 0.050), sat=0.8),
 }

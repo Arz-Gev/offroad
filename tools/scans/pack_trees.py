@@ -95,5 +95,8 @@ for mi,m in enumerate(models):
       twig=put(np.c_[tw[:,:3]*1000,tw[:,3]*10000].round(),np.int16),turn=put((ax[:,1:]*32767).round(),np.int16),kind=put(ax[:,0],np.uint8),
       bigAt=put(np.array(big)*1000,np.int16),smallAt=put((np.array(small)*[1000,1000,1000,10000]).round() if small else [],np.int16)))
     print(name,'H',top.round(1),'trunk r',line[[0,3,12,-1],3].round(3),'big',len(big),'small',len(small),'r big',np.array(big)[:,0,3].mean().round(3),'r small',np.array(small)[:,0,3].mean().round(4))
-head=dict(w=W,h=H,protos=proto,trees=trees); hj=json.dumps(head,separators=(',',':')).encode(); hj+=b' '*((4-len(hj)%4)%4)
+D=pickle.load(open('tree_small_02.pkl','rb')); pts=np.array([sc*(R@D['protos'][k]['P'].mean(0))+t for T in D['trees'].values() for (k,sc,R,t) in T['inst']])
+pts=pts[pts[:,1]>np.percentile(pts[:,1],2)]; c=np.array([np.median(pts[:,0]),pts[:,1].min(),np.median(pts[:,2])]); pts=(pts-c)/np.array([1.9,np.ptp(pts[:,1]),1.9])
+crown=dict(n=len(pts),at=put((np.clip(pts,-1.27,1.27)*100).round(),np.int8))
+head=dict(w=W,h=H,protos=proto,trees=trees,crown=crown); hj=json.dumps(head,separators=(',',':')).encode(); hj+=b' '*((4-len(hj)%4)%4)
 open(os.path.join(paths.PUBLIC, 'trees', 'conifers.bin'),'wb').write(struct.pack('<I',len(hj))+hj+bytes(blob)); print('bin',len(hj),len(blob))
