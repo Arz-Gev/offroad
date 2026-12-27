@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { SKIN_FILES, SKIN_SIZE } from './mesher.js';
 
-const LAYERS = SKIN_FILES.length + 1;
+const LAYERS = SKIN_FILES.length + 3;
 
 export async function loadSkins(base) {
   const get = async f => {
@@ -62,7 +62,7 @@ void skinAt(inout vec4 col, vec3 n) {
     int l = int(id);
     vec2 q = vSkinUv * uSkin[l];
     vec4 a = texture(tSkinA, vec3(q, id)), m = texture(tSkinN, vec3(q, id));
-    float big = bNoise(vSkinUv * 0.23 + vLook.y) * 0.6 + bNoise(vSkinUv * 0.9 + 7.0 + vLook.y) * 0.4;
+    float big = id > 17.5 ? 0.57 : bNoise(vSkinUv * 0.23 + vLook.y) * 0.6 + bNoise(vSkinUv * 0.9 + 7.0 + vLook.y) * 0.4;
     vec3 c = a.rgb * tint * mix(0.84, 1.12, big);
     bRough = clamp(m.b * mix(1.1, 0.55, vTint.a), 0.08, 1.0);
     if (id < 5.5) {

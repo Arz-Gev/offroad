@@ -79,7 +79,21 @@ export class RegionWorld extends World {
   forestAt(X, Z) { return this.tap(this.data.forest, X, Z) / 63; }
   leafAt(X, Z) { return this.tap(this.data.kind, X, Z) / 31; }
   useAt(X, Z) { return this.pick(this.data.use, X + 5 * this.n4(X * 0.05, Z * 0.05), Z + 5 * this.n4(X * 0.05 + 9, Z * 0.05)); }
-  lakeAt(X, Z) { const id = this.pick(this.data.lake, X, Z); return id ? this.lakeList[id - 1] : null; }
+  lakeAt(X, Z) {
+    const id = this.pick(this.data.lake, X, Z);
+    return id && !(this.belowDam(X, Z)?.d > 0) ? this.lakeList[id - 1] : null;
+  }
+
+  belowDam(X, Z) {
+    const r = this.dam ||= this.net.roads.find(q => q.bridges.some(b => b.kind === 'dam')), m = r.n >> 1;
+    if (Math.abs(X - r.xs[m]) > 140 || Math.abs(Z - r.zs[m]) > 140) return null;
+    let best = null, bd = 1e9;
+    for (let k = 0; k < r.n - 1; k += 2) {
+      const e = Math.min(r.n - 1, k + 2), dx = r.xs[e] - r.xs[k], dz = r.zs[e] - r.zs[k], l = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((X - r.xs[k]) * dx + (Z - r.zs[k]) * dz) / l)), x = r.xs[k] + dx * t, z = r.zs[k] + dz * t, d = Math.hypot(X - x, Z - z);
+      if (d < bd) { bd = d; best = { x, z, d: Math.sign((Z - z) * dx - (X - x) * dz) * d }; }
+    }
+    return best;
+  }
 
   linesIn(x0, z0, x1, z1) {
     const out = [];
@@ -89,7 +103,7 @@ export class RegionWorld extends World {
 
   roadsIn(x0, z0, x1, z1, m = 8) {
     const out = [];
-    for (const r of this.net.roads) for (const [a, b] of runsIn(r, x0 - m, z0 - m, x1 + m, z1 + m)) out.push({ road: r, a, b });
+    for (const r of [...this.net.roads, ...this.places.climbs]) for (const [a, b] of runsIn(r, x0 - m, z0 - m, x1 + m, z1 + m)) out.push({ road: r, a, b });
     return out;
   }
   lakesNear() { return []; }

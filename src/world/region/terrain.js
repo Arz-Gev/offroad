@@ -1,5 +1,5 @@
 import { Terrain, Path, MAP_SIZE, CELL, N, SURF, FAR_SIZE, FAR_CELL, FAR_N } from '../terrain.js';
-import { smoothstep, lerp, fbm, makeSimplex2D } from '../noise.js';
+import { smoothstep, lerp, fbm, ridged, makeSimplex2D } from '../noise.js';
 import { banks, roughen } from '../relief.js';
 import { wallow, flood, Mire } from '../mire.js';
 import { ROAD_CLASS } from './roadNet.js';
@@ -108,7 +108,7 @@ export class RegionTerrain extends Terrain {
   layRoads(runs) {
     const walk = this.walk = new Float32Array(NN * NN).fill(DRY), walkAt = this.walkAt = [], walks = this.world.places.walks;
     const H = this.heights, D = this.trailDist, ox = this.ox, oz = this.oz, W = this.world;
-    const cls = this.roadClass = new Uint8Array(NN * NN), dist = new Float32Array(NN * NN).fill(1e9), th = new Float32Array(NN * NN), near = new Float32Array(NN * NN).fill(1e9);
+    const cls = this.roadClass = new Uint8Array(NN * NN), dist = new Float32Array(NN * NN).fill(1e9), th = new Float32Array(NN * NN), near = new Float32Array(NN * NN).fill(1e9), wild = new Uint8Array(NN * NN);
     const wsum = new Float32Array(NN * NN), hsum = new Float32Array(NN * NN), wmax = new Float32Array(NN * NN), all = [];
     this.roads = []; this.trailCurves = [];
     for (const { road: r, a, b } of runs) {
@@ -132,13 +132,14 @@ export class RegionTerrain extends Terrain {
         wsum[i] += 1e-5 + q; hsum[i] += (1e-5 + q) * th[i];
         if (w > wmax[i]) wmax[i] = w;
         const was = cls[i] > 2 ? 1 : 0, first = near[i] === 1e9, inside = e < EDGE, held = near[i] < EDGE;
-        if (first || (inside && held && was !== hard ? hard > was : e < near[i])) { near[i] = e; cls[i] = rank; }
+        if (first || (inside && held && was !== hard ? hard > was : e < near[i])) { near[i] = e; cls[i] = rank; wild[i] = r.climb ? 1 : 0; }
       }
     }
     for (const i of all) {
       const ix = i / NN | 0, iz = i - ix * NN, X = ix * CELL - HALF + ox, Z = iz * CELL - HALF + oz, e = near[i], wm = wmax[i], c = cls[i];
       H[i] = lerp(H[i], hsum[i] / wsum[i], wm);
       D[i] = e;
+      if (wild[i]) H[i] += wm * (0.34 * (ridged(W.n5, X * 0.13, Z * 0.13, 2) - 0.5) + 0.12 * fbm(W.n2, X * 0.6, Z * 0.6, 2));
       if (c === 1) H[i] += wm * (-0.07 * Math.exp(-(((e - 1.78) / 0.62) ** 2)) + 0.05 * Math.exp(-((e / 0.7) ** 2)) + fbm(W.n2, X * 0.25, Z * 0.25, 2) * 0.05);
       else if (c === 2) H[i] += wm * (-0.028 * Math.exp(-(((e - 1.15) / 0.4) ** 2)) + 0.03 * (1 - Math.min(1, e / 2.8) ** 2) + fbm(W.n2, X * 0.3, Z * 0.3, 2) * 0.025);
       if (e < 2.7) this.surface[i] = c === 1 ? SURF.dirt : SURF.gravel;
@@ -231,8 +232,8 @@ export class RegionTerrain extends Terrain {
     for (const i of this.roadCells) {
       const c = cls[i], td = D[i];
       if (c < 3 || td > 5.2) continue;
-      const ix = i / NN | 0, iz = i - ix * NN, X = ix * CELL - HALF + ox, Z = iz * CELL - HALF + oz, wear = WEAR[names[c]], ragged = (1 - wear) * 1.6;
-      const side = 0.5 + (EDGE + 0.05 * rag(X * 0.31, Z * 0.31) - ragged * (0.5 + 0.5 * rag(X * 0.12, Z * 0.12)) - td) / 1.3;
+      const ix = i / NN | 0, iz = i - ix * NN, X = ix * CELL - HALF + ox, Z = iz * CELL - HALF + oz, wear = WEAR[names[c]], town = c === 4, ragged = (1 - wear) * 1.6;
+      const side = 0.5 + (EDGE + 0.05 * rag(X * 0.31, Z * 0.31) - ragged * (0.5 + 0.5 * rag(X * 0.12, Z * 0.12)) - td + (town ? 1.1 : 0)) / 1.3;
       if (!((ix | iz) & 1)) {
         const o = ((iz >> 1) * DN + (ix >> 1)) * 4, pit = smoothstep(0.55, 0.85, hole(X * 0.29, Z * 0.29) * 0.75 + 0.35 * wearN(X * 0.7, Z * 0.7)) * (1 - wear) * 3;
         out[o] = Math.round(255 * Math.max(0, Math.min(1, side)));
@@ -258,7 +259,7 @@ export class RegionTerrain extends Terrain {
     const W = this.world, C = 16, pos = [], idx = [], at = new Map(), ox = this.ox, oz = this.oz, reach = FAR_SIZE / 2 - 64;
     const vert = (x, z, y) => {
       const k = `${x},${z}`;
-      if (!at.has(k)) { at.set(k, pos.length / 3); pos.push(x, y, z); }
+      if (!at.has(k)) { const q = W.belowDam(x + ox, z + oz), c = q && q.d > 0 ? q : null; at.set(k, pos.length / 3); pos.push(c ? c.x - ox : x, y, c ? c.z - oz : z); }
       return at.get(k);
     };
     for (const l of W.lakeList) {
