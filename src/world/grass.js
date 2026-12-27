@@ -6,11 +6,13 @@ import { WIND_FIELD_GLSL, SWAY_PARS, SWAY_OUT, windUniforms, swayMaterial } from
 import { LEAF_PARS, leafLightsBegin } from './leafLight.js';
 import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
 import { BEND, BEND_GLSL } from './bend.js';
+import { makeFoliageAtlas } from './foliage.js';
 
 const HALF = MAP_SIZE / 2, NN = N + 1;
 const CLOSE = 14, NEAR = 30;
 const SPLIT = [17, NEAR - 1];
-const SEGS = [[4, 2, 2], [2, 1, 1], [1]];
+const SEGS = [[3, 2, 2], [2, 1, 1], [1]];
+const SWARD = { cols: 4, rows: 4, w: 512, h: 384, wide: 0.76, high: 0.57 };
 const BATCH = 8, UNIT = 8;
 const FINE = 24, MID = 70, TALL = 2;
 const CURVE_N = 64, CURVE_MAX = 300;
@@ -47,15 +49,12 @@ function bladeGeometry(parts) {
   let nverts = 0;
   for (let j = 0; j < BATCH; j++) parts.forEach((segments, w) => {
     const o = nverts;
-    for (let s = 0; s < segments; s++) { const t = s / segments; v.push(-1, t, j, w, 1, t, j, w); }
-    v.push(0, 1, j, w);
-    nverts += segments * 2 + 1;
-    for (let s = 0; s < segments - 1; s++) {
+    for (let s = 0; s <= segments; s++) v.push(-1, s / segments, j, w, 1, s / segments, j, w);
+    nverts += segments * 2 + 2;
+    for (let s = 0; s < segments; s++) {
       const a = o + s * 2, b = a + 1, c = a + 2, d = a + 3;
       idx.push(a, b, c, b, d, c);
     }
-    const top = o + segments * 2, a = o + (segments - 1) * 2;
-    idx.push(a, a + 1, top);
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('aBlade', new THREE.Float32BufferAttribute(v, 4));
@@ -65,6 +64,7 @@ function bladeGeometry(parts) {
   return g;
 }
 
+const glsl2 = (x, y) => `vec2(${x.toFixed(1)}, ${y.toFixed(1)})`;
 const COMMON_GLSL = `
 uniform highp sampler2D tHeight;
 uniform sampler2D tSplat, tNoise;
@@ -82,11 +82,10 @@ ${SOIL_GLSL}${BEND_GLSL}uniform vec4 uCloudSun;
 uniform vec3 uCellPat;
 ${PAT_GLSL}attribute vec4 aBlade;
 attribute vec4 aTile;
-uniform float uPix;
 varying vec3 vGCol;
 varying vec4 vGK;
-varying vec3 vGSide;
-varying vec2 vGS;
+varying vec3 vGHead;
+varying vec2 vGUv;
 vec2 gHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 float gHgt(ivec2 g) { g = clamp(g, ivec2(0), ivec2(int(uMap.z) - 1)); return texelFetch(tHeight, ivec2(g.y, g.x), 0).r; }
 float groundAt(vec2 xz) {
@@ -99,19 +98,30 @@ float bladeLean(vec2 q, float h, float t) {
   float gust = windGust(q, t);
   return gust * 0.62 - 0.1 + sin(t * (1.6 + h) + q.x * 0.35 + q.y * 0.2) * 0.12 * (0.5 + 0.6 * gust);
 }
-void gShape(float sd, float tq, vec3 base, vec3 side, vec2 bend, float ht, float wd, float leaf, vec3 col, vec3 head,
-            out vec3 p, out vec3 n, out vec3 c, out float ao) {
-  bool sprig = head.r >= 0.0;
-  float tb = sprig ? 1.0 - tq : tq;
-  p = base + side * sd * wd * 0.5 * (sprig ? tb : mix(1.0 - tb * 0.85, 1.0 + tb * 0.2, leaf))
-    + vec3(bend.x, 0.0, bend.y) * ht * tb * tb * 0.7 + vec3(0.0, ht * tb * (1.0 - 0.25 * min(dot(bend, bend), 1.0)), 0.0);
+void gShape(float sd, float tb, vec3 base, vec3 side, vec2 bend, float ht, float wd, out vec3 p, out vec3 n) {
+  float b2 = min(dot(bend, bend), 1.0);
+  p = base + side * sd * wd * 0.5 + vec3(bend.x, 0.0, bend.y) * ht * tb * tb * 0.7 + vec3(0.0, ht * tb * (1.0 - 0.25 * b2 * tb), 0.0);
   n = normalize(vec3(bend.x, 0.0, bend.y) * 0.3 + side * 0.12 * sd + vec3(0.0, 1.0, 0.0));
-  c = sprig ? head : mix(col * 0.72, col * (1.08 + 0.2 * tb), tb);
-  ao = mix(0.6, 1.0, tb);
+}
+float groundLevel(vec2 xz) {
+  #ifdef FLOAT_LINEAR
+  return textureLod(tHeight, ((xz.yx + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0).r;
+  #else
+  return groundAt(xz);
+  #endif
 }
 `;
 
-export function buildGrass(terrainView, cull) {
+export function loadSward(base) {
+  return fetch(`${base}leaves/grass.webp`)
+    .then(r => { if (!r.ok) throw new Error(`grass.webp: ${r.status}`); return r.blob(); })
+    .then(b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+    .catch(e => { console.warn('grass atlas unavailable, plain leaves stand in', e); return null; });
+}
+
+const swardGrid = { W: SWARD.w * SWARD.cols, H: SWARD.h * SWARD.rows, rects: Array.from({ length: SWARD.cols * SWARD.rows }, (_, i) => [i % SWARD.cols * SWARD.w, Math.floor(i / SWARD.cols) * SWARD.h, SWARD.w, SWARD.h]) };
+
+export function buildGrass(terrainView, cull, photo) {
   const U = terrainView.uniforms;
   const shared = {
     tHeight: U.tHeight, tSplat: U.tSplat, tGround: U.tGround, tNoise: U.tNoise, ...SOIL, ...BEND, uDew: U.uDew,
@@ -129,7 +139,7 @@ export function buildGrass(terrainView, cull) {
     uLod: { value: new THREE.Vector4(8, 1, 100, 0.035) },
     uFieldFar: FIELDS.far, uFieldLav: FIELDS.lavender, uFieldPop: FIELDS.poppy,
     uRad: { value: new THREE.Vector2(72, 100) },
-    uPix: { value: 0.0008 },
+    tSward: { value: makeFoliageAtlas(photo, swardGrid) },
     uCurve: { value: Array.from({ length: CURVE_N + 1 }, () => new THREE.Vector4(1, 0.5, 0.07, 0)) },
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
@@ -166,51 +176,40 @@ float fade = (1.0 - smoothstep(uRad.x, uRad.y, dCam)) * clamp((keep * 1.35 - ran
 float inMap = step(max(abs(bxz.x), abs(bxz.y)), uMap.x - 1.0);
 vec3 gPos = vec3(0.0, -1e4, 0.0), gDrift = vec3(0.0);
 vec3 objectNormal = vec3(0.0, 1.0, 0.0);
-vGCol = vec3(0.0); vGK = vec4(1.0, gdv.r, 0.0, 0.0); vGSide = vec3(1.0, 0.0, 0.0); vGS = vec2(0.0, 1.0);
+vGCol = vec3(0.0); vGK = vec4(1.0, gdv.r, 0.0, 0.0); vGHead = vec3(0.0); vGUv = vec2(0.0);
 int gPart = int(aBlade.w + 0.5);
 float split = 1.0 - smoothstep(${SPLIT[0].toFixed(1)}, ${SPLIT[1].toFixed(1)}, dCam);
 if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi < (1u << uint(2 * gn))) {
   hB.x *= dens;
   vec2 hC = gHash22(cellH + 41.3);
   vec4 nz = textureLod(tNoise, bq / ${ppf(61)}, 0.0);
-  #ifdef FLOAT_LINEAR
-  float gy = textureLod(tHeight, ((bxz.yx + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0).r;
-  #else
-  float gy = groundAt(bxz);
-  #endif
   vec4 so = soilShape(bxz, uPat);
-  gy += so.r;
   float track = min(so.a * 2.4, 1.0), torn = smoothstep(0.48, 0.72, so.a + (hC.y - 0.5) * 0.2);
   float trailK = textureLod(tSplat, ((bxz + uMap.x) / uMap.y + 0.5) / uMap.z, 0.0).r;
   float lsh = textureLod(tGround, vec3((bxz + uMap.x + 0.5) / (uMap.w + 1.0), 1.0), 0.0).r;
   float tall = (0.45 + 0.95 * nz.g * nz.g) * (0.7 + 0.6 * lsh);
-  float flower = step(hC.x, uLod.w * smoothstep(12.0, 30.0, dCam)) * step(0.5, nz.b + 0.2);
-  vec3 fieldHead = vec3(-1.0);
+  vec3 fieldHead = vec3(0.0);
   float ff = smoothstep(uFieldFar.x, uFieldFar.y, dCam);
   if (ff > 0.0) {
     float fk = smoothstep(0.15, 0.5, dens) * (1.0 - smoothstep(0.25, 0.75, gdv.g)) * ff;
     vec4 fl = textureLod(tNoise, bq / uFieldLav.y + uFieldLav.w, 0.0), fp = textureLod(tNoise, bq / uFieldPop.y + uFieldPop.w, 0.0);
     float lav = uFieldLav.x * smoothstep(uFieldLav.z, uFieldLav.z + 0.1, fl.r * 0.7 + fl.g * 0.3) * fk;
     float pop = uFieldPop.x * smoothstep(uFieldPop.z, uFieldPop.z + 0.1, fp.r * 0.7 + fp.g * 0.3) * fk;
-    if (hC.x < lav * 0.4) { flower = 1.0; fieldHead = vec3(0.2, 0.16, 0.36); }
-    else if (hC.x < (lav + pop) * 0.4) { flower = 1.0; fieldHead = vec3(0.55, 0.07, 0.035); }
+    if (hC.x < lav * 0.4) fieldHead = vec3(0.2, 0.16, 0.36);
+    else if (hC.x < (lav + pop) * 0.4) fieldHead = vec3(0.55, 0.07, 0.035);
   }
   float hD = cv.y, wD = cv.z;
-  if (gPart > 0) flower = 0.0;
-  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK) * (flower > 0.5 ? 0.9 : 1.0);
-  float wd = (flower > 0.5 ? max(wD, 0.13) : wD) * (0.7 + 0.6 * hC.y) * fade;
+  float ht = hD * tall * (0.6 + 0.7 * hB.y) * (0.25 + 0.75 * fade) * (1.0 - track * 0.35) * (1.0 - torn) * (1.0 - 0.6 * trailK);
+  float wd = wD * (0.8 + 0.4 * hC.y) * (0.35 + 0.65 * fade) * (0.6 + 0.4 * min(tall, 1.0));
   float ang = hA.x * 6.2831853;
-  vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1), out2 = vec2(0.0);
+  vec2 hS = gHash22(cellH + 61.7 + aBlade.w * 7.1);
   if (gPart > 0) {
-    ang += (gPart == 1 ? 1.0 : -1.0) * (0.5 + 0.7 * hS.x) * split;
-    out2 = vec2(-sin(ang), cos(ang)) * (gPart == 1 ? 1.0 : -1.0);
-    out2 = (out2 + (hS - 0.5) * 0.8) * split;
-    ht *= mix(1.0, 0.5 + 0.4 * hS.y, split);
+    ang += (gPart == 1 ? 1.0 : -1.0) * (0.8 + 0.5 * hS.x);
+    ht *= 0.75 + 0.35 * hS.y;
+    wd *= 0.92 * smoothstep(0.0, 0.5, split);
   }
-  vec2 rootOff = out2 * wd * 0.3;
-  wd *= gPart == 0 ? (flower > 0.5 ? 1.0 : mix(1.0, 0.44, split)) : 0.38 * split;
   vec2 facing = vec2(cos(ang), sin(ang));
-  vec2 bend = (hC - 0.5) * 0.7 + (nz.rb - 0.5) * 0.7 + out2 * 0.5;
+  vec2 bend = (hC - 0.5) * 0.5 + (nz.rb - 0.5) * 0.7;
   float lean = bladeLean(bq, hA.y, uWind.w);
   bend += uWind.xy * uWind.z * lean * (1.0 - 0.7 * track) + normalize(hS - 0.5 + 1e-3) * track * 1.1;
   vec2 pushed = bendShake(bendAt(bxz, uPat), uWind.w, hA.y);
@@ -223,30 +222,23 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
   if (uSway.x > 0.0) gDrift = vec3(uWind.x, 0.0, uWind.y) * (uWind.z * (lean - bladeLean(bq, hA.y, uWind.w - uSway.x)) * ht * aBlade.y * aBlade.y * 0.7);
 #endif
   vec3 side = vec3(-facing.y, 0.0, facing.x);
-  vGSide = mat3(viewMatrix) * side;
-  vGS = vec2(floor(hS.x * 1023.0), flower > 0.5 ? 0.0 : clamp(wd / max(distance(vec3(bxz.x, gy, bxz.y), cameraPosition) * uPix, 1e-4) / 2.1 + hS.y - 0.5, 1.0, 5.0));
-  vec3 lush = vec3(0.092, 0.132, 0.046), dry = vec3(0.245, 0.215, 0.115), deep = vec3(0.05, 0.088, 0.036);
-  vec3 col = mix(lush, deep, clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
-  col = mix(col, dry, clamp(smoothstep(0.55, 0.85, nz.b) * 0.35 + smoothstep(0.5, 0.12, lsh) * 0.75, 0.0, 1.0) + hB.x * 0.12);
-  col *= 0.8 + 0.4 * hA.y;
-  float fc = fract(hC.y * 7.0);
-  vec3 head = flower < 0.5 ? vec3(-1.0) : fc < 0.5 ? vec3(0.7, 0.7, 0.62) : fc < 0.78 ? vec3(0.66, 0.48, 0.06) : fc < 0.9 ? vec3(0.3, 0.2, 0.4)
-    : vec3(0.55, 0.34, 0.4);
-  if (fieldHead.r >= 0.0) head = fieldHead;
-  vec3 colN = hS.x > 0.9 ? mix(dry, vec3(0.33, 0.28, 0.17), 0.5) : col * (0.82 + 0.36 * hS.x);
-  col = mix(col, colN, split);
-  bool sprig = head.r >= 0.0;
-  float segs = dCam < ${CLOSE.toFixed(1)} ? (gPart == 0 ? ${SEGS[0][0].toFixed(1)} : ${SEGS[0][1].toFixed(1)}) : dCam < ${NEAR.toFixed(1)} ? (gPart == 0 ? ${SEGS[1][0].toFixed(1)} : ${SEGS[1][1].toFixed(1)}) : 1.0;
-  float tf = aBlade.y * segs, j = min(floor(tf), segs - 1.0), f = tf - j;
-  vec3 base = vec3(bxz.x + rootOff.x, gy - 0.02, bxz.y + rootOff.y);
-  gShape(aBlade.x, j / segs, base, side, bend, ht, wd, split, col, head, gPos, objectNormal, vGCol, vGK.x);
-  vGK.zw = vec2(aBlade.x * (sprig ? 1.0 - j / segs : 1.0), split);
-  if (f > 0.0) {
-    vec3 p1, n1, c1; float a1;
-    gShape(j + 1.0 < segs ? aBlade.x : 0.0, (j + 1.0) / segs, base, side, bend, ht, wd, split, col, head, p1, n1, c1, a1);
-    vGK.z = mix(vGK.z, j + 1.0 < segs ? aBlade.x * (sprig ? 1.0 - (j + 1.0) / segs : 1.0) : 0.0, f);
-    gPos = mix(gPos, p1, f); objectNormal = mix(objectNormal, n1, f); vGCol = mix(vGCol, c1, f); vGK.x = mix(vGK.x, a1, f);
+  float dryness = clamp(smoothstep(0.55, 0.85, nz.b) * 0.35 + smoothstep(0.5, 0.12, lsh) * 0.75, 0.0, 1.0);
+  float pickRow = hS.x < dryness * 1.1 - 0.05 ? 1.0 : 0.0, pickCol = floor(hS.y * 3.999), hF = fract(hB.y * 13.7);
+  if (gPart == 0) {
+    if (hC.x < 0.1 + 0.3 * smoothstep(0.35, 0.8, nz.g)) { pickRow = 2.0; pickCol = dryness > 0.5 ? 1.0 + floor(hS.y * 1.999) : hS.y < 0.5 ? 0.0 : hS.y < 0.8 ? 3.0 : 1.0; }
+    else if (hF > 1.0 - 0.2 * smoothstep(0.45, 0.62, nz.r) * (1.0 - dryness)) { pickRow = 3.0; pickCol = nz.a > 0.5 ? 0.0 : 1.0; }
+    else if (hF < 0.12 * smoothstep(0.5, 0.75, lsh)) { pickRow = 3.0; pickCol = 2.0; }
   }
+  vGUv = vec2(pickCol, 3.0 - pickRow);
+  vec3 col = mix(vec3(1.0), vec3(0.66, 0.74, 0.76), clamp(nz.a * 0.45 + (lsh - 0.45) * 1.5, 0.0, 1.0));
+  if (pickRow < 0.5) col = mix(col, vec3(1.75, 1.32, 1.7), dryness * 0.4 * hB.y);
+  vGCol = col * (0.78 + 0.44 * hA.y) * mix(vec3(0.94, 1.0, 0.94), vec3(1.08, 1.0, 1.02), hS.y);
+  vGHead = fieldHead;
+  vec2 foot = bxz + side.xz * aBlade.x * wd * 0.5;
+  vec3 base = vec3(bxz.x, groundLevel(foot) + so.r - 0.015, bxz.y);
+  float tb = aBlade.y;
+  gShape(aBlade.x, tb, base, side, bend, ht, wd, gPos, objectNormal);
+  vGK.x = mix(0.6, 1.0, tb); vGK.zw = vec2(aBlade.x * (hA.y > 0.5 ? 1.0 : -1.0), split);
   vec3 face = vec3(facing.x, 0.0, facing.y);
   objectNormal = normalize(objectNormal) + face * (dot(face, uCloudSun.xyz) < 0.0 ? -0.45 : 0.45);
 }`)
@@ -254,63 +246,26 @@ if ((gPart == 0 || split > 0.0) && rank < 1.0 && fade > 0.0 && inMap > 0.0 && gi
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;\n\n#ifdef SWAY\nsetSway(gDrift, mvPosition.xyz);\n#endif')
       .replace('#include <worldpos_vertex>', '#if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0\nvec4 worldPosition = vec4(transformed, 1.0);\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec4 vGK;\nvarying vec3 vGSide;\nvarying vec2 vGS;\nuniform float uDew;\n' + SWAY_PARS + LEAF_PARS)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\nvarying vec4 vGK;\nvarying vec3 vGHead;\nvarying vec2 vGUv;\nuniform float uDew;\nuniform sampler2D tSward;\n' + SWAY_PARS + LEAF_PARS)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-float gT = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0), gN = vGS.y, gFw = fwidth(vGK.z), gX = 2.0, gW = 1.0;
-vec4 gH = vec4(0.5);
-bool gSprig = gN < 0.5, gHead = false;
-if (gSprig) {
-  vec4 h = fract(sin(vec4(floor(vGS.x + 0.5)) * vec4(0.1271, 0.3117, 0.0747, 0.2693) + 1.7) * 43758.5453);
-  float tw = fwidth(gT) / max(gFw, 1e-5);
-  for (int j = 0; j < 3; j++) {
-    vec2 c = j == 0 ? vec2(0.36 * (h.x - 0.5), 0.8 + 0.12 * h.y) : j == 1 ? vec2(-0.5 + 0.3 * h.z, 0.58 + 0.28 * h.w) : vec2(0.5 - 0.3 * h.y, 0.5 + 0.36 * h.x);
-    float r = max((0.2 + 0.1 * fract(h.z * 7.0 + float(j) * 0.37)) * 0.75, 0.62 * gFw);
-    vec2 d = (vec2(vGK.z, gT) - c) / vec2(r, r * tw * 0.72);
-    if (dot(d, d) < 1.0) { gHead = true; gX = d.x; gH = vec4(fract(h.w * 5.0 + float(j) * 0.41)); gH.x = d.y; }
-    else if (!gHead && gT < c.y && abs(vGK.z - c.x * pow(gT / c.y, 1.4)) < max(0.035, 0.42 * gFw)) gX = 0.0;
-  }
-  if (gX > 1.5) discard;
-} else {
-  float seed = floor(vGS.x + 0.5), k1 = clamp(gN - 1.0, 0.0, 1.0), w0 = 0.85 / (1.0 + 1.4 * (gN - 1.0)), t0 = gT;
-  for (int j = 0; j < 5; j++) {
-    float a = clamp(gN - float(j), 0.0, 1.0);
-    if (a <= 0.0) break;
-    vec4 h = fract(sin(vec4(seed + float(j) * 61.0) * vec4(0.1271, 0.3117, 0.0747, 0.2693) + 1.7) * 43758.5453);
-    float tt = t0 / (j == 0 ? 1.0 : mix(0.5, 0.96, h.x));
-    if (tt >= 1.0) continue;
-    float root = j == 0 ? 0.0 : j == 1 ? -0.5 : j == 2 ? 0.5 : j == 3 ? -0.86 : 0.86;
-    float c = root * mix(0.3, 1.0, sqrt(t0)) + (h.y - 0.5) * 1.3 * k1 * tt * tt;
-    float w = max(w0 * a * mix(1.0, (1.0 - tt * tt) * (0.8 + 0.4 * h.z), k1), 0.45 * gFw * a);
-    float x = (vGK.z - c) / w;
-    if (abs(x) < 1.0) { gX = x; gW = w; gT = tt; gH = h; }
-  }
-  if (gX > 1.5) discard;
-}`)
+float gT = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);
+vec2 gUv = vec2(vGK.z * 0.5 + 0.5, gT) * ${glsl2(SWARD.w - 4, SWARD.h - 2)} + ${glsl2(2, 1)};
+vec4 gLeaf = texture2D(tSward, (floor(vGUv + 0.5) * ${glsl2(SWARD.w, SWARD.h)} + gUv) / ${glsl2(SWARD.w * SWARD.cols, SWARD.h * SWARD.rows)});
+if (gLeaf.a < 0.42) discard;`)
       .replace('#include <normal_fragment_begin>', `
 float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
-float gPx = 2.0 * gW / max(gFw, 1e-5), gNear = gSprig ? 0.0 : smoothstep(2.5, 7.0, gPx) * min(gN - 1.0, 1.0);
-vec3 normal = normalize(normalize(vNormal) + normalize(vGSide) * (sign(gX) * smoothstep(0.04, 0.3, abs(gX)) * 0.5 * gNear));
+vec3 normal = normalize(vNormal);
 vec3 nonPerturbedNormal = normal;`)
       .replace('#include <map_fragment>', `
-diffuseColor.rgb = vGCol;
-if (gSprig) diffuseColor.rgb = gHead ? vGCol * (0.78 + 0.3 * gH.y + 0.16 * gH.x) : vec3(0.088, 0.115, 0.043);
-else {
-  float k = min(gN - 1.0, 1.0), px = 2.0 * gW / max(gFw, 1e-5), near = smoothstep(4.0, 14.0, px);
-  vec3 straw = vec3(0.29, 0.245, 0.14), tint = mix(vec3(0.86, 1.0, 0.8), vec3(1.16, 1.02, 0.95), gH.w);
-  vec3 c = diffuseColor.rgb * mix(vec3(1.0), tint * (0.74 + 0.5 * gH.z), k);
-  float dry = k * clamp(step(0.9, gH.w) * 0.75 + smoothstep(0.72, 1.0, gT) * step(0.45, gH.x) * 0.7, 0.0, 0.85);
-  c = mix(c, straw * (0.7 + 0.5 * gH.z), dry);
-  c = mix(c, vec3(0.2, 0.19, 0.105), k * 0.55 * smoothstep(0.22, 0.0, gT));
-  c *= 1.0 + near * (0.22 * smoothstep(0.16, 0.02, abs(gX)) + 0.09 * sin(gX * 17.0) - 0.05);
-  diffuseColor.rgb = c;
-}
-giLocal = vec4(0.088, 0.125, 0.044, vGK.y);
+diffuseColor.rgb = gLeaf.rgb * vGCol;
+if (vGHead.r > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vGHead * (0.5 + 5.0 * gLeaf.g), smoothstep(0.3, 0.5, gT));
+giLocal = vec4(0.07, 0.088, 0.033, vGK.y);
 #if NUM_SUN_LIGHTS > 0
 float gOpp = dot(normalize(vViewPosition), sunLights[0].direction);
 diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
 #endif`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vGK.x; reflectedLight.indirectSpecular *= vGK.x * 0.6;')
-      .replace('#include <lights_fragment_begin>', 'float gTip = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);\nleafSelf = mix(0.35, 1.0, smoothstep(0.0, 0.8, gTip)); leafThrough = 1.1;\n' + leafLightsBegin())
+      .replace('#include <lights_fragment_begin>', 'float gTip = clamp((vGK.x - 0.6) / 0.4, 0.0, 1.0);\nleafSelf = mix(0.35, 1.0, smoothstep(0.0, 0.8, gTip)); leafThrough = 0.8;\n' + leafLightsBegin())
       .replace('#include <opaque_fragment>', `
 #if NUM_SUN_LIGHTS > 0
 {
@@ -430,7 +385,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     prepareWindow(w) { return { next: { dens: w.grassDens || buildDens(w.groundData, w.groundN) }, steps: [] }; },
     applyWindow(next) { densMax = next.dens; seen = -1; },
     sent: 0,
-    pixels: () => window.innerHeight * (window.devicePixelRatio || 1),
     setTiming(renderer, on) {
       if (on && !timer) { timer = makeTimer(renderer); if (timer) group.add(...timer.markers); }
       else if (!on && timer) { group.remove(...timer.markers); timer = null; }
@@ -472,7 +426,6 @@ diffuseColor.rgb *= 1.0 + 0.18 * smoothstep(-0.1, 0.75, gOpp);
     update(dt, camera, focus) {
       const blown = api.gale ? api.gale(dt) : dt;
       time += blown;
-      uniforms.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, api.pixels());
       shared.uWind.value.w = time; shared.uSway.value.x += blown;
       if (!enabled) return;
       const pc = Math.round(PAT_PERIOD / lay.s);

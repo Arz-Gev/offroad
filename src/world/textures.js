@@ -5,20 +5,20 @@ import { mulberry32 } from './noise.js';
 
 export const LAYER = { grass: 0, dirt: 1, rock: 2, mud: 3, sand: 4, forest: 5, soil: 6, blocks: 7, slabs: 8, cliff: 9, canopy: 10, scree: 11, alpine: 12, crag: 13, clods: 14, tar: 15, craze: 16 };
 export const LAYER_COUNT = 17;
-export const LAYER_TILE = [2.2, 2.6, 2.3, 2.2, 2.4, 2.4, 1.8, 1, 12, 11, 128, 128, 128, 256, 0.85, 0.8, 2.7].map(pp);
+export const LAYER_TILE = [2, 3, 3, 2.2, 2.4, 2.4, 1.8, 1, 12, 16, 128, 90, 90, 220, 0.85, 0.8, 2.7].map(pp);
 const PHOTO = {
-  0: { name: 'grass', rough: 0.92, nrm: 1.1, gain: 1.0, sat: 1.0, tint: [0.13, 0.2, 0.05], recolor: 0.85 },
-  1: { name: 'dirt', rough: 0.86, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.262, 0.209, 0.152], recolor: 0.8 },
-  2: { name: 'rock', rough: 0.84, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.6 },
+  0: { name: 'grass', rough: 0.94, nrm: 1.2, gain: 1.0, sat: 1.0 },
+  1: { name: 'dirt', rough: 0.9, nrm: 1.2, gain: 1.0, sat: 1.0 },
+  2: { name: 'rock', rough: 0.86, nrm: 1.2, gain: 1.0, sat: 1.0 },
   3: { name: 'mud', rough: 0.72, nrm: 1.2, gain: 1.0, sat: 0.85 },
   4: { name: 'sand', rough: 0.86, nrm: 1.2, gain: 1.0, sat: 0.8 },
   5: { name: 'forest', rough: 0.92, nrm: 1.2, gain: 1.0, sat: 0.85 },
   6: { name: 'soil', rough: 0.9, nrm: 1.3, gain: 1.0, sat: 0.9, tint: [0.186, 0.142, 0.1], recolor: 0.75 },
-  9: { name: 'cliff', rough: 0.86, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.4 },
-  10: { name: 'canopy', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.2 },
-  11: { name: 'scree', rough: 0.93, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.6 },
-  12: { name: 'alpine', rough: 0.94, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 2.2 },
-  13: { name: 'crag', rough: 0.9, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.4 },
+  9: { name: 'cliff', rough: 0.86, nrm: 1.3, gain: 1.0, sat: 1.0 },
+  10: { name: 'canopy', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0 },
+  11: { name: 'scree', rough: 0.93, nrm: 1.2, gain: 1.0, sat: 1.0 },
+  12: { name: 'alpine', rough: 0.94, nrm: 1.2, gain: 1.0, sat: 1.0 },
+  13: { name: 'crag', rough: 0.9, nrm: 1.4, gain: 1.0, sat: 1.0 },
   14: { name: 'clods', rough: 0.95, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.6 },
   15: { name: 'tar', rough: 0.86, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 1.7 },
   16: { name: 'craze', rough: 0.88, nrm: 1.0, gain: 1.0, sat: 1.0, relief: 3.0 },

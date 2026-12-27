@@ -3,11 +3,11 @@ import { makeSimplex2D, fbm } from './noise.js';
 const wide = makeSimplex2D(7411), spot = makeSimplex2D(7433);
 
 const KINDS = [
-  { name: 'silt', rgb: [1.3, 1.4, 1.46], dust: 1.7, dry: 1, wet: 0.9, sink: 1.15, cling: 0.85 },
-  { name: 'loam', rgb: [1.28, 1.2, 1], dust: 1.15, dry: 0.98, wet: 1.1, sink: 0.75, cling: 0.7 },
+  { name: 'silt', rgb: [1.14, 1.2, 1.24], dust: 1.7, dry: 1, wet: 0.9, sink: 1.15, cling: 0.85 },
+  { name: 'loam', rgb: [1.12, 1.08, 0.98], dust: 1.15, dry: 0.98, wet: 1.1, sink: 0.75, cling: 0.7 },
   { name: 'brown', rgb: [1, 1, 1], dust: 1, dry: 1, wet: 1, sink: 1, cling: 1 },
-  { name: 'clay', rgb: [1.08, 0.79, 0.61], dust: 0.9, dry: 1.05, wet: 0.82, sink: 1, cling: 1.3 },
-  { name: 'peat', rgb: [0.46, 0.45, 0.46], dust: 0.4, dry: 0.94, wet: 0.92, sink: 1.25, cling: 1.1 },
+  { name: 'clay', rgb: [1.02, 0.9, 0.78], dust: 0.9, dry: 1.05, wet: 0.82, sink: 1, cling: 1.3 },
+  { name: 'peat', rgb: [0.56, 0.55, 0.54], dust: 0.4, dry: 0.94, wet: 0.92, sink: 1.25, cling: 1.1 },
 ];
 
 export const earthKind = (X, Z) => Math.max(0, Math.min(1, 0.5 + 0.68 * fbm(wide, X * 0.0036, Z * 0.0036, 2) + 0.09 * spot(X * 0.027, Z * 0.027)));

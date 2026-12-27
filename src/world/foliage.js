@@ -11,6 +11,7 @@ export const cellUV = (i) => {
 };
 
 const ALPHA_REF = 0.42;
+const LEAF_GRID = { W: ATLAS.cols * ATLAS.cell, H: ATLAS.rows * ATLAS.cell, rects: Array.from({ length: ATLAS.cols * ATLAS.rows }, (_, i) => [i % ATLAS.cols * ATLAS.cell, Math.floor(i / ATLAS.cols) * ATLAS.cell, ATLAS.cell, ATLAS.cell]) };
 
 export function loadFoliagePhoto(base) {
   return fetch(`${base}leaves/atlas.webp`)
@@ -41,8 +42,8 @@ function atlasPixels(photo, W, H) {
   return g.getImageData(0, 0, W, H).data;
 }
 
-export function makeFoliageAtlas(photo) {
-  const { cols, rows, cell } = ATLAS, W = cols * cell, H = rows * cell, src = atlasPixels(photo, W, H);
+export function makeFoliageAtlas(photo, { W, H, rects } = LEAF_GRID) {
+  const src = atlasPixels(photo, W, H);
   const toLin = new Float32Array(256), toByte = new Uint8Array(4096);
   for (let i = 0; i < 256; i++) { const v = i / 255; toLin[i] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }
   for (let i = 0; i < 4096; i++) { const v = i / 4095; toByte[i] = Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); }
@@ -73,19 +74,18 @@ export function makeFoliageAtlas(photo) {
     }
   }
   const hist = new Uint32Array(256), cover = [];
-  for (let l = 0; (cell >> l) >= 4; l++) {
-    const S = cell >> l, { w, a } = lv[l];
-    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-      const i = r * cols + q, x0 = q * S, y0 = (rows - 1 - r) * S;
+  rects.forEach(([rx, ry, rw, rh], i) => {
+    for (let l = 0; (Math.min(rw, rh) >> l) >= 4; l++) {
+      const { w, a } = lv[l], x0 = rx >> l, y0 = (H - ry - rh) >> l, x1 = x0 + (rw >> l), y1 = y0 + (rh >> l), area = (x1 - x0) * (y1 - y0);
       hist.fill(0);
-      for (let y = y0; y < y0 + S; y++) for (let x = x0; x < x0 + S; x++) hist[a[y * w + x]]++;
-      if (!l) { let n = 0; for (let v = Math.ceil(solid); v < 256; v++) n += hist[v]; cover[i] = n / (S * S); continue; }
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) hist[a[y * w + x]]++;
+      if (!l) { let n = 0; for (let v = Math.ceil(solid); v < 256; v++) n += hist[v]; cover[i] = n / area; continue; }
       let t = 255, n = hist[255];
-      while (t > 1 && n < cover[i] * S * S) n += hist[--t];
+      while (t > 1 && n < cover[i] * area) n += hist[--t];
       const k = Math.min(4, Math.max(0.8, solid / t));
-      for (let y = y0; y < y0 + S; y++) for (let x = x0; x < x0 + S; x++) a[y * w + x] = Math.min(255, a[y * w + x] * k + 0.5);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) a[y * w + x] = Math.min(255, a[y * w + x] * k + 0.5);
     }
-  }
+  });
   const mips = lv.map(({ w, h, c, a }) => {
     const data = new Uint8Array(w * h * 4);
     for (let j = 0; j < w * h; j++) {
@@ -273,7 +273,7 @@ function rollFacing(dir, normal) {
 
 const PLANT_CARDS = {
   flowers: [CELLS.flowers, 0.5, 0.75, 0.2], meadow: [CELLS.flowers2, 0.55, 0.85, 0.2], tuft: [CELLS.grassTuft, 0.65, 0.9, 0.22], lavender: [CELLS.lavender, 0.5, 0.75, 0.18],
-  poppy: [CELLS.poppy, 0.5, 0.75, 0.2], yarrow: [CELLS.yarrow, 0.42, 0.6, 0.14], seedgrass: [CELLS.seedGrass, 0.8, 1.05, 0.12],
+  poppy: [CELLS.poppy, 0.5, 0.75, 0.2], yarrow: [CELLS.yarrow, 0.42, 0.6, 0.14],
   herb: [CELLS.herb, 0.6, 0.8, 0.45],
 };
 export function buildPlant(kind, seed) {

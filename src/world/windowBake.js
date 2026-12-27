@@ -92,7 +92,7 @@ export function makeGroundData(terrain, splat, hgt) {
     if (d === 0) continue;
     const c = fbm(clr, wx * 0.035, wz * 0.035, 3) + 0.5 * fbm(clr, wx * 0.11 + 7, wz * 0.11, 2);
     d *= 1 - Math.max(0, Math.min(1, (slope - 0.35) / 0.25));
-    d *= Math.max(0, Math.min(1, (c + 0.45) / 0.35));
+    d *= 0.4 + 0.6 * Math.max(0, Math.min(1, (c + 0.45) / 0.35));
     groundData[i * 4 + 3] = Math.round(255 * d);
   }
   const wetAt = (x, z, wl) => {
