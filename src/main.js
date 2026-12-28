@@ -828,7 +828,7 @@ async function main() {
       if (curPos.y < fallY && !streamer?.travelling) { teleport(0); say('place', 'Fell out of the world: back at the start', 'warn'); }
       streamer?.update(vehicle.pos.x, vehicle.pos.z);
       discover(dt);
-      traffic?.update(dt, { vehicle, box: carBox, park: park.units, peers: mp.peers.values(), camera, hour: env.hour, dark: env.darkness, wet: weather.wet, rain: weather.rain });
+      traffic?.update(dt, { vehicle, box: carBox, park: park.units, peers: mp.peers.values(), camera, hour: env.hour, dark: env.darkness, wet: weather.wet, rain: weather.rain, earth: model.muck.uniforms.uEarth.value });
     }
     mark('physics');
     mp.update(paused ? 0 : dt, now - acc, { night: env.night, darkness: env.darkness, shadows: true });

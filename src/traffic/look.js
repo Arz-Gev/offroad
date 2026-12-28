@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { surfaces, TK_VERTEX_PARS, TK_VERTEX, TK_FRAGMENT_PARS } from '../vehicle/model/surface.js';
-import { shared } from '../vehicle/model/materials.js';
 import { stamped } from '../render/leanUniforms.js';
 import { PART as M, TABLES, BIT } from './parts.js';
 
 export const DENT_CARS = 4, DENTS = 4;
 export const dents = { value: stamped(new Float32Array(DENT_CARS * DENTS * 8)) };
 export const plates = { value: null };
-const wet = { value: 0 };
+const wet = { value: 0 }, earth = { value: new THREE.Vector3(1, 1, 1) };
 export const rainOn = v => { wet.value = v; };
+export const soilOn = v => { earth.value.copy(v); };
 
 export function drawPlates() {
   const w = 1024, h = 256, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'), A = 'ABCEHKMOPTXY';
@@ -119,7 +119,7 @@ const EMIT = `
 function dress(mat, key, glass) {
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { tTk: surfaces.tTk, uTfDent: dents, uTfPlates: plates, uEarth: shared.uEarth, uTfWet: wet });
+    Object.assign(sh.uniforms, { tTk: surfaces.tTk, uTfDent: dents, uTfPlates: plates, uEarth: earth, uTfWet: wet });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT_PARS).replace('#include <begin_vertex>', VERT_BEGIN);
     let f = sh.fragmentShader.replace('#include <common>', FRAG_PARS).replace('#include <color_fragment>', COLOR)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(tfC.a + 0.12 * tfBump * (tfG.a - 0.5), 0.02, 1.0), 0.93, tfFilm);\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, uTfWet * smoothstep(0.0, 0.7, tkN.y));')

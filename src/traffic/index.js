@@ -7,7 +7,7 @@ import { Crashes } from './crash.js';
 import { TrafficView } from './view.js';
 import { TrafficSound } from './sound.js';
 import { installBeams } from './beams.js';
-import { rainOn } from './look.js';
+import { rainOn, soilOn } from './look.js';
 import { loadFleet } from './fleet.js';
 import { MAP_SIZE } from '../world/terrain.js';
 import { TINT } from '../particles.js';
@@ -116,9 +116,10 @@ export class Traffic {
     };
   }
 
-  update(dt, { vehicle, box, park = [], peers = [], camera, hour, dark, wet = 0, rain = 0 }) {
+  update(dt, { vehicle, box, park = [], peers = [], camera, hour, dark, wet = 0, rain = 0, earth = null }) {
     this.time += dt; this.dark = dark; this.rain = rain;
     rainOn(wet);
+    if (earth) soilOn(earth);
     if (!this.sim.amount) return;
     this.watch(vehicle, box, park, peers, dt);
     const { sim, bodies } = this, p = this.me;
