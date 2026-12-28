@@ -260,6 +260,7 @@ function weave(sh, u, kind) {
   sh.vertexShader = (kind === 'pane' || kind === 'solid' ? '#define FX_REST\n' : '') + (kind === 'pane' || kind === 'glass' ? '#define FX_EDGE\n' : '') + sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
     .replace('#include <defaultnormal_vertex>', NORMAL).replace('#include <project_vertex>', PROJECT).replace('#include <worldpos_vertex>', WORLD);
   let f = sh.fragmentShader;
+  if (kind === 'sheet' || kind === 'solid') f = `#define CAB_REST ${kind === 'sheet' ? 'vTkRoot' : 'vFxRest'}\n` + f;
   const at = (a, b) => { f = f.replace(a, b); };
   if (kind === 'sheet') {
     at('#include <common>', '#include <common>\n' + (metal ? '#define FX_METAL\n' : '') + FRAG + HOLED);
@@ -478,7 +479,7 @@ export class Flex {
       const own = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
       if (kind === 'pane') { m.side = THREE.DoubleSide; m.forceSinglePass = true; }
       m.onBeforeCompile = function (sh, r) { own?.call(this, sh, r); weave(sh, u, kind); };
-      m.customProgramCacheKey = () => `${key}|fx13-${kind}`;
+      m.customProgramCacheKey = () => `${key}|fx14-${kind}`;
       return m;
     };
     for (const o of flexible) {

@@ -83,6 +83,13 @@ uniform sampler2D giMap;
 float giCloud = 1.0;
 float giLift = 0.0;
 float giOpen = 1.0;
+vec3 giNear = vec3( 0.0 );
+#ifdef GI_STICKY
+#define GI_SEEN( L ) mix( giNear, L, giOpen )
+#else
+#define GI_SEEN( L ) ( ( L ) * giOpen )
+#endif
+#define CAR_BOUNCE 0.25
 #define CAB_GAIN 3.0
 #define CAB_BOUNCE 0.55
 #define CAB_FLOOR 0.075
@@ -109,13 +116,13 @@ const GI_DIFFUSE = `
 				#else
 				const float giMine = 0.0;
 				#endif
-				float giNear = giMine;
+				float giStick = giMine;
 				if ( giMine < 0.5 && giCarAt.w > 0.0 ) {
 					vec3 giQ = giP - giCarAt.xyz;
 					giQ -= giCarDir * clamp( dot( giQ, giCarDir ), - giCarAt.w, giCarAt.w );
-					giNear = 1.0 - smoothstep( 1.4, 3.0, length( giQ ) );
+					giStick = 1.0 - smoothstep( 1.4, 3.0, length( giQ ) );
 				}
-				vec3 giPp = giNear > 0.0 ? mix( giP, ( giCarMove * vec4( giP, 1.0 ) ).xyz, giNear ) : giP;
+				vec3 giPp = giStick > 0.0 ? mix( giP, ( giCarMove * vec4( giP, 1.0 ) ).xyz, giStick ) : giP;
 				vec4 giC = giPrevVP * vec4( giPp, 1.0 );
 				vec2 giUv = giC.w > 0.0 ? giC.xy / giC.w * 0.5 + 0.5 : giAtlas.x > 1.5 ? vec2( 0.5, 0.3 ) : gl_FragCoord.xy * giAtlas.zw;
 				float giZ = giC.w;
@@ -148,6 +155,10 @@ const GI_DIFFUSE = `
 				#endif
 				giE = PI * max( giA.rgb + 0.6666667 * ( giY.rgb * giNw.y + giA.rgb * ( dot( giX.xy, giNw.xz ) / max( dot( giA.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 ) ) ), 0.1 * giA.rgb );
 				giOpen = min( giY.a * 2.2, 1.0 );
+				#ifdef GI_STICKY
+				vec3 giBack = ( PI * CAR_BOUNCE ) * texelFetch( tGI, ivec2( 3 * int( giRes.x ), 0 ), 0 ).rgb;
+				giE = sqrt( giE * giE + giBack * giBack );
+				#endif
 				#ifdef GI_CABIN
 				}
 				if ( cabK > 0.0 ) {
@@ -162,6 +173,7 @@ const GI_DIFFUSE = `
 					giOpen = mix( giOpen, 1.0, cabK );
 				}
 				#endif
+				giNear = giE * RECIPROCAL_PI;
 				iblIrradiance += giE;
 			} else {
 				#ifdef GI_CABIN
@@ -191,6 +203,7 @@ const GI_DIFFUSE = `
 				cabGlow = giSum * ( ( 0.06 * giAll + 0.008 ) * 0.3183 );
 				giSum *= mix( 1.0, giW.w * CAB_GAIN + CAB_BOUNCE * giAll + CAB_FLOOR, cabK );
 				#endif
+				giNear = giSum * RECIPROCAL_PI;
 				iblIrradiance += giSum;
 			}
 			#else
@@ -209,9 +222,9 @@ export function installGI() {
     return;
   }
   C.lights_fragment_maps = C.lights_fragment_maps.replace(line, GI_DIFFUSE)
-    .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += iblRadiance * giOpen;\n\t#endif')
+    .replace(rad, '#ifdef ENV_LOCAL\n\tradiance += iblRadiance;\n\t#else\n\tradiance += GI_SEEN( iblRadiance );\n\t#endif')
     .replace('clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
-      '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * giOpen;\n\t\t#endif');
+      '#ifdef ENV_LOCAL\n\t\tclearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n\t\t#else\n\t\tclearcoatRadiance += GI_SEEN( getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) );\n\t\t#endif');
   C.lights_fragment_maps += `
 #if defined( GI_CABIN ) && defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
 if ( cabK > 0.0 ) {

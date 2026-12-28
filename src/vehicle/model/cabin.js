@@ -12,14 +12,28 @@ uniform vec3 uCabLo, uCabK, uCabS, uCabBox[4];
 uniform int uCabN;
 float cabK = 0.0, cabVis[${MOST}];
 vec3 cabP = vec3(0.0), cabN = vec3(0.0, 1.0, 0.0), cabGlow = vec3(0.0);
+#ifdef CAB_REST
+uniform float uFx;
+#endif
 float cabBox(vec3 q, vec3 lo, vec3 hi) { vec3 d = min(q - lo, hi - q); return smoothstep(-0.015, 0.015, min(d.x, min(d.y, d.z))); }
+float cabHolds(vec3 q) {
+  float k = max(cabBox(q, uCabBox[0], uCabBox[1]), cabBox(q, uCabBox[2], uCabBox[3]));
+  if (k > 0.0) for (int i = 0; i < uCabN; i++) k *= smoothstep(-0.02, 0.02, dot(q - uCabO[i], uCabW[i]));
+  return k;
+}
 void cabStart(vec3 P, vec3 N) {
+  #ifdef CAB_REST
+  vec3 seen = cross(dFdx(vViewPosition), dFdy(vViewPosition)), rest = cross(dFdx(CAB_REST), dFdy(CAB_REST));
+  #endif
   if (uCabN < 1) return;
   cabP = (uCabM * vec4(P, 1.0)).xyz; cabN = mat3(uCabM) * N;
-  vec3 q = cabP + cabN * 0.05;
-  cabK = max(cabBox(q, uCabBox[0], uCabBox[1]), cabBox(q, uCabBox[2], uCabBox[3]));
-  if (cabK <= 0.0) return;
-  for (int i = 0; i < uCabN; i++) cabK *= smoothstep(-0.02, 0.02, dot(q - uCabO[i], uCabW[i]));
+  cabK = cabHolds(cabP + cabN * 0.05);
+  #ifdef CAB_REST
+  if (uFx > 0.5 && cabK > 0.0) {
+    float l = length(rest), side = dot((vec4(seen, 0.0) * viewMatrix).xyz, N) < 0.0 ? -0.05 : 0.05;
+    cabK = min(cabK, cabHolds(CAB_REST + (l > 1e-20 ? rest * (side / l) : vec3(0.0))));
+  }
+  #endif
   if (cabK <= 0.0) return;
   vec3 g = clamp((cabP + cabN * 0.07 - uCabLo) * uCabK, uCabS, 1.0 - uCabS);
   vec4 a = texture(tCab, vec3(g.xy, g.z * 0.5)), b = texture(tCab, vec3(g.xy, g.z * 0.5 + 0.5));
