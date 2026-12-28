@@ -6,7 +6,7 @@ import { STAMPS, STAMP } from '../render/muckMap.js';
 
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd(), clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const some = n => Math.floor(n) + (rnd() < n % 1 ? 1 : 0);
-const WATER = 0, MUD = 1, DUST = 2, CALM = 240, HIT = 14;
+const WATER = 0, MUD = 1, DUST = 2, CALM = 240, HIT = 16;
 const DRAG = [1.6, 0.7, 2.6], CURL = [2.6, 3.2, 3.4], CLEAR = [0.3, 0.26, 0.2];
 const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _a = new THREE.Vector3();
 
@@ -108,15 +108,22 @@ export class Muck {
     const { v, hull: H } = this, S = splash?.hits;
     if (S?.a) {
       for (let i = 0, a = S.a; i < S.n; i++) {
-        const o = i * HIT, nx = a[o + 3], ny = a[o + 4], nz = a[o + 5];
-        let x = a[o], y = a[o + 1], z = a[o + 2], deep = 0;
-        while (deep < 0.5 && !H.at(x, y, z)) { x -= nx * 0.03; y -= ny * 0.03; z -= nz * 0.03; deep += 0.03; }
-        if (deep < 0.5) this.land(x, y, z, nx, ny, nz, a[o + 6], a[o + 8], a[o + 7], [a[o + 10], a[o + 11], a[o + 12]], a[o + 13]);
+        const o = i * HIT;
+        if (a[o + 14] !== 0) continue;
+        const sp = Math.hypot(a[o + 3], a[o + 4], a[o + 5]) || 1, ml = a[o + 9];
+        const sx = a[o + 3] / sp * 0.03, sy = a[o + 4] / sp * 0.03, sz = a[o + 5] / sp * 0.03, rgb = [a[o + 11], a[o + 12], a[o + 13]], parts = Math.min(6, Math.ceil(ml / 8));
+        for (let j = 0; j < parts; j++) {
+          let x = a[o] - 4 * sx + between(-0.12, 0.12), y = a[o + 1] - 4 * sy + between(-0.12, 0.12), z = a[o + 2] - 4 * sz + between(-0.12, 0.12), k = 0;
+          while (k < 34 && !H.at(x, y, z)) { x += sx; y += sy; z += sz; k++; }
+          if (k < 34) this.land(x, y, z, a[o + 6], a[o + 7], a[o + 8], ml / parts, a[o + 10], sp, rgb, WATER);
+        }
       }
-    } else for (const w of v.wheels) {
+    }
+    for (const w of v.wheels) {
       const s = w.surf || {}, depth = waterAt ? Math.max(0, waterAt(w.hub.x, w.hub.z) - (w.hub.y - v.R)) : 0, spin = Math.abs(v.drivetrain.w[2 + w.i]) * v.R, roll = Math.max(spin, Math.abs(w.vcx || 0)), slip = Math.min(w.slipVel || 0, 16);
       const bed = s.mud || s.soil && !s.soil.grain, rgb = earthOf(w);
       if (depth > (s.mud ? 0.2 : 0.03)) {
+        if (S?.a) continue;
         const deep = clamp((depth - 0.45) / 0.4, 0, 1), k = Math.min(1, depth / 0.14) * (1 - 0.8 * deep);
         for (let n = some(Math.min(170, roll * 14 * k) * dt); n > 0; n--) this.off(WATER, w, roll, 0.6, 6, bed ? 0.09 : 0.02, rgb);
         continue;
@@ -124,7 +131,7 @@ export class Muck {
       if (!w.contact || w.FnAvg < 300) continue;
       const load = Math.min(1.5, w.FnAvg / 5200), soft = s.soft || 0, mud = s.mud ? 1 : s.soil && soft ? clamp(Math.max(w.mire || 0, wet * soft * 1.4 - 0.1), 0, 1) : 0;
       if (mud > 0.04 && roll > 0.8) for (let n = some(Math.min(900, (30 * roll ** 0.85 + slip * 60 + (v.coat?.thrown[w.i] || 0) * 150) * mud * load * 1.5) * dt); n > 0; n--) this.off(MUD, w, roll, 0.5, 4, depth > 0.03 ? 0.5 : 0.75, rgb);
-      if (wet > 0.15 && roll > 3) for (let n = some((roll - 2.5) * 3.5 * wet * dt); n > 0; n--) this.off(WATER, w, roll, 0.3, 1.2, s.soil ? 0.14 : 0.05, s.soil ? rgb : CLEAR);
+      if (!S?.a && wet > 0.15 && roll > 3) for (let n = some((roll - 2.5) * 3.5 * wet * dt); n > 0; n--) this.off(WATER, w, roll, 0.3, 1.2, s.soil ? 0.14 : 0.05, s.soil ? rgb : CLEAR);
     }
   }
 
