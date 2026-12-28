@@ -1,8 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
-import { makeCarParams } from '../src/vehicle/carParams.js';
-import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
-const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
+import { carParams, restY } from './car.mjs';
 import { SURFACES } from '../src/vehicle/tire.js';
 await RAPIER.init();
 const H = 1 / 240;
@@ -21,7 +19,7 @@ const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H;
 const n = 200, N = n + 1;
 world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, new Float32Array(N * N), { x: 3000, y: 1, z: 3000 }));
 world.step();
-const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.12, z: 1300 }, surfaceAt: () => SURFACES[surf] });
+const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: restY(P), z: 1300 }, surfaceAt: () => SURFACES[surf] });
 v.steerAssist = 'off'; v.esc = false;
 const L = P.wheelbase;
 const d = deg / 57.3;

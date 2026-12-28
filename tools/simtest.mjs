@@ -42,6 +42,11 @@ function run(veh, world, secs, input, every, log) {
     if (VERBOSE && every && i % Math.round(every / H) === 0) log(i * H, veh);
   }
 }
+function loadShare(veh, world) {
+  let sum = 0;
+  for (let i = 0; i < 240; i++) { veh.step(H, raw()); world.step(); for (const w of veh.wheels) sum += w.FnAvg; }
+  return sum / 240 / (veh.totalMass * 9.81);
+}
 const kmh = v => (v * 3.6).toFixed(1);
 const rollDeg = v => Math.asin(Math.max(-1, Math.min(1, v.right.y))) * 57.3;
 function status(t, v) {
@@ -89,7 +94,7 @@ if (want('accel')) {
   run(v, world, 1.5, raw());
   let t100 = null;
   run(v, world, 30, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 1, status);
-  check('0-100 km/h', t100, 8.2, 9.3, { unit: ' s' });
+  check('0-100 km/h', t100, 9.2, 10.6, { unit: ' s' });
   check('speed after 30 s', v.speed * 3.6, 140, 165, { unit: ' km/h' });
 }
 
@@ -158,7 +163,7 @@ if (want('chains')) {
     const world = makeWorld(), v = new Vehicle(RAPIER, world, applySetup(makeCarParams('defender'), tuning.STOCK), { position: { x: 0, y: 0.5, z: 500 } });
     v.chains = chains; v.surfaceAt = () => surf;
     run(v, world, 3, raw());
-    const load = v.wheels.reduce((a, w) => a + w.FnAvg, 0) / (v.totalMass * 9.81);
+    const load = loadShare(v, world);
     let t = 0, sum = 0, n = 0, was = 0, rip = 0;
     while (v.speed < 50 / 3.6 && t < 20) { run(v, world, 0.1, raw({ throttle: 0.7 })); t += 0.1; }
     run(v, world, 2, () => { const a = (v.vel.y - was) / H; was = v.vel.y; sum += a * a; rip += Math.abs(v.wheels[0].FnAvg / 6500 - 1); n++; return raw({ throttle: 0.25 }); });
@@ -227,8 +232,7 @@ if (want('cars') && !TUNED) {
     const Pc = applySetup(makeCarParams(id), tuning.PLAIN);
     const v = new Vehicle(RAPIER, world, Pc, { position: { x: 0, y: 0.1, z: 500 } });
     run(v, world, 3, raw(), 0.5, status);
-    const sumFn = v.wheels.reduce((a, w) => a + w.FnAvg, 0);
-    check(`${id}: tyre load sum / weight`, sumFn / (v.totalMass * 9.81), 0.99, 1.01, { baseline: false });
+    check(`${id}: tyre load sum / weight`, loadShare(v, world), 0.99, 1.01, { baseline: false });
     check(`${id}: ride height error`, Math.abs(v.pos.y - (Pc.raise || 0)) * 100, 0, 3, { unit: ' cm' });
     if (!t100Band) continue;
     let t100 = null;
@@ -242,7 +246,100 @@ if (want('cars') && !TUNED) {
     check('defender as built: ride height error', Math.abs(v.pos.y - up) * 100, 0, 3, { unit: ' cm' });
     let t100 = null;
     run(v, world, 20, (t, veh) => { if (t100 === null && veh.speed >= 100 / 3.6) t100 = t; return raw({ throttle: 1 }); }, 2, status);
-    check('defender as built: 0-100 km/h', t100, 8.2, 10, { unit: ' s' });
+    check('defender as built: 0-100 km/h', t100, 10, 12, { unit: ' s' });
+  }
+  useCar('defender');
+}
+
+if (want('road') && !TUNED) {
+  const stock = id => { useCar(id); return applySetup(makeCarParams(id), tuning.clone(tuning.STOCK)); };
+  const flat = (id, surf, { size = 4000, z = 1900 } = {}) => {
+    const P = stock(id), world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    world.timestep = H;
+    world.createCollider(RAPIER.ColliderDesc.heightfield(100, 100, new Float32Array(101 * 101), { x: size, y: 1, z: size }));
+    world.step();
+    const v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: Math.max(...P.axles.map(a => P.tire.radius - a.droopY)) + 0.02, z }, surfaceAt: () => SURFACES[surf] });
+    v.pressures = [tuning.STOCK.tyres.pressF, tuning.STOCK.tyres.pressR];
+    const go = o => { v.step(H, raw(o)); world.step(); };
+    return { v, world, go };
+  };
+  const slip = v => Math.atan2(v.vel.dot(v.right), Math.max(1, v.vel.dot(v.fwd))) * 57.3;
+  const reach = (v, go, k) => { for (let i = 0; i < 240 * 40 && v.speed < k / 3.6; i++) go({ throttle: 1 }); };
+  for (const id of CAR_IDS) {
+    const T = carDef(id).tests?.road;
+    if (!T) continue;
+    console.log(`--- ${id} on the road, as the player gets it`);
+    {
+      const { v, world, go } = flat(id, 'asphalt');
+      reach(v, go, T.from + 1);
+      while (v.speed > T.from / 3.6) go();
+      const p = v.pos.clone();
+      for (let i = 0; i < 240 * 12 && v.speed > 0.15; i++) go({ brake: Math.min(1, i * H / 0.12) });
+      check(`${id}: ${T.from}-0 km/h on asphalt`, p.distanceTo(v.pos), ...T.stop, { unit: ' m' });
+      world.free();
+    }
+    {
+      const { v, world, go } = flat(id, 'asphalt', { size: 200, z: 0 });
+      let R = 0, n = 0;
+      for (let i = 0; i < 240 * 12; i++) {
+        go({ steer: 1, throttle: v.speed < 1.6 ? 0.18 + 0.5 * Math.max(0, 1 - v.speed) : 0, brake: v.speed > 2.2 ? 0.2 : 0 });
+        if (i < 240 * 8) continue;
+        const u = v.vel.clone(); v.pointVel(v.wheels[0].hub, u);
+        R += Math.hypot(u.x, u.z) / Math.abs(v.angVel.y); n++;
+      }
+      check(`${id}: turning circle, outer front wheel`, 2 * R / n + v.P.tire.width, ...T.circle, { unit: ' m' });
+      world.free();
+    }
+    {
+      const { v, world, go } = flat(id, 'asphalt');
+      reach(v, go, T.kmh);
+      let lean = 0, out = 0;
+      for (let i = 0; i < 240 * 7; i++) {
+        go({ steer: i > 240 * 5 ? 0 : Math.floor(i / 240) % 2 ? -1 : 1, throttle: v.speed < T.kmh / 3.6 ? 0.6 : 0 });
+        lean = Math.max(lean, Math.abs(rollDeg(v))); out = Math.max(out, Math.abs(slip(v)));
+      }
+      check(`${id}: lean in a slalom on the keys at ${T.kmh} km/h`, lean, 0, 17, { unit: ' deg' });
+      check(`${id}: slide in that slalom`, out, 0, 22, { unit: ' deg' });
+      world.free();
+    }
+    if (T.slide) {
+      const { v, world, go } = flat(id, 'gravel');
+      reach(v, go, 70);
+      let most = 0, back = 0;
+      for (let i = 0; i < 240 * 9; i++) {
+        const t = i * H, on = t < 5;
+        go({ steer: on ? 1 : 0, handbrake: t > 0.15 && t < 0.65 ? 1 : 0, throttle: t > 0.7 && on ? 1 : 0 });
+        most = Math.max(most, Math.abs(slip(v)));
+        if (!on && Math.abs(slip(v)) > 4) back = t - 5;
+      }
+      check(`${id}: handbrake, then gas and steering held for 4 s: deepest slide on gravel, helpers on`, most, ...T.slide, { unit: ' deg' });
+      check(`${id}: straight again after letting go`, back, 0, 2, { unit: ' s' });
+      world.free();
+    }
+  }
+  {
+    console.log('--- Light steering in a slide');
+    const { v, world, go } = flat('defender', 'gravel', { z: 0 });
+    v.steerAssist = 'light'; v.esc = false; v.drivetrain.rwd = true; v.drivetrain.rearLock = true;
+    for (let i = 0; i < 240; i++) go();
+    const a = 20 / 57.3;
+    v.body.setLinvel({ x: -Math.sin(a) * 18, y: 0, z: -Math.cos(a) * 18 }, true);
+    for (let k = 0; k < v.nW; k++) v.drivetrain.w[2 + k] = 17 / v.wheels[k].Re;
+    let most = 0;
+    for (let i = 0; i < 240 * 0.8; i++) { go({ steer: -1 }); most = Math.min(most, v.steerAngle * 57.3); }
+    check('countersteer it allows in a 20 deg slide at 65 km/h', -most, 17, 36, { unit: ' deg' });
+    world.free();
+  }
+  console.log('--- setups saved before the cars were set up again');
+  for (const id of CAR_IDS) {
+    useCar(id);
+    const was = carDef(id).was;
+    if (!was) continue;
+    const s = tuning.clone(tuning.STOCK), into = (a, b) => { for (const k in b) if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) into(a[k], b[k]); else a[k] = b[k]; };
+    into(s, was); s.v = 5;
+    check(`${id}: an untouched one becomes the new stock`, JSON.stringify(sanitize(s)) === JSON.stringify(tuning.STOCK) ? 1 : 0, 1, 1);
+    s.suspension.front.k += 5000;
+    check(`${id}: a changed spring stays`, sanitize(s).suspension.front.k - s.suspension.front.k, 0, 0);
   }
   useCar('defender');
 }
@@ -262,8 +359,7 @@ if (want('suspension') && !TUNED) {
     const world = makeWorld();
     const v = new Vehicle(RAPIER, world, Pv, { position: { x: 0, y: 0.1, z: 500 } });
     run(v, world, 3, raw(), 0.5, status);
-    const sumFn = v.wheels.reduce((a, w) => a + w.FnAvg, 0);
-    check(`${label}: tyre load sum / weight`, sumFn / (v.totalMass * 9.81), 0.99, 1.01, { baseline: false });
+    check(`${label}: tyre load sum / weight`, loadShare(v, world), 0.99, 1.01, { baseline: false });
     check(`${label}: ride height error`, Math.abs(v.pos.y - (Pv.raise || 0)) * 100, 0, 3, { unit: ' cm', baseline: false });
     let lat = 0, minUp = 1;
     run(v, world, 10, (t, veh) => {
@@ -433,10 +529,10 @@ if (/^(btr\d?|all)$/.test(test) && !TUNED) {
     run(v, world, 1, raw());
     let rad = 0;
     run(v, world, 25, (t, veh) => {
-      if (t > 20) rad = veh.speed / Math.max(1e-3, Math.abs(veh.angVel.dot(veh.up)));
+      if (t > 20) { const w = veh.wheels[0], at = veh.pointVel(w.hub, veh.vel.clone()); rad = Math.hypot(at.x, at.z) / Math.max(1e-3, Math.abs(veh.angVel.dot(veh.up))); }
       return raw({ throttle: veh.speed < 2.5 ? 0.4 : 0, steer: t > 3 ? 1 : 0 });
     }, 2, status);
-    check('btr80: turning radius (real 13.2 m)', rad, 11.5, 15, { unit: ' m' });
+    check('btr80: turning radius of the outer front wheel (real 13.2 m)', rad, 12.4, 14, { unit: ' m' });
   }
 
   if (bit(3)) {

@@ -67,6 +67,7 @@ export const SECTIONS = [
     { type: 'pick', key: 'map', label: 'Map', find: 'world classic endless', items: () => MAPS.map(m => ({ id: m.id, label: m.label, note: m.note })),
       now: l => `On the ${l} map`, restart: l => `Restart on the ${l} map`,
       info: `${MAPS.map(m => m.info).join(' ')} Picking another map restarts the game.` },
+    seg('traffic', 'Traffic', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['heavy', 'Heavy']], { find: 'cars vehicles drivers roads', show: api => api.get('hasTraffic'), info: 'How many other drivers are on the roads. There are more of them on the main road and by day, fewer in the hills and at night. Friends each have their own traffic.' }),
     group('Places'),
     { type: 'places' },
   ] },
@@ -121,9 +122,9 @@ export const SECTIONS = [
     range('gTreeDist', 'Tree detail distance', { find: 'view draw trees detail lod', min: 30, max: 80, step: 5, scale: 1, unit: ' m', info: 'Trees nearer than this are full models with leaves that move; farther ones are pictures of them.' }),
     sw('dust', 'Dust and splashes', { find: 'particles mud water spray effects', info: 'Dust, mud and water thrown up by the tyres. Not part of the presets. How many drops: Spray from the wheels.' }),
     fold('ground', 'Ground textures', [
-      range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 370%.' })),
-      range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 410%.' })),
-      range('groundGravel', 'Gravel size', pct(100, 800, 10, { info: 'Gravel and scree, times their real size. Default 320%.' })),
+      range('groundGrass', 'Grass ground size', pct(100, 800, 10, { info: 'The ground under the grass, times its real size. Default 150%.' })),
+      range('groundRoad', 'Road size', pct(100, 800, 10, { info: 'The track and its verges, times their real size. Default 160%.' })),
+      range('groundGravel', 'Gravel size', pct(100, 800, 10, { info: 'Gravel and scree, times their real size. Default 150%.' })),
       range('groundSoft', 'Edge softness', pct(0, 100, 5, { info: 'How gently one kind of ground fades into the next. Default 45%.' })),
       range('groundWander', 'Edge wander', pct(0, 100, 5, { info: 'How far the edges between kinds of ground wander, so they do not run in straight lines. Default 100%.' })),
     ]),
@@ -359,7 +360,7 @@ export class Menu {
       case 'pick': return `<div class="pr wide pick" data-key="${r.key}">
         <div class="pick-grid" role="radiogroup" aria-label="${escapeHTML(r.label)}">${r.items().map(c => `<button type="button" role="radio" class="pick-t" data-seg="${c.id}"><b>${escapeHTML(c.label)}</b><small>${escapeHTML(c.note)}</small></button>`).join('')}</div>
         <div class="pick-foot"><button type="button" class="btn pick-apply" data-action="pickApply" disabled></button>${info}</div>${note}</div>`;
-      case 'places': return `<div class="pl-list">${this.api.locations.map((l, i) => `
+      case 'places': return `<div class="pl-list">${this.api.chart?.html(this.api.locations) ?? ''}${this.api.locations.map((l, i) => `
         <div class="pr pl" data-place="${i}"><button type="button" class="pl-go" data-loc="${i}"><span class="pl-n">${i + 1}</span><span class="pl-b"><b>${escapeHTML(l.title)}</b><small>${escapeHTML(l.tag)}</small></span><span class="pl-here" aria-label="You are here">${icon('here')}</span></button>
         <button type="button" class="pr-i" data-info aria-label="About this place">${icon('info')}</button><div class="pr-n">${escapeHTML(l.desc)}</div></div>`).join('')}</div>`;
       case 'legend': return `<h3 class="pr-g">HUD icons</h3><div class="legend">${LEGEND.filter(([n]) => n !== 'aux' || hasControl('auxLights')).map(([n, t, d]) => `<div><span class="lg-i">${icon(n)}</span><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>`).join('')}</div>`;
@@ -420,6 +421,7 @@ export class Menu {
     if (this.sec === 'map') {
       const here = this.api.get('here');
       pane.querySelectorAll('.pl').forEach((el, i) => el.classList.toggle('here', i === here));
+      this.api.chart?.update(pane);
     }
     this.refreshPane(pane);
   }
@@ -584,7 +586,8 @@ export class Menu {
     if (d.act === 'pause') { this.api.setPaused(!this.api.paused()); this.renderPause(); return; }
     if (d.act === 'recover') { if (!this.fixed || !e.detail) this.api.recover(); this.fixed = false; return; }
     if (d.info !== undefined) return;
-    if (d.loc !== undefined) { this.api.teleport(+d.loc); this.refresh(); return; }
+    if (d.chart !== undefined) { this.api.chart.go(e); this.refresh(); return; }
+    if (d.loc !== undefined) { if (t.closest('.chart') && this.api.chart.dragged()) return; this.api.teleport(+d.loc); this.refresh(); return; }
     if (d.seg !== undefined) return this.setValue(t.closest('[data-key]').dataset.key, d.seg);
     if (d.lock !== undefined) { if (t.getAttribute('aria-disabled') !== 'true') { this.api.set('lock', d.lock); this.refresh(); } return; }
     if (t.classList.contains('switch')) {

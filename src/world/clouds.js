@@ -169,10 +169,59 @@ function makeNoise3D(renderer, N = 64) {
   return rt;
 }
 
+const PHOTO_W = 4096;
+export const CLOUD_PHOTO_GLSL = `
+uniform sampler2D tCloudPhoto;
+uniform vec4 uPhoto;
+uniform vec3 uPhotoLit, uPhotoShade;
+vec4 photoClouds(vec3 dir, float pixAngle) {
+  float up = asin(clamp(dir.y, 0.0, 1.0)) / 1.5707963;
+  vec4 p = textureLod(tCloudPhoto, vec2(atan(dir.x, dir.z) / 6.2831853 + uPhoto.y, up), log2(max(pixAngle * ${(PHOTO_W / (2 * Math.PI)).toFixed(1)}, 1.0)));
+  float a = smoothstep(uPhoto.z, uPhoto.z + 0.9, p.a) * step(0.0, dir.y), l = 4.0 * p.r * p.r;
+  return vec4((uPhotoShade * min(l, 0.45) + uPhotoLit * max(l - 0.45, 0.0)) * a, 1.0 - a);
+}`;
+const photoUniforms = { tCloudPhoto: { value: null }, uPhoto: { value: new THREE.Vector4(0, 0, 0, 0) }, uPhotoLit: { value: new THREE.Vector3() }, uPhotoShade: { value: new THREE.Vector3() } };
+
+export function loadCloudPhoto(base) {
+  return fetch(`${base}sky/cumulus.webp`)
+    .then(r => { if (!r.ok) throw new Error(`cumulus.webp: ${r.status}`); return r.blob(); })
+    .then(b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'flipY' }))
+    .then(img => {
+      const t = new THREE.Texture(img);
+      t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+      t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
+      t.needsUpdate = true;
+      photoUniforms.tCloudPhoto.value = t;
+      return t;
+    })
+    .catch(e => { console.warn('cloud photo unavailable, drawn clouds stand in', e); return null; });
+}
+
+const COMP_FRAG = `
+uniform sampler2D tClouds;
+uniform vec2 uTexel;
+uniform mat4 uInvViewProj;
+uniform vec3 uCam;
+uniform float uPixAngle;
+varying vec2 vUv;
+${CLOUD_PHOTO_GLSL}
+void main() {
+  if (uPhoto.x > 0.999) {
+    vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    gl_FragColor = photoClouds(normalize(wp.xyz / wp.w - uCam), uPixAngle);
+    return;
+  }
+  vec2 o = uTexel * 0.5;
+  gl_FragColor = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
+    + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
+}`;
+export const cloudCompMaterial = () => ({ fragmentShader: COMP_FRAG, uniforms: { tClouds: { value: null }, uTexel: { value: new THREE.Vector2() }, uInvViewProj: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uPixAngle: { value: 0.001 }, ...photoUniforms } });
+
 const MARCH_FRAG = `
 precision highp float;
 precision highp sampler3D;
 ${CLOUD_GLSL}
+${CLOUD_PHOTO_GLSL}
 uniform sampler3D tShape;
 uniform sampler2D tLUT, tPrev, tDepth;
 uniform mat4 uInvViewProj, uPrevViewProj;
@@ -240,6 +289,7 @@ void main() {
   vec4 wp = uInvViewProj * ndc;
   vec3 dir = normalize(wp.xyz / wp.w - uCam);
   vec4 res = vec4(0.0, 0.0, 0.0, 1.0);
+  if (uPhoto.x > 0.999) { gl_FragColor = sky > 0.0 ? photoClouds(dir, uPixAngle) : res; return; }
   if (sky > 0.0 && dir.y > -0.03) {
     float topY = BASE + (TOP - BASE) * min(0.3 + 0.55 * uCloudMap.z * uCloudMap.z, 1.0);
     float t0 = (BASE - uCam.y) / max(dir.y, 1e-4), t1 = (topY - uCam.y) / max(dir.y, 1e-4);
@@ -287,6 +337,7 @@ void main() {
       res = vec4(col, max(T - 0.02, 0.0) / 0.98);
     }
   }
+  if (uPhoto.x > 0.0 && sky > 0.0) res = mix(res, photoClouds(dir, uPixAngle), uPhoto.x);
   if (uFury > 0.01 && sky > 0.0 && dir.y > -0.03 && dir.y < 0.4) {
     vec2 flat2 = dir.xz / max(length(dir.xz), 1e-3);
     for (int i = 0; i < 3; i++) {
@@ -307,7 +358,7 @@ void main() {
   gl_FragColor = res;
 }`;
 
-const PROBE_N = 48;
+const PROBE_N = 48, SUN_TURN = 214.23 / 360;
 
 export class Clouds {
   constructor(renderer, sky) {
@@ -328,7 +379,7 @@ export class Clouds {
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: MARCH_FRAG, depthTest: false, depthWrite: false,
       uniforms: {
-        ...cloudUniforms(),
+        ...cloudUniforms(), ...photoUniforms,
         tShape: { value: this.noise.texture }, tLUT: { value: sky.lut.texture }, tPrev: { value: null }, tDepth: { value: null },
         uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() },
         uCam: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3(0, 1, 0) }, uLightCol: { value: new THREE.Vector3(1, 1, 1) },
@@ -366,6 +417,16 @@ export class Clouds {
     });
     r.setRenderTarget(prev, face, mip);
     return rt.texture;
+  }
+  picture(light, lit, amb, overcast, cover) {
+    const u = photoUniforms, g = 0.2126 * amb.x + 0.7152 * amb.y + 0.0722 * amb.z;
+    u.uPhoto.value.set(u.tCloudPhoto.value ? 1 - THREE.MathUtils.smoothstep(overcast, 0.02, 0.3) : 0, SUN_TURN - Math.atan2(light.x, light.z) / (2 * Math.PI) + 0.03 * Math.sin((this.wind.x + this.wind.y) / 9000), Math.max(0, 0.5 - cover) * 1.4, 0);
+    u.uPhotoLit.value.copy(lit).multiplyScalar(0.42);
+    u.uPhotoShade.value.setScalar(g).lerp(amb, 0.4).multiplyScalar(0.72).addScaledVector(lit, 0.04);
+  }
+  compose(u, camera, height) {
+    u.uInvViewProj.value.copy(this.mat.uniforms.uInvViewProj.value); u.uCam.value.copy(camera.position);
+    u.uPixAngle.value = 2 * Math.tan(camera.fov * Math.PI / 360) / height;
   }
   blow() { this.mat.uniforms.uWind3.value.set(mod(this.wind.x * 1.35 + ORIGIN.x, 3600), mod(this.wind.y * 1.35 + ORIGIN.z, 3600)); }
   get texture() { return this.rts[this.idx].texture; }

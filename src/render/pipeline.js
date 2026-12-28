@@ -1,3 +1,4 @@
+import { cloudCompMaterial } from '../world/clouds.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
@@ -81,7 +82,7 @@ uniform sampler2D tSrc;
 uniform vec2 uTexel;
 uniform float uOwn;
 varying vec2 vUv;
-vec4 tap(float x, float y) { vec4 s = texture2D(tSrc, vUv + uTexel * vec2(x, y)); return vec4(s.rgb, 1.0) * (s.a < 0.0 ? uOwn : 1.0); }
+vec4 tap(float x, float y) { vec4 s = texture2D(tSrc, vUv + uTexel * vec2(x, y)); return vec4(s.rgb, 1.0) * (s.a < 0.0 && s.a > -1.5 ? uOwn : 1.0); }
 void main() {
   vec4 c = tap(-0.25, -0.25) + tap(0.25, -0.25) + tap(-0.25, 0.25) + tap(0.25, 0.25);
   float l = dot(c.rgb / max(c.a, 1e-4), vec3(0.2126, 0.7152, 0.0722));
@@ -194,16 +195,6 @@ void main() {
 const CLOUD_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
-const CLOUD_COMP_FRAG = `
-uniform sampler2D tClouds;
-uniform vec2 uTexel;
-varying vec2 vUv;
-void main() {
-  vec2 o = uTexel * 0.5;
-  gl_FragColor = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
-    + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
-}`;
-
 const PREP_FRAG = `
 precision highp float;
 precision highp sampler2D;
@@ -242,7 +233,7 @@ void main() {
       if (d < dn) { dn = d; qn = k; }
     }
     float id = texelFetch(tScene, qn, 0).a;
-    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn, id < 0.0);
+    gMotion.xy = motion((vec2(qn) + 0.5) / vec2(size), dn, id);
     if (gMotion.x > -8.0) gMotion.xy += swayOf(id) * uSwayPx;
   }
 }`;
@@ -510,7 +501,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.fog = null;
     this.gi = null;
     this.cloudCompMat = new THREE.ShaderMaterial({
-      vertexShader: CLOUD_VERT, fragmentShader: CLOUD_COMP_FRAG, uniforms: { tClouds: { value: null }, uTexel: { value: new THREE.Vector2() } },
+      vertexShader: CLOUD_VERT, ...cloudCompMaterial(),
       depthTest: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
@@ -649,6 +640,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       this.clouds.render(this.camera, this.hdr.depthTexture);
       this.cloudCompMat.uniforms.tClouds.value = this.clouds.texture;
       this.cloudCompMat.uniforms.uTexel.value.set(1 / this.clouds.width, 1 / this.clouds.height);
+      this.clouds.compose(this.cloudCompMat.uniforms, this.camera, this.height);
       r.autoClear = false;
       this.pass(this.cloudCompMat, this.hdr);
       r.autoClear = true;

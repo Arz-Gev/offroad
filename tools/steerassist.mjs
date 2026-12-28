@@ -1,13 +1,11 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle, STEER_ASSIST, STABILITY } from '../src/vehicle/Vehicle.js';
-import { makeCarParams } from '../src/vehicle/carParams.js';
-import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
+import { carParams, restY } from './car.mjs';
 import { SURFACES } from '../src/vehicle/tire.js';
 await RAPIER.init();
 for (const k of Object.keys(STEER_ASSIST.strong)) if (process.env['SA_' + k]) STEER_ASSIST.strong[k] = JSON.parse(process.env['SA_' + k]);
 for (const k of Object.keys(STABILITY)) if (process.env['ESC_' + k]) STABILITY[k] = JSON.parse(process.env['ESC_' + k]);
 const H = 1 / 240;
-const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
 
 const MOVES = {
   tap15: ph => ({ key: ph < 0.15 ? 1 : 0 }),
@@ -26,7 +24,7 @@ function run(move, kmh, surf, mode) {
   const n = 200, N = n + 1;
   world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, new Float32Array(N * N), { x: 4000, y: 1, z: 4000 }));
   world.step();
-  const v = new Vehicle(RAPIER, world, carParams(), { position: { x: 0, y: 0.12, z: 1500 }, surfaceAt: () => SURFACES[surf] });
+  const P = carParams(), v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: restY(P), z: 1500 }, surfaceAt: () => SURFACES[surf] });
   v.steerAssist = mode;
   if (process.env.ESC === '0') v.esc = false;
   const o = { maxRoll: 0, maxYaw: 0, maxBeta: 0, maxAy: 0, lift: 0, rolled: false, spun: false, head: 0, settle: 0, esc: 0, rows: [] };

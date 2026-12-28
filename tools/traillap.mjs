@@ -1,8 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
-import { makeCarParams } from '../src/vehicle/carParams.js';
-import { useCar, applySetup, STOCK, clone } from '../src/vehicle/tuning.js';
-const carParams = () => { if (!process.env.CAR) return makeCarParams('defender'); useCar(process.env.CAR); return applySetup(makeCarParams(), clone(STOCK)); };
+import { carParams, restY } from './car.mjs';
 import { buildProps } from '../src/world/props.js';
 import { loadWindow, longestRoad } from './worldwindow.mjs';
 await RAPIER.init();
@@ -43,7 +41,7 @@ const NP = 2000, pts = curve.getSpacedPoints(NP), seg = curve.getLength() / NP;
 const start = pts[40], nxt = pts[48];
 const yaw0 = Math.atan2(-(nxt.x - start.x), -(nxt.z - start.z));
 const P = carParams();
-const v = new Vehicle(RAPIER, world, P, { position: { x: start.x, y: terrain.heightAt(start.x, start.z) + 0.15, z: start.z }, yaw: yaw0, surfaceAt });
+const v = new Vehicle(RAPIER, world, P, { position: { x: start.x, y: terrain.heightAt(start.x, start.z) + restY(P), z: start.z }, yaw: yaw0, surfaceAt });
 
 let best = 40, key = 0;
 function nearest() {
@@ -119,7 +117,7 @@ for (let i = 0; i < steps; i++) {
     st.rolls++; lastUp = i;
     const p = pts[(best + 10) % NP], q = pts[(best + 18) % NP];
     console.log(`  rollover at t=${(i * H).toFixed(1)} s near trail index ${best}, ${(Math.abs(v.speed) * 3.6).toFixed(0)} km/h`);
-    v.reset({ x: p.x, y: terrain.heightAt(p.x, p.z) + 0.3, z: p.z }, Math.atan2(-(q.x - p.x), -(q.z - p.z)));
+    v.reset({ x: p.x, y: terrain.heightAt(p.x, p.z) + restY(P) + 0.1, z: p.z }, Math.atan2(-(q.x - p.x), -(q.z - p.z)));
   }
 }
 const pc = x => (100 * x / st.n).toFixed(1) + '%';

@@ -11,6 +11,18 @@ Not in the repo: download the GLB from the Sketchfab link below into a scratch d
   - `BTR_80_B_Baked002`: the turret (yaw), child `BTR_80_C_Baked002`: the gun cradle (pitch), child `LULA_Baked002`: the barrel (14.5 mm KPVT). `BTR_80_E_Baked002`: the coaxial PKT. `BTR_80_D_Baked002`: a hull part near the turret: check it.
   - Small parts: headlights, blinkers, IR illuminator, mirrors, vision block.
 
+## Figures
+
+| | Real | Where from |
+|---|---|---|
+| Weight | 13.6 t | old.weaponsystems.net; warwheels.net |
+| Top speed | 80–90 km/h on the road | the same |
+| Turning radius | 13.2 m / 12.6 m, outer front wheel | old.weaponsystems.net / warwheels.net |
+| Engine | 260 hp | the same |
+| Track | 2.41 m (the model: 2.31 m) | the same |
+
+`steer.maxAngle` 0.40 gives the 13 m radius with two steered axles.
+
 ## Preparing it (what made `public/models/btr80.glb`, 3.0 MB)
 
 1. `node tools/prepcar.mjs btr80-source.glb /tmp/btr80-prep.glb "$(cat cfg.json)"` with the config below (deps: `@gltf-transform/core`, `extensions`, `functions`, `gl-matrix`, `meshoptimizer` in a scratch dir, see the tool's header). What it means:

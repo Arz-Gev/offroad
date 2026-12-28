@@ -17,6 +17,8 @@ import { SHADOWS } from '../render/quality.js';
 import { SOIL, SOIL_GLSL } from '../render/soilMap.js';
 import { WHEEL_SHADE, WHEEL_SHADE_GLSL } from '../render/wheelShade.js';
 import { WAKE, WAKE_LAND } from './wake.js';
+import { overGLSL } from './region/overlay.js';
+import { STREET, STREET_GLSL } from './region/streetLight.js';
 import { SOIL_POOL, SOIL_FRAG_PARS, SOIL_WEIGHTS, SOIL_SURFACE, SOIL_WATER } from './soilLook.js';
 import DFG_SRC from 'three/src/renderers/shaders/DFGLUTData.js?raw';
 
@@ -149,10 +151,10 @@ function floatTex(data, n) {
   return t;
 }
 
-function groundTex(ground, land, mire, pave, n) {
-  const data = new Uint8Array(n * n * 16);
-  [ground, land, mire, pave].forEach((a, k) => a && data.set(a, n * n * 4 * k));
-  const t = new THREE.DataArrayTexture(data, n, n, 4);
+function groundTex(ground, land, mire, pave, n, over) {
+  const parts = over ? [ground, land, mire, pave, over] : [ground, land, mire, pave], data = new Uint8Array(n * n * 4 * parts.length);
+  parts.forEach((a, k) => a && data.set(a, n * n * 4 * k));
+  const t = new THREE.DataArrayTexture(data, n, n, parts.length);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
@@ -183,12 +185,12 @@ function windowTextureSteps(renderer, terrain, win, floatLinear, next) {
     },
     () => { next.splat = rgbaTex(win.splat, NN, true); renderer.initTexture(next.splat); },
     () => {
-      next.groundTex = groundTex(win.groundData, win.landData, win.mire, win.pave, win.groundN); renderer.initTexture(next.groundTex);
+      next.groundTex = groundTex(win.groundData, win.landData, win.mire, win.pave, win.groundN, win.over); renderer.initTexture(next.groundTex);
     },
   ];
 }
 
-function groundMaterials(uniforms, now) {
+function groundMaterials(uniforms, now, over = false) {
   const onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, REFLECT);
     sh.vertexShader = sh.vertexShader
@@ -345,12 +347,12 @@ vec3 onPlanar(vec2 tn, vec3 n0) {
 ${TRI_GLSL}vec3 rockTone(float k, float t);
 vec3 tintOf(float l, float lush, vec4 nzP, float mac2, float kind, float kScree, float litter) {
   if (l < 0.5) {
-    vec3 g = lush < 0.5 ? mix(vec3(0.25, 0.205, 0.1), vec3(0.118, 0.158, 0.054), lush * 2.0) : mix(vec3(0.118, 0.158, 0.054), vec3(0.058, 0.102, 0.036), lush * 2.0 - 1.0);
-    g = mix(g, vec3(0.07, 0.118, 0.056), smoothstep(0.62, 0.72, nzP.r) * 0.55);
-    g = mix(g, vec3(0.28, 0.235, 0.135), smoothstep(0.64, 0.76, nzP.g) * smoothstep(0.55, 0.25, lush) * 0.7);
-    return g / vec3(0.13, 0.2, 0.05);
+    vec3 g = lush < 0.5 ? mix(vec3(0.17, 0.145, 0.08), vec3(0.082, 0.098, 0.038), lush * 2.0) : mix(vec3(0.082, 0.098, 0.038), vec3(0.052, 0.068, 0.028), lush * 2.0 - 1.0);
+    g = mix(g, vec3(0.062, 0.082, 0.036), smoothstep(0.62, 0.72, nzP.r) * 0.55);
+    g = mix(g, vec3(0.19, 0.162, 0.1), smoothstep(0.64, 0.76, nzP.g) * smoothstep(0.55, 0.25, lush) * 0.7);
+    return g / vec3(0.092, 0.098, 0.04);
   }
-  if (l < 3.5 || l > 5.5) return mix(vec3(1.08, 0.98, 0.88), vec3(0.9, 0.95, 1.02), mac2) * (1.08 - 0.22 * lush) * (l > 2.5 && l < 3.5 ? 0.95 : 1.0);
+  if (l < 3.5 || l > 5.5) return mix(vec3(1.04, 0.99, 0.92), vec3(0.93, 0.96, 1.0), mac2) * (1.08 - 0.22 * lush) * (l > 2.5 && l < 3.5 ? 0.95 : 1.0);
   if (l < 4.5) return mix(vec3(1.0), rockTone(kind, 0.55) / max(uAvg[4], vec3(0.02)), kScree * 0.75);
   return mix(vec3(1.0), vec3(0.75, 0.95, 0.6), smoothstep(0.55, 0.85, lush + (nzP.b - 0.5) * 0.5) * 0.6)
     * mix(vec3(1.0), vec3(1.15, 0.98, 0.78), step(0.25, litter));
@@ -364,7 +366,7 @@ vec4 bedOf(float k) { return BEDS * kindW(k); }
 #ifndef NO_ROCK
 #define ROCK_DEEP 0.36
 #define ROCK_RISE 0.24
-float gRockSh = 1.0, gRockAO = 1.0, gRockSteep = 0.0; vec3 gRockN;
+float gRockSh = 1.0, gRockAO = 1.0, gRockSteep = 0.0; vec3 gRockN, gFace;
 float rockHole(vec2 a, vec2 b, vec2 lod) {
   return 0.86 * smoothstep(0.62, 0.14, textureLod(tAlb, vec3(a, ${LAYER.cliff}.0), lod.x).a) + 0.14 * smoothstep(0.6, 0.2, textureLod(tAlb, vec3(b, ${LAYER.rock}.0), lod.y).a);
 }
@@ -408,7 +410,7 @@ vec3 rockRelief(vec3 p, vec3 o, vec3 w, vec3 n0, vec3 V, vec3 L, float k) {
 }
 void rockAt(vec3 p, vec3 n0, vec2 broad, vec3 V, vec3 L, float relief, float dist, float nk, float kind, float lush, float sY, float sF,
             out vec3 col, out vec3 nW, out float h, out float cav, out float rough, out float moss) {
-  vec3 w = triBroad(n0, broad + n0.xz * 0.2, 1.35, 8.0);
+  vec3 w = triBroad(gFace, broad + gFace.xz * 1.2, 1.35, 8.0);
   vec4 blot = textureGrad(tNoise, (p.xz + p.y * 0.7) / ${ppf(19)}, gDx / ${ppf(19)}, gDy / ${ppf(19)});
   vec4 lh = textureGrad(tNoise, p.xz / ${ppf(2.3)} + p.y * 0.31, gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)});
   float steep = smoothstep(0.92, 0.6, n0.y), t = uTile[${LAYER.cliff}];
@@ -433,9 +435,9 @@ void rockAt(vec3 p, vec3 n0, vec2 broad, vec3 V, vec3 L, float relief, float dis
   }
   vec4 ga, gm; vec3 gN;
   triAt(${LAYER.crag}.0, uTile[${LAYER.crag}] * 4.0, p, n0, w, 0.9, ga, gm, gN);
-  nW = normalize(cN + (gN - n0) * 0.9 * wide); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7 * wide);
+  nW = normalize(cN + (gN - n0) * 1.5 * wide); h = clamp(ma.a * 0.7 + ga.a * 0.3, 0.0, 1.0); cav = mm.a * mix(1.0, gm.a, 0.7 * wide);
   vec3 ph = ma.rgb / uAvg[${LAYER.cliff}] * mix(vec3(1.0), clamp(ga.rgb / uAvg[${LAYER.crag}], 0.15, 2.0), wide);
-  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.8, 0.9, smoothstep(40.0, 180.0, dist))));
+  ph = pow(max(ph, vec3(0.02)), vec3(mix(0.9, 1.3, smoothstep(30.0, 160.0, dist))));
   vec4 bed = bedOf(kind);
   float face = smoothstep(mix(0.45, 0.95, uRockLines.z), mix(0.2, 0.6, uRockLines.z), n0.y) * smoothstep(0.0, 0.3, uRockLines.z) * (1.0 - smoothstep(0.3, 0.7, sF));
   float bi = floor(sY), bf = fract(sY), hb = hash11(bi), hN = hash11(bi + 1.0);
@@ -517,6 +519,8 @@ void farAt(vec3 p, float y, vec3 n0, vec4 F, float hollow, vec3 grass, float kin
   float snow = smoothstep(0.0, 40.0, y - uSnow - 60.0 + br * 120.0 + hollow * 420.0 - dot(n0.xz, SUN_SIDE) * 60.0 + (aA.a - 0.5) * 60.0) * smoothstep(0.32, 0.18, slope);
   col = mix(col, vec3(0.56, 0.59, 0.63), snow); nW = normalize(mix(nW, n0, snow * 0.5)); cav = mix(cav, 1.0, snow); rough = mix(rough, 0.7, snow);
 }
+#ifdef OVERLAY
+${overGLSL(LAYER.tar)}${STREET_GLSL}#endif
 ${EARTH_GLSL}vec4 hash42(vec2 p) { vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
 float stoneDensOf(vec4 nt, vec4 sp, vec4 gd, vec4 ld, out float big, out float rutQ) {
   float td = nt.a * 6.0, trail = sp.r;
@@ -592,7 +596,11 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
     #else
     F = vec4(p.y, vFarLand); nFar = normalize(vFarN); hollow = 0.0;
     #endif
+    #ifdef NO_ROCK
     farK = smoothstep(80.0, 200.0, dist);
+    #else
+    farK = smoothstep(220.0, 480.0, dist);
+    #endif
     dz1 = textureGrad(tNoise, p.xz / ${ppf(41)}, gDx / ${ppf(41)}, gDy / ${ppf(41)}); dz2 = textureGrad(tNoise, p.xz / ${ppf(13)} + 0.5, gDx / ${ppf(13)}, gDy / ${ppf(13)});
     float vistaK = smoothstep(5.0, 90.0, edgeOut + (mac2 - 0.5) * 90.0 * smoothstep(0.0, 30.0, edgeOut));
     nG = normalize(mix(nG, normalize(nFar + vec3(dz1.r - 0.5, 0.0, dz1.g - 0.5) * 0.3 * (1.0 - farK)), smoothstep(0.0, 12.0, edgeOut)));
@@ -616,14 +624,15 @@ void stoneCell(vec2 xz, float cs, vec2 rr, float cls, float fade, vec3 n0, float
   float tough = inMap ? 1.0 - mireTap(pL.xz).b : 1.0, broad = inMap ? 1.0 - sqrt(max(0.0, 1.0 - dot(textureLod(tNrm, uvN, 2.6).rg * 2.0 - 1.0, textureLod(tNrm, uvN, 2.6).rg * 2.0 - 1.0))) : slope;
   float wRock = max(sp.b, smoothstep(0.2, 0.4, mix(slope, broad, 0.45) + (mac2 - 0.5) * 0.08 + (nz0.g - 0.5) * 0.16)) * tough;
   if (dist < 90.0 && inMap && wRock < 1.0 && so.a < 0.01 && tough > 0.5 && poolOf(mireTap(pL.xz)) < -0.05) { vec3 gn = cross(gDpx, gDpy); wRock = max(wRock, smoothstep(0.38, 0.5, 1.0 - abs(gn.y) / max(length(gn), 1e-12)) * (1.0 - smoothstep(60.0, 90.0, dist))); }
-  float wMud = sp.g, wTrail = sp.r;
-  float wScree = ld.g * (1.0 - wTrail) * (1.0 - wMud);
+  float wMud = sp.g, wTrail = sp.r, turf = smoothstep(0.08, 0.4, gd.a) * (1.0 - wTrail) * (1.0 - smoothstep(60.0, 110.0, dist));
+  wRock *= 1.0 - 0.9 * turf;
+  float wScree = ld.g * (1.0 - wTrail) * (1.0 - wMud) * (1.0 - 0.85 * turf);
   float wSand = max(sp.a, wScree), kScree = wScree / max(wSand, 1e-3);
   float rut = exp(-pow((td - 0.8) / 0.3, 2.0)) * wTrail;
   float verge = smoothstep(1.2, 2.3, td + (nz0.r - 0.5) * 0.8) * (1.0 - smoothstep(2.6, 3.2, td));
   float crown = smoothstep(0.5, 0.2, td) * smoothstep(0.05, 0.4, gd.a);
   float wDirt = wTrail * (1.0 - 0.8 * verge) * (1.0 - 0.85 * crown);
-  float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree);
+  float wSoil = wTrail * 0.8 * verge + smoothstep(0.17, 0.28, slope + (mac - 0.5) * 0.1) * 0.5 * (1.0 - wRock) * (1.0 - wTrail) * (1.0 - wScree) * (1.0 - 0.8 * turf);
   float wForest = gd.g * (1.0 - wTrail) * (1.0 - wMud);
 ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - wSoil - soClod);
   #define TINT(L) (tintOf(L, lush, nzP, mac2, kind, kScree, ld.b) * (L > 13.5 ? soHue : vec3(1.0)))
@@ -767,7 +776,9 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
       sunL = (vec4(sunLights[0].direction, 0.0) * viewMatrix).xyz;
       #endif
       float deepK = uDetail > 1.5 ? (1.0 - smoothstep(12.0, 19.0, dist)) * smoothstep(0.3, 0.8, wRock) : 0.0;
-      rockAt(p, nG, inMap ? textureLod(tNrm, uvN, 3.0).rg * 2.0 - 1.0 : nG.xz, (pL - cameraPosition) / max(dist, 1e-3), sunL, deepK, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
+      gFace = nG;
+      if (!inMap) { vec3 gn = cross(gDpx, gDpy); float gl = length(gn); if (gl > 1e-9) gFace = normalize(nG + gn * (gn.y < 0.0 ? -3.0 : 3.0) / gl); }
+      rockAt(p, nG, inMap ? textureLod(tNrm, uvN, 3.0).rg * 2.0 - 1.0 : gFace.xz, (pL - cameraPosition) / max(dist, 1e-3), sunL, deepK, dist, nk, kind, lush, sY, sF, rc, rn, rh, rcav, rrough, rMoss);
     }
     else
     #endif
@@ -807,9 +818,9 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
         vec3 tc = mix(ta.rgb, ka.rgb, broken); vec4 tnn = mix(tn, kn, broken); float th = mix(ta.a, ka.a, broken);
         float tyre = exp(-pow((td - 0.85) / 0.42, 2.0)), seam = 1.0 - smoothstep(0.02, 0.05 + px, abs(td - 0.04));
         tc *= mix(0.84, 1.2, mix(nzP.r, nz0.b, 0.4)) * (1.0 - 0.13 * tyre * tar.b);
-        float paint = (smoothstep(0.075 + px, 0.05, abs(td - 2.42)) * step(0.3, tar.b)) * smoothstep(0.42, 0.62, th * 0.5 + g0.a * 0.62 + (tar.b - 0.8) * 0.9) * (1.0 - broken);
+        float paint = (smoothstep(0.075 + px, 0.05, abs(td - 2.42)) * step(0.3, tar.b) * step(tar.a, 0.5)) * smoothstep(0.42, 0.62, th * 0.5 + g0.a * 0.62 + (tar.b - 0.8) * 0.9) * (1.0 - broken);
         tc = mix(tc, vec3(0.42, 0.41, 0.37), 0.8 * paint);
-        float dirt = smoothstep(0.5, 0.95, nz0.r * 0.55 + g0.b * 0.35 + 0.34 * (1.0 - tar.b) + 0.45 * smoothstep(1.7, 2.9, td) + 0.2 * (0.55 - th) - 0.1 * tyre);
+        float dirt = smoothstep(0.5, 0.95, nz0.r * 0.55 + g0.b * 0.35 + 0.34 * (1.0 - tar.b) + (0.45 - 0.35 * tar.a) * smoothstep(1.7, 2.9, td) + 0.2 * (0.55 - th) - 0.1 * tyre);
         tc = mix(tc, uAvg[1] * 0.9 * earthHue(soMud.a), dirt * (0.75 - 0.35 * th));
         c = mix(c, tc, kTar); hgt = mix(hgt, th, kTar);
         nW = normalize(mix(nW, onPlanar((tnn.xy * 2.0 - 1.0) * nk, nG), kTar));
@@ -823,6 +834,9 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
   if (farK > 0.0) {
     vec3 fc, fn; float fr, fv;
     farAt(p, pL.y, nFar, F, F.r, uAvg[0] * TINT(0.0), kind, m4, dz1, dz2, nzP, fc, fn, fr, fv);
+    #ifdef OVERLAY
+    overAt(pL.xz, max(length(gDx), length(gDy)), slope, fc, fn, fr);
+    #endif
     c = mix(c, fc, farK); nW = normalize(mix(nW, fn, farK)); nn.ba = mix(nn.ba, vec2(fr, fv), farK); hgt = mix(hgt, 0.5, farK); kRock *= 1.0 - farK;
   }
 ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 * wMud + 0.25 * gd.g - 0.45 * kRock - 0.8 * slope + (nz0.g - 0.5) * 0.6, 0.0, 1.0);
@@ -880,6 +894,9 @@ vec3 nonPerturbedNormal = normal;`)
   }
 }
 #endif
+#ifdef OVERLAY
+reflectedLight.directDiffuse += streetLight(vWPos, gN) * diffuseColor.rgb;
+#endif
 reflectedLight.indirectDiffuse *= gAO;
 reflectedLight.indirectSpecular *= gAO;
 #if NUM_SUN_LIGHTS > 0
@@ -890,13 +907,13 @@ reflectedLight.indirectSpecular *= gAO;
 }
 #endif`);
   };
-  const defines = (lite, [ultra, ssr] = now()) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
+  const defines = (lite, [ultra, ssr] = now()) => ({ CLOUD_DFG: '', GI_LOCAL: '', SUN_TOUCH: '', ...(ssr ? { SSR: '' } : {}), ...(over ? { OVERLAY: '' } : {}), ...(SKYLINE.canFilter ? { FAR_PIX: '' } : {}), POM_STEPS: ultra ? 8 : 5, POM_REFINE: ultra ? 3 : 2, POM_SHADOW: ultra ? 4 : 3, ...(lite ? { NO_ROCK: '' } : {}), ...(ultra ? { GROUND_ULTRA: '' } : {}) });
   const makeMaterial = (lite) => {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
     m.userData.uniforms = uniforms;
     m.onBeforeCompile = onBeforeCompile;
     m.defines = defines(lite);
-    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts4' + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
+    m.customProgramCacheKey = () => { const [ultra, ssr] = now(); return 'terrain-cdlod-ruts8' + (over ? '-over' : '') + (lite ? '-lite' : '') + (ultra ? '-ultra' : '') + (ssr ? '-ssr' : ''); };
     return m;
   };
   return { defines, material: makeMaterial(false), materialLite: makeMaterial(true) };
@@ -904,8 +921,8 @@ reflectedLight.indirectSpecular *= gAO;
 
 const lookOf = q => [(q.terrainDetail ?? 2) >= 3, q.water];
 
-export function draftGround(q) {
-  const look = lookOf(q), geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), { material, materialLite } = groundMaterials({}, () => look);
+export function draftGround(q, over) {
+  const look = lookOf(q), geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), { material, materialLite } = groundMaterials({}, () => look, over);
   return [material, materialLite].map(m => new THREE.Mesh(geo, m));
 }
 
@@ -951,11 +968,11 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
     uTile: { value: LAYER_TILE.map(t => 1 / t) }, uFine: { value: LAYER_TILE.map(() => 1) }, uEdge: { value: new THREE.Vector2(0.35, 0) }, uRockLines: { value: new THREE.Vector3(0, 0, 0) }, uAvg: { value: layers.avg }, uDetail: { value: 2 },
     uRainT: { value: new THREE.Vector2() }, uWake: WAKE.uWake, uWet: { value: 0 }, uDew: { value: 0 }, ...SOIL, ...WHEEL_SHADE, uRutMorph: { value: RUT_FAR.map(() => new THREE.Vector2(1e6, 1)) },
     uStoneR: { value: new THREE.Vector2(1e5, 1e5) }, uStoneK: { value: new THREE.Vector4(0.9, 1.5, 0.8, 1.2) },
-    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 },
+    uSnow: { value: opts.snow ?? 330 }, uPat: PAT, uDipOff: { value: ORIGIN.x * 0.035 - ORIGIN.z * 0.02 }, uOver: { value: new THREE.Vector2(ORIGIN.x, ORIGIN.z) }, uStreet: STREET,
     tCloudDFG: { value: cloudDFGTexture(Uint16Array.from(DFG_SRC.slice(DFG_SRC.indexOf('DATA')).match(/0x[0-9a-f]{4}/gi).slice(0, 512), Number)) },
   };
   let ultra = false, ssr = true;
-  const { defines, material, materialLite } = groundMaterials(uniforms, () => [ultra, ssr]);
+  const { defines, material, materialLite } = groundMaterials(uniforms, () => [ultra, ssr], !!win.over);
   const mesh = new THREE.Group();
   for (let l = 0; l < lists.length; l++) {
     const m = new THREE.Mesh(lists[l].geo, l === 1 || l >= 2 + RUT_CELLS.length ? materialLite : material);
@@ -1093,7 +1110,7 @@ export function buildTerrainView(terrain, renderer, win, opts = {}) {
       setLightMap(renderer, next.win.light);
       applySkylineLand(next.sky);
       mins = next.win.pyramid.mins; maxs = next.win.pyramid.maxs; rocks = next.win.pyramid.rocks;
-      uniforms.uDipOff.value = ORIGIN.x * 0.035 - ORIGIN.z * 0.02;
+      uniforms.uDipOff.value = ORIGIN.x * 0.035 - ORIGIN.z * 0.02; uniforms.uOver.value.set(ORIGIN.x, ORIGIN.z);
       for (const L of lists) L.sent.fill(NaN);
       cast.x = NaN;
       return old.map(t => () => (t.userData.rt || t).dispose());

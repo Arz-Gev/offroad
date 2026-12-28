@@ -13,15 +13,15 @@ export default {
   physics: {
     name: 'G-Class G 500',
     engine: { preset: 'g500', choices: ROAD_ENGINES },
-    bodyMass: 2105, bodyInertia: [4100, 5300, 1300], com: [0, 0.86, -0.03], aero: { cdA: 1.65 },
+    bodyMass: 2105, bodyInertia: [4100, 5300, 1300], com: [0, 0.86, -0.10], aero: { cdA: 1.65 },
     intake: [0.3, 1.16, -1.9],
     wheelbase: 2.907, track: 1.635,
     archTop: 0.86,
     axles: [
       { type: 'independent', linkage: 'wishbones', rcHeight: 0.10, camberGain: -0.3, steered: true, mass: 150,
-        k: 54000, bump: 4400, rebound: 7000, arb: 0, travel: 0.24 },
+        k: 59000, bump: 5700, rebound: 8000, arb: 9000, travel: 0.235 },
       { type: 'beam', mass: 195, rollInertia: 72, rollSteer: 0.06,
-        k: 51000, bump: 4300, rebound: 6800, arb: 20000, travel: 0.25, springTrack: 1.08, damperTrack: 1.30,
+        k: 56000, bump: 5600, rebound: 7800, arb: 18000, travel: 0.24, springTrack: 1.08, damperTrack: 1.30,
         gear: [
           ['Diff', { ball: [0, 0, 0], r: 0.135 }],
           ['Pinion', { seg: [[0, 0, -0.21], [0, 0, -0.09]], r: 0.055 }],
@@ -36,13 +36,14 @@ export default {
         ] },
     ],
     tire: { print: 'road', size: 31.5, widthIn: 11, rimRadius: 0.254, flange: 0.283, inertia: 3.0, pressure: 20 },
-    steer: { maxAngle: 0.58, ratio: 15.5, kingpinTrack: 1.45 },
+    steer: { maxAngle: 0.525, ratio: 16, kingpinTrack: 1.45 },
     brakes: { front: 3600, rear: 1800, handbrake: 3400 },
-    auto: { ratios: [4.70, 2.85, 1.88, 1.36, 1.00, 0.73], reverse: 4.0 },
+    auto: { ratios: [5.35, 3.24, 2.25, 1.64, 1.21, 1.00, 0.86, 0.72, 0.60], reverse: 4.80, shiftTime: 0.28, cruise: 1300 },
     manual: { ratios: [4.20, 2.50, 1.60, 1.15, 0.85], reverse: 3.9 },
     transfer: { high: 1.0, low: 2.93 },
-    finalDrive: 3.70,
-    drive: { centreSplit: 0.4, rwd: [] },
+    finalDrive: 3.45,
+    topSpeed: 210,
+    drive: { centreSplit: 0.4, rwd: [], loss: 0.16 },
     colliders: [
       ['Cabin and rear body', [0, 1.30, 0.825, 0.90, 0.68, 1.325, 0.06]],
       ['Bonnet and wings', [0, 0.96, -1.325, 0.90, 0.34, 0.825, 0.06]],
@@ -73,7 +74,14 @@ export default {
     cockpit: { steeringWheel: 'steering_wheel' },
   },
 
+  was: {
+    gearbox: { autoRev: 4.0, final: 3.70 },
+    suspension: { front: { k: 54000, bump: 4400, rebound: 7000, arb: 0, travel: 0.24 }, rear: { k: 51000, bump: 4300, rebound: 6800, arb: 20000, travel: 0.25 } },
+    steering: { lock: 33.2316, ratio: 15.5 },
+  },
+
   tests: {
-    t100: [4.7, 6],
+    t100: [5.2, 6.4],
+    road: { from: 100, stop: [36, 44], circle: [12.8, 14.2], kmh: 90, slide: [15, 42] },
   },
 };
