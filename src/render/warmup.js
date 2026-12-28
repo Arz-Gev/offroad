@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { NO_SHADOW_MAP } from './cascadeShadow.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const FLIP = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
 const one = o => ({ traverse: f => f(o), traverseVisible() {} });
 const NONE = { parts: [], passes: [] };
+export const BLANK = { texture: NO_SHADOW_MAP, depthTexture: NO_SHADOW_MAP };
 
 export class Warmup {
   constructor({ renderer, scene, camera, pipeline, lamps, extra = [], spares = () => [] }) {
@@ -21,12 +23,14 @@ export class Warmup {
   get part() { const J = this.job; return J?.commit ? Math.min(1, (J.all - J.todo.length - J.fresh.length * 0.6) / J.all) : 1; }
 
   within(J, f) {
-    const { renderer: r, lamps } = this, was = lamps.map(l => l.visible), prev = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
+    const { renderer: r, lamps } = this, was = lamps.map(l => l.visible), unlit = lamps.filter(l => l.castShadow && !l.shadow.map), prev = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
     for (const l of lamps) l.visible = J.lamps;
+    for (const l of unlit) l.shadow.map = BLANK;
     for (const p of J.look.parts) p.enter();
     try { return f(); } finally {
       for (const p of J.look.parts) p.leave();
       lamps.forEach((l, i) => { l.visible = was[i]; });
+      for (const l of unlit) l.shadow.map = null;
       r.setRenderTarget(prev, face, mip);
     }
   }
