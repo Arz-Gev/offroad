@@ -255,6 +255,7 @@ async function main() {
   carEnv.onFace = (cam, lod) => { trees.asPictures(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.asPictures(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
+  weather.scene = { renderer, light: dust.mat.uniforms, eye: spray.eye, waterAt, root: () => model.root, vehicle: () => vehicle, crowns: () => giWorld.canopyTex };
   pipeline.over = weather.lightning.over;
   weather.leaves = grass.shared.uWind.value; grass.gale = dt => dt * (0.8 + 0.2 * weather.wind);
   weather.lightning.ground = (x, z) => Math.max(terrain.heightAt(x, z), 0);
@@ -389,7 +390,7 @@ async function main() {
     movers.settleAll();
     vehicle.shift(dx, dz); park.shift(dx, dz); traffic?.shift(dx, dz);
     for (const v of [prevPos, curPos, rPos]) { v.x -= dx; v.z -= dz; }
-    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); weather.lightning.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
+    rig.shift(dx, dz); pipeline.lens.shift(dx, dz); dust.shift(dx, dz); spray.shift(dx, dz); plume.shift(dx, dz); bits.shift(dx, dz); soil.shift(dx, dz); weather.shift(dx, dz); trees.timber.shift(dx, dz); brush.shift(); wake.shift(dx, dz); guns?.shift(dx, dz); mp.shift(dx, dz); debris.shift(dx, dz); undergrowth.shift(dx, dz); cull.invalidate();
     _shiftM.makeTranslation(dx, 0, dz);
     for (const p of [pipeline.clouds, pipeline.fog]) p?.prevViewProj?.multiply(_shiftM);
     pipeline.gi.screen.shift(_shiftM);

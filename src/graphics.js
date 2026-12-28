@@ -90,7 +90,7 @@ export function createGraphics(ctx) {
     pipeline.setSize(_db.x, _db.y);
     const h = pipeline.height;
     life?.setViewport(h);
-    weather?.setViewport(h);
+    weather?.setViewport(h, pipeline.width);
     game.guns?.setViewport(h);
     game.redraw = 3;
   }

@@ -128,7 +128,10 @@ sl *= mix(mix(0.3, 1.2, smoothstep(0.42, 0.58, breeze)), 1.0, uStream);
 roughnessFactor = sqrt(roughnessFactor * roughnessFactor + 0.05 * uRipple * uRipple * smoothstep(0.015, 0.7, length(fwidth(vWPos.xz))) * mix(0.4, 1.3, smoothstep(0.42, 0.58, breeze)));
 vec2 across = vec2(vDir.y, -vDir.x);
 vec2 slW = across * sl.x + vDir * sl.y;
-if (uRain > 0.01 && dist < 70.0) slW += rainRings(vWPos.xz + uPat, uTime) * 0.35 * uRain * (1.0 - smoothstep(25.0, 70.0, dist));
+if (uRain > 0.01) {
+  vec3 rr = rainRings(vWPos.xz + uPat, uTime, max(length(dFdx(vWPos.xz)), length(dFdy(vWPos.xz))), uRain);
+  slW += rr.xy; roughnessFactor = sqrt(roughnessFactor * roughnessFactor + rr.z);
+}
 vec3 wk = wakeAt(vWPos.xz);
 slW += wk.xy;
 vec3 nW = normalize(vec3(-slW.x, 1.0, -slW.y));

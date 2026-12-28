@@ -15,25 +15,29 @@ float tableOf(vec4 t, vec2 slant, float mud, float born) {
 `;
 
 export const RAIN_RINGS = `
-vec2 rainRings(vec2 xz, float time) {
-  vec2 rp = xz * 2.4, ri = floor(rp), sl = vec2(0.0);
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 cell = ri + vec2(float(i), float(j));
-    vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
-    float t = fract(time * (0.9 + 0.4 * h.z) + h.z * 7.0);
-    vec2 d = rp - (cell + 0.15 + 0.7 * h.xy);
-    float r = length(d), x = r - t * 1.4;
-    float wave = sin(x * 26.0) * exp(-x * x * 40.0) * (1.0 - t) * (1.0 - t);
-    sl += d / max(r, 1e-3) * wave;
+vec3 rainRings(vec2 xz, float time, float px, float amount) {
+  const float C = 0.23;
+  float l = max(0.017, 2.6 * px), seen = 1.0 - smoothstep(0.045, 0.1, l), lost = 0.022 * amount;
+  if (seen <= 0.0) return vec3(0.0, 0.0, lost);
+  vec2 rp = xz / C, ri = floor(rp), sl = vec2(0.0);
+  for (int k = 0; k < 9; k++) {
+    vec2 cell = ri + vec2(float(k % 3), float(k / 3)) - 1.0, m = mod(cell, 512.0);
+    vec3 q = fract(vec3(m.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33);
+    float beat = time * (1.05 + 0.5 * fract((q.x + q.y) * q.z)) + 7.0 * fract((q.x + q.z) * q.y), n = floor(beat), t = beat - n;
+    vec4 h = fract(vec4(q.xyz, q.x) + mod(n, 97.0) * vec4(0.7549, 0.5698, 0.3247, 0.6180)); h += dot(h, h.wzxy + 33.33); h = fract((h.xxyz + h.yzzw) * h.zywx);
+    if (h.z > 0.2 + 0.8 * amount) continue;
+    vec2 d = (rp - cell - 0.1 - 0.8 * h.xy) * C;
+    float r = length(d), x = (r - 0.26 * t * (0.75 + 0.5 * h.w)) / l, f = 1.0 - t;
+    sl += d / max(r, 0.004) * (sin(4.4 * x) * exp(-x * x * 0.55) * f * f * (0.35 + 0.65 * h.w) * smoothstep(0.0, 0.02, r));
   }
-  return sl;
+  return vec3(sl * (0.34 * seen * 0.017 / l), lost * (1.0 - seen * 0.017 / l));
 }
 `;
 
 export const SOIL_FRAG_PARS = `
 ${WAKE_LAND}${RAIN_RINGS}uniform vec2 uRainT;
 vec2 soWave = vec2(0.0);
-float soScum = 0.0, soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0, soBog = 0.0;
+float soRain = 0.0, soScum = 0.0, soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0, soBog = 0.0;
 vec4 soSkin = vec4(0.0);
 vec3 soHue = vec3(1.0), soTone = vec3(1.0);
 const vec2 LUG[4] = vec2[4](vec2(0.1775, 0.186), vec2(0.045, 0.14), vec2(0.0565, 0.12), vec2(0.163, 0.195));
@@ -172,7 +176,7 @@ export const SOIL_WATER = `
     pud = max(pud, soFlood);
     gPomAO = mix(gPomAO, 1.0, soFlood * murk); gPomSh = mix(gPomSh, 1.0, soFlood * murk);
     soWave = wk.xy;
-    if (uRainT.y > 0.01 && dist < 34.0) soWave += rainRings(p.xz * 2.6, uRainT.x) * 0.2 * uRainT.y * (1.0 - smoothstep(14.0, 34.0, dist));
+    if (uRainT.y > 0.01) { vec3 rr = rainRings(p.xz, uRainT.x, max(length(gDx), length(gDy)), uRainT.y); soWave += rr.xy; soRain = rr.z; }
     vec4 b0 = textureGrad(tNoise, p.xz / ${ppf(2.3)} + uRainT.x * vec2(0.021, 0.013), gDx / ${ppf(2.3)}, gDy / ${ppf(2.3)}), b1 = textureGrad(tNoise, p.zx / ${ppf(0.9)} - uRainT.x * vec2(0.03, 0.017), gDy / ${ppf(0.9)}, gDx / ${ppf(0.9)});
     soWave += ((b0.rg - 0.5) * 0.05 + (b1.gb - 0.5) * 0.035) * smoothstep(0.01, 0.08, soDeep);
     float scum = wakeFoam(pL.xz) * soFlood;
