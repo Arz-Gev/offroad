@@ -36,6 +36,16 @@
    "bark-wood.webp"
   ]
  },
+ "built/board": {
+  "files": [
+   "built-board.webp"
+  ]
+ },
+ "built/paint": {
+  "files": [
+   "built-paint.webp"
+  ]
+ },
  "built/plaster": {
   "files": [
    "built-plaster.webp"
