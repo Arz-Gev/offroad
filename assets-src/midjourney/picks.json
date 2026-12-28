@@ -1,4 +1,26 @@
 {
+ "bark/birch": {
+  "files": [
+   "bark-birch.webp"
+  ]
+ },
+ "bark/birchfoot": {
+  "files": [
+   "bark-birchfoot.webp"
+  ]
+ },
+ "bark/oak": {
+  "files": [
+   "bark-oak.webp"
+  ],
+  "spots": [
+   [
+    268,
+    248,
+    18
+   ]
+  ]
+ },
  "bark/pine": {
   "files": [
    "bark-pine.webp"
@@ -7,6 +29,41 @@
  "bark/spruce": {
   "files": [
    "bark-spruce.webp"
+  ]
+ },
+ "bark/wood": {
+  "files": [
+   "bark-wood.webp"
+  ]
+ },
+ "built/plaster": {
+  "files": [
+   "built-plaster.webp"
+  ]
+ },
+ "built/shingle": {
+  "files": [
+   "built-shingle.webp"
+  ]
+ },
+ "built/siding": {
+  "files": [
+   "built-siding.webp"
+  ]
+ },
+ "built/slab": {
+  "files": [
+   "built-slab.webp"
+  ]
+ },
+ "built/stone": {
+  "files": [
+   "built-stone.webp"
+  ]
+ },
+ "built/tile": {
+  "files": [
+   "built-tile.webp"
   ]
  },
  "ground/alpine": {

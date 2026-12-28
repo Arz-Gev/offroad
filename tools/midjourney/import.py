@@ -26,19 +26,19 @@ GROUND = {
 }
 RELIEF = ('clods', 'tar', 'craze')
 BARK = {
-    'pine': dict(size=(1024, 1024), mean=(0.138, 0.090, 0.053), deep=0.5, slope=0.42), 'spruce': dict(size=(1024, 1024), mean=(0.198, 0.141, 0.085), deep=0.45, slope=0.34),
+    'pine': dict(size=(1024, 1024), mean=(0.138, 0.090, 0.053), deep=0.65, slope=0.42), 'spruce': dict(size=(1024, 1024), mean=(0.172, 0.134, 0.096), deep=0.6, slope=0.34),
     'oak': dict(size=(1024, 1024), mean=(0.109, 0.086, 0.049), deep=0.75, slope=0.5), 'wood': dict(size=(512, 512), mean=(0.149, 0.128, 0.099), deep=0.5, slope=0.22),
     'birch': dict(size=(1024, 1024), mean=(0.683, 0.644, 0.599), deep=0.55, slope=0.26), 'birchfoot': dict(size=(512, 512), mean=(0.136, 0.128, 0.123), deep=1.1, slope=0.45),
 }
 BUILT = {
-    'plaster': dict(grey=1, lum=0.507, deep=0.08, slope=0.06, rough=0.91), 'old': dict(grey=0.45, lum=0.342, deep=0.4, slope=0.14, rough=0.62), 'brick': dict(grey=0.12, lum=0.219, deep=0.5, slope=0.36, rough=0.78),
-    'stone': dict(grey=0.35, lum=0.291, deep=0.5, slope=0.65, rough=0.82), 'slab': dict(grey=0.2, lum=0.182, deep=0.5, slope=0.45, rough=0.70), 'concrete': dict(grey=0.6, lum=0.212, deep=0.15, slope=0.05, rough=0.73),
-    'tile': dict(grey=0.25, lum=0.123, deep=0.45, slope=0.38, rough=0.85), 'worn_tile': dict(grey=0.2, lum=0.156, deep=0.6, slope=0.55, rough=0.75),
-    'slate': dict(grey=0.2, lum=0.153, deep=0.45, slope=0.26, rough=0.50), 'shingle': dict(grey=0.2, lum=0.226, deep=0.6, slope=0.28, rough=0.84),
-    'sheet': dict(grey=1, lum=0.342, deep=0.15, slope=0.45, rough=0.44), 'iron': dict(grey=0.2, lum=0.180, deep=0.4, slope=0.48, rough=0.61),
-    'board': dict(grey=0.2, lum=0.133, deep=0.9, slope=0.2, rough=0.51), 'siding': dict(grey=0.2, lum=0.082, deep=0.5, slope=0.22, rough=0.65),
-    'paint': dict(grey=1, lum=0.342, deep=0.45, slope=0.17, rough=0.84), 'cobble': dict(grey=0.25, lum=0.251, deep=0.55, slope=0.46, rough=0.57),
-    'paving': dict(grey=0.4, lum=0.169, deep=0.25, slope=0.12, rough=0.86),
+    'plaster': dict(grey=1, lum=0.507, deep=0.08, slope=0.06, rough=0.91), 'old': dict(mean=(0.375, 0.332, 0.276), lum=0.342, deep=0.4, slope=0.14, rough=0.62), 'brick': dict(mean=(0.340, 0.183, 0.118), lum=0.219, deep=0.5, slope=0.36, rough=0.78),
+    'stone': dict(mean=(0.327, 0.285, 0.224), lum=0.291, deep=0.65, slope=0.65, rough=0.82), 'slab': dict(mean=(0.224, 0.175, 0.119), lum=0.182, deep=0.75, slope=0.45, rough=0.70), 'concrete': dict(mean=(0.222, 0.211, 0.185), lum=0.212, deep=0.15, slope=0.05, rough=0.73),
+    'tile': dict(mean=(0.226, 0.104, 0.060), sat=0.85, lum=0.123, deep=0.45, slope=0.38, rough=0.85), 'worn_tile': dict(mean=(0.200, 0.148, 0.105), lum=0.156, deep=0.6, slope=0.55, rough=0.75),
+    'slate': dict(mean=(0.153, 0.153, 0.140), lum=0.153, deep=0.45, slope=0.26, rough=0.50), 'shingle': dict(mean=(0.249, 0.224, 0.178), lum=0.226, deep=0.6, slope=0.28, rough=0.84),
+    'sheet': dict(grey=1, lum=0.342, deep=0.15, slope=0.45, rough=0.44), 'iron': dict(mean=(0.190, 0.178, 0.166), lum=0.180, deep=0.4, slope=0.48, rough=0.61),
+    'board': dict(mean=(0.146, 0.133, 0.108), lum=0.133, deep=0.9, slope=0.2, rough=0.51), 'siding': dict(mean=(0.110, 0.076, 0.050), sat=0.7, lum=0.082, deep=0.4, slope=0.22, rough=0.65),
+    'paint': dict(grey=1, lum=0.342, deep=0.45, slope=0.17, rough=0.84), 'cobble': dict(mean=(0.263, 0.249, 0.215), lum=0.251, deep=0.55, slope=0.46, rough=0.57),
+    'paving': dict(mean=(0.186, 0.166, 0.139), lum=0.169, deep=0.25, slope=0.12, rough=0.86),
 }
 CELLS = ['spruce', 'pine', 'birch', 'fern', 'bush', 'twigs', 'grassTuft', 'flowers', 'apple', 'oak', 'lavender', 'poppy', 'yarrow', 'juniper', 'seedGrass', 'herb', 'oak2', 'apple2', 'bush2', 'flowers2']
 LEAF = {'spruce': (0.056, 0.084, 0.040), 'pine': (0.078, 0.102, 0.053), 'birch': (0.105, 0.145, 0.047), 'fern': (0.082, 0.126, 0.037),
