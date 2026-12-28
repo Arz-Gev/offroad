@@ -45,7 +45,7 @@ varying vec3 vK;
 varying vec4 vSh;
 varying vec2 vF;
 uniform int uStyle;
-uniform float uHalfW, uAmbFloor;
+uniform float uHalfW, uAmbFloor, uHere;
 uniform vec3 uSun, uAmb, uSunDir;
 uniform sampler2D tHere;
 uniform sampler2DShadow tShadow;
@@ -91,7 +91,7 @@ void main() {
   }
   float sun = 1.0;
   if (vSh.w > 0.5 && vSh.x > 0.0 && vSh.x < 1.0 && vSh.y > 0.0 && vSh.y < 1.0 && vSh.z < 1.0) sun = texture(tShadow, vSh.xyz);
-  vec3 amb = uAmbFloor >= 0.0 ? max(texelFetch(tHere, ivec2(0, 0), 0).rgb, vec3(uAmbFloor)) : uAmb;
+  vec3 amb = max(uHere > 0.5 ? texelFetch(tHere, ivec2(0, 0), 0).rgb : uAmb, vec3(uAmbFloor));
   const vec3 L = vec3(0.2126, 0.7152, 0.0722);
   float S = dot(uSun, L) * 1.6 * max(uSunDir.y, 0.0) * sun, share = S / (S + dot(amb, L) + 1e-4);
   vec2 right = vec2(-vF.y, vF.x), slope = right * g.x + vF * g.y;
@@ -117,9 +117,9 @@ export class Prints {
     for (let i = 0; i < 5; i++) g.setAttribute('a' + i, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4));
     g.instanceCount = this.n * SEG;
     this.head = new Float32Array(WHEELS);
-    const { uSun, uAmb, uSunDir, tHere, uAmbFloor, tShadow, uShadowOn, uShadowMat, uCascade } = light;
+    const { uSun, uAmb, uSunDir, tHere, uHere, uAmbFloor, tShadow, uShadowOn, uShadowMat, uCascade } = light;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uSun, uAmb, uSunDir, tHere, uAmbFloor, tShadow, uShadowOn, uShadowMat, uCascade, uHead: { value: this.head }, uHalfW: { value: this.half }, uStyle: { value: STYLES[style] ?? 0 } },
+      uniforms: { uSun, uAmb, uSunDir, tHere, uHere, uAmbFloor, tShadow, uShadowOn, uShadowMat, uCascade, uHead: { value: this.head }, uHalfW: { value: this.half }, uStyle: { value: STYLES[style] ?? 0 } },
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -2,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,

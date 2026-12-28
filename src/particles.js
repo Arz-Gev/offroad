@@ -102,7 +102,7 @@ export class Particles {
     tex.anisotropy = 2;
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
-        tFx: { value: tex }, uSun: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, tHere: { value: null }, uHere: { value: 0 }, ...LAMP_AIR, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        tFx: { value: tex }, uSun: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, tHere: { value: null }, uHere: { value: 0 }, uAmbFloor: { value: 0 }, ...LAMP_AIR, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
         tShadow: { value: NO_SHADOW_MAP }, uShadowOn: { value: 0 }, uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uCascade: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uCarInv: { value: new THREE.Matrix4() }, uCarC: { value: new THREE.Vector3() }, uCarBox: { value: new THREE.Vector3(1, 1, 2.3) },
       },
@@ -216,10 +216,10 @@ export class Particles {
     if (this.waterAt) this.bow(v, dt);
   }
 
-  setLight(sun, amb, sunDir, sunLight, car, carC, carHalf, here = null, sill = 0.55, lamps = null) {
+  setLight(sun, amb, sunDir, sunLight, car, carC, carHalf, here = null, sill = 0.55, lamps = null, floor = 0) {
     const u = this.mat.uniforms;
     u.uSun.value.fromArray(sun); u.uAmb.value.fromArray(amb); u.uSunDir.value.copy(sunDir);
-    u.tHere.value = here; u.uHere.value = here ? 1 : 0;
+    u.tHere.value = here; u.uHere.value = here ? 1 : 0; u.uAmbFloor.value = floor;
     setLampAir(lamps);
     const sh = sunLight?.shadow, on = !!(sunLight?.castShadow && sh?.map && sh._cascadeData);
     u.uShadowOn.value = on ? 1 : 0;
