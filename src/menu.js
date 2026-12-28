@@ -109,6 +109,7 @@ export const SECTIONS = [
     seg('gFog', 'Fog and light shafts', [['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']], { find: 'volumetric mist haze headlamp headlight beams', info: 'Haze with real depth: shafts of light under the trees, morning mist, the beams of the headlamps at night. Each step draws it finer. How much of it there is: Weather > Fog.' }),
     seg('gRain', 'Raindrops', [['low', 'Fewer'], ['high', 'All']], { find: 'rain splashes', info: 'How many drops and splashes are drawn when it rains. Whether it rains: Weather > Weather.' }),
     seg('gSpray', 'Spray from the wheels', [['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']], { find: 'splash splashes water mud drops earth crumbs particles', enable: api => api.get('dust'), info: 'How many separate drops of water, mud and crumbs of earth fly off the wheels. Fewer means bigger ones.' }),
+    seg('gDirt', 'Dirt on the truck', [['low', 'Low'], ['high', 'High']], { find: 'mud dust wash car body', info: 'How finely the mud, dust and water on the body are worked out: where they land, run and wash off. High is twice as fine and twice as smooth.' }),
     group('Lens'),
     sw('gBloom', 'Bloom', { find: 'glow', info: 'A glow around the sun and bright lights.' }),
     sw('gGlow', 'Soft light', { find: 'bloom glow mist diffusion dreamy', info: 'Bright areas spill a little light into the shade beside them, as through a soft lens.' }),

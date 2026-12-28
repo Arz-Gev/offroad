@@ -3,7 +3,7 @@ import { stain } from '../world/earth.js';
 export const STATIONS = 48;
 export const COAT = 8;
 
-const TINT = {
+export const TINT = {
   Dirt: [0.255, 0.19, 0.128], Grass: [0.185, 0.15, 0.09], Mud: [0.165, 0.12, 0.08], Sand: [0.42, 0.335, 0.23],
   Asphalt: [0.24, 0.2, 0.155], Gravel: [0.3, 0.27, 0.228], Rock: [0.29, 0.272, 0.245], Wood: [0.2, 0.15, 0.1], Concrete: [0.33, 0.32, 0.3],
 };

@@ -4,10 +4,12 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { deinterleaveGeometry } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { dirtOnModel } from './materials.js';
 import { CABIN_PARS } from './cabin.js';
+import { MUCK, MUCK_NORMAL, OUTWARD } from './muckLook.js';
+import { TK_FRAGMENT_PARS, tkVertex } from './surface.js';
 
 const _m = new THREE.Matrix4();
 
-export async function loadShell({ url, cabin = null, gain = null, coat = null }, room) {
+export async function loadShell({ url, cabin = null, gain = null, coat = null }, room, muck) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(import.meta.env.BASE_URL + url);
   const shell = gltf.scene;
@@ -21,11 +23,11 @@ export async function loadShell({ url, cabin = null, gain = null, coat = null },
     o.receiveShadow = true;
     const m = o.material;
     if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = Math.min(m.opacity, 0.35); }
-    if (m.transparent) { o.castShadow = false; m.depthWrite = false; }
+    if (m.transparent) { o.castShadow = false; m.depthWrite = false; if (m.isMeshStandardMaterial && !m.userData.muddy) muddyPane(m, muck); }
     else if (!m.userData.realBlack) {
       const mat = coat?.[m.name] ? coated(m, coat[m.name]) : m;
       if (gain?.[m.name]) mat.color.multiply(new THREE.Color(...gain[m.name]));
-      realBlack(mat, cabin, room);
+      realBlack(mat, cabin, room, muck);
       done.set(m, mat);
       o.material = mat;
     }
@@ -58,7 +60,7 @@ function packed(m) {
     if (ao) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', THREE.ShaderChunk.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )', 'texelRoughness'));
   } };
 }
-function realBlack(m, cabin, room) {
+function realBlack(m, cabin, room, muck) {
   if (!m.isMeshStandardMaterial) return;
   if (m.aoMap) m.aoMapIntensity = BAKED_AO;
   const orm = packed(m);
@@ -67,21 +69,42 @@ function realBlack(m, cabin, room) {
     sh.fragmentShader = '#define GI_CABIN\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CABIN_PARS).replace('#include <metalnessmap_fragment>', REAL_BLACK);
     orm.patch(sh);
   };
-  m.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { cabin }); };
-  m.customProgramCacheKey = () => 'real-black-v8' + orm.key + (cabin || '');
-  m.userData.realBlack = plain; m.userData.orm = orm.key;
+  m.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, muck, { cabin }); };
+  m.customProgramCacheKey = () => 'real-black-v9' + orm.key + (cabin || '');
+  m.userData.realBlack = plain; m.userData.muck = muck; m.userData.orm = orm.key;
   m.userData.bodyDirt = true;
+}
+
+function muddyPane(m, muck) {
+  m.userData.muddy = true;
+  m.onBeforeCompile = sh => {
+    tkVertex(sh, muck);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${TK_FRAGMENT_PARS}${MUCK}`)
+      .replace('#include <normal_fragment_begin>', `{
+  vec3 tone;
+  float rough;
+  tkInit(vTkPos, vTkNrm);
+  tkDirt(vMkPos, ${OUTWARD}, clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.3, 1.0), 1.0, 1.0, tone, rough);
+  tkCover = max(tkFilm * 0.8, tkMud * 0.97);
+  diffuseColor = mix(diffuseColor, vec4(tone, 1.0), tkCover);
+  roughnessFactor = mix(roughnessFactor, rough, tkCover);
+  metalnessFactor *= 1.0 - tkCover;
+}
+#include <normal_fragment_begin>`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + MUCK_NORMAL);
+  };
+  m.customProgramCacheKey = () => 'muddy-pane-v1';
 }
 
 const flats = new Map();
 export function flatDirt(m, flat) {
-  const plain = m.userData.realBlack;
+  const { realBlack: plain, muck } = m.userData;
   if (!plain) return m;
   const key = m.uuid + flat;
   if (!flats.has(key)) {
     const c = m.clone();
-    c.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, { flat }); };
-    c.customProgramCacheKey = () => 'real-black-flat-v3' + m.userData.orm + flat;
+    c.onBeforeCompile = sh => { plain(sh); dirtOnModel(sh, muck, { flat }); };
+    c.customProgramCacheKey = () => 'real-black-flat-v4' + m.userData.orm + flat;
     c.userData = { bodyDirt: true };
     flats.set(key, c);
   }

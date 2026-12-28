@@ -189,12 +189,16 @@ const SCUFF = `
     roughnessFactor = mix(roughnessFactor, 0.8, max(prim, 0.5 * hair));
     #endif
     float mud = smoothstep(0.22, 0.62, vHurt.y * (0.55 + 0.9 * s1)) * 0.86;
+    #ifdef TK_MUCK
+    if (uMuck.x > 0.0) mud = 0.0;
+    #endif
     diffuseColor.rgb = mix(c, vec3(0.105, 0.077, 0.052) * (0.75 + 0.5 * s2), mud);
     roughnessFactor = mix(roughnessFactor, 0.94, mud); metalnessFactor *= 1.0 - mud;
     fxBare = max(max(prim, bare), max(0.5 * hair, mud));
     fxJit = ((s2 - 0.5) * (0.5 * bare + 0.22 * hair) + (s1 - 0.5) * 0.2 * prim) * (1.0 - mud);
   }
 }`;
+const MUCK_AT = '\n#define TK_MUCK_HERE';
 const PIERCED = `
 fxHoles(vTkRoot, vFxPart);
 if (fxHalo > 0.01) {
@@ -264,7 +268,8 @@ function weave(sh, u, kind) {
   const at = (a, b) => { f = f.replace(a, b); };
   if (kind === 'sheet') {
     at('#include <common>', '#include <common>\n' + (metal ? '#define FX_METAL\n' : '') + FRAG + HOLED);
-    at('#include <normal_fragment_begin>', SCUFF + PIERCED + '\n#include <normal_fragment_begin>');
+    if (f.includes(MUCK_AT)) { at(MUCK_AT, SCUFF + MUCK_AT); at('#include <normal_fragment_begin>', PIERCED + '\n#include <normal_fragment_begin>'); }
+    else at('#include <normal_fragment_begin>', SCUFF + PIERCED + '\n#include <normal_fragment_begin>');
     at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!(dot(normal, normal) > 0.25 && dot(normal, normal) < 4.0)) normal = nonPerturbedNormal;\nnormal = fxLean(normal, -vViewPosition);');
     at('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = min(max(gl_FragColor.rgb, 0.0), 900.0);');
     at('#include <lights_physical_fragment>', DENT + `\n#include <lights_physical_fragment>
@@ -284,7 +289,7 @@ gl_FragColor = vec4( totalDiffuse * tkVeil`);
     at('#include <roughnessmap_fragment>', 'fxHoles(vFxRest, vFxPart);\nfxShatter(vFxRest, normalize(vFxN));\nfxCrack = max(fxCrack, max(fxLip * 0.9, fxStar));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.8), fxCrack);\n#include <roughnessmap_fragment>');
     at('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - fxCrack;');
     at('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = fxFacet(normal, -vViewPosition);\nvec3 fxOut = normalize(vNormal) * (dot(vFxN, vFxRest - vec3(0.0, 1.2, 0.4)) < 0.0 ? -1.0 : 1.0);\nbool fxIn = dot(fxOut, vViewPosition) < 0.0;\nif (fxIn) normal = fxOut;');
-    at('#include <opaque_fragment>', 'if (fxIn) outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * 3.0 * fxCrack;\ndiffuseColor.a = max(gl_FrontFacing ? diffuseColor.a : 0.0, fxCrack * 0.8);\n#include <opaque_fragment>');
+    at('#include <opaque_fragment>', 'if (fxIn) outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * 3.0 * fxCrack;\ndiffuseColor.a = max(gl_FrontFacing ? diffuseColor.a : tkCover, fxCrack * 0.8);\n#include <opaque_fragment>');
   } else if (kind === 'solid') {
     at('#include <common>', '#include <common>\nvarying vec3 vFxRest;' + HOLED);
     at('#include <roughnessmap_fragment>', 'fxHoles(vFxRest, vFxPart);\ndiffuseColor.rgb *= (1.0 - fxDark) * (1.0 - 0.55 * fxLip);\n#include <roughnessmap_fragment>');

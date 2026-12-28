@@ -30,11 +30,11 @@ function weave(sh, value) {
   sh.uniforms.uLook = { value };
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLook;\nflat varying float vLook;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = aLook;');
   sh.fragmentShader = sh.fragmentShader
-    .replace('uniform vec4 uTkA, uTkG;', 'vec4 uTkA, uTkG;').replace('uniform vec3 uTkH;', 'vec3 uTkH;')
+    .replace('uniform vec4 uTkA, uTkG;', 'vec4 uTkA, uTkG;').replace('uniform vec4 uTkH;', 'vec4 uTkH;')
     .replace('#include <common>', `#include <common>\nflat varying float vLook;\nuniform vec4 uLook[${MOST * ROW}];`)
     .replace('void main() {', `void main() {
   int lk = int(vLook + 0.5) * ${ROW};
-  uTkA = uLook[lk + 2]; uTkG = uLook[lk + 3]; uTkH = uLook[lk + 4].xyz;`)
+  uTkA = uLook[lk + 2]; uTkG = uLook[lk + 3]; uTkH = uLook[lk + 4];`)
     .replace('vec4( diffuse, opacity )', 'vec4( uLook[lk].rgb, opacity )')
     .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = uLook[lk + 1].rgb;')
     .replace('#include <roughnessmap_fragment>', chunk('roughnessmap_fragment', 'float roughnessFactor = roughness;', 'float roughnessFactor = uLook[lk].w;'))
@@ -63,7 +63,7 @@ export class Looks {
       now[o++] = e.r * k; now[o++] = e.g * k; now[o++] = e.b * k; now[o++] = m.metalness;
       now[o++] = A.x; now[o++] = A.y; now[o++] = A.z; now[o++] = A.w;
       now[o++] = G.x; now[o++] = G.y; now[o++] = G.z; now[o++] = G.w;
-      now[o++] = H.x; now[o++] = H.y; now[o++] = H.z; now[o++] = 0;
+      now[o++] = H.x; now[o++] = H.y; now[o++] = H.z; now[o++] = H.w;
     }
     let same = true;
     for (let i = 0; i < now.length; i++) if (now[i] !== was[i]) { same = false; was[i] = now[i]; }
