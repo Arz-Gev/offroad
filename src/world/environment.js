@@ -22,14 +22,14 @@ const DAY = {
   sunE: 4.4, moonE: 0, skyScale: 2.4, nightBase: [0, 0, 0],
   cover: 0.42, cloudAlpha: 0.95, stars: 0, fogD: 0.00012, fogFall: 0.008, haze: 0.00003, vista: 0.00004, fogMax: 1, env: 1, glow: 0.35, shafts: 0.03,
   exposure: 1.5, auto: 1, key: 0.265, minEx: 1.32, maxEx: 3.1, meter: 1, bloom: 0.04, bloomThr: 1.6, mist: 0.1, vmist: 0, vfog: 0.00018,
-  sat: 1.02, contrast: 1.42, vignette: 0.16, tint: [1.0, 1.0, 1.0], lift: [0, 0, 0],
+  sat: 0.94, contrast: 1.36, vignette: 0.16, tint: [1.0, 1.0, 1.0], lift: [0, 0, 0],
   fill: 0.13, fillCol: [0.55, 0.62, 1.0],
 };
 const DUSK = {
   sunE: 6.2, moonE: 0, skyScale: 2.3, nightBase: [0.0004, 0.0006, 0.0012],
   cover: 0.5, cloudAlpha: 1.0, stars: 0.08, fogD: 0.00022, fogFall: 0.012, haze: 0.00005, vista: 0.00006, fogMax: 1, env: 1.0, glow: 0.6, shafts: 0.08,
   exposure: 3.0, auto: 1, key: 0.245, minEx: 1.7, maxEx: 5.5, meter: 1, bloom: 0.05, bloomThr: 1.4, mist: 0.12, vmist: 0.0006, vfog: 0.0008,
-  sat: 1.02, contrast: 1.4, vignette: 0.18, tint: [0.97, 1.0, 1.03], lift: [0, 0, 0],
+  sat: 0.96, contrast: 1.36, vignette: 0.18, tint: [0.97, 1.0, 1.03], lift: [0, 0, 0],
   fill: 0.34, fillCol: [0.55, 0.6, 1.0],
 };
 const NIGHT = {
@@ -359,6 +359,7 @@ export class Environment {
     cu.uLightCol.value.copy(su.uCloudLit.value);
     cu.uAmbTop.value.copy(su.uCloudAmb.value);
     cu.uAmbBot.value.copy(su.uCloudAmb.value).multiplyScalar(0.42).lerp(su.uOvercastCol.value.clone().multiplyScalar(3.4), c.storm);
+    this.clouds.picture(cu.uLight.value, su.uCloudLit.value, su.uCloudAmb.value, this.cur.storm, CLOUD.map.z);
 
     const bounce = (c.sunE * sunUp * Ts[1] + c.moonE * moonUp * Tm[1]) * 0.04 * (0.15 + 0.85 * area);
     this.hemi.groundColor.setRGB(0.36 * bounce, 0.30 * bounce, 0.22 * bounce);
@@ -428,6 +429,7 @@ export class Environment {
     const Lc = this.sunDir.y > -0.05 ? this.sunDir : this.moonDir;
     CLOUD.sun.x = Lc.x; CLOUD.sun.y = Lc.y; CLOUD.sun.z = Lc.z;
     this.clouds.mat.uniforms.uLight.value.copy(Lc);
+    this.clouds.picture(Lc, su.uCloudLit.value, su.uCloudAmb.value, this.cur.storm, CLOUD.map.z);
     const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
     this.fog.params.lightDir.copy(Lc);
     this.fog.params.lightCol.set(rgb[0] + (lum - rgb[0]) * 0.45, rgb[1] + (lum - rgb[1]) * 0.45, rgb[2] + (lum - rgb[2]) * 0.45);

@@ -156,7 +156,8 @@ if (cover > 0.012) {
   vec3 irr = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
   vec3 spec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
   if (gl_FrontFacing && reflInfo.x > 0.5) {
-    vec3 Rw = reflect(normalize(vWPos - cameraPosition), nW);
+    vec3 Vw = normalize(vWPos - cameraPosition);
+    vec3 Rw = reflect(Vw, normalize(nW - vec3(Vw.x, 0.0, Vw.z) * 0.16 * uRipple * smoothstep(8.0, 90.0, dist)));
     Rw.y = abs(Rw.y);
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
     vec4 hit = ssrTrace(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0);
@@ -205,7 +206,7 @@ if (cover > 0.012) {
 }
 #endif`);
     };
-    m.customProgramCacheKey = () => 'water-v10';
+    m.customProgramCacheKey = () => 'water-v11';
     m.userData.uniforms = uniforms;
     return m;
   };

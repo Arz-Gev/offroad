@@ -8,10 +8,11 @@ import { ORIGIN, setOrigin } from './world/origin.js';
 import { buildTerrainView, draftGround } from './world/terrainView.js';
 import { bakeGroundLayers } from './world/textures.js';
 import { loadGroundPhotos } from './world/textures.js';
-import { buildGrass } from './world/grass.js';
+import { buildGrass, loadSward } from './world/grass.js';
 import { buildTrees, makeTreeModels } from './world/trees.js';
 import { loadFoliagePhoto } from './world/foliage.js';
 import { loadBarkPhotos, makeBarkMaps } from './world/bark.js';
+import { loadTreeScans } from './world/treeScan.js';
 import { buildWater } from './world/water.js';
 import { buildUndergrowth } from './world/undergrowth.js';
 import { buildDebris } from './world/debris.js';
@@ -56,7 +57,7 @@ import { ScreenGI } from './render/giScreen.js';
 import { CarEnv } from './render/carEnv.js';
 import { Mirrors } from './render/mirrors.js';
 import { Grime } from './vehicle/grime.js';
-import { cloudShadowAt } from './world/clouds.js';
+import { cloudShadowAt, loadCloudPhoto } from './world/clouds.js';
 import { createPlacement } from './placement.js';
 import { Menu } from './menu.js';
 import { ViewCull } from './world/viewCull.js';
@@ -96,7 +97,7 @@ async function main() {
   land.catch(() => {});
   const groundPhotos = loadGroundPhotos(import.meta.env.BASE_URL);
   const leafPhoto = loadFoliagePhoto(import.meta.env.BASE_URL);
-  const barkPhotos = loadBarkPhotos(import.meta.env.BASE_URL);
+  const barkPhotos = loadBarkPhotos(import.meta.env.BASE_URL), treeScans = loadTreeScans(import.meta.env.BASE_URL), sward = loadSward(import.meta.env.BASE_URL), cloudPhoto = loadCloudPhoto(import.meta.env.BASE_URL);
   await RAPIER.init();
 
   const canvas = document.getElementById('c');
@@ -124,7 +125,7 @@ async function main() {
   const dropDrafts = draft({ renderer, scene, camera, target: pipeline.hdr, probe: PROBE }, draftGround(firstLook), env.nightAt(settings.get('time')) ? everyLamp() : []);
   setLoading('Growing the forest…', 0.2); await frame();
   const bark = makeBarkMaps(await barkPhotos);
-  const treeModels = makeTreeModels(renderer, await leafPhoto, bark);
+  const treeModels = makeTreeModels(renderer, await leafPhoto, bark, await treeScans);
   const layers = bakeGroundLayers(renderer, 1024, 8, await groundPhotos);
 
   setLoading('Generating terrain…', 0.35); await frame();
@@ -142,8 +143,8 @@ async function main() {
   scene.add(terrainView.mesh);
   const cull = new ViewCull(terrain, terrainView);
   scenery.parts.push(terrainView, cull);
-  const grass = buildGrass(terrainView, cull);
-  grass.pixels = () => pipeline.hdr.height;
+  const grass = buildGrass(terrainView, cull, await sward);
+  await cloudPhoto;
   scene.add(grass.group);
   scenery.parts.push(grass);
   const water = buildWater(terrain, terrainView, renderer);

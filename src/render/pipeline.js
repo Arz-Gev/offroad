@@ -1,3 +1,4 @@
+import { cloudCompMaterial } from '../world/clouds.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
@@ -194,16 +195,6 @@ void main() {
 const CLOUD_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
-const CLOUD_COMP_FRAG = `
-uniform sampler2D tClouds;
-uniform vec2 uTexel;
-varying vec2 vUv;
-void main() {
-  vec2 o = uTexel * 0.5;
-  gl_FragColor = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
-    + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
-}`;
-
 const PREP_FRAG = `
 precision highp float;
 precision highp sampler2D;
@@ -510,7 +501,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.fog = null;
     this.gi = null;
     this.cloudCompMat = new THREE.ShaderMaterial({
-      vertexShader: CLOUD_VERT, fragmentShader: CLOUD_COMP_FRAG, uniforms: { tClouds: { value: null }, uTexel: { value: new THREE.Vector2() } },
+      vertexShader: CLOUD_VERT, ...cloudCompMaterial(),
       depthTest: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
@@ -649,6 +640,7 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       this.clouds.render(this.camera, this.hdr.depthTexture);
       this.cloudCompMat.uniforms.tClouds.value = this.clouds.texture;
       this.cloudCompMat.uniforms.uTexel.value.set(1 / this.clouds.width, 1 / this.clouds.height);
+      this.clouds.compose(this.cloudCompMat.uniforms, this.camera, this.height);
       r.autoClear = false;
       this.pass(this.cloudCompMat, this.hdr);
       r.autoClear = true;

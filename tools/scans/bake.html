@@ -1,0 +1,22 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/examples/":"/node_modules/three/examples/"}}</script><body style="margin:0;background:#777"><canvas id=c></canvas><script type=module>
+import * as THREE from 'three'; window.THREE=THREE;
+const r=window.R=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:false,preserveDrawingBuffer:true,premultipliedAlpha:false,alpha:true}); r.outputColorSpace=THREE.LinearSRGBColorSpace;
+const texs=new Map(); const tl=new THREE.TextureLoader(); window.tex=async u=>{ if(!u) return null; if(!texs.has(u)){const t=await tl.loadAsync(u); t.flipY=false; t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8; t.colorSpace=THREE.NoColorSpace; texs.set(u,t);} return texs.get(u); };
+window.bin=async(u,A)=>new A(await (await fetch(u)).arrayBuffer());
+const VERT=`varying vec2 vU; varying vec3 vN,vP; void main(){vU=uv; vN=mat3(viewMatrix*modelMatrix)*normal; vec4 p=viewMatrix*modelMatrix*vec4(position,1.); vP=p.xyz; gl_Position=projectionMatrix*p;}`;
+const FRAG=`uniform sampler2D tD,tN,tA,tR; uniform float uMode,hasA,hasN,uCut,uFlip; varying vec2 vU; varying vec3 vN,vP;
+void main(){ vec4 d=texture2D(tD,vU); float a=hasA>.5?texture2D(tA,vU).r:1.; if(a<uCut) discard; 
+ vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; 
+ if(hasN>.5){ vec3 dp1=dFdx(vP),dp2=dFdy(vP); vec2 du1=dFdx(vU),du2=dFdy(vU); vec3 p2=cross(dp2,n),p1=cross(n,dp1); vec3 T=p2*du1.x+p1*du2.x,B=p2*du1.y+p1*du2.y; float m=inversesqrt(max(dot(T,T),dot(B,B))+1e-20); vec3 t=texture2D(tN,vU).xyz*2.-1.; n=normalize(T*m*t.x-B*m*t.y+n*t.z); }
+ if(uMode<.5) gl_FragColor=vec4(d.rgb,1.); else if(uMode<1.5) gl_FragColor=vec4(n*.5+.5,1.); else if(uMode<2.5) gl_FragColor=vec4(vec3(gl_FragCoord.z),1.); else gl_FragColor=vec4(texture2D(tR,vU).rgb,1.); }`;
+window.bake=async({name,meshes,frame,w,h,x0,y0,W,H,modes=[0,1],flip})=>{
+  const s=new THREE.Scene(), cam=new THREE.OrthographicCamera(x0,x0+w,y0+h,y0,-(window.DZ||50),(window.DZ||50)); cam.position.set(0,0,0); cam.updateMatrixWorld();
+  const M=new THREE.Matrix4().fromArray(frame); const mats=[];
+  for(const m of meshes){ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(await bin(m.p,Float32Array),3)); g.setAttribute('normal',new THREE.BufferAttribute(await bin(m.n,Float32Array),3)); g.setAttribute('uv',new THREE.BufferAttribute(await bin(m.u,Float32Array),2)); g.setIndex(new THREE.BufferAttribute(await bin(m.i,Uint32Array),1));
+    const mt=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,side:THREE.DoubleSide,uniforms:{tD:{value:await tex(m.d)},tN:{value:await tex(m.nt)},tA:{value:await tex(m.a)},tR:{value:await tex(m.r)},uMode:{value:0},hasA:{value:m.a?1:0},hasN:{value:m.nt?1:0},uCut:{value:m.cut??.5},uFlip:{value:0}}}); mats.push(mt);
+    const o=new THREE.Mesh(g,mt); o.matrixAutoUpdate=false; o.matrix.copy(M); o.matrixWorld.copy(M); o.matrixWorldAutoUpdate=false; o.frustumCulled=false; s.add(o); }
+  r.setSize(W,H,false); r.setClearColor(0,0); const out=[];
+  for(const mode of modes){ for(const m of mats) m.uniforms.uMode.value=mode; r.setRenderTarget(null); r.clear(); r.render(s,cam); const b=await new Promise(q=>r.domElement.toBlob(q,'image/png')); await fetch(`/${name}_${mode}.png`,{method:'POST',body:b}); }
+  s.traverse(o=>o.geometry?.dispose()); mats.forEach(m=>m.dispose()); return 1; };
+window.up=1;
+</script>
