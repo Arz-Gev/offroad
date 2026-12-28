@@ -41,9 +41,29 @@
    "built-board.webp"
   ]
  },
+ "built/cobble": {
+  "files": [
+   "built-cobble.webp"
+  ]
+ },
+ "built/concrete": {
+  "files": [
+   "built-concrete.webp"
+  ]
+ },
+ "built/old": {
+  "files": [
+   "built-old.webp"
+  ]
+ },
  "built/paint": {
   "files": [
    "built-paint.webp"
+  ]
+ },
+ "built/paving": {
+  "files": [
+   "built-paving.webp"
   ]
  },
  "built/plaster": {
@@ -74,6 +94,11 @@
  "built/tile": {
   "files": [
    "built-tile.webp"
+  ]
+ },
+ "built/worn_tile": {
+  "files": [
+   "built-worn_tile.webp"
   ]
  },
  "ground/alpine": {

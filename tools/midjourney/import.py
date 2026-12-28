@@ -37,7 +37,7 @@ BUILT = {
     'slate': dict(mean=(0.153, 0.153, 0.140), lum=0.153, deep=0.45, slope=0.26, rough=0.50), 'shingle': dict(mean=(0.249, 0.224, 0.178), lum=0.226, deep=0.6, slope=0.28, rough=0.84),
     'sheet': dict(grey=1, lum=0.342, deep=0.15, slope=0.45, rough=0.44), 'iron': dict(mean=(0.190, 0.178, 0.166), lum=0.180, deep=0.4, slope=0.48, rough=0.61),
     'board': dict(mean=(0.146, 0.133, 0.108), lum=0.133, deep=0.9, slope=0.2, rough=0.51), 'siding': dict(mean=(0.110, 0.076, 0.050), sat=0.7, lum=0.082, deep=0.4, slope=0.22, rough=0.65),
-    'paint': dict(grey=1, lum=0.342, deep=0.45, slope=0.17, rough=0.84), 'cobble': dict(mean=(0.263, 0.249, 0.215), lum=0.251, deep=0.55, slope=0.46, rough=0.57),
+    'paint': dict(grey=1, lum=0.342, deep=0.45, slope=0.17, rough=0.84), 'cobble': dict(mean=(0.263, 0.249, 0.215), sat=0.7, lum=0.251, deep=0.55, slope=0.46, rough=0.57),
     'paving': dict(mean=(0.186, 0.166, 0.139), lum=0.169, deep=0.25, slope=0.12, rough=0.86),
 }
 CELLS = ['spruce', 'pine', 'birch', 'fern', 'bush', 'twigs', 'grassTuft', 'flowers', 'apple', 'oak', 'lavender', 'poppy', 'yarrow', 'juniper', 'seedGrass', 'herb', 'oak2', 'apple2', 'bush2', 'flowers2']
