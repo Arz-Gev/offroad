@@ -8,6 +8,7 @@ import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
 import { SWAY_READ_GLSL, windUniforms, setSwayOn } from '../world/wind.js';
 import { MotionBlur } from './motionBlur.js';
 import { Lens, LENS_PARS } from './lens.js';
+import { COVER_GLSL } from './spill.js';
 
 const VERT = `
 varying vec2 vUv;
@@ -198,10 +199,13 @@ const CLOUD_COMP_FRAG = `
 uniform sampler2D tClouds;
 uniform vec2 uTexel;
 varying vec2 vUv;
+${COVER_GLSL}
 void main() {
   vec2 o = uTexel * 0.5;
   gl_FragColor = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
     + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
+  float c = spillCover(vUv);
+  gl_FragColor = vec4(gl_FragColor.rgb * (1.0 - c), mix(gl_FragColor.a, 1.0, c));
 }`;
 
 const PREP_FRAG = `
@@ -509,14 +513,14 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.clouds = null;
     this.fog = null;
     this.gi = null;
+    this.blackTex = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.blackTex.needsUpdate = true;
     this.cloudCompMat = new THREE.ShaderMaterial({
-      vertexShader: CLOUD_VERT, fragmentShader: CLOUD_COMP_FRAG, uniforms: { tClouds: { value: null }, uTexel: { value: new THREE.Vector2() } },
+      vertexShader: CLOUD_VERT, fragmentShader: CLOUD_COMP_FRAG, uniforms: { tClouds: { value: null }, uTexel: { value: new THREE.Vector2() }, tSheet: { value: this.blackTex }, tMist: { value: this.blackTex }, uSpill: { value: 0 } },
       depthTest: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     this.shaftBlurMat = mat(SHAFT_BLUR_FRAG, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uLen: { value: 1 } });
-    this.blackTex = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.blackTex.needsUpdate = true;
     this.compMat.uniforms.tShafts = { value: this.blackTex };
     this.compMat.uniforms.uShaftCol = { value: new THREE.Vector3() };
     this.compMat.uniforms.uNearFar = { value: new THREE.Vector2(0.1, 6000) };
@@ -574,6 +578,8 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.fxaaMat.uniforms.resolution.value.set(1 / outW, 1 / outH);
     this.compMat.uniforms.uRes.value.set(outW, outH);
   }
+
+  useSpill(spill) { Object.assign(this.cloudCompMat.uniforms, spill.cover); }
 
   passes() {
     const { gi, clouds, fog, reflect, taa, motionBlur } = this, giOn = !!gi?.enabled, cloudsOn = !!clouds?.enabled, taaOn = taa.enabled, fxaa = this.fxaa && !taaOn;

@@ -20,57 +20,69 @@ function landing(k, g, c, h, t) {
 
 export const dye = (r, g, b) => Math.round(Math.sqrt(clamp(r, 0, 1)) * 255) + 256 * Math.round(Math.sqrt(clamp(g, 0, 1)) * 255) + 65536 * Math.round(Math.sqrt(clamp(b, 0, 1)) * 255);
 
-export const DROP_VERT = `
+export const LIGHT_AT = `
 precision highp sampler2DShadow;
+uniform float uShadowOn, uHere;
+uniform vec3 uAmb;
+uniform mat4 uShadowMat[3];
+uniform vec4 uCascade[3];
+uniform sampler2D tHere;
+uniform sampler2DShadow tShadow;
+float sunTile(int i, vec3 P) {
+  vec4 h = uShadowMat[i] * vec4(P, 1.0);
+  h.xyz /= h.w;
+  return h.x > 0.0 && h.x < 1.0 && h.y > 0.0 && h.y < 1.0 && h.z < 1.0 ? texture(tShadow, vec3(h.xy, h.z - 0.0006)) : 1.0;
+}
+float sunAt(vec3 P, float z) {
+  if (uShadowOn < 0.5) return 1.0;
+  float sh = 1.0;
+  for (int i = 1; i >= 0; i--) if (z >= uCascade[i].x && z < uCascade[i].y) { sh = sunTile(i, P); break; }
+  vec2 d = (uShadowMat[2] * vec4(P, 1.0)).xy * vec2(textureSize(tShadow, 0)) - uCascade[2].xy;
+  if (uCascade[2].z > 0.0 && dot(d, d) < uCascade[2].z * uCascade[2].z) sh *= sunTile(2, P);
+  return sh;
+}
+vec3 skyAt() { return uHere > 0.5 ? max(texelFetch(tHere, ivec2(0, 0), 0).rgb, 0.0) : uAmb; }
+`;
+
+export const DROP_VERT = `
 varying vec2 vQ, vDir;
 varying vec4 vC, vS;
 varying vec3 vSun, vAmb, vSunV, vUpV;
 varying vec2 vGlow;
-uniform float uTime, uShut, uHalf, uShadowOn, uHere;
-uniform vec3 uEyeV, uSunDir, uSun, uAmb;
-uniform mat4 uShadowMat[2], uCarInv;
-uniform vec4 uCascade[2];
-uniform sampler2D tHere;
-uniform sampler2DShadow tShadow;
+uniform float uTime, uShut, uHalf;
+uniform vec3 uEyeV, uSunDir, uSun;
+uniform mat4 uCarInv;
 ${LAMP_AIR_GLSL}
 void none() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   vQ = vDir = vGlow = vec2(0.0); vC = vS = vec4(0.0); vSun = vAmb = vSunV = vUpV = vec3(0.0);
 }
 vec3 dyed(float c) { vec3 k = vec3(mod(c, 256.0), mod(floor(c / 256.0), 256.0), floor(c / 65536.0)) / 255.0; return k * k; }
-void drop(vec3 P, vec3 V, float rad, float kind, float seed, vec3 col, float alpha, float age) {
+void drop(vec3 P, vec3 V, float rad, float kind, float seed, vec3 col, float alpha, float sh, vec3 amb) {
   vec3 a = (viewMatrix * vec4(P, 1.0)).xyz;
   if (a.z > -0.12) return;
-  vec3 b = a - mat3(viewMatrix) * (V - uEyeV) * uShut * (kind > 2.5 ? 3.2 : 1.0);
+  vec3 b = a - mat3(viewMatrix) * (V - uEyeV) * uShut * (kind < 0.5 ? 1.9 : 1.0);
   b.z = min(b.z, -0.12);
-  float f = projectionMatrix[1][1] * uHalf, r = rad / -a.z, R = max(r, 0.62 / f);
+  float f = projectionMatrix[1][1] * uHalf, r = rad / -a.z, R = max(r, 0.6 / f);
   vec2 pa = a.xy / -a.z, pb = b.xy / -b.z, d = pa - pb;
-  float L = length(d), hl = 0.5 * (kind > 2.5 ? min(L, 7.0 * R) : L), own = kind > 0.5 && kind < 1.5 ? 2.4 * fract(seed * 5.7) * fract(seed * 5.7) : 0.0;
-  if (kind > 0.5 && kind < 2.5) R *= mix(1.0, 1.3, smoothstep(0.6, 0.16, 1.0 / (f * R)));
+  float L = length(d), hl = 0.5 * L, own = kind > 0.5 && kind < 1.5 ? 2.4 * fract(seed * 5.7) * fract(seed * 5.7) : 0.0;
+  if (kind > 0.5) R *= mix(1.0, 1.3, smoothstep(0.6, 0.16, 1.0 / (f * R)));
   hl += own * r;
   vDir = L > 1e-6 ? d / L : vec2(0.0, 1.0);
-  float pad = 1.0 / (f * R), cover = (3.14 * r * r + 2.0 * r * L) / (3.14 * R * R + 2.0 * R * L), bare = sqrt((2.0 * R) / (2.0 * R + L));
+  float pad = 1.0 / (f * R), cover = (3.14 * r * r + 2.0 * r * L) / (3.14 * R * R + 2.0 * R * L), bare = (2.0 * R) / (2.0 * R + L);
   vec2 q = vec2(position.x * (hl + R * (1.0 + pad)), position.y * R * (1.0 + pad)), s = 0.5 * (pa + pb) + vDir * q.x + vec2(-vDir.y, vDir.x) * q.y;
   float z = 0.5 * (a.z + b.z);
   gl_Position = projectionMatrix * vec4(s * -z, z, 1.0);
   vQ = q / R;
   vS = vec4(hl / R, pad, kind, seed);
-  vC = vec4(col, alpha * cover * mix(bare, 1.0, kind < 0.5 ? 0.0 : kind > 2.5 ? 0.8 : kind > 1.5 ? 0.35 : 0.6) * smoothstep(0.2, 0.75 + 2.0 * rad, -a.z));
-  float sh = 1.0;
-  if (uShadowOn > 0.5) for (int i = 1; i >= 0; i--) {
-    if (-a.z >= uCascade[i].x && -a.z < uCascade[i].y) {
-      vec4 h = uShadowMat[i] * vec4(P, 1.0);
-      h.xyz /= h.w;
-      if (h.x > 0.0 && h.x < 1.0 && h.y > 0.0 && h.y < 1.0 && h.z < 1.0) sh = texture(tShadow, vec3(h.xy, h.z - 0.0006));
-      break;
-    }
-  }
+  if (kind < 0.5) cover = 1.0 - exp(-cover * mix(4.0, 1.4, smoothstep(0.15, 0.7, f * r)));
+  vC = vec4(col, alpha * cover * mix(sqrt(bare), 1.0, kind < 0.5 ? 0.0 : kind > 1.5 ? 0.35 : 0.6) * smoothstep(0.2, 0.75 + 2.0 * rad, -a.z));
   vec3 look = normalize(P - cameraPosition);
   vSun = uSun * sh;
-  vAmb = (uHere > 0.5 ? max(texelFetch(tHere, ivec2(0, 0), 0).rgb, 0.0) : uAmb) + lampAir(P, look);
+  vAmb = amb + lampAir(P, look);
   vSunV = mat3(viewMatrix) * uSunDir; vUpV = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
   float to = max(dot(look, uSunDir), 0.0);
-  vGlow = vec2(0.12 + 2.6 * pow(to, 10.0) + 0.35 * to * to, age);
+  vGlow = vec2(0.07 + 2.4 * pow(to, 12.0) + 0.3 * to * to, bare);
 }`;
 
 export const DROP_FRAG = `
@@ -78,18 +90,13 @@ varying vec2 vQ, vDir;
 varying vec4 vC, vS;
 varying vec3 vSun, vAmb, vSunV, vUpV;
 varying vec2 vGlow;
+uniform sampler2D tBehind;
+uniform vec3 uFrame;
 float n2(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + 1.0, vec2(127.1, 311.7)))) * 43758.5);
   return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
-}
-vec3 beads(vec2 p, float fill, float s) {
-  vec2 i = floor(p), f = fract(p) - 0.5;
-  vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i, vec2(269.5, 183.3)), dot(i, vec2(419.2, 371.9)), dot(i, vec2(83.7, 219.1)))) * 43758.5);
-  float r = 0.16 + 0.32 * h.x * (0.5 + 0.5 * h.x);
-  vec2 d = (f - (h.yz - 0.5) * (1.0 - 2.0 * r)) / r;
-  return h.w < fill ? vec3(smoothstep(1.0, 0.5, length(d)), d) : vec3(0.0);
 }
 void main() {
   float pad = vS.y, big = smoothstep(0.6, 0.16, pad), seed = vS.w * 6.283;
@@ -97,21 +104,6 @@ void main() {
   float d = length(p), grit = 0.5;
   vec3 c;
   float a;
-  if (vS.z > 2.5) {
-    vec2 q = vec2(vQ.x * 0.62, vQ.y) + seed * 17.0;
-    float e = min(1.0, length(vec2(vQ.x / (vS.x + 1.0), vQ.y))), near = smoothstep(0.34, 0.07, pad), old = vGlow.y, thick = (1.0 - e * e) * (1.0 - 0.55 * old);
-    float n = n2(q * 1.7), film = 0.75 * smoothstep(0.18, 0.75, n + 0.45 - 0.75 * e - 0.8 * old);
-    vec3 b = beads(q * 2.3, 0.95 * thick + 0.06, 1.0), s = beads(q * 5.1 + 7.0, 1.1 * thick + 0.05, 0.0);
-    float full = max(b.x, s.x * 0.9);
-    a = mix(0.62 * thick, max(full, film * (1.0 - 0.35 * old)), near) * smoothstep(1.0, 0.86, e) * vC.a;
-    if (a < 0.004) discard;
-    vec2 g = b.x > s.x * 0.9 ? b.yz : s.yz;
-    float up = dot(vDir * g.x + vec2(-vDir.y, vDir.x) * g.y, vUpV.xy), sun = dot(vDir * g.x + vec2(-vDir.y, vDir.x) * g.y, vSunV.xy), k = near * full / max(full + film, 1e-3);
-    float lit = mix(0.42 + 0.4 * n, 0.62 - 0.42 * up, k);
-    c = vC.rgb * (vAmb * (0.52 + 0.72 * lit) + vSun * (0.18 + 0.58 * lit + 0.6 * vGlow.x)) + vSun * (k * 1.1 * smoothstep(0.35, 0.75, sun));
-    gl_FragColor = vec4(c * a, a);
-    return;
-  }
   if (vS.z > 0.5) {
     bool mud = vS.z < 1.5;
     vec2 g = vQ * vec2(mud ? 0.8 : 1.3, 1.3) + seed * 11.0;
@@ -128,9 +120,11 @@ void main() {
   vec3 n = vec3(vDir * p.x + vec2(-vDir.y, vDir.x) * p.y, z);
   float up = dot(n, vUpV) * big, s = dot(n, vSunV), spec = max(dot(reflect(vec3(0.0, 0.0, -1.0), normalize(n + 1e-4)), vSunV), 0.0);
   if (vS.z < 0.5) {
-    float rim = pow(1.0 - z, 3.0) * big;
-    c = vC.rgb * (vAmb * (mix(1.45, 0.62, smoothstep(-0.75, 0.6, up)) + 0.45 * rim) + vSun * vGlow.x) + vSun * (3.2 * big * pow(spec, 48.0) + 0.05);
-    a *= 0.72 + 0.28 * rim;
+    float rim = pow(1.0 - z, 3.0) * big, dirt = clamp(1.6 - 2.2 * dot(vC.rgb, vec3(0.333)), 0.0, 1.0);
+    vec3 through = vAmb * mix(1.15, 0.45, smoothstep(-0.75, 0.6, up));
+    if (big > 0.02 && uFrame.z > 0.5) through = mix(through, textureLod(tBehind, gl_FragCoord.xy * uFrame.xy - n.xy * (0.05 + 0.09 * d), 1.0).rgb, 0.65 * big);
+    c = mix(through, vC.rgb * vAmb * 0.9, 0.2 + 0.75 * dirt) + vC.rgb * vSun * vGlow.x + vAmb * 0.5 * rim + vSun * (2.6 * big * mix(vGlow.y, 1.0, 0.15) * pow(spec, 48.0));
+    a *= mix(0.66, 0.92, max(dirt, rim));
   } else {
     float lit = mix(0.42, max(s, 0.0) + 0.08, big), wet = vS.z < 1.5 ? 1.0 : 0.0;
     c = vC.rgb * (0.62 + 0.76 * grit) * (vAmb * (0.72 + 0.34 * up) + vSun * lit) + wet * (vSun * 0.5 * pow(spec, 26.0) * big + vAmb * (0.035 + 0.16 * pow(1.0 - z, 3.0) * big));
@@ -141,6 +135,7 @@ void main() {
 const VERT = `
 attribute vec4 iA, iB, iC;
 uniform vec3 uGust, uCab[2];
+${LIGHT_AT}
 ${DROP_VERT}
 void main() {
   none();
@@ -151,11 +146,12 @@ void main() {
   vec3 o = abs((uCarInv * vec4(P, 1.0)).xyz - uCab[0]) - uCab[1];
   if (max(o.x, max(o.y, o.z)) < 0.0) return;
   float seed = fract(iC.w);
-  drop(P, vt + dv * e, iB.w, floor(iC.w), seed, dyed(iC.z) * (0.8 + 0.4 * fract(seed * 7.31)), 1.0, 0.0);
+  drop(P, vt + dv * e, iB.w, floor(iC.w), seed, dyed(iC.z) * (iC.w < 1.0 ? 1.0 : 0.8 + 0.4 * fract(seed * 7.31)), 1.0, sunAt(P, -(viewMatrix * vec4(P, 1.0)).z), skyAt());
 }`;
 
-export const dropUniforms = light => ({
-  ...Object.fromEntries(['uSun', 'uAmb', 'uSunDir', 'tHere', 'uHere', 'tShadow', 'uShadowOn', 'uShadowMat', 'uCascade', 'uCarInv'].map(n => [n, light[n]])), ...LAMP_AIR,
+const NOTHING = { behind: { value: null }, frame: { value: new THREE.Vector3() } };
+export const dropUniforms = (light, look = NOTHING) => ({
+  ...Object.fromEntries(['uSun', 'uAmb', 'uSunDir', 'tHere', 'uHere', 'tShadow', 'uShadowOn', 'uShadowMat', 'uCascade', 'uCarInv'].map(n => [n, light[n]])), ...LAMP_AIR, tBehind: look.behind, uFrame: look.frame,
   uTime: { value: 0 }, uShut: { value: 1 / 320 }, uHalf: { value: 540 }, uEyeV: { value: new THREE.Vector3() }, uGust: { value: new THREE.Vector3() },
 });
 export const dropMaterial = (uniforms, vertexShader) => new THREE.ShaderMaterial({
@@ -164,7 +160,7 @@ export const dropMaterial = (uniforms, vertexShader) => new THREE.ShaderMaterial
 });
 
 export class Spray {
-  constructor(scene, { light, wind, ground, waterAt = null }) {
+  constructor(scene, { light, wind, ground, waterAt = null, look }) {
     this.a = new Float32Array(MAX * F);
     this.cap = MAX; this.head = 0; this.high = 0; this.t = 0; this.last = 0; this.fresh = 0; this.cut = [];
     this.amount = this.grow = 1; this.enabled = true; this.gx = this.gz = 0; this.pane = null; this.struck = [];
@@ -178,7 +174,7 @@ export class Spray {
     this.buf = new THREE.InstancedInterleavedBuffer(this.a, F).setUsage(THREE.DynamicDrawUsage);
     ['iA', 'iB', 'iC'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)));
     g.instanceCount = 0;
-    this.mat = dropMaterial({ ...dropUniforms(light), uCab: { value: [new THREE.Vector3(), new THREE.Vector3(1e-3, 1e-3, 1e-3)] } }, VERT);
+    this.mat = dropMaterial({ ...dropUniforms(light, look), uCab: { value: [new THREE.Vector3(), new THREE.Vector3(1e-3, 1e-3, 1e-3)] } }, VERT);
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = ORDER.spray;
     scene.add(this.mesh);

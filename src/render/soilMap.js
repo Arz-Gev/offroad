@@ -145,6 +145,12 @@ export class SoilMap {
     this.gl.copyTexSubImage3D(this.gl.TEXTURE_2D_ARRAY, 0, 0, 0, WAKE_LAYER, 0, 0, n, n);
   }
 
+  wetness(from, n) {
+    this.renderer.setRenderTarget(from);
+    this.begin();
+    this.gl.copyTexSubImage3D(this.gl.TEXTURE_2D_ARRAY, 0, 256, 256, WAKE_LAYER, 0, 0, n, n);
+  }
+
   sway(blocks) {
     if (!blocks.length) return;
     const { buf } = this;
