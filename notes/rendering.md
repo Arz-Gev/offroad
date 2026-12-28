@@ -95,11 +95,11 @@ Picked or rejected by the player, don't change unasked:
 
 - **Fair-weather clouds are a photo** (`public/sky/cumulus.webp`: cover in alpha, brightness against a sunlit cloud in the root of the grey), turned so that its sun stands over the game's sun and lit by the game's sunlight and sky. It is drawn at full size in the clouds' last pass and also in `skyCube`; the drawn clouds take over as the weather closes in (`picture` in `clouds.js`). The shadows on the ground still come from the 2D coverage.
 - **Drawn clouds** (`world/clouds.js`): one 2D coverage places the clouds and their shadows on the ground (`CLOUD_GLSL`, in every lit material's sun shadow). The noise periods in `density()` must divide 3600, where the wind's offset wraps, or the clouds jump.
-- **Ground** (`textures.js`, `terrainView.js`; `tools/ground-textures.py` rebuilds `public/ground/`, needs Pillow 11+):
+- **Ground** (`textures.js`, `terrainView.js`; `tools/midjourney/import.py make` rebuilds `public/ground/` from `assets-src/midjourney/`, needs Pillow 11+ and SciPy):
   - The stones the ground paints beyond the 3D ones follow `stoneDens`, a mirror of `stoneDensity` in `debris.js`: keep the two in step.
   - On rock only the rock grass grows (`uRock`): the meadow tufts and ferns read as stickers there. Stones out to 48 m on Ultra cost ~2 ms for stones too small to see.
   - The relief up close is parallax occlusion (`pomAt`, High and Ultra): real displacement needs triangles, and WebGL2 has no tessellation.
-  - Layers with `relief` (rock, cliff, crag, scree, turf, forest from above) are generated pictures whose normals are made at load from their height; the loose ground is recoloured towards `tint`: retune a colour there, not in the file.
+  - The bumps are worked out from light and dark in each picture (`bumps` in `tools/midjourney/surfaces.py`). Layers with `relief` (clods, tar, craze) get their normals at load from their height; the soil is recoloured towards `tint`: retune its colour there, not in the file.
   - The rock's tones and kinds (`ROCK_LIGHT`, `ROCK_DARK`, `rockKind` in `rocks.js`) feed the near ground, the far land and the boulders alike.
   - Past the window's edge the ground keeps the near paint (rock photos included) to 220 m and gives way to `farAt` by 480 m; on Low and Mobile (`NO_ROCK`) 80 to 200 m. Its rock takes the projection from the drawn face (`gFace`), since the far land's own normals are smoother than its shape and stretch the photo.
   - Rock photos are laid from above and from four sides turned by the 3-4-5 triangle (`TRI_GLSL`): any other angle breaks the endless map's pattern period. The side comes from the wall's broad direction (blurred normals): picked by each facet, blocks were cut up and read as combed streaks.

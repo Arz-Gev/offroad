@@ -1,0 +1,115 @@
+{
+ "bark/pine": {
+  "files": [
+   "bark-pine.webp"
+  ]
+ },
+ "bark/spruce": {
+  "files": [
+   "bark-spruce.webp"
+  ]
+ },
+ "ground/alpine": {
+  "files": [
+   "ground-alpine.webp"
+  ],
+  "round": true
+ },
+ "ground/canopy": {
+  "files": [
+   "ground-canopy.webp"
+  ],
+  "round": true
+ },
+ "ground/cliff": {
+  "files": [
+   "ground-cliff.webp"
+  ],
+  "round": true
+ },
+ "ground/clods": {
+  "files": [
+   "ground-clods.webp"
+  ],
+  "round": true
+ },
+ "ground/crag": {
+  "files": [
+   "ground-crag.webp"
+  ],
+  "round": true
+ },
+ "ground/craze": {
+  "files": [
+   "ground-craze.webp"
+  ],
+  "round": true,
+  "spots": [
+   [
+    422,
+    366,
+    46
+   ]
+  ]
+ },
+ "ground/dirt": {
+  "files": [
+   "ground-dirt.webp"
+  ],
+  "round": true
+ },
+ "ground/forest": {
+  "files": [
+   "ground-forest.webp"
+  ],
+  "round": true,
+  "spots": [
+   [
+    366,
+    434,
+    40
+   ]
+  ]
+ },
+ "ground/grass": {
+  "files": [
+   "ground-grass.webp"
+  ],
+  "round": true
+ },
+ "ground/mud": {
+  "files": [
+   "ground-mud.webp"
+  ],
+  "round": true
+ },
+ "ground/rock": {
+  "files": [
+   "ground-rock.webp"
+  ],
+  "round": true
+ },
+ "ground/sand": {
+  "files": [
+   "ground-sand.webp"
+  ]
+ },
+ "ground/scree": {
+  "files": [
+   "ground-scree.webp"
+  ],
+  "round": true
+ },
+ "ground/soil": {
+  "files": [
+   "ground-soil.webp"
+  ],
+  "round": true
+ },
+ "ground/tar": {
+  "files": [
+   "ground-tar.webp"
+  ],
+  "round": true
+ }
+}

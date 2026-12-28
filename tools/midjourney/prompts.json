@@ -1,0 +1,438 @@
+[
+ {
+  "group": "Ground and rock",
+  "items": [
+   {
+    "slot": "ground/grass",
+    "use": "Meadow ground",
+    "p": "Wide patch of wild meadow from a drone hovering a few metres up, looking straight down, short thin grass and tiny weeds with bare soil showing through, overcast day"
+   },
+   {
+    "slot": "ground/dirt",
+    "use": "Dirt tracks",
+    "p": "Dry dirt track seen from straight above, packed pale earth with small stones pressed into it, overcast day"
+   },
+   {
+    "slot": "ground/rock",
+    "use": "Bedrock and boulders",
+    "p": "Large granite rock face from a few metres away, seen straight on, plain rough grey stone with fine grain, faint cracks and a little lichen, overcast day"
+   },
+   {
+    "slot": "ground/mud",
+    "use": "Mud",
+    "p": "Thick brown mud seen from straight above, churned up and just starting to dry, overcast day"
+   },
+   {
+    "slot": "ground/sand",
+    "use": "Gravel and riverbanks",
+    "p": "Gravel bar from a few metres up, looking straight down, thousands of small river stones in coarse sand, overcast day"
+   },
+   {
+    "slot": "ground/forest",
+    "use": "Forest floor",
+    "p": "Forest floor from a few metres up, looking straight down, brown soil under a thin litter of old leaves, pine needles and small twigs, soft even light"
+   },
+   {
+    "slot": "ground/soil",
+    "use": "Bare soil",
+    "p": "Bare dry soil seen from straight above, crumbly brown earth with tiny clods, overcast day"
+   },
+   {
+    "slot": "ground/cliff",
+    "use": "Cliffs up close",
+    "p": "Grey cliff face seen straight on from far away, fractured rock with ledges and dark cracks filling the frame, overcast day"
+   },
+   {
+    "slot": "ground/crag",
+    "use": "Far mountains",
+    "p": "Huge mountain wall through a long telephoto lens, bare grey rock with ribs and dark cracks filling the frame, flat cloudy light"
+   },
+   {
+    "slot": "ground/scree",
+    "use": "Stony slopes",
+    "p": "Scree slope from a drone looking straight down, loose grey stones with thin patches of alpine grass, cloudy day"
+   },
+   {
+    "slot": "ground/alpine",
+    "use": "High meadows",
+    "p": "Alpine meadow from a drone looking straight down, olive grass with scattered grey boulders and low juniper bushes, cloudy day"
+   },
+   {
+    "slot": "ground/canopy",
+    "use": "Far forest",
+    "p": "Endless spruce and pine forest from high up in a plane, looking straight down, thousands of tiny treetops, flat cloudy light"
+   },
+   {
+    "slot": "ground/clods",
+    "use": "Earth dug up by the wheels",
+    "p": "Freshly dug earth up close from straight above, loose brown clods of all sizes with fine crumbs between them, overcast day"
+   },
+   {
+    "slot": "ground/tar",
+    "use": "Roads",
+    "p": "Old worn asphalt up close from straight above, small grey stones standing out of faded tar, overcast day"
+   },
+   {
+    "slot": "ground/craze",
+    "use": "Broken roads",
+    "p": "Old cracked asphalt from straight above, a web of cracks breaking the grey road into small plates, a little dirt in the cracks, overcast day"
+   }
+  ]
+ },
+ {
+  "group": "Bark and wood",
+  "items": [
+   {
+    "slot": "bark/pine",
+    "use": "Pine trunks",
+    "p": "Old Scots pine bark filling the frame, thick reddish brown plates with deep dark furrows, seen straight on, overcast day"
+   },
+   {
+    "slot": "bark/spruce",
+    "use": "Spruce trunks",
+    "p": "Norway spruce bark filling the frame, thin scaly grey brown flakes, seen straight on, overcast day"
+   },
+   {
+    "slot": "bark/oak",
+    "use": "Oak trunks",
+    "p": "Old oak bark filling the frame, deep vertical ridges with a little moss and lichen, seen straight on, overcast day"
+   },
+   {
+    "slot": "bark/birch",
+    "use": "Birch trunks",
+    "p": "Silver birch bark filling the frame, papery white with fine dark horizontal lines, seen straight on, overcast day"
+   },
+   {
+    "slot": "bark/birchfoot",
+    "use": "Birch trunks near the ground",
+    "p": "Foot of an old birch trunk up close, rough black cracked bark with white patches left in between, seen straight on, overcast day"
+   },
+   {
+    "slot": "bark/wood",
+    "use": "Logs, posts and beams",
+    "p": "Weathered timber beam up close, dry grey wood grain running from top to bottom with long cracks and a knot, seen straight on, overcast day"
+   }
+  ]
+ },
+ {
+  "group": "Walls, roofs and paving",
+  "items": [
+   {
+    "slot": "built/plaster",
+    "use": "Clean house walls",
+    "p": "Fresh white plaster wall seen straight on, plain and slightly rough, overcast day"
+   },
+   {
+    "slot": "built/old",
+    "use": "Old house walls",
+    "p": "Old plaster wall seen straight on, cracked and stained with damp patches, overcast day"
+   },
+   {
+    "slot": "built/brick",
+    "use": "Brick walls",
+    "p": "Red brick wall seen straight on, old uneven bricks with pale mortar, overcast day"
+   },
+   {
+    "slot": "built/stone",
+    "use": "Stone houses",
+    "p": "Rough stone wall seen straight on, irregular pale fieldstones set in mortar, overcast day"
+   },
+   {
+    "slot": "built/slab",
+    "use": "Dry stone walls",
+    "p": "Dry stone wall seen straight on, thin flat slabs of brown sandstone stacked tight, overcast day"
+   },
+   {
+    "slot": "built/concrete",
+    "use": "Concrete",
+    "p": "Bare concrete wall seen straight on, grey with faint panel joints and small holes, overcast day"
+   },
+   {
+    "slot": "built/tile",
+    "use": "Clay roofs",
+    "p": "Red clay roof tiles seen straight on, neat overlapping rows, slightly weathered, overcast day"
+   },
+   {
+    "slot": "built/worn_tile",
+    "use": "Old clay roofs",
+    "p": "Very old curved roof tiles seen straight on, faded terracotta with lichen and grey stains, overcast day"
+   },
+   {
+    "slot": "built/slate",
+    "use": "Slate roofs",
+    "p": "Slate roof seen straight on, dark grey overlapping slates in even rows, overcast day"
+   },
+   {
+    "slot": "built/shingle",
+    "use": "Wooden roofs",
+    "p": "Wooden shingle roof seen straight on, small grey weathered shakes in rows, overcast day"
+   },
+   {
+    "slot": "built/sheet",
+    "use": "Metal roofs",
+    "p": "Painted metal roof sheet seen straight on, pale grey with straight vertical ribs and small screws, overcast day"
+   },
+   {
+    "slot": "built/iron",
+    "use": "Rusty sheds",
+    "p": "Rusty corrugated iron sheet seen straight on, vertical waves of grey metal with flaking red paint, overcast day"
+   },
+   {
+    "slot": "built/board",
+    "use": "Barns",
+    "p": "Old barn boards seen straight on, vertical grey brown planks with dark gaps, overcast day"
+   },
+   {
+    "slot": "built/siding",
+    "use": "Cabins",
+    "p": "Dark wooden cabin wall seen straight on, horizontal weathered brown planks, overcast day"
+   },
+   {
+    "slot": "built/paint",
+    "use": "Painted wood",
+    "p": "Painted plank wall seen straight on, vertical boards in worn white paint with a few nails, overcast day"
+   },
+   {
+    "slot": "built/cobble",
+    "use": "Old town streets",
+    "p": "Cobblestone street seen from straight above, worn square stones with sandy joints, overcast day"
+   },
+   {
+    "slot": "built/paving",
+    "use": "Pavements",
+    "p": "Concrete paving slabs seen from straight above, plain rectangular slabs in staggered rows, overcast day"
+   }
+  ]
+ },
+ {
+  "group": "Leaves and plants",
+  "items": [
+   {
+    "slot": "leaves/oak",
+    "also": [
+     "leaves/oak2"
+    ],
+    "use": "Oaks",
+    "p": "Oak branch laid flat on white paper, seen from above, clusters of small green leaves on a forked twig, soft even light"
+   },
+   {
+    "slot": "leaves/birch",
+    "use": "Birches",
+    "p": "Birch twig laid flat on white paper, seen from above, thin brown stems with lots of small green leaves, soft even light"
+   },
+   {
+    "slot": "leaves/apple",
+    "use": "Maples",
+    "p": "Field maple branch laid flat on white paper, seen from above, many small lobed green leaves, soft even light"
+   },
+   {
+    "slot": "leaves/apple2",
+    "use": "Crab apples",
+    "p": "Crab apple branch laid flat on white paper, seen from above, many small oval green leaves, soft even light"
+   },
+   {
+    "slot": "leaves/spruce",
+    "use": "Young spruces",
+    "p": "Norway spruce branch laid flat on white paper, seen from above, short dark green needles on many side twigs, soft even light"
+   },
+   {
+    "slot": "leaves/pine",
+    "use": "Young pines",
+    "p": "Scots pine branch laid flat on white paper, seen from above, long green needles in tufts, soft even light"
+   },
+   {
+    "slot": "leaves/twigs",
+    "use": "Bare branches",
+    "p": "Bare winter branch laid flat on white paper, seen from above, thin dark twigs forking many times, soft even light"
+   },
+   {
+    "slot": "leaves/fern",
+    "use": "Ferns",
+    "p": "Single fern frond laid flat on white paper, seen from above, the whole leaf in the frame, soft even light"
+   },
+   {
+    "slot": "leaves/bush",
+    "use": "Bushes",
+    "p": "Wild blackthorn bush on a plain white background, seen from the side, the whole bush in the frame, small dull green leaves, soft even light"
+   },
+   {
+    "slot": "leaves/bush2",
+    "use": "Willow bushes",
+    "p": "Wild willow shrub on a plain white background, seen from the side, the whole shrub in the frame, thin stems and narrow grey green leaves, soft even light"
+   },
+   {
+    "slot": "leaves/juniper",
+    "use": "Junipers",
+    "p": "Low juniper bush on a plain white background, seen from the side, the whole bush in the frame, soft even light"
+   },
+   {
+    "slot": "leaves/grassTuft",
+    "use": "Grass tufts",
+    "p": "Tuft of tall wild grass on a plain white background, seen from the side, long thin arching blades, soft even light"
+   },
+   {
+    "slot": "leaves/seedGrass",
+    "use": "Grass gone to seed",
+    "p": "Flowering meadow grass on a plain white background, seen from the side, airy seed heads on thin stems, soft even light"
+   },
+   {
+    "slot": "leaves/herb",
+    "use": "Dock leaves",
+    "p": "Wild dock plant on a plain white background, seen from the side, big rough green leaves growing from the ground, soft even light"
+   },
+   {
+    "slot": "leaves/poppy",
+    "use": "Poppies",
+    "p": "Wild poppies in thin grass on a plain white background, seen from the side, a few small red flowers on wiry stems, soft even light"
+   },
+   {
+    "slot": "leaves/lavender",
+    "use": "Meadow sage",
+    "p": "Meadow sage in thin grass on a plain white background, seen from the side, slender stems with small violet flowers, soft even light"
+   },
+   {
+    "slot": "leaves/flowers",
+    "also": [
+     "leaves/flowers2"
+    ],
+    "use": "Meadow flowers",
+    "p": "Daisies, buttercups and cornflowers in thin wild grass on a flat hot pink studio background, seen from the side, small flowers on thin stems, soft even light"
+   },
+   {
+    "slot": "leaves/yarrow",
+    "use": "Yarrow",
+    "p": "White yarrow on a flat hot pink studio background, seen from the side, a few stems with feathery leaves, soft even light"
+   }
+  ]
+ },
+ {
+  "group": "Grass",
+  "items": [
+   {
+    "slot": "grass/a",
+    "use": "Short green grass, 4 kinds",
+    "p": "Short meadow grass growing in a low wide row on a plain white background, seen from the side at ground level, soft even light"
+   },
+   {
+    "slot": "grass/b",
+    "use": "Dry grass, 4 kinds",
+    "p": "Dry yellow grass growing in a low wide row on a plain black background, seen from the side at ground level, soft even light"
+   },
+   {
+    "slot": "grass/c",
+    "use": "Tall grass, 4 kinds",
+    "p": "Tall wild grass in a wide loose row on a plain black background, half green and half straw coloured, seen from the side at ground level, soft even light"
+   },
+   {
+    "slot": "grass/d0",
+    "use": "Grass with dandelions",
+    "p": "Dandelions in short grass, a low wide row on a plain white background, seen from the side at ground level, soft even light"
+   },
+   {
+    "slot": "grass/d1",
+    "use": "Small spring plants",
+    "p": "Lesser celandine in short grass, a low wide row on a plain white background, seen from the side at ground level, soft even light"
+   },
+   {
+    "slot": "grass/d2",
+    "use": "Nettles",
+    "p": "Stinging nettles and weeds in a wide row on a plain white background, seen from the side at ground level, soft even light"
+   },
+   {
+    "slot": "grass/d3",
+    "use": "Grass with ferns",
+    "p": "Young ferns in short grass, a low wide row on a plain white background, seen from the side at ground level, soft even light"
+   }
+  ]
+ },
+ {
+  "group": "Twigs of the big conifers",
+  "items": [
+   {
+    "slot": "twigs/spruce-top",
+    "use": "Spruce twigs from above",
+    "p": "Tip of a spruce branch on white paper, seen from above, a few short side shoots full of needles, soft even light"
+   },
+   {
+    "slot": "twigs/spruce-side",
+    "use": "Spruce twigs from the side",
+    "p": "Small spruce shoot on white paper, one straight stem covered in short needles, soft even light"
+   },
+   {
+    "slot": "twigs/pine-top",
+    "use": "Pine twigs from above",
+    "p": "Tip of a pine branch on white paper, seen from above, a bent twig with a few tufts of needles, soft even light"
+   },
+   {
+    "slot": "twigs/pine-side",
+    "use": "Pine twigs from the side",
+    "p": "Small pine shoot on white paper, one straight stem with long needles, soft even light"
+   }
+  ]
+ },
+ {
+  "group": "Sky, dust and mud",
+  "items": [
+   {
+    "slot": "sky/big",
+    "use": "Big clouds",
+    "p": "Big fair weather cumulus clouds in a deep blue sky, flat grey bottoms and bright white tops, summer afternoon"
+   },
+   {
+    "slot": "sky/small",
+    "use": "Small clouds",
+    "p": "Small scattered cumulus clouds in a deep blue sky, seen from the ground far away, summer afternoon"
+   },
+   {
+    "slot": "sky/high",
+    "use": "High thin clouds",
+    "p": "Thin high cirrus streaks in a deep blue sky, summer afternoon"
+   },
+   {
+    "slot": "fx/dust",
+    "use": "Dust behind the wheels",
+    "p": "Soft round puff of dry white dust hanging in the air on a pure black background"
+   },
+   {
+    "slot": "fx/foam",
+    "use": "Foam on water",
+    "p": "White foam floating on still black water seen from straight above, a broken lace of bubbles covering the whole frame"
+   },
+   {
+    "slot": "cars/splat",
+    "use": "Mud drops on the car",
+    "p": "Dried mud spatter on a flat white car door seen straight on, hundreds of drops from tiny specks to ragged blobs, even light"
+   },
+   {
+    "slot": "cars/spray",
+    "use": "Mud spray on the car",
+    "p": "Mud spray dried on a flat white car panel seen straight on, thin streaks all flying from left to right, even light"
+   },
+   {
+    "slot": "cars/cake",
+    "use": "Thick mud on the car",
+    "p": "Thick dried mud caked on a flat white car panel seen straight on, cracked brown clods with bits of clean white paint showing, even light"
+   },
+   {
+    "slot": "cars/dust",
+    "use": "Dust on the car",
+    "p": "Dusty black car panel after a light rain seen straight on, pale dried runs and water spots in the dust, even light"
+   },
+   {
+    "slot": "fx/butterflies",
+    "use": "Butterflies",
+    "p": "Six pinned butterflies on white card seen from above, a small tortoiseshell, a common blue, a brimstone, a painted lady, a large white and a meadow brown"
+   },
+   {
+    "slot": "fx/muzzle-side",
+    "use": "Gun flash from the side",
+    "p": "Muzzle flash of a heavy machine gun at night seen from the side, one long flame shooting out to the right, pure black background"
+   },
+   {
+    "slot": "fx/muzzle-front",
+    "use": "Gun flash from the front",
+    "p": "Star shaped burst of fire from a heavy machine gun at night seen head on, pure black background"
+   }
+  ]
+ }
+]
