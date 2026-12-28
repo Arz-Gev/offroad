@@ -9,7 +9,6 @@ const MAX = 640, S = PUFF, I = 12, PUFF_CAP = 420;
 export const TINT = { dirt: [0.50, 0.41, 0.31], grass: [0.40, 0.35, 0.25], rock: [0.50, 0.49, 0.46], sand: [0.68, 0.60, 0.46], wood: [0.45, 0.4, 0.33], concrete: [0.55, 0.54, 0.51], asphalt: [0.5, 0.46, 0.4], mud: [0.36, 0.28, 0.2], gravel: [0.52, 0.47, 0.4] };
 export const EARTH = { dirt: [0.23, 0.178, 0.125], grass: [0.17, 0.15, 0.085], sand: [0.5, 0.42, 0.29], mud: [0.15, 0.108, 0.07], gravel: [0.29, 0.245, 0.19] };
 const STONY = { dirt: 1, gravel: 1.6, rock: 0.8, grass: 0.12, sand: 0.1 }, PEBBLE = { dirt: [0.27, 0.235, 0.195], gravel: [0.33, 0.31, 0.27], rock: [0.3, 0.295, 0.28], grass: [0.22, 0.2, 0.16], sand: [0.42, 0.36, 0.27] };
-const VAPOUR = [0.62, 0.65, 0.66];
 const i4 = (v, w) => v.wheels.indexOf(w);
 const rnd = Math.random, times = x => Math.floor(x) + (rnd() < x % 1 ? 1 : 0), between = (a, b) => a + (b - a) * rnd(), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -21,8 +20,8 @@ varying vec3 vO, vLamp;
 varying float vBox, vPhase, vUp, vFree;
 uniform float uShadowOn;
 uniform vec3 uSunDir, uCarC, uCarBox;
-uniform mat4 uShadowMat[2], uCarInv;
-uniform vec4 uCascade[2];
+uniform mat4 uShadowMat[3], uCarInv;
+uniform vec4 uCascade[3];
 ${LAMP_AIR_GLSL}
 void main() {
   vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
@@ -100,7 +99,7 @@ export class Particles {
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
         tFx: { value: tex }, uSun: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, tHere: { value: null }, uHere: { value: 0 }, ...LAMP_AIR, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-        tShadow: { value: NO_SHADOW_MAP }, uShadowOn: { value: 0 }, uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uCascade: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        tShadow: { value: NO_SHADOW_MAP }, uShadowOn: { value: 0 }, uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uCascade: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uCarInv: { value: new THREE.Matrix4() }, uCarC: { value: new THREE.Vector3() }, uCarBox: { value: new THREE.Vector3(1, 1, 2.3) },
       },
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
@@ -183,10 +182,6 @@ export class Particles {
         const dx = E.x - w.P.x, dz = E.z - w.P.z, back = -(dx * w.fc.x + dz * w.fc.z) * (T < 0 ? -1 : 1), beside = Math.abs(dx * w.sc.x + dz * w.sc.z);
         if (back > 1.5 && back < 13 && beside < 1 + back * 0.4 && E.y - w.P.y < 6 && rnd() < (0.05 + 0.03 * Math.min(8, slip)) * stony * dt) this.aim(w, key);
       }
-      if (wet > 0.2 && roll > 5) {
-        const hard = EARTH[key] ? 0.6 : 1.5;
-        for (let n = times((roll - 5) * 1.1 * wet * hard * room * dt); n > 0; n--) this.puff(v, w, T, slip, between(0.25, 0.55), between(0.5, 1.1), VAPOUR, 0.07 + 0.005 * roll, 1.0 + 0.05 * roll, 1.2, 1);
-      }
       if (s.name === 'Concrete' && wet < 0.3 && slip > 5) for (let n = times(slip * 1.2 * room * dt); n > 0; n--) this.puff(v, w, T, slip * 0.4, between(0.25, 0.5), between(0.9, 1.8), [0.62, 0.62, 0.63], 0.16, 1.1, 0.9);
     }
   }
@@ -199,7 +194,7 @@ export class Particles {
     const sh = sunLight?.shadow, on = !!(sunLight?.castShadow && sh?.map && sh._cascadeData);
     u.uShadowOn.value = on ? 1 : 0;
     u.tShadow.value = on ? sh.map.depthTexture : NO_SHADOW_MAP;
-    if (on) for (let i = 0; i < 2; i++) { u.uShadowMat.value[i].copy(sh._matrices[i]); u.uCascade.value[i].copy(sh._cascadeData[i]); }
+    if (on) for (let i = 0; i < 3; i++) { u.uShadowMat.value[i].copy(sh._matrices[i]); u.uCascade.value[i].copy(sh._cascadeData[i]); }
     u.uCarInv.value.copy(car.matrixWorld).invert();
     u.uCarC.value.set(carC.x, carC.y + sill / 2, carC.z); u.uCarBox.value.set(carHalf.x * 0.9, carHalf.y - sill / 2, carHalf.z * 0.96);
   }

@@ -841,6 +841,7 @@ ${SOIL_WEIGHTS}  float wGrass = max(0.0, 1.0 - wDirt - wMud - wSand - wForest - 
   }
 ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 * wMud + 0.25 * gd.g - 0.45 * kRock - 0.8 * slope + (nz0.g - 0.5) * 0.6, 0.0, 1.0);
   float rainWet = smoothstep(0.0, 0.3, uWet - (1.0 - hold) * 0.6);
+  rainWet = max(rainWet, splatAt(vWPos.xz, dist) * 0.92);
   gWet = clamp(max(gd.b * 0.9, rainWet) + wMud * (0.35 + 0.55 * smoothstep(0.42, 0.75, soMud.g)) + 0.5 * soMire * (1.0 - uWet) + track * (0.4 * wMud + 0.18 * soTurn * (1.0 - 0.5 * wSand)), 0.0, 1.0);
   float soak = gWet * (1.0 - 0.55 * kRock * (1.0 - rMoss));
   c *= 1.0 - 0.42 * soak;

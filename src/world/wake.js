@@ -36,7 +36,7 @@ void main() {
   gl_FragColor = vec4(clamp(h, -0.35, 0.35) * mix(0.9, 1.0, edge), v * mix(0.9, 1.0, edge), foam, 1.0);
 }`;
 
-export const WAKE_LAYER = 6;
+export const WAKE_LAYER = 6, WAKE_SPAN = SPAN;
 export const WAKE = {
   tWake: { value: null }, tLace: { value: null }, uWake: { value: new THREE.Vector4(0, 0, 1 / SPAN, 0) },
 };

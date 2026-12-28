@@ -69,6 +69,7 @@ import { HARD } from './vehicle/tire.js';
 import { Particles, TINT } from './particles.js';
 import { Spray } from './spray.js';
 import { Plume } from './plume.js';
+import { Spill } from './render/spill.js';
 import { Splash } from './splash.js';
 import { SoilMap } from './render/soilMap.js';
 import { setWheelShade } from './render/wheelShade.js';
@@ -244,17 +245,19 @@ async function main() {
   const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
   bits.wind = grass.shared.uWind.value;
   dust.bits = bits;
-  const spray = new Spray(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
-  const plume = new Plume(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value });
+  const spill = new Spill({ renderer, camera, scene, light: dust.mat.uniforms, giOn: () => !!pipeline.gi.enabled });
+  const spray = new Spray(scene, { look: spill, light: dust.mat.uniforms, wind: grass.shared.uWind.value, ground: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
+  const plume = new Plume(scene, { light: dust.mat.uniforms, wind: grass.shared.uWind.value, renderer, ground: terrainView.uniforms, waterAt, gi: giWorld, look: spill, soilMap });
+  spill.use(plume); pipeline.useSpill(spill);
   const splash = new Splash({ spray, plume, dust, bits, soil, movers, waterAt });
-  scenery.parts.push({ configure: q => { const k = SPRAY[q.spray] ?? 1; spray.setAmount(k); plume.setAmount(k); } });
+  scenery.parts.push({ configure: q => { const k = SPRAY[q.spray] ?? 1; spray.setAmount(k); plume.setAmount(k); spill.setLevel(k); } });
   Object.assign(trees.timber, { soil, bits, bend, heightAt: (x, z) => terrain.heightAt(x, z) });
   Object.assign(movers, { soil, heightAt: (x, z) => terrain.heightAt(x, z) });
   vehicle.crush.onStill = (c, fx, fy, fz, P) => movers.strike(c.handle, fx, fy, fz, P) || trees.timber.strike(c, fx, fy, fz, P);
   let wipers = new Wipers(model);
   const brush = new Brush({ vehicle, undergrowth, trees, bits, heightAt: (x, z) => terrain.surfaceHeight(x, z) });
   let wreck = new Wreck({ vehicle, dust, splash, bits, paint: carDef(car).look.flake || model.mats.paint.color.toArray(), say: (key, html, kind) => say(key, html, kind) });
-  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh, spray.mesh, plume.mesh, bits.mesh, bits.sparks];
+  carEnv.hide = [grass.group, undergrowth.group, debris.group, life.group, weather.group, dust.mesh, spray.mesh, plume.mesh, spill.mesh, bits.mesh, bits.sparks];
   carEnv.onFace = (cam, lod) => { trees.asPictures(true); terrainView.captureLod(lod); terrainView.update(0, cam); };
   carEnv.onDone = () => { trees.asPictures(false); terrainView.captureLod(1); terrainView.update(0, camera); };
   weather.dust = dust;
@@ -268,7 +271,7 @@ async function main() {
   const freeMouse = () => { if (document.pointerLockElement) document.exitPointerLock?.(); };
   input.sightLock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const wake = splash.wake = new Wake(renderer, import.meta.env.BASE_URL);
-  wake.land = soilMap;
+  wake.land = soilMap; plume.wake = wake;
 
 
   const prevPos = new THREE.Vector3().copy(vehicle.pos), curPos = new THREE.Vector3().copy(vehicle.pos);
@@ -289,7 +292,7 @@ async function main() {
   const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', vehicle.hurt ? `Recovered · hold ${k('recover')} to repair` : 'Recovered', 'good'); };
   const repair = () => { vehicle.repair(); muck.clean(); game.redraw = 3; if (vehicle.crush.lattice) say('place', 'Repaired', 'good'); };
 
-  const game = { wipers, brush, movers, map, region, hooks, carEnv, muck, muckMap, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { wipers, brush, movers, map, region, hooks, carEnv, muck, muckMap, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, spill, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
   if (vehicle.turret) needGuns(vehicle, model);
 
@@ -869,6 +872,7 @@ async function main() {
       wake.update(dt, vehicle);
       spray.update(dt, camera, pipeline.height / 2); plume.update(dt, spray.eye, pipeline.height / 2);
       if (dust.enabled) dust.spawnFromVehicle(vehicle, dt);
+      splash.rain = weather.rain;
       splash.update(vehicle, dt, dust.enabled);
       sky.rain = weather.rain; sky.wet = weather.wet; sky.wind = vehicle.wind; sky.wipers = wipers;
       muck.update(dt, sky);
@@ -893,7 +897,7 @@ async function main() {
       if (pipeline.lens.wet) wipers.splash(pipeline.lens.wet);
       pipeline.lens.update(dt, { camera, vehicle, wipers, spray, splash, dust, bits, outside: !shield && rig.mode !== 'gunner', under: pipeline.params.underwater, rain: weather.rain, sun: dustSun, amb: dustAmb, sunDir: env.lightDir });
       if (pipeline.lens.hit) rig.trauma = Math.min(1, rig.trauma + 0.2 + 0.45 * pipeline.lens.hit);
-      spray.flush(); plume.flush();
+      spray.flush(); plume.flush(); spill.want(dust.enabled && (plume.busy || spray.high > 0));
     }
     if (guns && draw) guns.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
@@ -932,7 +936,7 @@ async function main() {
   settings.applyAll({ startup: true });
   refreshSound();
 
-  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat, weather.lightning.mesh.material], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
+  const warm = game.warm = new Warmup({ renderer, scene, camera, pipeline, extra: [wake.mat, ...plume.materials, ...spill.materials, weather.lightning.mesh.material], spares: () => [carEnv.mirrors, ...park.units.map(u => u.mirrors)].flatMap(m => m?.spares() ?? []), lamps: lampSet.follow(model) });
   setLoading('Compiling shaders…', 0.74); await frame();
   try {
     tick(1 / 60, false);
