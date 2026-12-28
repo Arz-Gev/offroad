@@ -130,7 +130,7 @@
    {
     "slot": "built/brick",
     "use": "Brick walls",
-    "p": "Red brick wall seen straight on, old uneven bricks with pale mortar, overcast day"
+    "p": "Large red brick wall from across the street, hundreds of small old bricks with pale mortar, seen straight on, overcast day"
    },
    {
     "slot": "built/stone",
@@ -175,7 +175,7 @@
    {
     "slot": "built/iron",
     "use": "Rusty sheds",
-    "p": "Rusty corrugated iron sheet seen straight on, vertical waves of grey metal with flaking red paint, overcast day"
+    "p": "Old corrugated iron sheet seen straight on, even vertical waves of dull grey zinc with brown rust stains, overcast day"
    },
    {
     "slot": "built/board",

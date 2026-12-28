@@ -31,7 +31,7 @@ BARK = {
     'birch': dict(size=(1024, 1024), mean=(0.683, 0.644, 0.599), deep=0.55, slope=0.26), 'birchfoot': dict(size=(512, 512), mean=(0.136, 0.128, 0.123), deep=1.1, slope=0.45),
 }
 BUILT = {
-    'plaster': dict(grey=1, lum=0.507, deep=0.08, slope=0.06, rough=0.91), 'old': dict(mean=(0.375, 0.332, 0.276), lum=0.342, deep=0.4, slope=0.14, rough=0.62), 'brick': dict(mean=(0.340, 0.183, 0.118), lum=0.219, deep=0.5, slope=0.36, rough=0.78),
+    'plaster': dict(grey=1, lum=0.507, deep=0.08, slope=0.06, rough=0.91), 'old': dict(mean=(0.375, 0.332, 0.276), lum=0.342, deep=0.4, slope=0.14, rough=0.62), 'brick': dict(mean=(0.340, 0.183, 0.118), flat=0.95, wide=0.045, lum=0.219, deep=0.5, slope=0.36, rough=0.78),
     'stone': dict(mean=(0.327, 0.285, 0.224), lum=0.291, deep=0.65, slope=0.65, rough=0.82), 'slab': dict(mean=(0.224, 0.175, 0.119), lum=0.182, deep=0.75, slope=0.45, rough=0.70), 'concrete': dict(mean=(0.222, 0.211, 0.185), lum=0.212, deep=0.15, slope=0.05, rough=0.73),
     'tile': dict(mean=(0.226, 0.104, 0.060), sat=0.85, lum=0.123, deep=0.45, slope=0.38, rough=0.85), 'worn_tile': dict(mean=(0.200, 0.148, 0.105), lum=0.156, deep=0.6, slope=0.55, rough=0.75),
     'slate': dict(mean=(0.153, 0.153, 0.140), lum=0.153, deep=0.45, slope=0.26, rough=0.50), 'shingle': dict(mean=(0.249, 0.224, 0.178), lum=0.226, deep=0.6, slope=0.28, rough=0.84),

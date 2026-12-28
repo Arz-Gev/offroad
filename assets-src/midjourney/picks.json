@@ -41,6 +41,28 @@
    "built-board.webp"
   ]
  },
+ "built/brick": {
+  "files": [
+   "built-brick.webp"
+  ],
+  "spots": [
+   [
+    145,
+    835,
+    34
+   ],
+   [
+    52,
+    797,
+    30
+   ],
+   [
+    900,
+    800,
+    20
+   ]
+  ]
+ },
  "built/cobble": {
   "files": [
    "built-cobble.webp"
@@ -71,6 +93,11 @@
    "built-plaster.webp"
   ]
  },
+ "built/sheet": {
+  "files": [
+   "built-sheet.webp"
+  ]
+ },
  "built/shingle": {
   "files": [
    "built-shingle.webp"
@@ -84,6 +111,11 @@
  "built/slab": {
   "files": [
    "built-slab.webp"
+  ]
+ },
+ "built/slate": {
+  "files": [
+   "built-slate.webp"
   ]
  },
  "built/stone": {
