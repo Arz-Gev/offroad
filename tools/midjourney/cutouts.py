@@ -35,10 +35,28 @@ def paper(p, B):
     return B * (1 - k) + L * k
 
 
-def cutout(path, pale=False, wood=False, stands=False, leafy=False):
+def pink(p):
+    k = (np.minimum(p[..., 0], p[..., 2]) - p[..., 1]) / np.maximum(np.maximum(p[..., 0], p[..., 2]), 0.05)
+    q = ni.gaussian_filter(k, 0.7)
+    sure = (q > 0.7 * np.percentile(q, 80)).astype(np.float32)
+    near = ni.gaussian_filter(sure, 14) + 1e-4
+    K = ni.gaussian_filter(k * sure, 14) / near
+    B = ni.gaussian_filter(p * sure[..., None], (14, 14, 0)) / near[..., None]
+    a = np.clip((1 - k / np.maximum(K, 0.05) - 0.34) / 0.5, 0, 1)
+    lab, n = ni.label(ni.binary_dilation(a > 0.3, iterations=3))
+    size = ni.sum(a > 0.3, lab, np.arange(n + 1))
+    a = np.where(size[lab] < 0.02 * size.max(), 0, a)
+    c = np.clip((p - (1 - a[..., None]) * B) / np.maximum(a[..., None], 0.1), 0, 1)
+    c[..., 0::2] -= np.maximum(np.minimum(c[..., 0], c[..., 2]) - c[..., 1], 0)[..., None]
+    c[..., 0] = np.minimum(c[..., 0], 1.1 * c[..., 1] + 0.01)
+    return lin(np.clip(c, 0, 1)), a.astype(np.float32)
+
+
+def cutout(path, pale=False, wood=False, stands=False, leafy=False, petals=False):
     im = Image.open(path).convert('RGB')
     if max(im.size) > 1536: im.thumbnail((1536, 1536), Image.LANCZOS)
     p = np.asarray(im).astype(np.float32) / 255
+    if pale and np.median(p[..., 0] - p[..., 1]) > 0.2: return pink(p)
     B = backdrop(p)
     white = B.mean() > 0.6
     if white: B = paper(p, B)
@@ -60,6 +78,10 @@ def cutout(path, pale=False, wood=False, stands=False, leafy=False):
             shade = np.maximum(shade, np.clip((1.1 - green) / 0.05, 0, 1) * np.clip((dim - 0.42) / 0.14, 0, 1))
         if np.median(B) > 0.97: shade = 0 * shade
         if stands: shade = shade * np.clip((np.arange(p.shape[0]) / p.shape[0] - 0.7) / 0.08, 0, 1)[:, None]
+        if petals:
+            t = p / np.maximum(B, 1e-3)
+            hot = np.clip((t[..., (0, 2)].max(-1) - t[..., 1] - 0.03) * 4, 0, 1)
+            least, shade = np.maximum(least, hot), shade * (1 - hot)
         least = least * (1 - shade)
     core = ni.grey_erosion(least, size=(3, 3))
     body = np.maximum(ni.maximum_filter(ni.gaussian_filter(core, 1.2), 15), 0.22 if pale else 0.35)
@@ -82,6 +104,10 @@ def cutout(path, pale=False, wood=False, stands=False, leafy=False):
         k = np.clip(d / 3, 0, 1)[..., None] * (d < 12)[..., None] * (1 - a[..., None])
         if wood: k = ~solid[..., None]
         c = c * (1 - k) + c[i[0], i[1]] * k
+    if petals:
+        m = c.mean(-1, keepdims=True)
+        c = np.clip(m + (c - m) * (1 + 0.9 * np.clip((c[..., (0, 2)].max(-1) - c[..., 1]) * 6, 0, 1)[..., None]), 0, 1)
+        c = c * (1 - 0.18 * np.clip((c[..., 2] - c[..., 1]) * 5, 0, 1)[..., None])
     return lin(c), a.astype(np.float32)
 
 
@@ -153,24 +179,28 @@ def graded(c, a, target, floor=0.0):
     return np.minimum(c * (1 - w[..., None]) + t * w[..., None], 0.75)
 
 
-def strip(c, a, cw, ch):
+def strip(c, a, cw, ch, span=0.8):
     x0, y0, x1, y1 = box(a)
+    cut = x0 < 6 or x1 > a.shape[1] - 6
+    if cut: x0, x1 = (int((x0 + x1) / 2 + f * span * (x1 - x0) / 2) for f in (-1, 1))
     cover = (a[y0:y1, x0:x1] > 0.5).mean(1)
-    base = y0 + np.where(cover > 0.35)[0].max() + 1 if (cover > 0.35).any() else y1
-    h = min(base - y0, int((x1 - x0) * ch / cw * 0.98)) if (x1 - x0) * ch / cw > (base - y0) else base - y0
-    w = min(x1 - x0, int((base - y0) * cw / ch * 1.02))
-    need = max(w * ch / cw, base - y0)
-    H = int(need)
+    base = y0 + np.where(cover > 0.4)[0].max() + 1 if (cover > 0.4).any() else y1
+    H = int(max((x1 - x0) * ch / cw, (base - y0) * 1.01))
     W = int(H * cw / ch)
-    mid = (x0 + x1) // 2
     P = np.zeros((H, W, 4), np.float32)
-    xa, ya = mid - W // 2, base - H
+    xa, ya = (x0 + x1) // 2 - W // 2, base - H
     sx0, sx1, sy0 = max(0, xa), min(a.shape[1], xa + W), max(0, ya)
     P[sy0 - ya:, sx0 - xa:sx1 - xa, :3] = c[sy0:base, sx0:sx1]
     P[sy0 - ya:, sx0 - xa:sx1 - xa, 3] = a[sy0:base, sx0:sx1]
     C, A = scaled(P[..., :3], P[..., 3], cw, ch)
-    e = np.minimum(np.arange(cw), np.arange(cw)[::-1]) / 10
-    A = A * np.clip(e, 0, 1)[None, :]
+    if cut:
+        t = np.clip(np.minimum(np.arange(cw), np.arange(cw)[::-1]) / (0.17 * cw), 0, 1)
+        keep = 0.12 + 0.88 * np.sin(t * np.pi / 2) ** 0.8
+        yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+        Q = np.dstack([C * A[..., None], A])
+        Q = np.dstack([ni.map_coordinates(Q[..., k], [ch - 1 - (ch - 1 - yy) / keep[None], xx], order=1) for k in range(4)])
+        C, A = np.clip(Q[..., :3] / np.maximum(Q[..., 3:], 1e-3), 0, 1), np.clip(Q[..., 3], 0, 1)
+    A = A * np.clip(np.minimum(np.arange(cw), np.arange(cw)[::-1]) / 8, 0, 1)[None]
     A[:3] = 0
     return C, A
 

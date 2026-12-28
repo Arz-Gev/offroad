@@ -73,6 +73,11 @@
    "built-concrete.webp"
   ]
  },
+ "built/iron": {
+  "files": [
+   "built-iron.webp"
+  ]
+ },
  "built/old": {
   "files": [
    "built-old.webp"
@@ -131,6 +136,27 @@
  "built/worn_tile": {
   "files": [
    "built-worn_tile.webp"
+  ]
+ },
+ "grass/a": {
+  "each": [
+   {
+    "floor": 0.725
+   },
+   {
+    "floor": 0.7
+   },
+   {
+    "floor": 0.86,
+    "span": 0.7
+   },
+   {}
+  ],
+  "files": [
+   "grass-a-1.webp",
+   "grass-a-2.webp",
+   "grass-a-3.webp",
+   "grass-a-4.webp"
   ]
  },
  "ground/alpine": {
@@ -338,6 +364,63 @@
    "leaves-juniper.webp"
   ]
  },
+ "leaves/lavender": {
+  "crop": [
+   0,
+   0,
+   1,
+   0.915
+  ],
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    9,
+    0.84,
+    1
+   ],
+   [
+    -10,
+    0.9,
+    1
+   ]
+  ],
+  "files": [
+   "leaves-lavender.webp"
+  ],
+  "foot": 0.5
+ },
+ "leaves/oak": {
+  "each": [
+   {
+    "crop": [
+     0,
+     0,
+     1,
+     0.817
+    ],
+    "foot": 0.538,
+    "turn": 52
+   },
+   {
+    "crop": [
+     0,
+     0,
+     1,
+     0.772
+    ],
+    "foot": 0.472,
+    "turn": 38
+   }
+  ],
+  "files": [
+   "leaves-oak-1.webp",
+   "leaves-oak-2.webp"
+  ]
+ },
  "leaves/pine": {
   "crop": [
    0,
@@ -437,5 +520,10 @@
    "leaves-twigs.webp"
   ],
   "turn": 16
+ },
+ "leaves/yarrow": {
+  "files": [
+   "leaves-yarrow.webp"
+  ]
  }
 }

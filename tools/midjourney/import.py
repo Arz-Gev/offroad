@@ -110,12 +110,14 @@ def make_leaves(keys, picks):
     for k in keys:
         n = k.split('/')[1]
         for j, cell in enumerate([n, n + '2'] if WANT.get(k) == 2 else [n]):
-            turn = picks[k].get('turn', 0)
-            c, a = cutout(source(picks, k, j), n in ('flowers', 'yarrow'), n == 'twigs', n in LOW, n in LEAFY)
-            c, a = turned(c, a, turn[j] if isinstance(turn, list) else turn)
-            if 'crop' in picks[k]: x0, y0, x1, y1 = (int(v * a.shape[i % 2 == 0]) for i, v in enumerate(picks[k]['crop'])); c, a = c[y0:y1, x0:x1], a[y0:y1, x0:x1]
-            if 'fan' in picks[k]: c, a = fan(c, a, picks[k]['fan'], picks[k].get('foot'))
-            c, a = footed(c, a, N, n in LOW, a.shape[1] / 2 if 'fan' in picks[k] else None)
+            p = picks[k]['each'][j] if 'each' in picks[k] else picks[k]
+            c, a = cutout(source(picks, k, j), n in ('flowers', 'yarrow'), n == 'twigs', n in LOW + ('lavender', 'poppy'), n in LEAFY, n in ('lavender', 'poppy'))
+            c, a = turned(c, a, p.get('turn', 0))
+            if 'crop' in p:
+                x0, y0, x1, y1 = (int(v * a.shape[i % 2 == 0]) for i, v in enumerate(p['crop']))
+                c, a = c[y0:y1, x0:x1], a[y0:y1, x0:x1]
+            if 'fan' in p: c, a = fan(c, a, p['fan'], p.get('foot'))
+            c, a = footed(c, a, N, n in LOW, a.shape[1] / 2 if 'fan' in p else p['foot'] * a.shape[1] if 'foot' in p else None)
             if cell in LEAF: c = graded(c, a, LEAF[cell])
             a[:, [0, 1, -2, -1]] = 0; a[:2] = 0
             i = CELLS.index(cell)
@@ -131,11 +133,18 @@ def make_grass(keys, picks):
     green, dry = np.array([0.066, 0.082, 0.029]), np.array([0.185, 0.150, 0.080])
     for k in keys:
         for j, i in enumerate(STRIPS[k.split('/')[1]]):
-            c, a = strip(*cutout(source(picks, k, j), True), W, H)
-            hue = np.clip((c[..., 0] / np.maximum(c[..., 1], 1e-4) - 0.75) / 0.45, 0, 1)
-            for t, w in ((green, 1 - hue), (dry, hue)):
-                w = w * a
-                if w.sum() > 400: c = c * (1 + (t / ((c * w[..., None]).sum((0, 1)) / w.sum()) - 1) * (w / np.maximum(a, 1e-3))[..., None] * (c.max(-1) < 0.6)[..., None])
+            p, black = picks[k]['each'][j] if 'each' in picks[k] else picks[k], k in ('grass/b', 'grass/c')
+            c, a = cutout(source(picks, k, j), black, stands=not black)
+            if 'floor' in p: c, a = c[:int(p['floor'] * a.shape[0])], a[:int(p['floor'] * a.shape[0])]
+            c, a = strip(c, a, W, H, p.get('span', 0.8))
+            petal = np.clip((c[..., 0] / np.maximum(c[..., 1], 1e-4) - 0.96) / 0.1, 0, 1) * np.clip((c.max(-1) - 0.45) / 0.15, 0, 1) if k[-2] == 'd' else np.zeros_like(a)
+            hue = np.clip((c[..., 0] / np.maximum(c[..., 1], 1e-4) - 0.8) / 0.4, 0, 1)
+            for t, w in ((green, (1 - hue) * (1 - petal) * a), (dry, hue * (1 - petal) * a)):
+                if w.sum() < 400: continue
+                m = (c * w[..., None]).sum((0, 1)) / w.sum()
+                l = np.maximum(c @ LUM, 1e-4) / (m @ LUM)
+                g = c * (t / m) * (np.minimum(l, 6) ** -0.35)[..., None]
+                c = c + (g - c) * (w / np.maximum(a, 1e-3))[..., None]
             y, x = i // 4 * H, i % 4 * W
             A[y:y + H, x:x + W] = np.dstack([byte(srgb(spread(c, a))), byte(a)])
             print(f'grass {i}'.ljust(18), f'cover {(a > 0.42).mean():.2f}', flush=True)
