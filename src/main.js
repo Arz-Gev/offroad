@@ -57,7 +57,7 @@ import { ScreenGI } from './render/giScreen.js';
 import { CarEnv } from './render/carEnv.js';
 import { Mirrors } from './render/mirrors.js';
 import { Grime } from './vehicle/grime.js';
-import { cloudShadowAt, loadCloudPhoto } from './world/clouds.js';
+import { cloudShadowAt } from './world/clouds.js';
 import { createPlacement } from './placement.js';
 import { Menu } from './menu.js';
 import { ViewCull } from './world/viewCull.js';
@@ -98,7 +98,7 @@ async function main() {
   land.catch(() => {});
   const groundPhotos = loadGroundPhotos(import.meta.env.BASE_URL);
   const leafPhoto = loadFoliagePhoto(import.meta.env.BASE_URL);
-  const barkPhotos = loadBarkPhotos(import.meta.env.BASE_URL), treeScans = loadTreeScans(import.meta.env.BASE_URL), sward = loadSward(import.meta.env.BASE_URL), cloudPhoto = loadCloudPhoto(import.meta.env.BASE_URL);
+  const barkPhotos = loadBarkPhotos(import.meta.env.BASE_URL), treeScans = loadTreeScans(import.meta.env.BASE_URL), sward = loadSward(import.meta.env.BASE_URL);
   await RAPIER.init();
 
   const canvas = document.getElementById('c');
@@ -145,7 +145,6 @@ async function main() {
   const cull = new ViewCull(terrain, terrainView);
   scenery.parts.push(terrainView, cull);
   const grass = buildGrass(terrainView, cull, await sward);
-  await cloudPhoto;
   scene.add(grass.group);
   scenery.parts.push(grass);
   const water = buildWater(terrain, terrainView, renderer);
