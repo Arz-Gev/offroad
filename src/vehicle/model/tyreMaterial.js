@@ -6,7 +6,7 @@ import { surfaces, tyreSkins } from './surface.js';
 import { tyreGeometry } from './tyres.js';
 
 const ROWS = 2;
-const RUBBER = [0.0255, 0.0252, 0.025];
+const RUBBER = [0.042, 0.0412, 0.0405];
 const INK = { gravel: [0.62, 0.6, 0.55] };
 
 const SHAPE = `
@@ -127,7 +127,7 @@ const FACE = `
     bend = (round * (t.r * 2.0 - 1.0) + axle * (t.g * 2.0 - 1.0)) * crest;
     tyCave = mix(1.0, 0.22 + 0.78 * t.b, crest);
     recess = 1.0 - lug + 0.6 * crest * (1.0 - t.b);
-    rub = mix(rub * 0.85, mix(vec3(0.036, 0.0345, 0.0325), vec3(0.052, 0.048, 0.043), t.a), crest);
+    rub = mix(rub * 0.85, mix(vec3(0.052, 0.05, 0.0475), vec3(0.066, 0.062, 0.056), t.a), crest);
     tyRough = mix(0.58, 0.8, crest);
   }
   rub = mix(rub, uInk.rgb * (0.7 + 0.4 * big.g), paint);
@@ -144,7 +144,7 @@ const FACE = `
   vec3 soil = vTyS.rgb, dry = soil * (0.82 + 0.36 * grit.b), slab = mix(soil, vec3(dot(soil, vec3(0.3333))), 0.22) * (0.55 + 0.7 * clod.b) * (0.62 + 0.62 * big.g) * mix(0.86, 0.36, wet);
   float open = wall > 0.5 ? 1.0 : mix(mix(0.3, 1.0, pow(max(lug, fill), 0.75)), 1.0, side * 0.85);
   tyCave = mix(tyCave, 1.0, 0.75 * tyMud) * open;
-  diffuseColor.rgb = mix(mix(rub * (1.0 - 0.45 * wet), dry, tyDust), slab, tyMud);
+  diffuseColor.rgb = mix(mix(rub * (1.0 - 0.3 * wet), dry, tyDust), slab, tyMud);
   tyBend = bend * (1.0 - 0.85 * tyMud) * (1.0 - 0.3 * tyDust) + (a1 * (grit.r * 2.0 - 1.0) + a2 * (grit.g * 2.0 - 1.0)) * mix(0.1, 0.3, max(tyDust, tyMud)) * (1.0 - 0.6 * wet)
     + (a1 * (clod.r * 2.0 - 1.0) + a2 * (clod.g * 2.0 - 1.0)) * 0.95 * tyMud;
   float shine = wet * (0.55 + 0.45 * big.g);
@@ -187,7 +187,7 @@ export function createTyreMaterial(kind, skin, index) {
   mat.userData.uniforms = u;
   mat.userData.shape = S;
   mat.onBeforeCompile = sh => patch(sh, u, false);
-  mat.customProgramCacheKey = () => 'tyre-v3';
+  mat.customProgramCacheKey = () => 'tyre-v4';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => patch(sh, u, true);
   depth.customProgramCacheKey = () => 'tyre-depth-v3';

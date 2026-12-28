@@ -132,7 +132,7 @@ function patch(mat, opts, room) {
   const [layer, size] = tex || [];
   const lens = layer === 'lens';
   const has = { dirt: dirt > 0, env: env > 0 || dirt > 0, ao: ao > 0, glass, tex: !!tex, lens, panel: panel > 0, uv: !!tex && uv };
-  const key = 'tk5-' + Object.keys(has).filter(k => has[k]).join('-');
+  const key = 'tk6-' + Object.keys(has).filter(k => has[k]).join('-');
   const own = {
     uTkA: { value: new THREE.Vector4(dirt, env, ao, wear) },
     uTkG: { value: new THREE.Vector4(LAYER[layer] ?? 0, 1 / (size || 1), amp, tone) },
@@ -218,7 +218,7 @@ radiance *= tkEnv;
 #endif
 `;
     if (has.dirt) post += `{
-  float under = smoothstep(0.98, 0.5, abs(vTkRoot.x)) * smoothstep(0.86, 0.62, vTkRoot.y) * smoothstep(2.5, 1.9, abs(vTkRoot.z));
+  float under = smoothstep(0.98, 0.5, abs(vTkRoot.x)) * smoothstep(0.86, 0.62, vTkRoot.y) * smoothstep(2.5, 1.9, abs(vTkRoot.z)) * step(giAtlas.x, 0.5);
   radiance *= 1.0 - 0.8 * under; irradiance *= 1.0 - 0.4 * under; iblIrradiance *= 1.0 - 0.4 * under;
 }
 `;
@@ -276,8 +276,8 @@ export function createMaterials(room = { uniforms: {} }) {
     paint: phys({ color: 0x861a14, roughness: 0.52, metalness: 0.0, specularIntensity: 0.4, clearcoat: 1, clearcoatRoughness: 0.03 }, { dirt: 1, env: 0.7, panel: 1 }),
     black: std({ color: 0x1d1e1f, roughness: 0.62, metalness: 0.0 }, { dirt: 0.6, env: 1.0, tex: ['vinyl', 0.045], amp: 0.22, tone: 0.1, rough: 0.05 }),
     blackMetal: std({ color: 0x1b1c1d, roughness: 0.46, metalness: 0.0 }, { dirt: 0.5, env: 1.0, ...CAST, chip: 0.55 }),
-    chassis: std({ color: 0x1c1d1f, roughness: 0.8, metalness: 0.0 }, { dirt: 1.3, ...IRON, chip: 0.2 }),
-    steel: std({ color: 0x1a1b1c, roughness: 0.42, metalness: 0.0 }, { dirt: 0.55, env: 1.2, ...CAST, chip: 0.4 }),
+    chassis: std({ color: 0x2a2b2d, roughness: 0.8, metalness: 0.0 }, { dirt: 1.3, ...IRON, chip: 0.2 }),
+    steel: std({ color: 0x282929, roughness: 0.42, metalness: 0.0 }, { dirt: 0.55, env: 1.2, ...CAST, chip: 0.4 }),
     zinc: std({ color: 0xa4a7ab, roughness: 0.34, metalness: 0.95 }, { dirt: 0.25, env: 1.6, tex: ['scratch', 0.2], amp: 0.3, tone: 0.1, rough: 0.2 }),
     chequer: std({ color: 0xa6aaae, roughness: 0.42, metalness: 0.85 }, { dirt: 0.7, env: 1.2, tex: ['tread', 0.112], amp: 0.8, tone: 0.0, rough: 0.15 }),
     chrome: std({ color: 0xd8dadc, roughness: 0.08, metalness: 1.0 }, { env: 1.8 }),
