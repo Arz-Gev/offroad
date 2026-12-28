@@ -684,6 +684,7 @@ async function main() {
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
       dust.setLight(dustSun, dustAmb, env.lightDir, env.sun, model.root, carBox.c, carBox.half, pipeline.gi.enabled ? giWorld.hereRT.texture : null, 1.3 * vehicle.R, model.lights, 0.04 * env.darkness);
       if (dust.enabled) dust.update(dt, camera);
+      pipeline.seated = rig.mode === 'cockpit';
     }
     if (gunnery && draw) gunnery.update(paused ? 0 : dt, camera, env.darkness);
     audio.listener = camera.position;
