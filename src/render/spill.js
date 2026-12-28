@@ -52,7 +52,7 @@ void main() {
   float to = max(dot(look, uSunDir), 0.0), dirt = clamp(1.6 - 2.2 * dot(tint, vec3(0.333)), 0.0, 1.0);
   vL = vec4(tint * ((D.yzw + lampAir(P, look)) + uSun * D.x * (0.2 + 0.3 * to * to + 1.6 * pow(to, 10.0))), D.x);
   float thick = C.w * C.x / 0.022 / pow(grow, 1.35) * r / (r + 0.5 * length(seen.xy));
-  vT = vec3(thick * smoothstep(0.0, 0.04, A.w) * smoothstep(0.35, 1.5, vZ), mix(0.16 + 0.3 * t, 1.0, dirt), 0.0);
+  vT = vec3(thick * smoothstep(0.0, 0.04, A.w) * smoothstep(0.35, 1.5, vZ), mix(0.1 + 0.28 * t, 1.0, dirt), 0.0);
 }`;
 
 const SHEET_FRAG = `
@@ -70,7 +70,7 @@ float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 void main() {
   float d = dot(vP, vP);
   if (d > 1.0) discard;
-  vec2 q = vec2(vP.x * vTurn.w * 0.55, vP.y * 3.4) + vSeed * 91.0;
+  vec2 q = vec2(vP.x * vTurn.w * 0.75, vP.y * 4.4) + vSeed * 91.0;
   float n = 0.6 * n2(q * 1.3) + 0.4 * n2(q * 3.1 + 7.0), tear = mix(0.12, 1.7, smoothstep(0.3, 0.72, n));
   float z = textureLod(tBehind, gl_FragCoord.xy * uSeenK.zw, 0.0).a, w = vT.x * (1.0 - d) * tear * smoothstep(-0.02, 0.05, z - vZ);
   if (w < 0.004) discard;
