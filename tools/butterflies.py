@@ -3,7 +3,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ni
 
-SRC, OUT, W = 'assets-src/leaves/butterflies.webp', 'public/fx/butterflies.webp', 128
+SRC, OUT, W = 'assets-src/fx/butterflies.webp', 'public/fx/butterflies.webp', 128
 
 im = np.asarray(Image.open(SRC).convert('RGB')).astype(np.float32) / 255
 a = np.clip(1 - (np.minimum(im[..., 0], im[..., 2]) - im[..., 1] - 0.12) / 0.55, 0, 1)

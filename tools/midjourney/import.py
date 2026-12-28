@@ -265,7 +265,7 @@ def make_fx(k, picks):
     elif n == 'butterflies':
         c, a = whole(source(picks, k))
         p = c * a[..., None] + lin(np.array([1.0, 0.0, 1.0])) * (1 - a[..., None])
-        Image.fromarray(byte(srgb(p))).resize((1024, 1024), Image.LANCZOS).save(os.path.join(ROOT, 'assets-src', 'leaves', 'butterflies.webp'), quality=95); run('tools/butterflies.py')
+        Image.fromarray(byte(srgb(p))).resize((1024, 1024), Image.LANCZOS).save(os.path.join(ROOT, 'assets-src', 'fx', 'butterflies.webp'), quality=95); run('tools/butterflies.py')
     else:
         side = n == 'muzzle-side'
         S = np.zeros((1024, 512, 3) if side else (512, 512, 3))

@@ -153,6 +153,11 @@
    "cars-splat.webp"
   ]
  },
+ "cars/spray": {
+  "files": [
+   "cars-spray.webp"
+  ]
+ },
  "fx/butterflies": {
   "files": [
    "fx-butterflies.webp"

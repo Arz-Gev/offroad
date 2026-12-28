@@ -194,12 +194,10 @@ def square(a):
     return np.asarray(Image.fromarray(a.astype(np.float32)).resize((N, N), Image.LANCZOS)).astype(np.float64)
 
 
-def cover(name, soft, turn=0, crop=None, even=True):
+def cover(name, soft, slant=0, even=True):
     lum = photo(name)
-    if turn:
-        lum = ni.rotate(lum, turn, reshape=False, order=3, mode='reflect')
-    if crop:
-        lum = lum[crop[0]:crop[0] + crop[2], crop[1]:crop[1] + crop[2]]
+    if slant:
+        lum = np.stack([np.roll(lum[:, x], -slant * x) for x in range(lum.shape[1])], 1)
     white = np.percentile(lum, 96)
     if even:
         white = ni.percentile_filter(lum[::8, ::8], 92, 21, mode='wrap')
@@ -260,7 +258,7 @@ def cake():
 
 
 MAKE = {'vinyl': vinyl, 'leather': leather, 'cloth': cloth, 'felt': felt, 'cast': cast, 'scratch': scratch, 'tread': tread,
-        'lens': lens, 'dust': dust, 'splat': splat, 'spray': lambda: splat('spray', 72, 2.2), 'cake': cake}
+        'lens': lens, 'dust': dust, 'splat': splat, 'spray': lambda: splat('spray', 72, 2.2, slant=1), 'cake': cake}
 
 if __name__ == '__main__':
     sheet = np.zeros((N * len(LAYERS), N * 2, 3), np.float64)

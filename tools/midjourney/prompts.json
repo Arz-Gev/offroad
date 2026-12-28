@@ -213,12 +213,12 @@
      "leaves/oak2"
     ],
     "use": "Oaks",
-    "p": "Oak branch laid flat on white paper, seen from above, clusters of small green leaves on a forked twig, soft even light"
+    "p": "Flatbed scan of a big leafy oak branch, lots of small dark green leaves on many forking twigs, pure white background, no shadows"
    },
    {
     "slot": "leaves/birch",
     "use": "Birches",
-    "p": "Birch twig laid flat on white paper, seen from above, thin brown stems with lots of small green leaves, soft even light"
+    "p": "Flatbed scan of a big leafy birch branch, hundreds of tiny green leaves on many thin twigs, pure white background, no shadows"
    },
    {
     "slot": "leaves/apple",
@@ -268,12 +268,12 @@
    {
     "slot": "leaves/grassTuft",
     "use": "Grass tufts",
-    "p": "Tuft of tall wild grass on a plain white background, seen from the side, long thin arching blades, soft even light"
+    "p": "Dense clump of tall wild grass standing upright on a plain white background, seen from the side, hundreds of long green blades with a few dry ones, soft even light"
    },
    {
     "slot": "leaves/seedGrass",
     "use": "Grass gone to seed",
-    "p": "Flowering meadow grass on a plain white background, seen from the side, airy seed heads on thin stems, soft even light"
+    "p": "Clump of flowering meadow grass standing upright on a plain white background, seen from the side, the whole plant in the frame, airy seed heads on many thin stems, soft even light"
    },
    {
     "slot": "leaves/herb",
@@ -351,22 +351,22 @@
    {
     "slot": "twigs/spruce-top",
     "use": "Spruce twigs from above",
-    "p": "Tip of a spruce branch on white paper, seen from above, a few short side shoots full of needles, soft even light"
+    "p": "Flatbed scan of the tip of a spruce branch seen from above, a few short side shoots full of needles, pure white background, no shadows"
    },
    {
     "slot": "twigs/spruce-side",
     "use": "Spruce twigs from the side",
-    "p": "Small spruce shoot on white paper, one straight stem covered in short needles, soft even light"
+    "p": "Flatbed scan of one straight spruce shoot covered in short needles, pure white background, no shadows"
    },
    {
     "slot": "twigs/pine-top",
     "use": "Pine twigs from above",
-    "p": "Tip of a pine branch on white paper, seen from above, a bent twig with a few tufts of needles, soft even light"
+    "p": "Flatbed scan of the tip of a Scots pine branch seen from above, a bent twig with a few tufts of long needles, pure white background, no shadows"
    },
    {
     "slot": "twigs/pine-side",
     "use": "Pine twigs from the side",
-    "p": "Small pine shoot on white paper, one straight stem with long needles, soft even light"
+    "p": "Flatbed scan of one straight Scots pine shoot with long needles, pure white background, no shadows"
    }
   ]
  },
@@ -406,7 +406,7 @@
    {
     "slot": "cars/spray",
     "use": "Mud spray on the car",
-    "p": "Mud spray dried on a flat white car panel seen straight on, thin streaks all flying from left to right, even light"
+    "p": "Brown mud drops flung sideways across a sheet of white paper, hundreds of short pointed splashes all lying the same way, seen from straight above, even light"
    },
    {
     "slot": "cars/cake",
@@ -421,7 +421,7 @@
    {
     "slot": "fx/butterflies",
     "use": "Butterflies",
-    "p": "Six pinned butterflies on white card seen from above, a small tortoiseshell, a common blue, a brimstone, a painted lady, a large white and a meadow brown"
+    "p": "Flatbed scan of six butterflies with open wings on flat hot pink paper, two rows of three, a small tortoiseshell, a common blue, a brimstone, a painted lady, a large white and a meadow brown, no shadows"
    },
    {
     "slot": "fx/muzzle-side",
