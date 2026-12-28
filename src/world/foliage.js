@@ -128,7 +128,7 @@ function card(cellIdx, w, h, matrix, windBase, windTip, crownCentre, normalBend 
   return g;
 }
 
-export const BARK = { pine: [2, 2], spruce: [1.2, 1.2], oak: [1, 2], wood: [0.5, 0.5], birch: [0.9, 1.35], birchfoot: [0.9, 1.35] };
+export const BARK = { pine: [1.2, 1.2], spruce: [0.9, 0.9], oak: [1.1, 1.1], wood: [0.5, 0.5], birch: [0.8, 0.8], birchfoot: [0.8, 0.8] };
 const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0);
 export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 

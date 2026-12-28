@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 export const LAYER = { vinyl: 0, leather: 1, cloth: 2, felt: 3, cast: 4, scratch: 5, tread: 6, lens: 7, dust: 8, splat: 9, spray: 10, cake: 11 };
-const LAYERS = 12, N = 512, TW = 2048, TH = 512;
+export const SURFACE_LAYERS = 12;
+const LAYERS = SURFACE_LAYERS, N = 512, TW = 2048, TH = 512;
 
 function arrayTexture(data, w, h, d) {
   const t = new THREE.DataArrayTexture(data, w, h, d);
@@ -46,17 +47,31 @@ export function loadTyre(base, kind) {
   return tyres.get(kind);
 }
 
-let loading = null;
+let loading = null, photos = null;
 export function loadSurfaces(base) {
   if (typeof OffscreenCanvas === 'undefined') return Promise.resolve();
-  loading ||= pixels(`${base}cars/surface.avif`).then(s => { surfaces.tTk.value = arrayTexture(pack(s, N, N * LAYERS), N, N, LAYERS); }).catch(e => console.warn('surface textures unavailable', e));
+  loading ||= pixels(`${base}cars/surface.avif`).then(s => { photos = pack(s, N, N * LAYERS); surfaces.tTk.value = arrayTexture(photos, N, N, LAYERS); }).catch(e => console.warn('surface textures unavailable', e));
   return loading;
+}
+
+export function growSurfaces(renderer, layers) {
+  const was = surfaces.tTk.value;
+  if (!photos || was.image.depth >= layers) return false;
+  const all = new Uint8Array(N * N * 4 * layers);
+  all.set(photos);
+  const t = surfaces.tTk.value = arrayTexture(all, N, N, layers);
+  renderer.initTexture(t);
+  t.generateMipmaps = false;
+  was.dispose();
+  return true;
 }
 
 export const TK_VERTEX_PARS = `
 varying vec3 vTkPos;
 varying vec3 vTkNrm;
 varying vec3 vTkRoot;
+varying vec3 vMkPos;
+varying vec3 vMkNrm;
 flat varying vec3 vTkX;
 flat varying vec3 vTkY;
 flat varying vec3 vTkZ;
@@ -72,6 +87,12 @@ export const TK_VERTEX = `
   #else
     tkM = normalMatrix * mat3(batchingMatrix);
   #endif
+#endif
+#ifdef USE_BATCHING
+  vMkPos = vTkRoot; vMkNrm = mat3(batchingMatrix) * objectNormal;
+#else
+  mat4 tkR = uMuckM * modelMatrix;
+  vMkPos = (tkR * vec4(transformed, 1.0)).xyz; vMkNrm = mat3(tkR) * objectNormal;
 #endif
   vTkX = tkM[0]; vTkY = tkM[1]; vTkZ = tkM[2];
 }
@@ -94,9 +115,10 @@ vec4 tkTap(float layer, float f) { return textureGrad(tTk, vec3(tkQ * f, layer),
 vec3 tkBend(vec3 N, vec2 s) { return normalize(N + tkT * s.x + tkB * s.y); }
 `;
 
-export function tkVertex(sh, root = false) {
+export function tkVertex(sh, muck, root = false) {
+  Object.assign(sh.uniforms, muck.uniforms);
   sh.uniforms.tTk = surfaces.tTk;
   sh.vertexShader = (root ? '#define TK_ROOT\n' : '') + sh.vertexShader
-    .replace('#include <common>', '#include <common>\n' + TK_VERTEX_PARS)
+    .replace('#include <common>', '#include <common>\nuniform mat4 uMuckM;\n' + TK_VERTEX_PARS)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TK_VERTEX);
 }

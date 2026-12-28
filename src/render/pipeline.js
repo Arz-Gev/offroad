@@ -1,4 +1,3 @@
-import { cloudCompMaterial } from '../world/clouds.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
@@ -9,6 +8,7 @@ import { TAA, COMPRESS_GLSL, MOTION, MOTION_GLSL } from './taa.js';
 import { SWAY_READ_GLSL, windUniforms, setSwayOn } from '../world/wind.js';
 import { MotionBlur } from './motionBlur.js';
 import { Lens, LENS_PARS } from './lens.js';
+import { COVER_GLSL } from './spill.js';
 
 const VERT = `
 varying vec2 vUv;
@@ -195,6 +195,22 @@ void main() {
 const CLOUD_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
+const CLOUD_COMP_FRAG = `
+uniform sampler2D tClouds;
+uniform vec2 uTexel;
+varying vec2 vUv;
+${COVER_GLSL}
+void main() {
+  vec2 p = vUv / uTexel - 0.5, f = fract(p), c = (floor(p) + 0.5) * uTexel;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (1.5 * f - 2.5), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5), w12 = w1 + w2;
+  vec2 a = c - uTexel, m = c + uTexel * w2 / w12, b = c + 2.0 * uTexel;
+  vec4 mid = texture2D(tClouds, m), s = mid * w12.x * w12.y + texture2D(tClouds, vec2(m.x, a.y)) * w12.x * w0.y + texture2D(tClouds, vec2(m.x, b.y)) * w12.x * w3.y
+    + texture2D(tClouds, vec2(a.x, m.y)) * w0.x * w12.y + texture2D(tClouds, vec2(b.x, m.y)) * w3.x * w12.y;
+  s /= w12.x * w12.y + w12.x * (w0.y + w3.y) + w12.y * (w0.x + w3.x);
+  float cover = spillCover(vUv);
+  gl_FragColor = vec4(max(s.rgb, 0.0) * (1.0 - cover), mix(clamp(s.a, 0.0, 1.0), 1.0, cover));
+}`;
+
 const PREP_FRAG = `
 precision highp float;
 precision highp sampler2D;
@@ -500,14 +516,14 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.clouds = null;
     this.fog = null;
     this.gi = null;
+    this.blackTex = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.blackTex.needsUpdate = true;
     this.cloudCompMat = new THREE.ShaderMaterial({
-      vertexShader: CLOUD_VERT, ...cloudCompMaterial(),
+      vertexShader: CLOUD_VERT, fragmentShader: CLOUD_COMP_FRAG, uniforms: { tClouds: { value: null }, uTexel: { value: new THREE.Vector2() }, tSheet: { value: this.blackTex }, tMist: { value: this.blackTex }, uSpill: { value: 0 } },
       depthTest: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     this.shaftBlurMat = mat(SHAFT_BLUR_FRAG, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uLen: { value: 1 } });
-    this.blackTex = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.blackTex.needsUpdate = true;
     this.compMat.uniforms.tShafts = { value: this.blackTex };
     this.compMat.uniforms.uShaftCol = { value: new THREE.Vector3() };
     this.compMat.uniforms.uNearFar = { value: new THREE.Vector2(0.1, 6000) };
@@ -565,6 +581,8 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
     this.fxaaMat.uniforms.resolution.value.set(1 / outW, 1 / outH);
     this.compMat.uniforms.uRes.value.set(outW, outH);
   }
+
+  useSpill(spill) { Object.assign(this.cloudCompMat.uniforms, spill.cover); }
 
   passes() {
     const { gi, clouds, fog, reflect, taa, motionBlur } = this, giOn = !!gi?.enabled, cloudsOn = !!clouds?.enabled, taaOn = taa.enabled, fxaa = this.fxaa && !taaOn;
@@ -640,7 +658,6 @@ const down = () => ({ tSrc: { value: null }, tSrc2: { value: null }, tExposure: 
       this.clouds.render(this.camera, this.hdr.depthTexture);
       this.cloudCompMat.uniforms.tClouds.value = this.clouds.texture;
       this.cloudCompMat.uniforms.uTexel.value.set(1 / this.clouds.width, 1 / this.clouds.height);
-      this.clouds.compose(this.cloudCompMat.uniforms, this.camera, this.height);
       r.autoClear = false;
       this.pass(this.cloudCompMat, this.hdr);
       r.autoClear = true;

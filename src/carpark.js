@@ -64,6 +64,7 @@ export class CarPark {
       model.flex?.ease(model.batch.fused);
       v.shots.target = target;
       u.mirrors = model.mirrors?.length ? new Mirrors(model.mirrors, model.own) : null;
+      u.muck = this.muddy(v, model);
       this.enter(u);
       model.root.visible = false;
       this.scene.add(model.root);
@@ -146,6 +147,7 @@ export class CarPark {
     u.mirrors?.configure(0);
     this.carEnv.also(u.model.root, false);
     u.model.flex?.skin?.w.terminate();
+    this.unmuddy(u.model);
     releaseModel(this.renderer, this.scene, u.model);
     this.world.removeRigidBody(u.v.body);
     this.changed();
@@ -153,7 +155,7 @@ export class CarPark {
 
   clear() { for (const u of [...this.units]) this.remove(u); }
 
-  repair() { for (const u of this.units) { u.v.repair(); u.asleep = false; u.quiet = 0; u.hot = AFTER; u.v.body.wakeUp(); u.v.readBody(); } }
+  repair() { for (const u of this.units) { u.v.repair(); u.muck?.clean(); u.asleep = false; u.quiet = 0; u.hot = AFTER; u.v.body.wakeUp(); u.v.readBody(); } }
 
   step(h) {
     for (const u of this.units) {
@@ -186,6 +188,7 @@ export class CarPark {
   draw(dt, alpha, env, camera) {
     this.events.length = 0;
     if (!this.units.length) return;
+    const sky = dt > 0 ? this.sky() : null;
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const u of [...this.units]) {
       const { v, model, view } = u;
@@ -194,7 +197,7 @@ export class CarPark {
       if (live) u.hot = AFTER;
       const near = v.pos.distanceTo(camera.position) < u.reach + 14 || _f.intersectsSphere(_s.set(v.pos, u.reach + 9));
       model.root.visible = u.ready && near;
-      if (dt > 0) { u.wreck.events.length = 0; u.wreck.update(dt); this.events.push(...u.wreck.events); v.hits.take(); }
+      if (dt > 0) { u.wreck.events.length = 0; u.wreck.update(dt); this.events.push(...u.wreck.events); v.hits.take(); if (near) u.muck?.update(dt, sky); }
       if (u.hot <= 0 && !model.flex?.skin?.live && u.night === env.night) continue;
       u.hot--; u.night = env.night;
       if (live) { _a.lerpVectors(u.was, u.now, alpha); _q.slerpQuaternions(u.wasQ, u.nowQ, alpha); } else { _a.copy(v.pos); _q.copy(v.quat); }

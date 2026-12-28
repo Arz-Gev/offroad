@@ -34,11 +34,5 @@ out = np.concatenate(list(cells(dust)), 1).astype(np.float32)
 Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA').save(OUT, quality=80, alpha_quality=70, method=6, exact=True)
 
 foam = np.asarray(Image.open(SRC + 'foam.webp').convert('L')).astype(np.float32) / 255
-foam = foam * (foam.mean() / np.maximum(ni.gaussian_filter(foam, 90, mode='reflect'), 0.05))
-ov = 190
-for _ in range(2):
-    n = foam.shape[1]
-    k = np.clip((np.arange(ov) / ov - 0.35) / 0.3, 0, 1)[None, :]
-    seam = np.maximum(foam[:, n - ov:] * np.clip(2 - 2 * k, 0, 1), foam[:, :ov] * np.clip(2 * k, 0, 1))
-    foam = np.concatenate([seam, foam[:, ov:n - ov]], 1).T
+foam = foam * (foam.mean() / np.maximum(ni.gaussian_filter(foam, 90, mode='wrap'), 0.05))
 Image.fromarray((np.clip(foam, 0, 1) * 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS).save('public/fx/foam.webp', quality=72, method=6)

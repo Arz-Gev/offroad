@@ -347,6 +347,7 @@ export class Environment {
     const cwu = this.clouds.mat.uniforms;
     su.uHazeCol.value.set(side[0] * k, side[1] * k, side[2] * k);
     cwu.uFury.value = c.fury; su.uFury.value = c.fury;
+    cwu.uClosed.value = sstep(c.storm, 0.6, 0.86);
     cwu.uOvercast.value = c.storm; cwu.uOvercastCol.value.copy(su.uOvercastCol.value); cwu.uHazeCol.value.copy(su.uHazeCol.value);
     su.uGround.value.set(side[0] * 0.25 + 0.002, side[1] * 0.25 + 0.002, side[2] * 0.25 + 0.0015);
     su.uSunSize.value = 0.0125 * (1 + (1 - sstep(c.sunElev, 0, 15)) * 0.4);
@@ -359,7 +360,6 @@ export class Environment {
     cu.uLightCol.value.copy(su.uCloudLit.value);
     cu.uAmbTop.value.copy(su.uCloudAmb.value);
     cu.uAmbBot.value.copy(su.uCloudAmb.value).multiplyScalar(0.42).lerp(su.uOvercastCol.value.clone().multiplyScalar(3.4), c.storm);
-    this.clouds.picture(cu.uLight.value, su.uCloudLit.value, su.uCloudAmb.value, this.cur.storm, CLOUD.map.z);
 
     const bounce = (c.sunE * sunUp * Ts[1] + c.moonE * moonUp * Tm[1]) * 0.04 * (0.15 + 0.85 * area);
     this.hemi.groundColor.setRGB(0.36 * bounce, 0.30 * bounce, 0.22 * bounce);
@@ -429,7 +429,6 @@ export class Environment {
     const Lc = this.sunDir.y > -0.05 ? this.sunDir : this.moonDir;
     CLOUD.sun.x = Lc.x; CLOUD.sun.y = Lc.y; CLOUD.sun.z = Lc.z;
     this.clouds.mat.uniforms.uLight.value.copy(Lc);
-    this.clouds.picture(Lc, su.uCloudLit.value, su.uCloudAmb.value, this.cur.storm, CLOUD.map.z);
     const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
     this.fog.params.lightDir.copy(Lc);
     this.fog.params.lightCol.set(rgb[0] + (lum - rgb[0]) * 0.45, rgb[1] + (lum - rgb[1]) * 0.45, rgb[2] + (lum - rgb[2]) * 0.45);

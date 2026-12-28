@@ -184,20 +184,6 @@ def lens():
     return pack(h, 26.0, blur(rib, 1.5), np.clip(h, 0, 1))
 
 
-def tileable(a, m=112):
-    n = a.shape[0]
-    t = np.linspace(0, 1, m)
-    out = a
-    for ax in (0, 1):
-        b = np.moveaxis(out, ax, 0)
-        k = n - m
-        body = b[:k].copy()
-        s = (t * t * (3 - 2 * t))[:, None]
-        body[:m] = b[:m] * s + b[k:] * (1 - s)
-        out = np.moveaxis(body, 0, ax)
-    return out
-
-
 def photo(name, flat=70):
     im = np.asarray(Image.open(SRC + name + '.webp').convert('RGB')).astype(np.float64) / 255
     lum = (im @ [0.3, 0.55, 0.15])
@@ -208,18 +194,16 @@ def square(a):
     return np.asarray(Image.fromarray(a.astype(np.float32)).resize((N, N), Image.LANCZOS)).astype(np.float64)
 
 
-def cover(name, soft, turn=0, crop=None, even=True):
+def cover(name, soft, slant=0, even=True):
     lum = photo(name)
-    if turn:
-        lum = ni.rotate(lum, turn, reshape=False, order=3, mode='reflect')
-    if crop:
-        lum = lum[crop[0]:crop[0] + crop[2], crop[1]:crop[1] + crop[2]]
+    if slant:
+        lum = np.stack([np.roll(lum[:, x], -slant * x) for x in range(lum.shape[1])], 1)
     white = np.percentile(lum, 96)
     if even:
-        white = ni.percentile_filter(lum[::8, ::8], 92, 21)
+        white = ni.percentile_filter(lum[::8, ::8], 92, 21, mode='wrap')
         white = np.asarray(Image.fromarray(white.astype(np.float32)).resize(lum.shape[::-1], Image.BICUBIC))
     dark = np.clip((white - lum) / soft, 0, 1)
-    return square(tileable(dark)), square(tileable(lum))
+    return square(dark), square(lum)
 
 
 def arrive(c, seed, edge):
@@ -255,7 +239,7 @@ def splat(name='splat', seed=71, k=2.4, **o):
 
 
 def dust():
-    lum = np.flipud(square(tileable(photo('dust'))))
+    lum = np.flipud(square(photo('dust')))
     lum = lum - blur(lum, 90) + lum.mean()
     big = unit(noise(81, 1.7, 1, 14))
     fine = unit(lum - blur(lum, 5), 1, 99)
@@ -274,7 +258,7 @@ def cake():
 
 
 MAKE = {'vinyl': vinyl, 'leather': leather, 'cloth': cloth, 'felt': felt, 'cast': cast, 'scratch': scratch, 'tread': tread,
-        'lens': lens, 'dust': dust, 'splat': splat, 'spray': lambda: splat('spray', 72, 2.2, turn=-15, crop=(330, 150, 780)), 'cake': cake}
+        'lens': lens, 'dust': dust, 'splat': splat, 'spray': lambda: splat('spray', 72, 2.2, slant=1), 'cake': cake}
 
 if __name__ == '__main__':
     sheet = np.zeros((N * len(LAYERS), N * 2, 3), np.float64)
