@@ -16,8 +16,10 @@ import { SURFACES } from '/src/vehicle/tire.js';
 import { earthly, newEarth } from '/src/world/earth.js';
 import { Muck } from '/src/vehicle/muck.js';
 import { MuckMap } from '/src/render/muckMap.js';
+import { installShaderPatches } from '/src/render/shaderPatches.js';
 import { leanUniforms } from '/src/render/leanUniforms.js';
 
+installShaderPatches();
 const q = new URLSearchParams(location.search), car = q.get('car') || 'defender';
 const renderer = new THREE.WebGLRenderer({ antialias: q.has('aa'), preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);

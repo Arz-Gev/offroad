@@ -19,7 +19,7 @@ export class Muck {
     this.grime = v.grime ||= new Grime();
     this.queue = new Float32Array(STAMPS * STAMP); this.n = 0;
     this.t = 0; this.idle = 0; this.shock = 0; this.was = v.vel.clone(); this.m = new Float64Array(9);
-    this.sweep = null; this.up = new THREE.Vector3(); this.air = new THREE.Vector3(); this.on = new Float32Array(16);
+    this.stir = 0; this.sweep = null; this.up = new THREE.Vector3(); this.air = new THREE.Vector3(); this.on = new Float32Array(16);
     this.rate = 1 / 30;
   }
 
@@ -65,7 +65,7 @@ export class Muck {
   }
 
   fly(kind, px, py, pz, vx, vy, vz, on) {
-    const { hull: H, v, m, air } = this, k = DRAG[kind], V = Math.hypot(air.x, air.z), curl = CURL[kind];
+    const { hull: H, v, m, air } = this, k = DRAG[kind], V = Math.hypot(air.x, air.z) + 0.6 * this.stir, curl = CURL[kind];
     const ax = air.x, ay = air.y, az = air.z, gx = -9.81 * this.up.x * (kind === DUST ? 0.05 : 1), gy = -9.81 * this.up.y * (kind === DUST ? 0.05 : 1), gz = -9.81 * this.up.z * (kind === DUST ? 0.05 : 1);
     const dx = px - v.pos.x, dy = py - v.pos.y, dz = pz - v.pos.z, rx = vx - v.vel.x, ry = vy - v.vel.y, rz = vz - v.vel.z;
     let x = dx * m[0] + dy * m[1] + dz * m[2], y = dx * m[3] + dy * m[4] + dz * m[5], z = dx * m[6] + dy * m[7] + dz * m[8];
@@ -91,6 +91,7 @@ export class Muck {
   }
 
   off(kind, w, U, share, ml, soil, rgb) {
+    this.stir = Math.min(U, 14);
     const { v } = this, R = v.R, P = w.P, f = w.fc, a = w.sc, L = v.vel, half = v.P.tire.width / 2, T = v.drivetrain.w[2 + w.i] * R, sg = T < -0.2 ? -1 : 1;
     const hit = (x, y, z, nx, ny, nz, sp) => this.land(x, y, z, nx, ny, nz, ml * (0.15 + 4.6 * rnd() ** 5), soil, sp, rgb, kind);
     if (rnd() < share) {
@@ -115,14 +116,14 @@ export class Muck {
     } else for (const w of v.wheels) {
       const s = w.surf || {}, depth = waterAt ? Math.max(0, waterAt(w.hub.x, w.hub.z) - (w.hub.y - v.R)) : 0, spin = Math.abs(v.drivetrain.w[2 + w.i]) * v.R, roll = Math.max(spin, Math.abs(w.vcx || 0)), slip = Math.min(w.slipVel || 0, 16);
       const bed = s.mud || s.soil && !s.soil.grain, rgb = earthOf(w);
-      if (depth > 0.03) {
+      if (depth > (s.mud ? 0.2 : 0.03)) {
         const deep = clamp((depth - 0.45) / 0.4, 0, 1), k = Math.min(1, depth / 0.14) * (1 - 0.8 * deep);
         for (let n = some(Math.min(170, roll * 14 * k) * dt); n > 0; n--) this.off(WATER, w, roll, 0.6, 6, bed ? 0.09 : 0.02, rgb);
         continue;
       }
       if (!w.contact || w.FnAvg < 300) continue;
       const load = Math.min(1.5, w.FnAvg / 5200), soft = s.soft || 0, mud = s.mud ? 1 : s.soil && soft ? clamp(Math.max(w.mire || 0, wet * soft * 1.4 - 0.1), 0, 1) : 0;
-      if (mud > 0.04 && roll > 0.8) for (let n = some(Math.min(600, (roll * 8 + slip * 22 + (v.coat?.thrown[w.i] || 0) * 150) * mud * load * 1.5) * dt); n > 0; n--) this.off(MUD, w, roll, 0.5, 2.6, 0.75, rgb);
+      if (mud > 0.04 && roll > 0.8) for (let n = some(Math.min(900, (30 * roll ** 0.85 + slip * 60 + (v.coat?.thrown[w.i] || 0) * 150) * mud * load * 1.5) * dt); n > 0; n--) this.off(MUD, w, roll, 0.5, 4, depth > 0.03 ? 0.5 : 0.75, rgb);
       if (wet > 0.15 && roll > 3) for (let n = some((roll - 2.5) * 3.5 * wet * dt); n > 0; n--) this.off(WATER, w, roll, 0.3, 1.2, s.soil ? 0.14 : 0.05, s.soil ? rgb : CLEAR);
     }
   }
@@ -136,17 +137,18 @@ export class Muck {
       const k = s.dust * (1 - Math.min(1, Math.max(wet, splash?.damp?.[w.i] || 0) * 1.4)) * Math.min(1, roll / 14);
       if (k <= 0.01) continue;
       all += k; rgb = earthOf(w);
-      const c = rgb.map(x => x * 1.12), on = (x, y, z, nx, ny, nz) => H.spots(x, y, z, nx, ny, nz, (a, b, q) => this.dab(a, b, between(7, 19), 1 + rnd(), rnd() * 6.283, 0, 0, 0.02 * q, 0, c, 1));
-      for (let n = some(26 * k * dt); n > 0; n--) {
+      this.stir = roll * 0.5;
+      const c = rgb.map(x => x * 1.12), on = (x, y, z, nx, ny, nz) => H.spots(x, y, z, nx, ny, nz, (a, b, q) => this.dab(a, b, between(7, 19), 1 + rnd(), rnd() * 6.283, 0, 0, 0.05 * q, 0, c, 1));
+      for (let n = some(40 * k * dt); n > 0; n--) {
         const u = roll * between(0.1, 0.5), side = between(-1, 1);
         this.fly(DUST, w.P.x + w.sc.x * side * 0.2, w.P.y + between(0.05, 0.4), w.P.z + w.sc.z * side * 0.2, v.vel.x * 0.4 + w.sc.x * side * u, between(0.2, 1) + 0.1 * roll, v.vel.z * 0.4 + w.sc.z * side * u, on);
       }
     }
     if (!rgb || V < 3) return;
     const c = rgb.map(x => x * 1.12), back = v.vel.dot(v.fwd) >= 0 ? 1 : -1;
-    for (let n = some(16 * all / v.wheels.length * dt * Math.min(1, V / 12)); n > 0; n--) {
+    for (let n = some(45 * all / v.wheels.length * dt * Math.min(1, V / 12)); n > 0; n--) {
       const x = between(-0.95, 0.95) * H.half, y = H.lo[1] + (H.hi[1] - H.lo[1]) * rnd() ** 1.5;
-      for (let i = 0, z = back > 0 ? H.hi[2] + 0.05 : H.lo[2] - 0.05; i < 20; i++, z -= back * 0.04) if (H.at(x, y, z)) { H.spots(x, y, z, 0, 0, back, (a, b) => this.dab(a, b, between(9, 22), 1.4, rnd() * 6.283, 0, 0, 0.022, 0, c, 1)); break; }
+      for (let i = 0, z = back > 0 ? H.hi[2] + 0.05 : H.lo[2] - 0.05; i < 20; i++, z -= back * 0.04) if (H.at(x, y, z)) { H.spots(x, y, z, 0, 0, back, (a, b) => this.dab(a, b, between(9, 22), 1.4, rnd() * 6.283, 0, 0, 0.055, 0, c, 1)); break; }
     }
     this.idle = 0;
   }
