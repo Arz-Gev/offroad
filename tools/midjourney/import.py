@@ -7,7 +7,7 @@ from scipy import ndimage as ni
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from surfaces import LUM, lin, srgb, byte, read, resize, surface, flatten, wrap
-from cutouts import cutout, turned, footed, graded, strip, spread, scaled, onto, axis
+from cutouts import cutout, turned, fan, footed, graded, strip, spread, scaled, onto, axis
 
 ROOT = os.path.join(HERE, '..', '..')
 PUB, SRC = os.path.join(ROOT, 'public'), os.path.join(ROOT, 'assets-src', 'midjourney')
@@ -46,6 +46,8 @@ LEAF = {'spruce': (0.056, 0.084, 0.040), 'pine': (0.078, 0.102, 0.053), 'birch':
         'oak': (0.070, 0.106, 0.036), 'oak2': (0.074, 0.106, 0.037), 'grassTuft': (0.140, 0.156, 0.056), 'herb': (0.078, 0.122, 0.038),
         'juniper': (0.072, 0.096, 0.058), 'seedGrass': (0.150, 0.165, 0.072), 'flowers': (0.105, 0.130, 0.048), 'flowers2': (0.135, 0.145, 0.062),
         'poppy': (0.110, 0.135, 0.054), 'lavender': (0.100, 0.125, 0.055), 'yarrow': (0.110, 0.135, 0.054)}
+LEAFY = ('fern', 'apple', 'apple2', 'birch', 'oak')
+LOW = ('bush', 'bush2', 'juniper', 'grassTuft', 'seedGrass', 'herb')
 NEEDLE = {'spruce': (0.050, 0.076, 0.034), 'pine': (0.072, 0.094, 0.046)}
 STRIPS = {'a': [0, 1, 2, 3], 'b': [4, 5, 6, 7], 'c': [8, 9, 10, 11], 'd0': [12], 'd1': [13], 'd2': [14], 'd3': [15]}
 WANT = {**{f'grass/{k}': len(v) for k, v in STRIPS.items()}, 'leaves/oak': 2, 'leaves/flowers': 2, 'fx/dust': 4, 'fx/muzzle-side': 3, 'fx/muzzle-front': 3,
@@ -109,8 +111,11 @@ def make_leaves(keys, picks):
         n = k.split('/')[1]
         for j, cell in enumerate([n, n + '2'] if WANT.get(k) == 2 else [n]):
             turn = picks[k].get('turn', 0)
-            c, a = cutout(source(picks, k, j), n in ('flowers', 'yarrow'))
-            c, a = footed(*turned(c, a, turn[j] if isinstance(turn, list) else turn), N)
+            c, a = cutout(source(picks, k, j), n in ('flowers', 'yarrow'), n == 'twigs', n in LOW, n in LEAFY)
+            c, a = turned(c, a, turn[j] if isinstance(turn, list) else turn)
+            if 'crop' in picks[k]: x0, y0, x1, y1 = (int(v * a.shape[i % 2 == 0]) for i, v in enumerate(picks[k]['crop'])); c, a = c[y0:y1, x0:x1], a[y0:y1, x0:x1]
+            if 'fan' in picks[k]: c, a = fan(c, a, picks[k]['fan'], picks[k].get('foot'))
+            c, a = footed(c, a, N, n in LOW, a.shape[1] / 2 if 'fan' in picks[k] else None)
             if cell in LEAF: c = graded(c, a, LEAF[cell])
             a[:, [0, 1, -2, -1]] = 0; a[:2] = 0
             i = CELLS.index(cell)

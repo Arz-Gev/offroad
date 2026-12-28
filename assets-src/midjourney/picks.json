@@ -235,5 +235,207 @@
    "ground-tar.webp"
   ],
   "round": true
+ },
+ "leaves/apple": {
+  "crop": [
+   0,
+   0,
+   1,
+   0.86
+  ],
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    34,
+    0.86,
+    1
+   ],
+   [
+    -36,
+    0.84,
+    0
+   ]
+  ],
+  "files": [
+   "leaves-apple.webp"
+  ],
+  "turn": 24
+ },
+ "leaves/apple2": {
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    22,
+    0.84,
+    1
+   ],
+   [
+    -24,
+    0.88,
+    1
+   ]
+  ],
+  "files": [
+   "leaves-apple2.webp"
+  ],
+  "turn": -90
+ },
+ "leaves/birch": {
+  "crop": [
+   0,
+   0,
+   1,
+   0.793
+  ],
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    16,
+    0.94,
+    1
+   ]
+  ],
+  "files": [
+   "leaves-birch.webp"
+  ],
+  "foot": 0.499,
+  "turn": 22
+ },
+ "leaves/bush": {
+  "files": [
+   "leaves-bush.webp"
+  ]
+ },
+ "leaves/bush2": {
+  "files": [
+   "leaves-bush2.webp"
+  ]
+ },
+ "leaves/fern": {
+  "files": [
+   "leaves-fern.webp"
+  ]
+ },
+ "leaves/grassTuft": {
+  "files": [
+   "leaves-grassTuft.webp"
+  ]
+ },
+ "leaves/juniper": {
+  "files": [
+   "leaves-juniper.webp"
+  ]
+ },
+ "leaves/pine": {
+  "crop": [
+   0,
+   0,
+   1,
+   0.88
+  ],
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    17,
+    0.8,
+    1
+   ],
+   [
+    -20,
+    0.86,
+    1
+   ],
+   [
+    40,
+    0.8,
+    0
+   ],
+   [
+    -38,
+    0.82,
+    0
+   ]
+  ],
+  "files": [
+   "leaves-pine.webp"
+  ]
+ },
+ "leaves/spruce": {
+  "crop": [
+   0,
+   0,
+   1,
+   0.862
+  ],
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    24,
+    0.72,
+    1
+   ],
+   [
+    -26,
+    0.74,
+    0
+   ]
+  ],
+  "files": [
+   "leaves-spruce.webp"
+  ],
+  "turn": 4
+ },
+ "leaves/twigs": {
+  "fan": [
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    20,
+    0.95,
+    1
+   ],
+   [
+    -22,
+    0.9,
+    1
+   ],
+   [
+    40,
+    0.9,
+    0
+   ],
+   [
+    -40,
+    0.92,
+    0
+   ]
+  ],
+  "files": [
+   "leaves-twigs.webp"
+  ],
+  "turn": 16
  }
 }

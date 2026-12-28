@@ -24,33 +24,63 @@ def backdrop(p):
     return B.astype(np.float32)
 
 
-def cutout(path, pale=False):
+def paper(p, B):
+    q = ni.gaussian_filter(p, (1, 1, 0))
+    n = max(9, int(min(p.shape[:2]) / 36)) | 1
+    L = ni.gaussian_filter(np.dstack([ni.grey_closing(q[..., k], size=(n, n)) for k in range(3)]), (4, 4, 0))
+    hue = lambda v: v / np.maximum(v.sum(-1, keepdims=True), 1e-3)
+    off = np.abs(hue(L) - hue(B)).max(-1)
+    k = np.clip((0.022 - off) / 0.012, 0, 1) * np.clip((L.mean(-1) / np.maximum(B.mean(-1), 1e-3) - 0.4) / 0.15, 0, 1)
+    k = ni.gaussian_filter(k, 3)[..., None]
+    return B * (1 - k) + L * k
+
+
+def cutout(path, pale=False, wood=False, stands=False, leafy=False):
     im = Image.open(path).convert('RGB')
     if max(im.size) > 1536: im.thumbnail((1536, 1536), Image.LANCZOS)
     p = np.asarray(im).astype(np.float32) / 255
     B = backdrop(p)
+    white = B.mean() > 0.6
+    if white: B = paper(p, B)
     up = (p - B) / np.maximum(1 - B, 0.08)
     down = (B - p) / np.maximum(B, 0.08)
-    least = np.clip(np.maximum(up, down).max(-1), 0, 1)
-    if B.mean() > 0.7:
-        c = p.max(-1) - p.min(-1) - np.abs(B.max(-1) - B.min(-1))
-        shade = np.clip(1 - np.clip(c - 0.02, 0, 1) / 0.06, 0, 1) * np.clip((0.42 - least) / 0.2, 0, 1)
+    least = np.clip((down if white else np.maximum(up, down)).max(-1), 0, 1)
+    if white:
+        least = np.clip((least - 0.07) / 0.93, 0, 1)
+        q = ni.gaussian_filter(p, (0.8, 0.8, 0))
+        hue = lambda v: v / np.maximum(v.sum(-1, keepdims=True), 1e-3)
+        off, dim = np.abs(hue(q) - hue(B)).max(-1), q.mean(-1) / np.maximum(B.mean(-1), 1e-3)
+        g = p.mean(-1)
+        fine = ni.grey_closing(g, size=(9, 9)) - g if stands or wood else np.zeros_like(g)
+        shade = np.clip((0.034 - off) / 0.016, 0, 1) * np.clip((dim - 0.42) / 0.14, 0, 1) * np.clip((0.12 - fine) / 0.05, 0, 1)
+        if wood: shade = np.clip((dim - 0.36) / 0.1, 0, 1) * np.clip((0.2 - fine) / 0.1, 0, 1)
+        if leafy:
+            t = q / np.maximum(B, 1e-3)
+            green = t[..., 1] / np.maximum(np.maximum(t[..., 0], t[..., 2]), 1e-3)
+            shade = np.maximum(shade, np.clip((1.1 - green) / 0.05, 0, 1) * np.clip((dim - 0.42) / 0.14, 0, 1))
+        if np.median(B) > 0.97: shade = 0 * shade
+        if stands: shade = shade * np.clip((np.arange(p.shape[0]) / p.shape[0] - 0.7) / 0.08, 0, 1)[:, None]
         least = least * (1 - shade)
     core = ni.grey_erosion(least, size=(3, 3))
     body = np.maximum(ni.maximum_filter(ni.gaussian_filter(core, 1.2), 15), 0.22 if pale else 0.35)
+    if white: body = np.minimum(body, 0.42)
     a = np.clip((least / body - 0.12) / 0.7, 0, 1)
     near = ni.binary_dilation(least > 0.3, iterations=6)
     a *= near
-    lab, n = ni.label(a > 0.3)
+    lab, n = ni.label(ni.binary_dilation(a > 0.3, iterations=5))
     if n > 1:
         size = ni.sum(a > 0.3, lab, np.arange(n + 1))
-        a = np.where((size[lab] < 40) & (lab > 0), 0, a)
+        a = np.where(size[lab] < 0.04 * size.max(), 0, a)
+    thin = least > 0.55 if wood else None
+    if wood: a = np.maximum(a, np.clip(ni.gaussian_filter(a, 1.6) * 2.2, 0, 1))
     c = np.clip((p - (1 - a[..., None]) * B) / np.maximum(a[..., None], 0.05), 0, 1)
-    solid = ni.binary_erosion(a > 0.95, iterations=2)
+    solid = thin if wood else ni.binary_erosion(a > 0.95, iterations=2)
+    if wood: c = np.where(solid[..., None], p, 0)
     if solid.any():
         i = ni.distance_transform_edt(~solid, return_distances=False, return_indices=True)
         d = ni.distance_transform_edt(~solid)
         k = np.clip(d / 3, 0, 1)[..., None] * (d < 12)[..., None] * (1 - a[..., None])
+        if wood: k = ~solid[..., None]
         c = c * (1 - k) + c[i[0], i[1]] * k
     return lin(c), a.astype(np.float32)
 
@@ -60,6 +90,24 @@ def turned(c, a, deg):
     P = np.dstack([c * a[..., None], a])
     P = np.dstack([ni.rotate(P[..., k], deg, reshape=True, order=1) for k in range(4)])
     return np.clip(P[..., :3] / np.maximum(P[..., 3:], 1e-3), 0, 1), np.clip(P[..., 3], 0, 1)
+
+
+def fan(c, a, parts, at=None):
+    x0, y0, x1, y1 = box(a)
+    foot = a[int(y1 - (y1 - y0) * 0.03) - 1:y1].sum(0)
+    fx, m = (foot * np.arange(a.shape[1])).sum() / foot.sum(), int(np.hypot(x1 - x0, y1 - y0)) + 20
+    if at: fx = at * a.shape[1]
+    h, w = m + 6, 2 * m
+    out = np.zeros((h, w, 4), np.float32)
+    src = np.dstack([c * a[..., None], a]).astype(np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    for deg, size, flip in parts:
+        t = np.deg2rad(deg)
+        u, v = (xx - m) / size, (yy - m) / size
+        x, y = (u * np.cos(t) - v * np.sin(t)) * (-1 if flip else 1) + fx, u * np.sin(t) + v * np.cos(t) + y1
+        q = np.dstack([ni.map_coordinates(src[..., k], [y, x], order=1) for k in range(4)])
+        out = out + q * (1 - out[..., 3:])
+    return np.clip(out[..., :3] / np.maximum(out[..., 3:], 1e-3), 0, 1), np.clip(out[..., 3], 0, 1)
 
 
 def scaled(c, a, w, h):
@@ -74,10 +122,16 @@ def box(a, t=0.35):
     return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
 
 
-def footed(c, a, cell):
+def footed(c, a, cell, low=False, fx=None):
     x0, y0, x1, y1 = box(a)
+    if low:
+        c, a = c[y0:y1, x0:x1], a[y0:y1, x0:x1]
+        c, a = scaled(c, a, x1 - x0, int((y1 - y0) * np.clip(0.9 * (x1 - x0) / (y1 - y0), 1, 1.3)))
+        c, a = np.pad(c, ((9, 9), (9, 9), (0, 0)), 'edge'), np.pad(a, 9)
+        x0, y0, x1, y1 = box(a)
     foot = a[int(y1 - (y1 - y0) * 0.03) - 1:y1].sum(0)
-    fx = (foot * np.arange(a.shape[1])).sum() / foot.sum()
+    if low: fx = (x0 + x1) / 2
+    elif fx is None: fx = (foot * np.arange(a.shape[1])).sum() / foot.sum()
     half = max(fx - x0, x1 - fx) + 4
     n = int(max(2 * half, (y1 - y0) * 1.015 + 6))
     C, A = np.zeros((n, n, 3), np.float32), np.zeros((n, n), np.float32)
