@@ -4,6 +4,8 @@ import { paramsFromDef } from '../carParams.js';
 import { staticRide } from '../tuning.js';
 import { createMaterials } from './materials.js';
 import { Cabin } from './cabin.js';
+import { MuckLook } from './muckLook.js';
+import { Hull } from '../hull.js';
 import { loadSurfaces, loadTyre } from './surface.js';
 import { TyreSkin } from './tyreMaterial.js';
 import { buildLightRig, lampPairs, modelLenses } from './lamps.js';
@@ -33,10 +35,10 @@ export async function buildModel(car, soft = true, calm = !soft) {
   const nA = P.axles.length;
   const base = import.meta.env.BASE_URL, skin = new TyreSkin(nA * 2);
   await Promise.all([loadSurfaces(base), loadTyre(base, look.wheel?.tyre || 'mud')]);
-  const cabin = new Cabin(car), mats = createMaterials(cabin);
+  const cabin = new Cabin(car), muck = new MuckLook(), mats = createMaterials(cabin, muck);
   const root = new THREE.Group();
   root.name = 'vehicle';
-  const model = { id: car.id, root, wheels: [], kits: [], mats, cabin, skin };
+  const model = { id: car.id, root, wheels: [], kits: [], mats, cabin, skin, muck };
 
   let shell = null, hubY = 0, src = null;
   if (look.body === 'defender') {
@@ -45,7 +47,7 @@ export async function buildModel(car, soft = true, calm = !soft) {
     model.body = src.body;
     model.kits.push(...src.kits);
   } else {
-    shell = await loadShell(look, cabin);
+    shell = await loadShell(look, cabin, muck);
     model.shell = shell;
   }
   await rest();
@@ -138,6 +140,13 @@ export async function buildModel(car, soft = true, calm = !soft) {
     root.traverse(o => { if (o.isMesh && o.userData.flex) o.frustumCulled = false; });
     cabin.build(root, model.driverEye);
   } else model.marks = plate(root, wheels);
+  bareGear(root, model.body);
+  if (soft) {
+    const solid = [], from = model.body || shell;
+    from.traverse(o => { if (o.isMesh && !o.userData.cabin) solid.push(o); });
+    for (const o of root.children) if (o.isMesh && o.userData.bend) solid.push(o);
+    model.hull = await Hull.of(solid, root, P.axles.map(a => a.z), calm ? rest : null);
+  }
   model.chains = new TyreChains(root, wheels);
   await rest();
   model.glazing = [];
@@ -154,4 +163,20 @@ export async function buildModel(car, soft = true, calm = !soft) {
     model.glazing.push(front);
   }
   return model;
+}
+
+function bareGear(root, body) {
+  const twins = new Map(), own = new Set();
+  if (!body) return;
+  body.traverse(o => own.add(o));
+  root.traverse(o => {
+    const m = o.material, look = m?.userData?.look;
+    if (!o.isMesh || own.has(o) || !look) return;
+    if (!twins.has(m)) {
+      const uTkH = { value: new THREE.Vector4(look.uTkH.value.x, look.uTkH.value.y, look.uTkH.value.z, 0) }, before = m.onBeforeCompile, key = m.customProgramCacheKey;
+      const t = twinOf(m, { userData: { ...m.userData, look: { ...look, uTkH } }, id: new THREE.Material().id, onBeforeCompile(sh, r) { before.call(this, sh, r); sh.uniforms.uTkH = uTkH; }, customProgramCacheKey: () => key.call(m) });
+      twins.set(m, t);
+    }
+    o.material = twins.get(m);
+  });
 }

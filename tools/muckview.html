@@ -1,0 +1,81 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Dirt on a car</title>
+<style>html,body{margin:0;background:#8d97a0}canvas{display:block}</style></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { buildCarModel } from '/src/vehicle/model/index.js';
+import { batchByMaterial } from '/src/vehicle/model/batched.js';
+import { makeCarParams } from '/src/vehicle/carParams.js';
+import { useCar, applySetup, STOCK } from '/src/vehicle/tuning.js';
+import { Vehicle, GROUP_GROUND } from '/src/vehicle/Vehicle.js';
+import { VehicleView } from '/src/vehicle/vehicleView.js';
+import { SURFACES } from '/src/vehicle/tire.js';
+import { earthly, newEarth } from '/src/world/earth.js';
+import { Muck } from '/src/vehicle/muck.js';
+import { MuckMap } from '/src/render/muckMap.js';
+import { leanUniforms } from '/src/render/leanUniforms.js';
+
+const q = new URLSearchParams(location.search), car = q.get('car') || 'defender';
+const renderer = new THREE.WebGLRenderer({ antialias: q.has('aa'), preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.capabilities.maxTextures = renderer.getContext().getParameter(renderer.getContext().MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true;
+leanUniforms(renderer);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9aa6b0);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff2e0, 3.2); sun.position.set(-6, 7, -5); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 }); sun.shadow.bias = -0.0006; scene.add(sun, sun.target);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x6b5a44, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 400);
+
+await RAPIER.init();
+useCar(car);
+const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = 1 / 240;
+world.createCollider(RAPIER.ColliderDesc.heightfield(2, 2, new Float32Array(9), { x: 4000, y: 1, z: 4000 }).setCollisionGroups(GROUP_GROUND));
+const now = { surf: 'dirt', wet: 0, rain: 0, water: -1e9, earth: 0.5 };
+const land = { soft: () => 0.5, kind: () => now.earth, pool: () => -1e9 };
+const P = applySetup(makeCarParams(car), STOCK);
+const vehicle = new Vehicle(RAPIER, world, P, { surfaceAt: () => SURFACES[now.surf], water: { level: () => now.water, flow: (x, z, o) => { o.x = o.z = 0; } }, position: { x: 0, y: 0.15, z: 0 } });
+const model = await buildCarModel(car);
+scene.add(model.root);
+model.batch = batchByMaterial(model.root); model.flex?.ease(model.batch.fused);
+const view = new VehicleView(model, vehicle), map = new MuckMap(renderer);
+if (q.has('low')) map.setFine(2);
+const muck = new Muck(vehicle, model, map);
+const env = { night: false, darkness: 0, shadows: true };
+const tick = (dt, ctl) => {
+  for (let i = 0; i < 4; i++) { vehicle.step(1 / 240, ctl); world.step(); vehicle.loose.track(); }
+  vehicle.wet = now.wet;
+  for (const w of vehicle.wheels) w.earth = earthly(now.earth, w.earth || newEarth());
+  view.update(vehicle.pos, vehicle.quat, dt, env);
+  muck.update(dt, { waterAt: () => now.water, rain: now.rain, wet: now.wet });
+};
+window.run = (secs, set = {}, ctl = {}, most = 25000) => {
+  Object.assign(now, set);
+  const c = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: 0, ...ctl }, t0 = performance.now();
+  let n = 0, dabs = 0;
+  for (; n < secs * 60 && performance.now() - t0 < most; n++) { tick(1 / 60, c); dabs += muck.n; }
+  return { secs: n / 60, ms: Math.round(performance.now() - t0), kmh: +(vehicle.speed * 3.6).toFixed(1), slip: vehicle.wheels.map(w => +(w.slipVel || 0).toFixed(1)), dabs };
+};
+window.wait = (secs, set = {}) => {
+  Object.assign(now, set);
+  for (let t = 0; t < secs; t += 0.1) { muck.t = 0.1; muck.idle = 0; muck.update(0.001, { waterAt: () => now.water, rain: now.rain, wet: now.wet, own: false }); }
+  return true;
+};
+window.look = (yaw, dist, at = [0, 0.95, 0], up = 1.3, fov = 40) => {
+  const R = model.root, t = new THREE.Vector3(...at).applyQuaternion(R.quaternion).add(R.position), f = new THREE.Vector3(0, 0, -1).applyQuaternion(R.quaternion), a = Math.atan2(-f.x, -f.z) + yaw;
+  camera.position.set(R.position.x + Math.sin(a) * dist, R.position.y + up, R.position.z + Math.cos(a) * dist); camera.lookAt(t);
+  camera.fov = fov; camera.updateProjectionMatrix();
+  sun.position.copy(R.position).add(new THREE.Vector3(-6, 7, -5)); sun.target.position.copy(R.position);
+  ground.position.set(R.position.x, 0, R.position.z);
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/jpeg', 0.92);
+};
+Object.assign(window, { THREE, renderer, scene, camera, model, vehicle, muck, map, now, tick, ready: true });
+</script></body></html>

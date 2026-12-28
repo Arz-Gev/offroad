@@ -18,7 +18,7 @@ const steadyIn = (o, root) => { for (let q = o; q && q !== root; q = q.parent) i
 
 const depthIn = m => {
   const key = m.customProgramCacheKey();
-  return /-ao|cab/.test(key) ? 3 : m.isMeshPhysicalMaterial ? 0 : /fx13-(sheet|metal)/.test(key) ? 1 : 2;
+  return /-ao|cab/.test(key) ? 3 : m.isMeshPhysicalMaterial ? 0 : /fx14-(sheet|metal)/.test(key) ? 1 : 2;
 };
 
 export function batchByMaterial(root) {
