@@ -60,9 +60,9 @@ export const SHADOWS = {
 export const CLOUDS = {
   off: null,
   low: { scale: 0.25, steps: 28 },
-  medium: { scale: 0.45, steps: 36 },
-  high: { scale: 0.6, steps: 48 },
-  ultra: { scale: 0.75, steps: 64 },
+  medium: { scale: 0.38, steps: 36 },
+  high: { scale: 0.5, steps: 48 },
+  ultra: { scale: 0.65, steps: 64 },
 };
 
 export const FOG = {

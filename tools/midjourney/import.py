@@ -51,7 +51,7 @@ LOW = ('bush', 'bush2', 'juniper', 'grassTuft', 'seedGrass', 'herb')
 NEEDLE = {'spruce': (0.050, 0.076, 0.034), 'pine': (0.072, 0.094, 0.046)}
 STRIPS = {'a': [0, 1, 2, 3], 'b': [4, 5, 6, 7], 'c': [8, 9, 10, 11], 'd0': [12], 'd1': [13], 'd2': [14], 'd3': [15]}
 WANT = {**{f'grass/{k}': len(v) for k, v in STRIPS.items()}, 'leaves/oak': 2, 'leaves/flowers': 2, 'fx/dust': 4, 'fx/muzzle-side': 3, 'fx/muzzle-front': 3,
-        'twigs/spruce-top': 4, 'twigs/spruce-side': 4, 'twigs/pine-top': 4, 'twigs/pine-side': 4, 'sky/big': 4, 'sky/small': 4, 'sky/high': 2}
+        'twigs/spruce-top': 4, 'twigs/spruce-side': 4, 'twigs/pine-top': 4, 'twigs/pine-side': 4}
 
 
 def take(files):
@@ -182,72 +182,6 @@ def make_twigs(keys, picks):
     Image.fromarray(A, 'RGBA').save(path, quality=88, alpha_quality=92, method=5, exact=True)
 
 
-def sky_cut(path, crop=(0, 0, 1, 1), thin=False):
-    a = read(path)
-    a = a[int(crop[1] * a.shape[0]):int(crop[3] * a.shape[0]), int(crop[0] * a.shape[1]):int(crop[2] * a.shape[1])]
-    a = resize(a, 1024, int(1024 * a.shape[0] / a.shape[1]))
-    h, w, _ = a.shape
-    rho = a[..., 0] / np.maximum(a[..., 2], 1e-4)
-    y = np.arange(h) / h
-    low = np.percentile(ni.gaussian_filter(rho, 2), 4 if thin else 8, axis=1)
-    f = np.polyfit(y, low, 1)
-    for _ in range(6):
-        m = low <= np.polyval(f, y) + 0.01
-        if m.sum() > h // 6: f = np.polyfit(y[m], low[m], 1)
-    clear = np.maximum(np.polyval(f, y), 0.02)[:, None]
-    full = max(np.percentile(rho, 98 if thin else 90), clear.mean() + 0.1)
-    cover = np.clip((rho - clear) / (full - clear), 0, 1)
-    cover = np.clip((ni.gaussian_filter(cover, 0.6) - 0.05) / (0.9 if thin else 0.6), 0, 1)
-    l = a @ LUM
-    l = l / max(np.percentile(l[cover > 0.6], 88) if (cover > 0.6).any() else 1, 1e-3)
-    sure = cover > 0.85
-    i = ni.distance_transform_edt(~sure, return_distances=False, return_indices=True)
-    k = np.clip((cover - 0.4) / 0.45, 0, 1)
-    l = np.maximum(ni.gaussian_filter(l[i[0], i[1]], 2), 0.72) * (1 - k) + l * k
-    return cover, np.maximum(l * 1.3, 0.35)
-
-
-def make_sky(keys, picks):
-    W, H = 4096, 1024
-    A, L = np.zeros((H, W)), np.zeros((H, W))
-    plan = {
-        'sky/high': [(0.13, 0.80, 118, 36), (0.60, 0.74, 126, 40)],
-        'sky/big': [(0.05, 0.20, 72, 32), (0.31, 0.27, 82, 38), (0.55, 0.19, 66, 30), (0.80, 0.30, 86, 40)],
-        'sky/small': [(0.18, 0.10, 54, 16), (0.43, 0.09, 50, 15), (0.68, 0.10, 54, 16), (0.93, 0.09, 50, 15), (0.09, 0.46, 60, 20), (0.44, 0.52, 66, 22), (0.70, 0.55, 58, 20)],
-    }
-    for k in ('sky/high', 'sky/big', 'sky/small'):
-        if k not in picks: continue
-        for j, (u, v, wide, tall) in enumerate(plan[k]):
-            c, l = sky_cut(source(picks, k, j), picks[k]['each'][j]['crop'] if 'each' in picks[k] else (0, 0, 1, 1), k == 'sky/high')
-            w, h = int(wide / 360 * W), int(tall / 90 * H)
-            n = int(c.shape[1] * h / w * W / 360 / (H / 90))
-            top = max(0, min(c.shape[0] - n, int(picks[k].get('top', 0.3) * c.shape[0])))
-            c, l = c[top:top + n], l[top:top + n]
-            if j >= len(picks[k]['files']): c, l = c[:, ::-1], l[:, ::-1]
-            yy, xx = np.mgrid[0:c.shape[0], 0:c.shape[1]] / np.array(c.shape)[:, None, None]
-            edge = np.minimum(np.clip(np.minimum(xx, 1 - xx) / 0.2, 0, 1), np.clip(np.minimum(yy, 1 - yy) / 0.2, 0, 1))
-            if k != 'sky/high':
-                r = np.random.default_rng(j).standard_normal(c.shape)
-                r = sum(ni.gaussian_filter(r, g) * g for g in (6, 14, 32))
-                edge = np.clip(edge * 1.7 + 0.22 * r / r.std() * (edge < 1) - 0.35, 0, 1)
-            c = np.clip(c * 1.3 - 1.3 * (1 - edge) ** 1.5, 0, 1)
-            c, l = np.clip(resize(c, w, h), 0, 1), np.clip(resize(l, w, h), 0, 4)
-            y0 = int((1 - v) * H - h / 2)
-            ys = np.arange(max(0, y0), min(H, y0 + h))
-            xs = (int(u * W - w / 2) + np.arange(w)) % W
-            q = np.ix_(ys, xs)
-            c, l = c[ys - y0], l[ys - y0]
-            t = c + A[q] * (1 - c)
-            L[q] = (l * c + L[q] * A[q] * (1 - c)) / np.maximum(t, 1e-3)
-            A[q] = t
-    el = (1 - (np.arange(H) + 0.5) / H) * 90
-    A = A * np.clip((el - 0.5) / 3.5, 0, 1)[:, None]
-    v = np.sqrt(np.clip(L, 0, 4) / 4)
-    v = spread(v, A)
-    Image.fromarray(np.dstack([byte(v)] * 3 + [byte(A)]), 'RGBA').save(os.path.join(PUB, 'sky', 'cumulus.webp'), quality=88, alpha_quality=92, method=5, exact=True)
-    print('sky'.ljust(18), f'cover {(A > 0.4).mean():.2f}')
-
-
 def square(path, n):
     im = Image.open(path).convert('RGB')
     s = min(im.size)
@@ -307,7 +241,6 @@ def make(only):
     if of('leaves'): make_leaves(of('leaves'), picks)
     if of('grass'): make_grass(of('grass'), picks)
     if of('twigs'): make_twigs(of('twigs'), picks)
-    if of('sky'): make_sky(of('sky'), picks)
     for k in of('fx'): make_fx(k, picks)
     if of('cars'):
         for k in of('cars'): square(source(picks, k), 1254).save(os.path.join(ROOT, 'assets-src', 'cars', k.split('/')[1] + '.webp'), quality=92)

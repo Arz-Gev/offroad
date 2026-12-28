@@ -374,21 +374,6 @@
   "group": "Sky, dust and mud",
   "items": [
    {
-    "slot": "sky/big",
-    "use": "Big clouds",
-    "p": "Big fair weather cumulus clouds in a deep blue sky, flat grey bottoms and bright white tops, summer afternoon"
-   },
-   {
-    "slot": "sky/small",
-    "use": "Small clouds",
-    "p": "Small scattered cumulus clouds in a deep blue sky, seen from the ground far away, summer afternoon"
-   },
-   {
-    "slot": "sky/high",
-    "use": "High thin clouds",
-    "p": "Thin high cirrus streaks in a deep blue sky, summer afternoon"
-   },
-   {
     "slot": "fx/dust",
     "use": "Dust behind the wheels",
     "p": "Soft round puff of dry white dust hanging in the air on a pure black background"

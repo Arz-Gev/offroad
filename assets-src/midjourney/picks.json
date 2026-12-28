@@ -693,48 +693,6 @@
    "leaves-yarrow.webp"
   ]
  },
- "sky/big": {
-  "files": [
-   "sky-big-1.webp",
-   "sky-big-2.webp",
-   "sky-big-3.webp",
-   "sky-big-4.webp"
-  ],
-  "top": 0
- },
- "sky/high": {
-  "each": [
-   {
-    "crop": [
-     0,
-     0,
-     0.7,
-     0.86
-    ]
-   },
-   {
-    "crop": [
-     0,
-     0,
-     0.9,
-     0.83
-    ]
-   }
-  ],
-  "files": [
-   "sky-high-1.webp",
-   "sky-high-2.webp"
-  ]
- },
- "sky/small": {
-  "files": [
-   "sky-small-1.webp",
-   "sky-small-2.webp",
-   "sky-small-3.webp",
-   "sky-small-4.webp"
-  ],
-  "top": 0.33
- },
  "twigs/pine-side": {
   "files": [
    "twigs-pine-side-1.webp",
