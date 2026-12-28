@@ -11,7 +11,7 @@ key = np.array([1.0, 0.0, 1.0])
 clean = np.clip((im - (1 - a)[..., None] * key) / np.maximum(a[..., None], 0.05), 0, 1)
 lab, n = ni.label(a > 0.5)
 size = ni.sum(a > 0.5, lab, range(1, n + 1))
-boxes = sorted((ni.find_objects((lab == int(i) + 1).astype(int))[0] for i in np.argsort(size)[::-1][:6]), key=lambda s: (s[0].start > 500, s[1].start))
+boxes = sorted((ni.find_objects((lab == int(i) + 1).astype(int))[0] for i in np.argsort(size)[::-1][:6]), key=lambda s: (s[0].start // 256, s[1].start))
 out = np.zeros((2 * W, 3 * W, 4), np.float32)
 for k, (sy, sx) in enumerate(boxes):
     y0, y1, x0, x1 = sy.start, sy.stop, sx.start, sx.stop

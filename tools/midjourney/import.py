@@ -7,7 +7,7 @@ from scipy import ndimage as ni
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from surfaces import LUM, lin, srgb, byte, read, resize, surface, flatten, wrap
-from cutouts import cutout, turned, fan, footed, graded, strip, spread, scaled, onto, axis
+from cutouts import *
 
 ROOT = os.path.join(HERE, '..', '..')
 PUB, SRC = os.path.join(ROOT, 'public'), os.path.join(ROOT, 'assets-src', 'midjourney')
@@ -134,8 +134,9 @@ def make_grass(keys, picks):
     for k in keys:
         for j, i in enumerate(STRIPS[k.split('/')[1]]):
             p, black = picks[k]['each'][j] if 'each' in picks[k] else picks[k], k in ('grass/b', 'grass/c')
-            c, a = cutout(source(picks, k, j), black, stands=not black)
+            c, a = night(source(picks, k, j)) if black else cutout(source(picks, k, j), stands=True, low=p.get('low', 1))
             if 'floor' in p: c, a = c[:int(p['floor'] * a.shape[0])], a[:int(p['floor'] * a.shape[0])]
+            if p.get('twice'): c, a = np.hstack([c, c[:, ::-1]]), np.hstack([a, a[:, ::-1]])
             c, a = strip(c, a, W, H, p.get('span', 0.8))
             petal = np.clip((c[..., 0] / np.maximum(c[..., 1], 1e-4) - 0.96) / 0.1, 0, 1) * np.clip((c.max(-1) - 0.45) / 0.15, 0, 1) if k[-2] == 'd' else np.zeros_like(a)
             hue = np.clip((c[..., 0] / np.maximum(c[..., 1], 1e-4) - 0.8) / 0.4, 0, 1)
@@ -181,43 +182,55 @@ def make_twigs(keys, picks):
     Image.fromarray(A, 'RGBA').save(path, quality=88, alpha_quality=92, method=5, exact=True)
 
 
-def sky_cut(path):
+def sky_cut(path, crop=(0, 0, 1, 1), thin=False):
     a = read(path)
+    a = a[int(crop[1] * a.shape[0]):int(crop[3] * a.shape[0]), int(crop[0] * a.shape[1]):int(crop[2] * a.shape[1])]
     a = resize(a, 1024, int(1024 * a.shape[0] / a.shape[1]))
     h, w, _ = a.shape
     rho = a[..., 0] / np.maximum(a[..., 2], 1e-4)
-    yy, xx = np.mgrid[0:h, 0:w] / np.array([h, w])[:, None, None] * 2 - 1
-    F = np.stack([np.ones_like(xx), xx, yy, xx * yy, xx ** 2, yy ** 2], -1)
-    m = np.zeros((h, w), bool)
-    for y in range(0, h, 64):
-        for x in range(0, w, 64):
-            q = rho[y:y + 64, x:x + 64]
-            m[y:y + 64, x:x + 64] = q <= np.percentile(q, 25)
-    m &= rho < np.percentile(rho[m], 60)
-    for _ in range(5):
-        S = np.exp(np.stack([F @ np.linalg.lstsq(F[m][::7], np.log(np.maximum(a[..., k][m][::7], 1e-4)), rcond=None)[0] for k in range(3)], -1))
-        m = rho < S[..., 0] / S[..., 2] * 1.12
-    k = 1.0
-    cover = 1 - (a[..., 2] - k * a[..., 0]) / np.maximum(S[..., 2] - k * S[..., 0], 1e-3)
-    cover = np.clip((ni.gaussian_filter(cover, 0.7) - 0.06) / 0.7, 0, 1)
-    l = np.maximum((a @ LUM - (1 - cover) * (S @ LUM)) / np.maximum(cover, 0.1), 0)
-    return cover, l / max(np.percentile(l[cover > 0.8], 90) if (cover > 0.8).any() else 1, 1e-3)
+    y = np.arange(h) / h
+    low = np.percentile(ni.gaussian_filter(rho, 2), 4 if thin else 8, axis=1)
+    f = np.polyfit(y, low, 1)
+    for _ in range(6):
+        m = low <= np.polyval(f, y) + 0.01
+        if m.sum() > h // 6: f = np.polyfit(y[m], low[m], 1)
+    clear = np.maximum(np.polyval(f, y), 0.02)[:, None]
+    full = max(np.percentile(rho, 98 if thin else 90), clear.mean() + 0.1)
+    cover = np.clip((rho - clear) / (full - clear), 0, 1)
+    cover = np.clip((ni.gaussian_filter(cover, 0.6) - 0.05) / (0.9 if thin else 0.6), 0, 1)
+    l = a @ LUM
+    l = l / max(np.percentile(l[cover > 0.6], 88) if (cover > 0.6).any() else 1, 1e-3)
+    sure = cover > 0.85
+    i = ni.distance_transform_edt(~sure, return_distances=False, return_indices=True)
+    k = np.clip((cover - 0.4) / 0.45, 0, 1)
+    l = np.maximum(ni.gaussian_filter(l[i[0], i[1]], 2), 0.72) * (1 - k) + l * k
+    return cover, np.maximum(l * 1.3, 0.35)
 
 
 def make_sky(keys, picks):
     W, H = 4096, 1024
     A, L = np.zeros((H, W)), np.zeros((H, W))
-    plan = {'sky/high': [(0.10, 0.62, 78, 40), (0.62, 0.70, 78, 40)], 'sky/big': [(0.04, 0.17, 58, 26), (0.30, 0.20, 64, 30), (0.56, 0.17, 56, 26), (0.80, 0.21, 62, 28)], 'sky/small': [(0.17, 0.11, 50, 15), (0.43, 0.10, 46, 14), (0.68, 0.11, 50, 15), (0.92, 0.10, 46, 14)]}
+    plan = {
+        'sky/high': [(0.13, 0.80, 118, 36), (0.60, 0.74, 126, 40)],
+        'sky/big': [(0.05, 0.20, 72, 32), (0.31, 0.27, 82, 38), (0.55, 0.19, 66, 30), (0.80, 0.30, 86, 40)],
+        'sky/small': [(0.18, 0.10, 54, 16), (0.43, 0.09, 50, 15), (0.68, 0.10, 54, 16), (0.93, 0.09, 50, 15), (0.09, 0.46, 60, 20), (0.44, 0.52, 66, 22), (0.70, 0.55, 58, 20)],
+    }
     for k in ('sky/high', 'sky/big', 'sky/small'):
         if k not in picks: continue
         for j, (u, v, wide, tall) in enumerate(plan[k]):
-            c, l = sky_cut(source(picks, k, j))
+            c, l = sky_cut(source(picks, k, j), picks[k]['each'][j]['crop'] if 'each' in picks[k] else (0, 0, 1, 1), k == 'sky/high')
             w, h = int(wide / 360 * W), int(tall / 90 * H)
             n = int(c.shape[1] * h / w * W / 360 / (H / 90))
             top = max(0, min(c.shape[0] - n, int(picks[k].get('top', 0.3) * c.shape[0])))
             c, l = c[top:top + n], l[top:top + n]
+            if j >= len(picks[k]['files']): c, l = c[:, ::-1], l[:, ::-1]
             yy, xx = np.mgrid[0:c.shape[0], 0:c.shape[1]] / np.array(c.shape)[:, None, None]
-            c = c * np.clip(np.minimum(xx, 1 - xx) / 0.12, 0, 1) * np.clip(np.minimum(yy, 1 - yy) / 0.12, 0, 1)
+            edge = np.minimum(np.clip(np.minimum(xx, 1 - xx) / 0.2, 0, 1), np.clip(np.minimum(yy, 1 - yy) / 0.2, 0, 1))
+            if k != 'sky/high':
+                r = np.random.default_rng(j).standard_normal(c.shape)
+                r = sum(ni.gaussian_filter(r, g) * g for g in (6, 14, 32))
+                edge = np.clip(edge * 1.7 + 0.22 * r / r.std() * (edge < 1) - 0.35, 0, 1)
+            c = np.clip(c * 1.3 - 1.3 * (1 - edge) ** 1.5, 0, 1)
             c, l = np.clip(resize(c, w, h), 0, 1), np.clip(resize(l, w, h), 0, 4)
             y0 = int((1 - v) * H - h / 2)
             ys = np.arange(max(0, y0), min(H, y0 + h))
@@ -250,29 +263,35 @@ def make_fx(k, picks):
         S.save(os.path.join(ROOT, 'assets-src', 'fx', 'dust.webp'), quality=92); run('tools/particles.py')
     elif n == 'foam': square(source(picks, k), 1120).save(os.path.join(ROOT, 'assets-src', 'fx', 'foam.webp'), quality=92); run('tools/particles.py')
     elif n == 'butterflies':
-        c, a = cutout(source(picks, k))
+        c, a = whole(source(picks, k))
         p = c * a[..., None] + lin(np.array([1.0, 0.0, 1.0])) * (1 - a[..., None])
         Image.fromarray(byte(srgb(p))).resize((1024, 1024), Image.LANCZOS).save(os.path.join(ROOT, 'assets-src', 'leaves', 'butterflies.webp'), quality=95); run('tools/butterflies.py')
     else:
         side = n == 'muzzle-side'
         S = np.zeros((1024, 512, 3) if side else (512, 512, 3))
         for j in range(3):
-            a = np.maximum(read(source(picks, k, j)) - 0.004, 0)
+            a = np.maximum(read(source(picks, k, j)) - 0.008, 0)
             l = a @ LUM
-            ys, xs = np.where(ni.gaussian_filter(l, 3) > 0.06 * l.max())
+            H, W = l.shape
             if side:
-                x0, x1 = xs.min(), xs.max() + 1
-                foot = l[:, x0:x0 + max(4, (x1 - x0) // 12)].sum(1)
-                cy = int((foot * np.arange(len(foot))).sum() / foot.sum())
-                h = (x1 - x0) // 2
-                pad = np.pad(a, ((h, h), (0, 0), (0, 0)))
-                S[j * 256:j * 256 + 256] = resize(pad[cy:cy + 2 * h][h // 2:h // 2 + h, x0:x1], 512, 256)
+                x, y, w = np.array(picks[k]['each'][j]['muzzle']) * (W, H, W)
+                pad = np.pad(a, ((W, W), (0, W), (0, 0)))
+                c = resize(pad[int(W + y - w / 4):int(W + y + w / 4), int(x):int(x + w)], 512, 256)
+                u, v = np.arange(512) / 511, abs(np.arange(256) / 127.5 - 1)
+                c = c * np.clip((0.3 + 7 * u[None] - v[:, None]) / 0.25, 0, 1)[..., None]
+                c = c * (np.clip((1 - u) / 0.45, 0, 1) ** 1.5 * np.clip(u / 0.015, 0, 1))[None, :, None] * np.clip((1 - v) / 0.2, 0, 1)[:, None, None]
+                S[j * 256:j * 256 + 256] = c
             else:
-                cy, cx = np.unravel_index(np.argmax(ni.gaussian_filter(l, l.shape[0] / 40)), l.shape)
-                r = int(np.percentile(np.hypot(ys - cy, xs - cx), 99.5))
+                m = ni.gaussian_filter(l, 3) > 0.03 * l.max()
+                ys, xs = np.where(m)
+                cy, cx = (int(np.average(q, weights=l[m])) for q in (ys, xs))
+                r = int(np.percentile(np.hypot(ys - cy, xs - cx), 99) * 1.08)
                 pad = np.pad(a, ((r, r), (r, r), (0, 0)))
-                S[j // 2 * 256:j // 2 * 256 + 256, j % 2 * 256:j % 2 * 256 + 256] = resize(pad[cy:cy + 2 * r, cx:cx + 2 * r], 256, 256)
-        Image.fromarray(byte(srgb(np.clip(S, 0, None) / max(np.percentile(S, 99.8), 1e-3)))).save(os.path.join(PUB, 'fx', n + '.png'), optimize=True)
+                c = resize(pad[cy:cy + 2 * r, cx:cx + 2 * r], 256, 256)
+                yy, xx = np.mgrid[0:256, 0:256] / 127.5 - 1
+                S[j // 2 * 256:j // 2 * 256 + 256, j % 2 * 256:j % 2 * 256 + 256] = c * np.clip((1 - np.hypot(xx, yy)) / 0.12, 0, 1)[..., None]
+        S = 1 - np.exp(-3.2 * np.clip(S, 0, None))
+        Image.fromarray(byte(srgb(S))).save(os.path.join(PUB, 'fx', n + '.png'), optimize=True)
     print(k)
 
 

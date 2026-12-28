@@ -138,6 +138,76 @@
    "built-worn_tile.webp"
   ]
  },
+ "cars/cake": {
+  "files": [
+   "cars-cake.webp"
+  ]
+ },
+ "cars/dust": {
+  "files": [
+   "cars-dust.webp"
+  ]
+ },
+ "cars/splat": {
+  "files": [
+   "cars-splat.webp"
+  ]
+ },
+ "fx/butterflies": {
+  "files": [
+   "fx-butterflies.webp"
+  ]
+ },
+ "fx/dust": {
+  "files": [
+   "fx-dust-1.webp",
+   "fx-dust-2.webp",
+   "fx-dust-3.webp",
+   "fx-dust-4.webp"
+  ]
+ },
+ "fx/foam": {
+  "files": [
+   "fx-foam.webp"
+  ]
+ },
+ "fx/muzzle-front": {
+  "files": [
+   "fx-muzzle-front-1.webp",
+   "fx-muzzle-front-2.webp",
+   "fx-muzzle-front-3.webp"
+  ]
+ },
+ "fx/muzzle-side": {
+  "each": [
+   {
+    "muzzle": [
+     0.122,
+     0.51,
+     0.88
+    ]
+   },
+   {
+    "muzzle": [
+     0.365,
+     0.54,
+     0.635
+    ]
+   },
+   {
+    "muzzle": [
+     0.32,
+     0.505,
+     0.66
+    ]
+   }
+  ],
+  "files": [
+   "fx-muzzle-side-1.webp",
+   "fx-muzzle-side-2.webp",
+   "fx-muzzle-side-3.webp"
+  ]
+ },
  "grass/a": {
   "each": [
    {
@@ -158,6 +228,77 @@
    "grass-a-3.webp",
    "grass-a-4.webp"
   ]
+ },
+ "grass/b": {
+  "each": [
+   {
+    "floor": 0.855
+   },
+   {
+    "floor": 0.78
+   },
+   {
+    "floor": 0.905
+   },
+   {
+    "floor": 0.835
+   }
+  ],
+  "files": [
+   "grass-b-1.webp",
+   "grass-b-2.webp",
+   "grass-b-3.webp",
+   "grass-b-4.webp"
+  ]
+ },
+ "grass/c": {
+  "each": [
+   {
+    "floor": 0.95
+   },
+   {
+    "floor": 0.945
+   },
+   {
+    "floor": 0.97
+   },
+   {
+    "floor": 0.945
+   }
+  ],
+  "files": [
+   "grass-c-1.webp",
+   "grass-c-2.webp",
+   "grass-c-3.webp",
+   "grass-c-4.webp"
+  ]
+ },
+ "grass/d0": {
+  "files": [
+   "grass-d0.webp"
+  ],
+  "floor": 0.85,
+  "twice": 1
+ },
+ "grass/d1": {
+  "files": [
+   "grass-d1.webp"
+  ],
+  "floor": 0.885,
+  "twice": 1
+ },
+ "grass/d2": {
+  "files": [
+   "grass-d2.webp"
+  ],
+  "floor": 0.925
+ },
+ "grass/d3": {
+  "files": [
+   "grass-d3.webp"
+  ],
+  "low": 0.66,
+  "twice": 1
  },
  "ground/alpine": {
   "files": [
@@ -354,9 +495,20 @@
    "leaves-fern.webp"
   ]
  },
+ "leaves/flowers": {
+  "files": [
+   "leaves-flowers-1.webp",
+   "leaves-flowers-2.webp"
+  ]
+ },
  "leaves/grassTuft": {
   "files": [
    "leaves-grassTuft.webp"
+  ]
+ },
+ "leaves/herb": {
+  "files": [
+   "leaves-herb.webp"
   ]
  },
  "leaves/juniper": {
@@ -459,6 +611,16 @@
    "leaves-pine.webp"
   ]
  },
+ "leaves/poppy": {
+  "files": [
+   "leaves-poppy.webp"
+  ]
+ },
+ "leaves/seedGrass": {
+  "files": [
+   "leaves-seedGrass.webp"
+  ]
+ },
  "leaves/spruce": {
   "crop": [
    0,
@@ -524,6 +686,80 @@
  "leaves/yarrow": {
   "files": [
    "leaves-yarrow.webp"
+  ]
+ },
+ "sky/big": {
+  "files": [
+   "sky-big-1.webp",
+   "sky-big-2.webp",
+   "sky-big-3.webp",
+   "sky-big-4.webp"
+  ],
+  "top": 0
+ },
+ "sky/high": {
+  "each": [
+   {
+    "crop": [
+     0,
+     0,
+     0.7,
+     0.86
+    ]
+   },
+   {
+    "crop": [
+     0,
+     0,
+     0.9,
+     0.83
+    ]
+   }
+  ],
+  "files": [
+   "sky-high-1.webp",
+   "sky-high-2.webp"
+  ]
+ },
+ "sky/small": {
+  "files": [
+   "sky-small-1.webp",
+   "sky-small-2.webp",
+   "sky-small-3.webp",
+   "sky-small-4.webp"
+  ],
+  "top": 0.33
+ },
+ "twigs/pine-side": {
+  "files": [
+   "twigs-pine-side-1.webp",
+   "twigs-pine-side-2.webp",
+   "twigs-pine-side-3.webp",
+   "twigs-pine-side-4.webp"
+  ]
+ },
+ "twigs/pine-top": {
+  "files": [
+   "twigs-pine-top-1.webp",
+   "twigs-pine-top-2.webp",
+   "twigs-pine-top-3.webp",
+   "twigs-pine-top-4.webp"
+  ]
+ },
+ "twigs/spruce-side": {
+  "files": [
+   "twigs-spruce-side-1.webp",
+   "twigs-spruce-side-2.webp",
+   "twigs-spruce-side-3.webp",
+   "twigs-spruce-side-4.webp"
+  ]
+ },
+ "twigs/spruce-top": {
+  "files": [
+   "twigs-spruce-top-1.webp",
+   "twigs-spruce-top-2.webp",
+   "twigs-spruce-top-3.webp",
+   "twigs-spruce-top-4.webp"
   ]
  }
 }

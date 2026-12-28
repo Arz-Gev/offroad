@@ -35,7 +35,7 @@ def paper(p, B):
     return B * (1 - k) + L * k
 
 
-def pink(p):
+def pink(p, green=True):
     k = (np.minimum(p[..., 0], p[..., 2]) - p[..., 1]) / np.maximum(np.maximum(p[..., 0], p[..., 2]), 0.05)
     q = ni.gaussian_filter(k, 0.7)
     sure = (q > 0.7 * np.percentile(q, 80)).astype(np.float32)
@@ -43,17 +43,38 @@ def pink(p):
     K = ni.gaussian_filter(k * sure, 14) / near
     B = ni.gaussian_filter(p * sure[..., None], (14, 14, 0)) / near[..., None]
     a = np.clip((1 - k / np.maximum(K, 0.05) - 0.34) / 0.5, 0, 1)
+    a = np.maximum(a, np.clip((p[..., 2] - p[..., 0]) * 8, 0, 1))
     lab, n = ni.label(ni.binary_dilation(a > 0.3, iterations=3))
     size = ni.sum(a > 0.3, lab, np.arange(n + 1))
     a = np.where(size[lab] < 0.02 * size.max(), 0, a)
     c = np.clip((p - (1 - a[..., None]) * B) / np.maximum(a[..., None], 0.1), 0, 1)
     c[..., 0::2] -= np.maximum(np.minimum(c[..., 0], c[..., 2]) - c[..., 1], 0)[..., None]
-    c[..., 0] = np.minimum(c[..., 0], 1.1 * c[..., 1] + 0.01)
+    if green:
+        gold = np.clip((c[..., 1] - 0.4) / 0.15, 0, 1) * np.clip((c[..., 1] - 2 * c[..., 2]) * 4, 0, 1)
+        c[..., 0] = np.minimum(c[..., 0], (1.1 + 0.18 * gold) * c[..., 1] + 0.01)
     return lin(np.clip(c, 0, 1)), a.astype(np.float32)
 
 
-def cutout(path, pale=False, wood=False, stands=False, leafy=False, petals=False):
+def night(path, bright=0.2):
+    p = np.asarray(Image.open(path).convert('RGB')).astype(np.float32) / 255
+    m = p.max(-1)
+    dark = np.percentile(m[:m.shape[0] // 8], 90) + 0.03
+    a = np.clip((ni.gaussian_filter(m, 0.4) - dark) / bright, 0, 1)
+    lab, n = ni.label(ni.binary_dilation(a > 0.4, iterations=2))
+    size = ni.sum(a > 0.4, lab, np.arange(n + 1))
+    a = np.where(size[lab] < 0.01 * size.max(), 0, a)
+    full = ni.gaussian_filter(a, 7)
+    a = np.maximum(a, np.clip((full - 0.62) / 0.22, 0, 1))
+    good = a * np.clip((m - dark) / bright, 0, 1) > 0.9
+    i = ni.distance_transform_edt(~good, return_distances=False, return_indices=True)
+    k = np.clip((m - dark) / bright, 0, 1)[..., None]
+    c = lin(p) * k + lin(p[i[0], i[1]]) * (1 - k) * np.clip(1.15 - full, 0.45, 1)[..., None]
+    return c, a.astype(np.float32)
+
+
+def cutout(path, pale=False, wood=False, stands=False, leafy=False, petals=False, low=1):
     im = Image.open(path).convert('RGB')
+    if low < 1: im = im.crop((0, 0, im.width, int(low * im.height)))
     if max(im.size) > 1536: im.thumbnail((1536, 1536), Image.LANCZOS)
     p = np.asarray(im).astype(np.float32) / 255
     if pale and np.median(p[..., 0] - p[..., 1]) > 0.2: return pink(p)
@@ -80,7 +101,8 @@ def cutout(path, pale=False, wood=False, stands=False, leafy=False, petals=False
         if stands: shade = shade * np.clip((np.arange(p.shape[0]) / p.shape[0] - 0.7) / 0.08, 0, 1)[:, None]
         if petals:
             t = p / np.maximum(B, 1e-3)
-            hot = np.clip((t[..., (0, 2)].max(-1) - t[..., 1] - 0.03) * 4, 0, 1)
+            hot = t[..., (0, 2)].max(-1) - t[..., 1]
+            hot = np.clip((hot - 0.03) * 4, 0, 1) * np.clip((hot / np.maximum(ni.maximum_filter(hot, 9), 0.06) - 0.4) / 0.35, 0, 1)
             least, shade = np.maximum(least, hot), shade * (1 - hot)
         least = least * (1 - shade)
     core = ni.grey_erosion(least, size=(3, 3))
@@ -177,6 +199,17 @@ def graded(c, a, target, floor=0.0):
     t = np.array(target) * c / np.maximum(m, 1e-4)
     t[..., 2] = np.minimum(t[..., 2], 0.62 * t[..., 1] + 0.01)
     return np.minimum(c * (1 - w[..., None]) + t * w[..., None], 0.75)
+
+
+def whole(path):
+    p = np.asarray(Image.open(path).convert('RGB')).astype(np.float32) / 255
+    c, a = pink(p, False)
+    solid = ni.binary_fill_holes(ni.binary_closing(a > 0.5, iterations=2))
+    solid = ni.binary_opening(solid, iterations=2)
+    core = ni.binary_erosion(solid, iterations=3)
+    i = ni.distance_transform_edt(~core, return_distances=False, return_indices=True)
+    a = np.clip(ni.gaussian_filter(ni.binary_erosion(solid, iterations=1).astype(np.float32), 0.8), 0, 1)
+    return lin(p[i[0], i[1]]), a
 
 
 def strip(c, a, cw, ch, span=0.8):
