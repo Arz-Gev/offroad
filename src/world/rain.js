@@ -120,6 +120,7 @@ void main() {
   if (h.z < 0.85 * under || sheltered(P, V)) return;
   vec3 W = mat3(viewMatrix) * (V - uEyeV);
   float speed = length(W), len = speed * uShut;
+  A *= pow(min(1.0, 9.0 / speed), many ? 1.0 : 0.65);
   vec3 b = a - W * (many ? uQuad.y / speed : uShut);
   b.z = min(b.z, -0.15); a.z = min(a.z, -0.15);
   vec2 pa = a.xy / -a.z, pb = b.xy / -b.z, d = pa - pb;
@@ -220,7 +221,7 @@ void main() {
   vec2 s = mix(pb - d * w, pa + d * w, aCorner.y) + vec2(-d.y, d.x) * aCorner.x * w;
   gl_Position = projectionMatrix * vec4(s * -a.z, a.z, 1.0);
   vC = aCorner;
-  vS = vec4(0.0, 1.0, A * min(1.0, 1.7 * real / w), 1.0);
+  vS = vec4(0.0, 1.0, A * min(1.0, 1.7 * real / w) * min(1.0, 4.0 / length(V + base - uEyeV)), 1.0);
   vL = airAt(Q);
 }`;
 
