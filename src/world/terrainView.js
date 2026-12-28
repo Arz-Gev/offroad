@@ -849,7 +849,7 @@ ${SOIL_SURFACE}  float hold = clamp(0.55 + 0.4 * (lush - 0.5) + 0.3 * rut + 0.3 
   }
 ${SOIL_WATER}  c *= 1.0 - 0.3 * pud;
   gPud = pud;
-  gRough = mix(gRough, 0.03, pud);
+  gRough = mix(gRough, sqrt(0.0009 + soRain), pud);
   gCav = mix(nn.a, 1.0, pud);
   gAO = mix(1.0, gCav, 0.8) * mix(gPomAO, 1.0, pud) * (giAtlas.x > 0.5 ? mix(1.0, vis, 0.15 + 0.6 * kRock) : mix(1.0, vis * vis, 0.85)) * wheelShade(pL);
   gN = normalize(mix(nW, normalize(vec3(-soWave.x, 1.0, -soWave.y)), max(soFlood, 0.0)));
@@ -872,7 +872,7 @@ vec3 nonPerturbedNormal = normal;`)
   if (ssrK > 0.01 && reflInfo.x > 0.5) {
     vec3 Rw = reflect(normalize(vWPos - cameraPosition), gN);
     Rw.y = abs(Rw.y);
-    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715))));
+    float jit = reflInfo.y > 0.5 ? fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * reflInfo.y, vec2(0.06711056, 0.00583715)))) : 0.5;
     bool pool = gPud > 0.3;
     vec4 hit = ssrMarch(vWPos + vec3(0.0, 0.02, 0.0), normalize(Rw), jit, 1.0 + 6.0 * material.roughness, pool ? 20 : 12, pool ? 1.28 : 1.42, pool ? 0.0 : 2.0);
     vec2 fab = dfgOf(material.roughness, clamp(dot(normal, geometryViewDir), 0.0, 1.0));
