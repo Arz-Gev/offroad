@@ -55,7 +55,8 @@ import { WorldGI } from './render/giWorld.js';
 import { ScreenGI } from './render/giScreen.js';
 import { CarEnv } from './render/carEnv.js';
 import { Mirrors } from './render/mirrors.js';
-import { Grime } from './vehicle/grime.js';
+import { Muck } from './vehicle/muck.js';
+import { MuckMap } from './render/muckMap.js';
 import { cloudShadowAt } from './world/clouds.js';
 import { createPlacement } from './placement.js';
 import { Menu } from './menu.js';
@@ -234,7 +235,9 @@ async function main() {
   const audio = new GameAudio();
   const dust = new Particles(scene, { base: import.meta.env.BASE_URL, heightAt: (x, z) => terrain.heightAt(x, z), waterAt });
   dust.wind = grass.shared.uWind.value;
-  const grime = new Grime();
+  const muckMap = new MuckMap(renderer);
+  let muck = new Muck(vehicle, model, muckMap);
+  scenery.parts.push({ configure: q => muckMap.setFine(q.dirt === 'low' ? 2 : 1) });
   const bits = new Bits(scene, { heightAt: (x, z) => terrain.heightAt(x, z) + soil.at(x, z), waterAt });
   bits.wind = grass.shared.uWind.value;
   dust.bits = bits;
@@ -279,9 +282,9 @@ async function main() {
   const { teleports, nearestLocation, placeVehicle, placeWorld, teleportTo, visit, discover, recover: recoverVehicle, standAt, blocked, drive: placeCar } = createPlacement({
     RAPIER, world, terrain, vehicle, trees, props, streamer, map, spawn: spawnW, onPlaced: afterPlace, cars: () => game.park?.all || [], say: (key, html, kind, t) => hud.toast(html, { kind, t, key }) });
   const recover = () => { recoverVehicle(); pipeline.lens.clear(); say('place', vehicle.hurt ? `Recovered · hold ${k('recover')} to repair` : 'Recovered', 'good'); };
-  const repair = () => { vehicle.repair(); game.redraw = 3; if (vehicle.crush.lattice) say('place', 'Repaired', 'good'); };
+  const repair = () => { vehicle.repair(); muck.clean(); game.redraw = 3; if (vehicle.crush.lattice) say('place', 'Repaired', 'good'); };
 
-  const game = { wipers, brush, movers, map, hooks, carEnv, grime, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
+  const game = { wipers, brush, movers, map, hooks, carEnv, muck, muckMap, scenery, grass, trees, water, undergrowth, life, weather, props, terrainView, streamer, ORIGIN, placeWorld, visit, debris, pipeline, bloom: pipeline.params, soil, soilMap, bend, dust, spray, plume, splash, bits, wreck, RAPIER, world, terrain, vehicle, model, view, rig, env, input, hud, audio, settings, renderer, scene, camera, placeVehicle, teleports, tuning, colliderView, touch, paused: false, redraw: 0, stepsPerFrame: 0, autopilot: null, loadLog, THREE, gi: GI, skyline: SKYLINE };
   window.game = game;
   if (vehicle.turret) needGuns(vehicle, model);
 
@@ -310,6 +313,9 @@ async function main() {
       try { const setup = savedSetup(); return { P: applySetup(makeCarParams(id), setup), pressures: [setup.tyres.pressF, setup.tyres.pressR], setup: JSON.stringify(setup) }; } finally { if (id !== now) useCar(now); }
     },
     prepare: ready => warm.join(ready),
+    muddy: (v, model) => new Muck(v, model, muckMap),
+    unmuddy: model => muckMap.remove(model),
+    sky: () => ({ waterAt: dust.waterAt, rain: weather.rain, wet: weather.wet, own: false }),
     guns: needGuns,
     changed: () => { game.redraw = 3; if (menu.isOpen) menu.refresh(); },
     sit(u, old) {
@@ -320,6 +326,7 @@ async function main() {
       ({ v: vehicle, model, view, wreck, box: carBox } = u);
       d = vehicle.drivetrain; car = u.id;
       wipers = u.wipers ||= new Wipers(model);
+      old.muck ||= muck; muck = u.muck;
       wreck.say = say; old.wreck.say = () => {};
       settings.set('car', car, { silent: true, live: true });
       useCar(car);
@@ -344,7 +351,7 @@ async function main() {
       camModes = camModesFor(model);
       rig.dist = model.chaseDist || 7.6;
       if (!camModes.includes(rig.mode)) settings.set('camera', 'chase', { silent: true });
-      Object.assign(game, { vehicle, model, view, wipers, wreck });
+      Object.assign(game, { vehicle, model, view, wipers, wreck, muck });
       ears.wipers = wipers; ears.wreck = heard[heard.length - 1] = wreck;
       hud.follow();
       menu.carChanged();
@@ -755,6 +762,7 @@ async function main() {
 
   let lookUntil = 0, settle = 0;
   const ears = { timber: trees.timber, movers, brush, dust, splash, lens: pipeline.lens, wipers, wreck, chains: () => game.model.chains?.slap ?? 0 }, heard = [trees.timber, movers, brush, pipeline.lens, wreck];
+  const sky = { waterAt: dust.waterAt, splash, own: true };
   const dustSun = [1, 1, 1], dustAmb = [0, 0, 0], camRight = new THREE.Vector3();
   function tick(dt, render = true) {
     const T = game.timings || (game.timings = {});
@@ -846,12 +854,13 @@ async function main() {
     vehicle.wet = trees.timber.wet = movers.wet = weather.wet;
     for (const c of weather.lightning.claps) if (!c.sheet) rig.trauma = Math.min(1, rig.trauma + 0.4 * Math.max(0, 1 - c.d / 900));
     vehicle.wind = weather.wind > 1.4 ? weather.air : null;
-    if (!paused) grime.update(dt, vehicle, dust.waterAt, weather.rain, weather.wet);
     if (!paused) {
       wake.update(dt, vehicle);
       spray.update(dt, camera, pipeline.height / 2); plume.update(dt, spray.eye, pipeline.height / 2);
       if (dust.enabled) dust.spawnFromVehicle(vehicle, dt);
       splash.update(vehicle, dt, dust.enabled);
+      sky.rain = weather.rain; sky.wet = weather.wet; sky.wind = vehicle.wind; sky.wipers = wipers;
+      muck.update(dt, sky);
       const clear = cloudShadowAt(rPos.x, rPos.y, rPos.z), beam = env.sun.intensity * clear * env.sunVis * 0.2, sc = env.sun.color;
       airLight(rPos.x, rPos.z, clear, dustAmb);
       dustSun[0] = sc.r * beam; dustSun[1] = sc.g * beam; dustSun[2] = sc.b * beam;
@@ -947,7 +956,7 @@ async function main() {
 
   say('welcome', `${escapeHTML(carDef(car).label)} · ${d.gearboxSetting === 'auto' ? (vehicle.P.manualOnly ? 'auto-shift' : 'automatic') : 'manual'} · ${input.device === 'touch' ? 'Menu at the top left' : `${k('menu')} menu · ${k('controls')} controls`}`, '', 5);
 
-  park.hero({ id: car, v: vehicle, model, view, wreck, wipers, box: carBox, mirrors: carEnv.mirrors });
+  park.hero({ id: car, v: vehicle, model, view, wreck, wipers, muck, box: carBox, mirrors: carEnv.mirrors });
 
   let last = performance.now(), told = 0;
   function loop(now) {
