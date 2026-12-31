@@ -30,8 +30,24 @@ vec2 rainRings(vec2 xz, float time) {
 }
 `;
 
+const SPLAT_LAND = `
+float splatN(vec2 g) {
+  vec2 i = floor(g), f = fract(g); f = f * f * (3.0 - 2.0 * f);
+  vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + 1.0, vec2(127.1, 311.7)))) * 43758.5);
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
+float splatAt(vec2 xz, float dist) {
+  xz = mod(xz, 64.0);
+  if (dist > 60.0) return 0.0;
+  float m = textureLod(tSoil, vec3((clamp(fract(xz / 64.0) * 512.0, 0.5, 511.5) + 256.0) / 1024.0, 6.0), 0.0).r;
+  if (m < 0.01) return 0.0;
+  float n = 0.64 * splatN(mat2(0.8, -0.6, 0.6, 0.8) * xz * 19.0) + 0.36 * splatN(mat2(0.28, -0.96, 0.96, 0.28) * xz * 53.0 + 7.0), k = 1.0 - exp(-1.6 * m);
+  return mix(smoothstep(-0.07, 0.07, k - 0.14 - 0.72 * n), k, smoothstep(8.0, 22.0, dist)) * smoothstep(0.01, 0.06, m);
+}
+`;
+
 export const SOIL_FRAG_PARS = `
-${WAKE_LAND}${RAIN_RINGS}uniform vec2 uRainT;
+${WAKE_LAND}${SPLAT_LAND}${RAIN_RINGS}uniform vec2 uRainT;
 vec2 soWave = vec2(0.0);
 float soScum = 0.0, soMire = 0.0, soDeep = 0.0, soFlood = 0.0, soTurn = 0.0, soPress = 0.0, soWall = 0.0, soCover = 0.0, soClod = 0.0, soBog = 0.0;
 vec4 soSkin = vec4(0.0);

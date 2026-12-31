@@ -5,10 +5,15 @@ import { LEAF, CLOD } from './bits.js';
 import { SOIL_LIST } from './vehicle/tire.js';
 import { FLY } from './world/soil.js';
 import { earthly, newEarth, stain } from './world/earth.js';
+import { ORIGIN } from './world/origin.js';
 
 const rnd = Math.random, between = (a, b) => a + (b - a) * rnd(), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const CLEAR = dye(0.88, 0.94, 0.96), MURKY = dye(0.36, 0.285, 0.2), VAPOUR = [0.62, 0.65, 0.66], TURF = [0.1, 0.14, 0.04];
+const CLEAR = dye(0.88, 0.94, 0.96), MURKY = dye(0.36, 0.285, 0.2), TURF = [0.1, 0.14, 0.04];
 const SOILS = ['dirt', 'grass', 'mud', 'sand', 'gravel'], COLS = SOILS.map(k => dye(...EARTH[k])), GREEN = dye(...TURF);
+const HARD = { Asphalt: 1, Concrete: 1, Rock: 0.7, Wood: 0.6 }, LOOSE = { Gravel: 0.3, Dirt: 0.22, Grass: 0.12, Sand: 0.05, Mud: 0.2 };
+const HOPS = [0.02, 0.04, 0.07, 0.11, 0.16, 0.22, 0.3, 0.4, 0.55];
+export const HIT = 16;
+const HITS = 256;
 const stains = new Map();
 const part = (c, k) => ((c / 256 ** k | 0) % 256 / 255) ** 2;
 export const soiled = (c, e = 0.5) => {
@@ -26,6 +31,7 @@ export class Splash {
     Object.assign(this, { spray, plume, dust, bits, soil, movers, waterAt, wake: null });
     this.f = { x: 0, y: 0, z: 0 }; this.a = { x: 0, y: 0, z: 0 };
     this.time = 0; this.soaked = []; this.tread = []; this.damp = dust.damp = []; this.drip = this.splashed = 0; this.plunges = []; this.plops = []; this.dipped = new WeakMap(); this.wading = 0;
+    this.rain = 0; this.hits = { a: new Float32Array(HITS * HIT), n: 0 }; this.flying = [];
   }
 
   throwOff(kind, v, w, T, n, lo, hi, r0, r1, col, { len = 1, k0 = 0.55, k1 = 1, pull = 0.35, loose = 0.05, dt = 0.016 } = {}) {
@@ -34,6 +40,55 @@ export class Splash {
       const th = lo + (hi * open - lo) * Math.pow(rnd(), 1.35), c = Math.cos(th), s = Math.sin(th), off = rnd() - 0.5, U = S * between(k0, k1), side = off * (0.4 + 0.1 * S) + (rnd() - 0.5) * (0.2 + 0.03 * S), b = rnd() * dt, m = len > 1 ? Math.max(1, Math.round(len * between(0.5, 1.4))) : 1;
       const x = P.x - f.x * sg * R * s + a.x * off * W - L.x * b, y = P.y + R * (1 - c) + 0.015, z = P.z - f.z * sg * R * s + a.z * off * W - L.z * b, vx = L.x - f.x * sg * U * c + a.x * side, vy = 0.6 * L.y - f.y * sg * U * c + U * s + 0.1, vz = L.z - f.z * sg * U * c + a.z * side, r = r0 + (r1 - r0) * Math.pow(rnd(), 2.6);
       if (m > 1) this.spray.strand(kind, m, x, y, z, vx, vy, vz, r, col, { pull, loose, back: b }); else this.spray.put(kind, x, y, z, vx, vy, vz, r, col, { back: b });
+    }
+  }
+
+  filmAt(w, wet) {
+    const name = w.surf.name, k = HARD[name] ?? LOOSE[name] ?? 0.15, x = w.P.x + ORIGIN.x, z = w.P.z + ORIGIN.z;
+    const low = 0.5 + 0.3 * Math.sin(x * 0.37 + 1.7 * Math.sin(z * 0.23)) + 0.2 * Math.sin(z * 0.61 + 2.1 * Math.sin(x * 0.19));
+    return k * wet * wet * (0.35 + 0.75 * this.rain) * (0.45 + 1.3 * low * low);
+  }
+
+  fling(kind, v, w, x, y, z, vx, vy, vz, r, ml, soil, col) {
+    if (!(ml > 1e-3) || this.flying.length > 1200) return;
+    const S = this.spray, k = clamp(DENSE[kind] * (0.6 * Math.hypot(vx, vy, vz) + 3) / r, 0.25, 16), g = 9.81 / k, B = v.P.colliders;
+    let a = 0;
+    for (const t of HOPS) {
+      if (y - g * t + (vy + g) * (1 - Math.exp(-k * t)) / k < w.P.y - 0.4) return;
+      if (S.inside(x, y, z, vx, vy, vz, k, g, t)) {
+        if (a === 0) return;
+        let b = t;
+        for (let j = 0; j < 5; j++) { const c = (a + b) / 2; if (S.inside(x, y, z, vx, vy, vz, k, g, c)) b = c; else a = c; }
+        S.inside(x, y, z, vx, vy, vz, k, g, b);
+        const [lx, ly, lz] = S.at, e = Math.exp(-k * b), m = S.m, L = v.vel, X = S.gx + (vx - S.gx) * e - L.x, Y = -g + (vy + g) * e - L.y, Z = S.gz + (vz - S.gz) * e - L.z;
+        let n = 0, best = 1e9, sg = 1;
+        for (const q of B) {
+          const d = [lx - q[0], ly - q[1], lz - q[2]];
+          if (Math.abs(d[0]) > q[3] || Math.abs(d[1]) > q[4] || Math.abs(d[2]) > q[5]) continue;
+          for (let i = 0; i < 3; i++) { const gap = q[3 + i] - Math.abs(d[i]); if (gap < best) { best = gap; n = i; sg = Math.sign(d[i]) || 1; } }
+        }
+        this.flying.push([this.time + b, lx, ly, lz, X * m[0] + Y * m[1] + Z * m[2], X * m[3] + Y * m[4] + Z * m[5], X * m[6] + Y * m[7] + Z * m[8], n === 0 ? sg : 0, n === 1 ? sg : 0, n === 2 ? sg : 0, ml, soil, part(col, 0), part(col, 1), part(col, 2), kind, r]);
+        return;
+      }
+      a = t;
+    }
+  }
+
+  land() {
+    const H = this.hits, F = this.flying;
+    H.n = 0;
+    for (let i = F.length - 1; i >= 0; i--) {
+      if (F[i][0] > this.time) continue;
+      if (H.n < HITS) { for (let q = 0; q < HIT; q++) H.a[H.n * HIT + q] = F[i][q + 1]; H.n++; }
+      F[i] = F[F.length - 1]; F.pop();
+    }
+  }
+
+  throwAt(kind, v, w, T, dt, ml, r, soil, col, wide = 1.2, n = 4) {
+    const sg = T < 0 ? -1 : 1, U0 = Math.abs(T), open = clamp(9 / Math.max(U0, 1), 0.32, 1), R = v.R, P = w.P, f = w.fc, a = w.sc, L = v.vel;
+    for (let i = 0; i < n; i++) {
+      const th = 0.05 + wide * open * Math.pow(rnd(), 1.4), c = Math.cos(th), s = Math.sin(th), off = rnd() - 0.5, U = U0 * between(0.55, 1), side = off * (0.4 + 0.09 * U0);
+      this.fling(kind, v, w, P.x - f.x * sg * R * s + a.x * off * 0.24, P.y + R * (1 - c) + 0.015, P.z - f.z * sg * R * s + a.z * off * 0.24, L.x - f.x * sg * U * c + a.x * side, 0.6 * L.y + U * s + 0.1, L.z - f.z * sg * U * c + a.z * side, r * between(0.6, 1.5), ml * dt / n, soil, col);
     }
   }
 
@@ -70,12 +125,12 @@ export class Splash {
     const { f, a, plume: P } = this, wl = w.P.y + depth, col = murky(w) ? murk(w) : CLEAR;
     f.x = (w.fc.x * w.vcx + w.sc.x * w.vcy) / speed; f.z = (w.fc.z * w.vcx + w.sc.z * w.vcy) / speed; a.x = -f.z; a.z = f.x;
     const side = (a.x * w.sc.x + a.z * w.sc.z >= 0 ? 1 : -1) * w.side;
-    for (let i = 0; i < times; i++) P.add(PLOUGH, WATER, w.P.x, wl, w.P.z, v.vel, f, a, speed, v.P.tire.width * 0.5 + 0.05, { strength: Math.min(1, Math.pow(speed / 12, 1.2)) * k, col, base: wl, side, key: w.i * 0.61 + 0.1 });
-    if (times > 1) for (let i = 0; i < times - 1; i++) P.add(CROWN, WATER, w.P.x, wl, w.P.z, v.vel, f, a, 1.6 + 0.42 * speed, 0.3, { strength: Math.min(1, speed / 11), col, base: wl });
+    for (let i = 0; i < times; i++) P.add(PLOUGH, WATER, w.P.x, wl, w.P.z, v.vel, f, a, speed, v.P.tire.width * 0.5 + 0.05, { strength: Math.min(1, Math.pow(speed / 12, 1.2)) * k, haze: Math.min(1, Math.pow(speed / 14, 2)), col, side, key: w.i * 0.61 + 0.1 });
+    if (times > 1) for (let i = 0; i < times - 1; i++) P.add(CROWN, WATER, w.P.x, wl, w.P.z, v.vel, f, a, 1.6 + 0.42 * speed, 0.3, { strength: Math.min(1, speed / 11), haze: Math.min(1, speed / 14), col });
   }
 
-  off(kind, v, w, T, strength, col, size = 1, base = w.P.y - 0.5) {
-    if (strength > 0.01) this.plume.add(TREAD, kind, w.P.x, w.P.y, w.P.z, v.vel, w.fc, w.sc, Math.abs(T), v.P.tire.width * 0.5, { strength, size, col, base, R: v.R, side: w.side, sign: T < 0 ? -1 : 1 });
+  off(kind, v, w, T, strength, col, size = 1, film = 1, haze = 0) {
+    if (strength > 0.004) this.plume.add(TREAD, kind, w.P.x, w.P.y, w.P.z, v.vel, w.fc, w.sc, Math.abs(T), v.P.tire.width * 0.5, { strength, size, col, film, haze, R: v.R, side: w.side, sign: T < 0 ? -1 : 1 });
   }
 
   sheet(v, w, depth, dt, burst = 0) {
@@ -90,7 +145,6 @@ export class Splash {
       if (finger > 0.6 && rnd() < 0.16) S.strand(WATER, 5, x, wl + 0.01, z, f.x * fw + a.x * out, up, f.z * fw + a.z * out, r * 1.7, col, { pull: 0.3, loose: 0.035, back: b });
       else S.put(WATER, x, wl + 0.01, z, f.x * fw + a.x * out + (rnd() - 0.5) * 0.3, up, f.z * fw + a.z * out + (rnd() - 0.5) * 0.3, r, col, { back: b });
     }
-    if (speed > 3.5) for (let n = S.many(burst ? burst * 0.012 : (speed - 3) * 1.6 * k * dt); n > 0; n--) this.dust.puff(v, w, sg * speed, 0, between(0.3, 0.6), between(0.5, 1.1), VAPOUR, 0.07 + 0.006 * speed, 1.2 + 0.06 * speed, 1.4, 1);
   }
 
   nose(v, dt) {
@@ -99,7 +153,7 @@ export class Splash {
     const sg = speed < 0 ? -1 : 1, V = Math.abs(speed), half = v.P.track / 2 + 0.1, t = this.time;
     const nose = sg > 0 ? this.front : this.tail;
     const mx = v.pos.x + v.fwd.x * sg * nose, mz = v.pos.z + v.fwd.z * sg * nose, lvl = this.waterAt(mx, mz);
-    if (lvl > v.pos.y + v.fwd.y * sg * nose + 0.42 && this.plume.due(40)) this.plume.add(BOW, WATER, mx, lvl, mz, v.vel, v.fwd, v.right, V, half, { strength: Math.min(1, V / 7) * Math.min(1, H.wading * 2), col: CLEAR, base: lvl, sign: sg });
+    if (lvl > v.pos.y + v.fwd.y * sg * nose + 0.42 && this.plume.due(40)) this.plume.add(BOW, WATER, mx, lvl, mz, v.vel, v.fwd, v.right, V, half, { strength: Math.min(1, V / 7) * Math.min(1, H.wading * 2), haze: Math.min(1, V / 14), col: CLEAR, sign: sg });
     for (let n = S.many(Math.min(90, 10 + V * 12) * Math.min(1, H.wading * 2) * dt); n > 0; n--) {
       const u = between(-1, 1), x = v.pos.x + v.fwd.x * sg * nose + v.right.x * u * half, z = v.pos.z + v.fwd.z * sg * nose + v.right.z * u * half, wl = this.waterAt(x, z);
       if (!(wl > v.pos.y + v.fwd.y * sg * nose + 0.42)) continue;
@@ -187,7 +241,7 @@ export class Splash {
   }
 
   update(v, dt, on = true) {
-    this.time += dt; this.plunges.length = 0;
+    this.time += dt; this.plunges.length = 0; this.land();
     const S = this.spray, wet = this.dust.wet || 0;
     if (!on || !(dt > 0)) { this.soil.fresh = 0; return; }
     S.begin(v); this.plume.begin(v);
@@ -207,7 +261,8 @@ export class Splash {
         if (was <= 0.1 && depth > 0.1 && v.vel.y < -1.6) this.plop(w.P.x, w.P.z, -v.vel.y * 1.1, 0.32, v.vel.x, v.vel.z);
         if ((due || dive) && speed > 0.6) this.plough(v, w, depth, k * (1 - 0.5 * deep), speed, dive ? 4 : 1);
         if (spin > 1.5) {
-          if (due) this.off(WATER, v, w, T, Math.min(1, spin / 13) * 0.7 * k * (1 - deep), murky(w) ? murk(w) : CLEAR, 1, w.P.y + depth);
+          if (due) this.off(WATER, v, w, T, Math.min(1, spin / 13) * 0.7 * k * (1 - deep), murky(w) ? murk(w) : CLEAR, 1.25, 3 + 20 * depth, Math.min(1, (spin / 20) ** 2));
+          this.throwAt(WATER, v, w, T, dt, 900 * k * (1 - deep) * Math.min(2, spin / 10), 0.0016, murky(w) ? 0.12 : 0.004, murky(w) ? murk(w) : CLEAR, 1.3, 6);
           this.throwOff(WATER, v, w, T, S.many(spin * 6 * k * (1 - deep) * dt), 0.12, 1.25, 0.0012, 0.0055, murky(w) ? murk(w) : CLEAR, { len: 3, dt });
         }
         if (w.axle.front && w.vcx > 5) this.ahead(WATER, v, w, S.many((w.vcx - 4) * 2.2 * k * dt), 0.0016, 0.0058, 3, murky(w) ? murk(w) : CLEAR, dt);
@@ -215,7 +270,9 @@ export class Splash {
       }
       if (this.tread[i] > 0.02) {
         this.tread[i] *= Math.exp(-dt * (0.05 + spin * (s.soil ? 0.12 : 0.045)));
-        if (due && spin > 1.2) this.off(WATER, v, w, T, (s.soil ? 0.2 : 0.35) * this.tread[i] * Math.min(1, spin / 10), s.soil ? murk(w) : CLEAR, 0.7);
+        const shed = this.tread[i] * Math.min(1, spin / 10);
+        if (due && spin > 1.2) this.off(WATER, v, w, T, (s.soil ? 0.12 : 0.3) * shed, s.soil ? murk(w) : CLEAR, 1, 0.8, shed * Math.min(1, (spin / 26) ** 2.8));
+        if (spin > 2) this.throwAt(WATER, v, w, T, dt, 60 * shed, 0.0009, s.soil ? 0.1 : 0.01, murk(w), 1.15, 2);
       }
       if (!w.contact || w.FnAvg < 300) continue;
       const damp = this.damp[i] = Math.min(1, Math.max((this.tread[i] || 0) * 1.6, this.splashed, this.shore(w)));
@@ -224,6 +281,7 @@ export class Splash {
       if (mud > 0.04 && roll > 0.8) {
         const go = (roll * 4 + slip * 9 + (v.coat?.thrown[i] || 0) * 150) * mud * load;
         if (due) this.off(MUD, v, w, T || 0.5, Math.min(1, go / 110), col);
+        this.throwAt(MUD, v, w, T || 0.5, dt, 1.4 * go, 0.006, 0.7, col, 1.3, 6);
         this.throwOff(MUD, v, w, T || 0.5, S.many(go * 0.25 * dt), 0.06, 1.35, 0.004, 0.016, col, { len: 7, pull: 0.4, loose: 0.045, dt });
         if (roll > 2.5) for (let n = S.many((roll - 2) * 1.2 * mud * load * dt); n > 0; n--) {
           const out = rnd() < 0.75 ? w.side : -w.side, o = roll * between(0.08, 0.46) + 0.2, up = Math.min(5, roll * between(0.08, 0.36) + between(0.2, 0.9)), fw = w.vcx * between(0.3, 0.95), P = w.P, f = w.fc, a = w.sc, b = rnd() * dt;
@@ -241,10 +299,11 @@ export class Splash {
         this.off(CRUMB, v, w, T || 0.5, go, col);
         if (turf) this.off(CRUMB, v, w, T || 0.5, 0.4 * go, GREEN, 1.3);
       }
-      if (wet > 0.15 && roll > 3) {
-        const turf = s.name === 'Grass', hard = turf ? 0.16 : s.soil ? 0.35 : 1.3, col = s.soil && !turf ? murk(w) : CLEAR;
-        if (due) this.off(WATER, v, w, T || 0.5, Math.min(1, (roll - 2.5) / 22 * wet * hard), col, 0.75);
-        this.throwOff(WATER, v, w, T || 0.5, S.many((roll - 2.5) * 4 * wet * hard * dt), 0.05, 1.15, 0.0009, 0.0028, col, { len: 2, dt });
+      if (wet > 0.08 && roll > 1.5) {
+        const turf = s.name === 'Grass', film = this.filmAt(w, wet), col = s.soil && !turf ? murk(w) : CLEAR, U = Math.max(spin, 1), go = U / 25, much = Math.pow(film / 0.6, 0.7);
+        if (due) this.off(WATER, v, w, T || 0.5, Math.min(1, 0.6 * Math.pow(go, 1.25) * much), col, 1, film, Math.min(1.6, 1.25 * Math.pow(go, 1.7) * Math.pow(film / 0.6, 0.1)));
+        this.throwOff(WATER, v, w, T || 0.5, S.many(roll * 5 * go * much * dt), 0.05, 1.1, 0.0004, 0.0018, col, { len: 2, dt });
+        this.throwAt(WATER, v, w, T || 0.5, dt, 0.3 * film * v.P.tire.width * roll * 1000, 0.0007, s.soil ? 0.12 : 0.02, murk(w), 1.15, 3);
       }
     }
     if (this.waterAt) { this.nose(v, dt); this.drips(v, dt); this.falls(v, this.movers); }

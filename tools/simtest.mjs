@@ -9,6 +9,10 @@ import { Turret, trajectory } from '../src/vehicle/turret.js';
 import { SURFACES } from '../src/vehicle/tire.js';
 import { frameTravel } from '../src/vehicle/gear.js';
 import { tyreRoom } from '../src/vehicle/tyreRoom.js';
+import { Particles } from '../src/particles.js';
+import { Spray, WATER } from '../src/spray.js';
+import { Plume } from '../src/plume.js';
+import { Splash, HIT } from '../src/splash.js';
 const { sanitize, applySetup, useCar } = tuning;
 await RAPIER.init();
 
@@ -764,6 +768,43 @@ if (want('tyres') && !TUNED) {
     world.free();
   }
   useCar('defender');
+}
+
+if (want('splash') && !TUNED) {
+  console.log('--- spray off a wet road, and what of it hits the truck');
+  THREE.TextureLoader.prototype.load = () => new THREE.Texture();
+  const drive = (speed, wet, level) => {
+    const world = makeWorld(), v = new Vehicle(RAPIER, world, P, { position: { x: 0, y: 0.1, z: 300 }, ...(level === undefined ? {} : { water: { level: () => level, flow: (x, z, o) => { o.x = o.z = 0; } } }) });
+    run(v, world, 1, raw());
+    v.body.setLinvel({ x: 0, y: 0, z: -speed }, true);
+    for (let i = 2; i < v.drivetrain.w.length; i++) v.drivetrain.w[i] = speed / v.R;
+    const scene = new THREE.Scene(), wind = { x: 0, y: 0, z: 0 }, waterAt = () => level ?? -Infinity, dust = new Particles(scene, { heightAt: () => 0, waterAt }), light = dust.mat.uniforms;
+    const spray = new Spray(scene, { light, wind, ground: () => 0, waterAt }), plume = new Plume(scene, { light, wind }), thrown = { water: 0, haze: 0 };
+    plume.due = () => true; plume.add = (m, kind, x, y, z, vel, f, a, U, W, o) => { if (kind === WATER) { thrown.water += o.strength; thrown.haze += o.strength * (o.haze || 0); } };
+    const splash = new Splash({ spray, plume, dust, bits: null, soil: { news: new Float32Array(0), fresh: 0 }, movers: null, waterAt }), cam = new THREE.PerspectiveCamera(), B = P.colliders, out = { ml: 0, off: 0, nan: 0 };
+    dust.wet = wet;
+    const all = v.wheels.map(w => w.surf);
+    for (let i = 0; i < 90; i++) {
+      run(v, world, 1 / 60, raw({ throttle: 0.3 }));
+      for (const w of v.wheels) w.surf = SURFACES.asphalt;
+      spray.update(1 / 60, cam, 500); splash.update(v, 1 / 60);
+      const { a, n } = splash.hits;
+      for (let k = 0; k < n; k++) {
+        const o = k * HIT, on = B.some(b => [0, 1, 2].every(q => Math.abs(a[o + q] - b[q]) < b[q + 3] + 0.06));
+        out.ml += a[o + 9]; if (!on) out.off++; for (let q = 0; q < HIT; q++) if (!Number.isFinite(a[o + q])) out.nan++;
+      }
+    }
+    v.wheels.forEach((w, i) => { w.surf = all[i]; });
+    world.free();
+    return { ...thrown, ...out };
+  };
+  const dry = drive(22, 0), slow = drive(8, 1), fast = drive(25, 1), ford = drive(8, 0, 0.3);
+  check('dry road: water thrown', dry.water + dry.ml, 0, 0);
+  check('wet road: haze at 90 km/h over 30 km/h', fast.haze / slow.haze, 5, 400);
+  check('wet road: water at 90 km/h over 30 km/h', fast.water / slow.water, 2, 12);
+  check('wet road at 90 km/h: water on the truck', fast.ml, 5, 5000, { unit: ' ml' });
+  check('ford at 30 km/h: water on the truck', ford.ml, 5, 50000, { unit: ' ml' });
+  check('hits off the body or not a number', dry.off + slow.off + fast.off + ford.off + dry.nan + slow.nan + fast.nan + ford.nan, 0, 0);
 }
 
 console.log(`\n${passed} passed, ${failed} failed${skipped ? `, ${skipped} not checked (TUNE)` : ''}`);
